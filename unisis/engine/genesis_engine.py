@@ -1,0 +1,181 @@
+"""
+Genesis Backend implementation
+"""
+
+from typing import Any
+from unisis.engine.base_engine import BaseEngine
+
+
+class GenesisEngine(BaseEngine):
+    """Genesis Backend"""
+    
+    def __init__(self):
+        """Initialize Genesis Backend"""
+        self._initialized = False
+        self._genesis_module = None
+    
+    @property
+    def name(self) -> str:
+        """Backend name"""
+        return "genesis"
+    
+    def _get_genesis_module(self):
+        """Lazy import genesis module"""
+        if self._genesis_module is None:
+            try:
+                import genesis as gs
+                self._genesis_module = gs
+            except ImportError as e:
+                raise ImportError(f"Genesis module not available: {e}")
+        return self._genesis_module
+    
+    def initialize(self, **kwargs) -> None:
+        """
+        Initialize Genesis Backend
+        
+        Args:
+            **kwargs: Initialization parameters, passed to genesis.init()
+        """
+        gs = self._get_genesis_module()
+        
+        # Skip if already initialized
+        if gs._initialized:
+            self._initialized = True
+            return
+        
+        # Initialize Genesis
+        gs.init(**kwargs)
+        self._initialized = True
+    
+    def is_available(self) -> bool:
+        """Check if Genesis is available"""
+        try:
+            self._get_genesis_module()
+            return True
+        except (ImportError, PermissionError, Exception):
+            # Catch all exceptions, including import errors and permission errors
+            return False
+    
+    def is_initialized(self) -> bool:
+        """Check if already initialized"""
+        if not self._initialized:
+            return False
+
+        try:
+            gs = self._get_genesis_module()
+            return gs._initialized
+        except:
+            return False
+
+    def create_scene(self, **kwargs) -> Any:
+        """
+        Create Genesis scene
+
+        Args:
+            **kwargs: Scene creation parameters, passed to gs.Scene()
+
+        Returns:
+            Genesis Scene object
+        """
+        gs = self._get_genesis_module()
+
+        # Create scene
+        scene = gs.Scene(**kwargs)
+        return scene
+
+    def create_entity(self, scene: Any, entity_config: dict, set_pose: bool = True) -> Any:
+        """
+        Create entity and add to scene
+
+        Args:
+            scene: Genesis scene object
+            entity_config: Entity configuration dictionary
+                - type: Entity type ('plane', 'box', 'sphere', 'cylinder')
+                - size: Size (only valid for box)
+                - radius: Radius (only valid for sphere/cylinder)
+                - height: Height (only valid for cylinder)
+                - position: Initial position [x, y, z]
+                - rotation: Initial rotation (quaternion) [w, x, y, z]
+            set_pose: Whether to set position and rotation immediately (requires scene to be built)
+
+        Returns:
+            Created entity object
+        """
+        gs = self._get_genesis_module()
+
+        entity_type = entity_config.get('type', 'box')
+
+        # Get position and rotation (if present)
+        pos = None
+        quat = None
+        if 'position' in entity_config:
+            pos = tuple(entity_config['position'])
+        if 'rotation' in entity_config:
+            quat = tuple(entity_config['rotation'])
+
+        # Create corresponding morph based on entity type, passing pos and quat
+        if entity_type == 'plane':
+            morph_kwargs = {}
+            if pos is not None:
+                morph_kwargs['pos'] = pos
+            if quat is not None:
+                morph_kwargs['quat'] = quat
+            morph = gs.morphs.Plane(**morph_kwargs)
+        elif entity_type == 'box':
+            size = entity_config.get('size', [1.0, 1.0, 1.0])
+            morph_kwargs = {'size': size}
+            if pos is not None:
+                morph_kwargs['pos'] = pos
+            if quat is not None:
+                morph_kwargs['quat'] = quat
+            morph = gs.morphs.Box(**morph_kwargs)
+        elif entity_type == 'sphere':
+            radius = entity_config.get('radius', 0.5)
+            morph_kwargs = {'radius': radius}
+            if pos is not None:
+                morph_kwargs['pos'] = pos
+            if quat is not None:
+                morph_kwargs['quat'] = quat
+            morph = gs.morphs.Sphere(**morph_kwargs)
+        elif entity_type == 'cylinder':
+            radius = entity_config.get('radius', 0.5)
+            height = entity_config.get('height', 1.0)
+            morph_kwargs = {'radius': radius, 'height': height}
+            if pos is not None:
+                morph_kwargs['pos'] = pos
+            if quat is not None:
+                morph_kwargs['quat'] = quat
+            morph = gs.morphs.Cylinder(**morph_kwargs)
+        else:
+            raise ValueError(f"Unsupported entity type: {entity_type}")
+
+        # Add entity to scene
+        entity = scene.add_entity(morph)
+
+        return entity
+
+    def set_entity_pose(self, entity: Any, entity_config: dict) -> None:
+        """
+        Set entity position, rotation and velocity
+
+        Args:
+            entity: Entity object
+            entity_config: Entity configuration dictionary
+        """
+        try:
+            if 'position' in entity_config:
+                entity.set_pos(entity_config['position'])
+
+            if 'rotation' in entity_config:
+                entity.set_quat(entity_config['rotation'])
+
+            # Try to set velocity (if backend supports it)
+            if 'velocity' in entity_config:
+                if hasattr(entity, 'set_vel'):
+                    entity.set_vel(entity_config['velocity'])
+                elif hasattr(entity, 'set_velocity'):
+                    # Some entity types may have set_velocity method
+                    entity.set_velocity(vel=entity_config['velocity'])
+        except Exception as e:
+            # Print warning but don't raise exception if setting fails
+            print(f"Warning: Failed to set entity pose/velocity: {e}")
