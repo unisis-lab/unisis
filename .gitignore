@@ -1,5 +1,7 @@
 # Custom file
 .vscode
+.idea
+.cursor
 .DS_Store
 
 # Byte-compiled / optimized / DLL files
