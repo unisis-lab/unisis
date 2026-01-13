@@ -1,0 +1,215 @@
+"""
+Unity Sync Plugin - Provides simple interface to add Unity sync functionality to existing code
+
+This plugin extracts Unity sync functionality from control_franka_u3d_sync.py,
+making it usable as a standalone plugin without modifying existing code.
+
+Usage example:
+    from unisis.engine.sync.plugin import UnitySyncPlugin
+    from unisis.engine.transports import TCP
+    
+    # Create transport layer (default uses TCP)
+    transport = TCPTransport(host='127.0.0.1', port=8888)
+    
+    # Create plugin
+    plugin = UnitySyncPlugin(transport=transport)
+    plugin.start()
+    
+    # Register entities that need mesh data sent after scene.build()
+    plugin.register_entity_for_mesh(franka)
+    
+    # Wrap scene.step() method to automatically sync state
+    plugin.wrap_scene_step(scene, sync_interval=1)
+    
+    # Process Unity commands in main loop
+    for i in range(steps):
+        plugin.process_commands(scene, entity_map, callbacks)
+        # ... existing control code ...
+        scene.step()
+    
+    plugin.stop()
+    
+    Or use convenience method (auto-create TCP transport):
+    plugin = UnitySyncPlugin(host='127.0.0.1', port=8888)
+    plugin.start()
+"""
+
+import time
+
+from unisis.engine.transports import Transport, TCP
+# Backward compatibility
+UnitySyncTransport = Transport
+TCPTransport = TCP
+
+from unisis.engine.sync.server import UnitySyncServer
+
+
+class UnitySyncPlugin:
+    """
+    Unity Sync Plugin - Provides simple interface to add Unity sync functionality to existing code
+    
+    Usage (Method 1: Use default TCP transport):
+        plugin = UnitySyncPlugin(host='127.0.0.1', port=8888)
+        plugin.start()
+        
+    Usage (Method 2: Custom transport layer):
+        from unisis.engine.transports import TCP, GRPCTransport
+        transport = TCP(host='127.0.0.1', port=8888)
+        # or transport = GRPCTransport(...)
+        plugin = UnitySyncPlugin(transport=transport)
+        plugin.start()
+        
+        # After scene.build()
+        plugin.register_entity_for_mesh(robot_entity)
+        
+        # Wrap scene.step() to automatically sync state
+        plugin.wrap_scene_step(scene, sync_interval=1)
+        
+        # Process Unity commands in main loop
+        for i in range(steps):
+            plugin.process_commands(scene, entity_map, callbacks)
+            # ... existing control code ...
+            scene.step()
+        
+        plugin.stop()
+    """
+    
+    def __init__(self, transport: Transport = None, host='127.0.0.1', port=8888):
+        """
+        Initialize plugin
+        
+        Args:
+            transport: Transport layer instance (optional, auto-creates TCPTransport if not provided)
+            host: TCP server address (only used when transport is None)
+            port: TCP server port (only used when transport is None)
+        """
+        # If no transport provided, default to TCP transport (maintain backward compatibility)
+        if transport is None:
+            transport = TCP(host=host, port=port)
+        
+        self.server = UnitySyncServer(transport=transport)
+        self._original_step = None
+        self._step_count = 0
+        self._sync_interval = 1
+        
+    def start(self):
+        """Start Unity sync server"""
+        self.server.start()
+        # Wait for Unity connection (max 10 seconds)
+        print("[UnitySyncPlugin] Waiting for Unity connection (please run scene in Unity)...")
+        for i in range(100):
+            if self.server.transport.is_connected():
+                break
+            time.sleep(0.1)
+        
+        if not self.server.transport.is_connected():
+            print("[UnitySyncPlugin] Warning: Unity not connected, will continue running but won't sync data")
+        else:
+            print("[UnitySyncPlugin] Unity connected, starting data sync")
+    
+    def stop(self):
+        """Stop Unity sync server"""
+        self.server.stop()
+    
+    def register_entity_for_mesh(self, entity):
+        """Register entity that needs mesh data sent (supports multiple entities)"""
+        # Check if already registered
+        if entity not in self.server.entities_for_mesh:
+            self.server.entities_for_mesh.append(entity)
+            print(f"[UnitySyncPlugin] Registered entity {entity.idx} for mesh data transmission (total {len(self.server.entities_for_mesh)} entities)")
+        else:
+            print(f"[UnitySyncPlugin] Entity {entity.idx} already registered, skipping")
+        
+        # If Unity is already connected, send immediately
+        if self.server.transport.is_connected():
+            print(f"[UnitySyncPlugin] Unity connected, immediately sending mesh data for entity {entity.idx}...")
+            time.sleep(0.2)  # Wait for connection to stabilize
+            success = self.server.send_mesh_data(entity)
+            if success:
+                print(f"[UnitySyncPlugin] Mesh data for entity {entity.idx} sent successfully, waiting for Unity to process...")
+                time.sleep(0.5)  # Give Unity time to process mesh data
+            else:
+                print(f"[UnitySyncPlugin] Warning: Failed to send mesh data for entity {entity.idx}!")
+    
+    def wrap_scene_step(self, scene, sync_interval=1):
+        """
+        Wrap scene.step() method to automatically sync state to Unity after each call
+        
+        Args:
+            scene: Genesis Scene object
+            sync_interval: Sync every N steps (default sync every step)
+        """
+        self._sync_interval = sync_interval
+        self._original_step = scene.step
+        self._step_count = 0
+        
+        def wrapped_step():
+            """Wrapped step method"""
+            # Call original step method
+            self._original_step()
+            self._step_count += 1
+            
+            # Periodically sync to Unity
+            if self._step_count % sync_interval == 0:
+                self.server.send_state(scene)
+        
+        scene.step = wrapped_step
+        print(f"[UnitySyncPlugin] Wrapped scene.step(), sync interval: {sync_interval} steps")
+    
+    def process_commands(self, scene, entity_map=None, callbacks=None):
+        """
+        Process commands from Unity
+        
+        Args:
+            scene: Genesis Scene object
+            entity_map: Entity index mapping dictionary {entity_idx: entity}, used for force commands and entity operations
+            callbacks: Callback function dictionary, containing:
+                - on_force: Callback for handling force commands (entity, force_cmd) -> None
+                - on_entity_command: Callback for handling entity operations (entity, cmd) -> None
+                - on_action_command: Callback for handling action control (cmd) -> None
+                - on_create_entity: Callback for handling entity creation (cmd) -> entity or None
+        
+        If callbacks are not provided, default handling logic will be used
+        """
+        if entity_map is None:
+            # Auto-build entity_map
+            entity_map = {entity.idx: entity for entity in scene.entities 
+                         if hasattr(entity, 'links') and len(entity.links) > 0}
+        
+        # Check if mesh data needs to be sent (if Unity just connected)
+        if self.server.transport.is_connected() and len(self.server.entities_for_mesh) > 0:
+            # Check if there are unsent entities
+            unsent_entities = [e for e in self.server.entities_for_mesh 
+                             if e.idx not in self.server.mesh_sent_map or not self.server.mesh_sent_map[e.idx]]
+            if unsent_entities:
+                print(f"[UnitySyncPlugin] Detected Unity connected but {len(unsent_entities)} entities' mesh not sent, sending immediately...")
+                for entity in unsent_entities:
+                    success = self.server.send_mesh_data(entity)
+                    if success:
+                        print(f"[UnitySyncPlugin] Mesh data for entity {entity.idx} sent successfully!")
+                        time.sleep(0.3)  # Small delay between entities
+        
+        # Build context and process commands through router
+        context = {
+            'scene': scene,
+            'entity_map': entity_map,
+            'callbacks': callbacks,
+            'server': self.server  # Add server to context for handlers that need to send responses
+        }
+        self.server.command_router.process_pending(context)
+    
+    def register_command_handler(self, handler):
+        """
+        Register custom command handler (extension point)
+        
+        Args:
+            handler: CommandHandler instance
+        """
+        self.server.register_command_handler(handler)
+    
+    def sync_state(self, scene, step_count=None):
+        """Manually sync state to Unity (usually not needed if step is wrapped)"""
+        if step_count is None:
+            step_count = self._step_count
+        if step_count % self._sync_interval == 0:
+            self.server.send_state(scene)
