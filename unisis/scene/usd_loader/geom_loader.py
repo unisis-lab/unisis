@@ -1,5 +1,6 @@
-from pxr import Usd, UsdGeom, Gf
+from pxr import Gf, Usd, UsdGeom
 from utils import *
+
 
 def load_xform(prim: Usd.Prim) -> dict:
     """

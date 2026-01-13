@@ -3,10 +3,11 @@ Unisis main class
 Unified simulation framework
 """
 
-from typing import Optional, Any, Dict, Type
-from unisis.scene.manager import EntityManager, SceneManager
-from unisis.engine import GenesisEngine, BaseEngine
+from typing import Any, Dict, Optional, Type
+
+from unisis.engine import BaseEngine, GenesisEngine
 from unisis.scene.entities import BaseEntity, GenesisEntity
+from unisis.scene.manager import EntityManager, SceneManager
 
 
 class Unisis:
@@ -20,7 +21,7 @@ class Unisis:
     - When close: (Optionally) sync state from Scene objects back to Entities, then destroy Scene
     """
 
-    def __init__(self, backend: str = 'genesis'):
+    def __init__(self, backend: str = "genesis"):
         """
         Initialize Unisis
 
@@ -33,7 +34,7 @@ class Unisis:
 
         # Create corresponding backend instance and Entity class based on backend name
         entity_class: Type[BaseEntity]
-        if backend == 'genesis':
+        if backend == "genesis":
             # TODO: Do import Genesis Entity and Manager here.
             self._backend = GenesisEngine()
             entity_class = GenesisEntity
@@ -83,11 +84,7 @@ class Unisis:
         # Get all Entities from EntityManager
         entities = self._entity_manager.get_all_entities()
 
-        scene = self._scene_manager.open_scene(
-            self._backend,
-            entities,
-            **kwargs
-        )
+        scene = self._scene_manager.open_scene(self._backend, entities, **kwargs)
         if auto_build:
             self.build_scene()
         return scene
@@ -213,7 +210,11 @@ class Unisis:
         """Check if initialized"""
         if not self._backend:
             return False
-        return self._backend.is_initialized() if hasattr(self._backend, 'is_initialized') else self._initialized
+        return (
+            self._backend.is_initialized()
+            if hasattr(self._backend, "is_initialized")
+            else self._initialized
+        )
 
     def get_backend(self) -> Optional[BaseEngine]:
         """Get backend instance"""

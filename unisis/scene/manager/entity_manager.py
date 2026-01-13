@@ -3,7 +3,8 @@ Entity manager
 Manages all entities
 """
 
-from typing import Dict, Optional, List, Any, Type
+from typing import Any, Dict, List, Optional, Type
+
 from unisis.scene.entities.base_entity import BaseEntity
 from unisis.scene.entities.genesis_entity import GenesisEntity
 
@@ -14,7 +15,7 @@ class EntityManager:
     def __init__(self, entity_class: Optional[Type[BaseEntity]] = None):
         """
         Initialize entity manager
-        
+
         Args:
             entity_class: Entity class, defaults to GenesisEntity if not provided
         """
@@ -24,13 +25,13 @@ class EntityManager:
     def add_entity(self, entity_config: Dict[str, Any]) -> BaseEntity:
         """
         Create Entity from configuration and add to manager
-        
+
         This method will:
         1. Generate unique ID for entity config (if not provided)
         2. Check if entity with same ID already exists
         3. Create Entity object (using specified entity_class)
         4. Add to EntityManager
-        
+
         Args:
             entity_config: Entity configuration dictionary
                 - id: Entity unique identifier (optional, auto-generated if not provided)
@@ -41,19 +42,19 @@ class EntityManager:
                 - position: Initial position [x, y, z], defaults to [0, 0, 0]
                 - rotation: Initial rotation (quaternion) [w, x, y, z], defaults to [1, 0, 0, 0]
                 - velocity: Initial velocity [vx, vy, vz], defaults to [0, 0, 0]
-        
+
         Returns:
             Created Entity object
-        
+
         Raises:
             ValueError: If entity with same ID already exists
         """
         # Generate unique ID for entity config (if not provided)
-        if 'id' not in entity_config:
+        if "id" not in entity_config:
             entity_count = self.get_entity_count()
-            entity_config['id'] = f"entity_{entity_count}"
+            entity_config["id"] = f"entity_{entity_count}"
 
-        entity_id = entity_config['id']
+        entity_id = entity_config["id"]
 
         # Check if entity with same ID already exists
         if self.has_entity(entity_id):
@@ -62,12 +63,15 @@ class EntityManager:
         # Create Entity object using specified Entity class
         entity = self._entity_class(
             entity_id=entity_id,
-            entity_type=entity_config.get('type', 'box'),
-            position=entity_config.get('position', [0.0, 0.0, 0.0]),
-            rotation=entity_config.get('rotation', [1.0, 0.0, 0.0, 0.0]),
-            velocity=entity_config.get('velocity', [0.0, 0.0, 0.0]),
-            config={k: v for k, v in entity_config.items() 
-                   if k not in ['id', 'type', 'position', 'rotation', 'velocity']}
+            entity_type=entity_config.get("type", "box"),
+            position=entity_config.get("position", [0.0, 0.0, 0.0]),
+            rotation=entity_config.get("rotation", [1.0, 0.0, 0.0, 0.0]),
+            velocity=entity_config.get("velocity", [0.0, 0.0, 0.0]),
+            config={
+                k: v
+                for k, v in entity_config.items()
+                if k not in ["id", "type", "position", "rotation", "velocity"]
+            },
         )
 
         # Add to EntityManager
@@ -78,7 +82,7 @@ class EntityManager:
     def remove_entity(self, entity_id: str) -> None:
         """
         Remove entity
-        
+
         Args:
             entity_id: Entity ID
         """
@@ -88,10 +92,10 @@ class EntityManager:
     def get_entity(self, entity_id: str) -> Optional[BaseEntity]:
         """
         Get entity
-        
+
         Args:
             entity_id: Entity ID
-            
+
         Returns:
             Entity object or None
         """
@@ -108,22 +112,24 @@ class EntityManager:
     def get_entities_by_type(self, entity_type: str) -> List[BaseEntity]:
         """
         Get entity list by type
-        
+
         Args:
             entity_type: Entity type
-            
+
         Returns:
             List of entities matching the type
         """
-        return [entity for entity in self._entities.values() if entity.type == entity_type]
+        return [
+            entity for entity in self._entities.values() if entity.type == entity_type
+        ]
 
     def has_entity(self, entity_id: str) -> bool:
         """
         Check if entity exists
-        
+
         Args:
             entity_id: Entity ID
-            
+
         Returns:
             True if entity exists, False otherwise
         """

@@ -1,6 +1,8 @@
 from typing import Any, Union
+
 import numpy as np
 from pxr import Gf
+
 
 def gf_quat_to_array(quat: Any) -> np.ndarray:
     """
@@ -60,6 +62,7 @@ def gf_quat_to_array(quat: Any) -> np.ndarray:
         f"Expected Gf.Quatf, Gf.Quatd, Gf.Quath or similar."
     )
 
+
 def gf_vec_to_array(vec: Any, expected_len: int = 3) -> np.ndarray:
     """
     Convert a Gf vector (Vec2f, Vec3f, Vec4f, etc.) to a numpy array of floats.
@@ -85,6 +88,7 @@ def gf_vec_to_array(vec: Any, expected_len: int = 3) -> np.ndarray:
         f"Unable to parse vector from type {type(vec).__name__}. "
         f"Expected Gf.Vec2f, Gf.Vec3f, Gf.Vec4f or similar."
     )
+
 
 def gf_matrix_to_array(matrix: Any, shape: Union[tuple, None] = None) -> np.ndarray:
     """
@@ -114,7 +118,9 @@ def gf_matrix_to_array(matrix: Any, shape: Union[tuple, None] = None) -> np.ndar
             arr = matrix.GetArray()
             # GetArray returns a sequence-like object, try to convert to floats
             try:
-                data = np.array([float(arr[i]) for i in range(len(arr))], dtype=np.float64)
+                data = np.array(
+                    [float(arr[i]) for i in range(len(arr))], dtype=np.float64
+                )
             except (TypeError, IndexError):
                 # Try index access
                 items = []
@@ -178,6 +184,7 @@ def gf_matrix_to_array(matrix: Any, shape: Union[tuple, None] = None) -> np.ndar
 
     return data
 
+
 def gf_to_array(value: Any) -> np.ndarray:
     """
     Auto-detect and convert a Gf type to a numpy array.
@@ -215,6 +222,7 @@ def gf_to_array(value: Any) -> np.ndarray:
     if "Vec" in type_name:
         # Try to infer expected length from the name (e.g., Vec3f -> 3)
         import re
+
         match = re.search(r"Vec(\d+)", type_name)
         if match:
             expected_len = int(match.group(1))

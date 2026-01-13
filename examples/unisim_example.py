@@ -13,7 +13,7 @@ def main():
     print("=== Unisis Entity Addition Demo ===")
 
     # 2. Create Unisis instance
-    sim = Unisis(backend='genesis')
+    sim = Unisis(backend="genesis")
 
     # 3. Initialize backend
     sim.initialize(backend=gs.cpu)
@@ -21,17 +21,16 @@ def main():
 
     # 4. Add entities to EntityManager (does not directly affect Scene)
     print("\n=== Adding Entities to EntityManager ===")
-    ground = sim.add_entity({
-        'type': 'plane',
-        'position': [0, 0, 0]
-    })
+    ground = sim.add_entity({"type": "plane", "position": [0, 0, 0]})
     print("✓ Added ground entity")
 
-    box1 = sim.add_entity({
-        'type': 'box',
-        'size': [0.1, 0.1, 0.1],
-        'position': [0, 0, 2.0]  # 2 meters above ground
-    })
+    box1 = sim.add_entity(
+        {
+            "type": "box",
+            "size": [0.1, 0.1, 0.1],
+            "position": [0, 0, 2.0],  # 2 meters above ground
+        }
+    )
     print("✓ Added first box entity")
 
     # 5. Open Scene and build (load Entities from EntityManager into Scene)
@@ -67,8 +66,10 @@ def main():
             if backend_entity:
                 pos = backend_entity.get_pos().cpu().numpy().flatten()
                 vel = backend_entity.get_vel().cpu().numpy().flatten()
-                print(f"  Frame {i + 1}: box1 position = [{pos[0]:.3f}, {pos[1]:.3f}, {pos[2]:.3f}], "
-                      f"velocity = [{vel[0]:.3f}, {vel[1]:.3f}, {vel[2]:.3f}]")
+                print(
+                    f"  Frame {i + 1}: box1 position = [{pos[0]:.3f}, {pos[1]:.3f}, {pos[2]:.3f}], "
+                    f"velocity = [{vel[0]:.3f}, {vel[1]:.3f}, {vel[2]:.3f}]"
+                )
             else:
                 print(f"  Frame {i + 1}: First box is falling...")
         except Exception as e:
@@ -80,18 +81,26 @@ def main():
     print("✓ Scene closed")
 
     # Add second box to EntityManager (does not directly affect Scene)
-    box2 = sim.add_entity({
-        'type': 'box',
-        'size': [0.1, 0.1, 0.1],
-        'position': [0.5, 0, 1.0]  # To the right of first box, 1 meter above ground
-    })
+    box2 = sim.add_entity(
+        {
+            "type": "box",
+            "size": [0.1, 0.1, 0.1],
+            "position": [
+                0.5,
+                0,
+                1.0,
+            ],  # To the right of first box, 1 meter above ground
+        }
+    )
     print("✓ Added second box to EntityManager (position: [0.5, 0, 1.0])")
 
     for entity in sim._entity_manager.get_all_entities():
         print(entity)
     # Reopen Scene (containing all Entities)
     print("\n=== Reopening Scene (with two boxes) ===")
-    sim.open_scene(auto_build=False, )
+    sim.open_scene(
+        auto_build=False,
+    )
     sim.build_scene()
     print("✓ Scene reopened and built, containing two boxes")
 
@@ -108,10 +117,12 @@ def main():
                 vel1 = backend_entity1.get_vel().cpu().numpy().flatten()
                 pos2 = backend_entity2.get_pos().cpu().numpy().flatten()
                 vel2 = backend_entity2.get_vel().cpu().numpy().flatten()
-                print(f"  Frame {i + 1}: box1 position = [{pos1[0]:.3f}, {pos1[1]:.3f}, {pos1[2]:.3f}], "
-                      f"velocity = [{vel1[0]:.3f}, {vel1[1]:.3f}, {vel1[2]:.3f}], "
-                      f"box2 position = [{pos2[0]:.3f}, {pos2[1]:.3f}, {pos2[2]:.3f}], "
-                      f"box2 velocity = [{vel2[0]:.3f}, {vel2[1]:.3f}, {vel2[2]:.3f}]")
+                print(
+                    f"  Frame {i + 1}: box1 position = [{pos1[0]:.3f}, {pos1[1]:.3f}, {pos1[2]:.3f}], "
+                    f"velocity = [{vel1[0]:.3f}, {vel1[1]:.3f}, {vel1[2]:.3f}], "
+                    f"box2 position = [{pos2[0]:.3f}, {pos2[1]:.3f}, {pos2[2]:.3f}], "
+                    f"box2 velocity = [{vel2[0]:.3f}, {vel2[1]:.3f}, {vel2[2]:.3f}]"
+                )
             else:
                 print(f"  Frame {i + 1}: Both boxes are falling...")
         except Exception as e:
@@ -130,8 +141,12 @@ def main():
         if backend_entity1 and backend_entity2:
             final_pos1 = backend_entity1.get_pos().cpu().numpy().flatten()
             final_pos2 = backend_entity2.get_pos().cpu().numpy().flatten()
-            print(f"Box1 final position (Scene): [{final_pos1[0]:.3f}, {final_pos1[1]:.3f}, {final_pos1[2]:.3f}]")
-            print(f"Box2 final position (Scene): [{final_pos2[0]:.3f}, {final_pos2[1]:.3f}, {final_pos2[2]:.3f}]")
+            print(
+                f"Box1 final position (Scene): [{final_pos1[0]:.3f}, {final_pos1[1]:.3f}, {final_pos1[2]:.3f}]"
+            )
+            print(
+                f"Box2 final position (Scene): [{final_pos2[0]:.3f}, {final_pos2[1]:.3f}, {final_pos2[2]:.3f}]"
+            )
     except Exception as e:
         print(f"Cannot get final position: {e}")
 

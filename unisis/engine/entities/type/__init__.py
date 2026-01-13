@@ -11,5 +11,4 @@ from unisis.engine.entities.type.type_recognizer import TypeRecognizer
 EntityShapeType = ShapeType
 EntityTypeRecognizer = TypeRecognizer
 
-__all__ = ['ShapeType', 'TypeRecognizer', 'EntityShapeType', 'EntityTypeRecognizer']
-
+__all__ = ["ShapeType", "TypeRecognizer", "EntityShapeType", "EntityTypeRecognizer"]

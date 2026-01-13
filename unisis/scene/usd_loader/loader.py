@@ -1,6 +1,7 @@
-from pxr import Usd, UsdGeom, UsdPhysics
 import genesis as gs
 from prim_loader import *
+from pxr import Usd, UsdGeom, UsdPhysics
+
 
 def extract_prims(stage: Usd.Stage) -> dict[str, Usd.Prim]:
     """
@@ -27,7 +28,8 @@ def extract_prims(stage: Usd.Stage) -> dict[str, Usd.Prim]:
         prims[path_str] = prim
     return prims
 
-def load_prim(scene : gs.Scene, prim: Usd.Prim) -> None:
+
+def load_prim(scene: gs.Scene, prim: Usd.Prim) -> None:
     """
     Load a single USD prim into the genesis Scene.
 
@@ -37,8 +39,9 @@ def load_prim(scene : gs.Scene, prim: Usd.Prim) -> None:
     """
     if prim.IsA(UsdGeom.Cube):
         load_cube(scene, prim)
-    
-def load_usd_file(usd_path : str) -> gs.Scene:
+
+
+def load_usd_file(usd_path: str) -> gs.Scene:
     """
     Load a USD file and convert it into a genesis Scene object.
 
@@ -54,14 +57,16 @@ def load_usd_file(usd_path : str) -> gs.Scene:
     else:
         scene = gs.Scene(
             sim_options=gs.options.SimOptions(
-                gravity=prims["PhysicsScene"].GetAttribute("gravity").Get() / 100 or None,
+                gravity=prims["PhysicsScene"].GetAttribute("gravity").Get() / 100
+                or None,
             ),
-            show_viewer=True
+            show_viewer=True,
         )
     scene.add_entity(gs.morphs.Plane())
     for prim in prims.values():
         load_prim(scene, prim)
     return scene
+
 
 if __name__ == "__main__":
     gs.init()

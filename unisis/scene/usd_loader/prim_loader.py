@@ -1,8 +1,9 @@
-from pxr import Usd, UsdGeom, UsdPhysics
 import genesis as gs
 from geom_loader import *
+from pxr import Usd, UsdGeom, UsdPhysics
 
-def load_cube(scene : gs.Scene, prim: Usd.Prim) -> None:
+
+def load_cube(scene: gs.Scene, prim: Usd.Prim) -> None:
     """
     Load a USD Cube prim into the genesis Scene.
 

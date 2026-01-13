@@ -12,5 +12,11 @@ EntityCreator = Creator
 EntityPool = Pool
 EntityPoolConfig = PoolConfig
 
-__all__ = ['Creator', 'Pool', 'PoolConfig', 'EntityCreator', 'EntityPool', 'EntityPoolConfig']
-
+__all__ = [
+    "Creator",
+    "Pool",
+    "PoolConfig",
+    "EntityCreator",
+    "EntityPool",
+    "EntityPoolConfig",
+]

@@ -3,7 +3,8 @@ Scene manager
 Manages the lifecycle of simulation scenes
 """
 
-from typing import Any, Optional, Dict, List
+from typing import Any, Dict, List, Optional
+
 from unisis.scene.entities import BaseEntity
 
 
@@ -16,17 +17,20 @@ class SceneManager:
         self._backend: Optional[Any] = None  # Save backend reference
         self._is_open = False  # Whether Scene is open
         self._is_built = False  # Whether Scene is built
-        self._scene_config: Optional[dict] = None  # Save scene creation config (for reuse in next open_scene)
-        self._build_config: Optional[dict] = None  # Save build config (for reuse in next build_scene)
-        self._backend_entities_map: dict = {}  # Entity ID -> backend entity object mapping
-        self._entities_map: dict = {}  # Entity ID -> Entity object mapping (for setting pose after build)
+        self._scene_config: Optional[
+            dict
+        ] = None  # Save scene creation config (for reuse in next open_scene)
+        self._build_config: Optional[
+            dict
+        ] = None  # Save build config (for reuse in next build_scene)
+        self._backend_entities_map: dict = (
+            {}
+        )  # Entity ID -> backend entity object mapping
+        self._entities_map: dict = (
+            {}
+        )  # Entity ID -> Entity object mapping (for setting pose after build)
 
-    def open_scene(
-            self,
-            backend: Any,
-            entities: List[BaseEntity],
-            **kwargs
-    ) -> Any:
+    def open_scene(self, backend: Any, entities: List[BaseEntity], **kwargs) -> Any:
         """
         Open scene (create Scene object and add Entities to it)
 
@@ -48,7 +52,9 @@ class SceneManager:
         if kwargs:
             self._scene_config = kwargs.copy()
         elif self._scene_config is None:
-            raise ValueError("No scene configuration available. Please provide scene creation parameters.")
+            raise ValueError(
+                "No scene configuration available. Please provide scene creation parameters."
+            )
 
         # Create scene
         self._scene = backend.create_scene(**self._scene_config)
@@ -63,7 +69,7 @@ class SceneManager:
             backend_entity = backend.create_entity(
                 self._scene,
                 entity_config,
-                set_pose=False  # Cannot set pose before scene is built
+                set_pose=False,  # Cannot set pose before scene is built
             )
             # Save Entity ID to backend entity mapping
             self._backend_entities_map[entity.id] = backend_entity
@@ -85,10 +91,10 @@ class SceneManager:
             Backend configuration dictionary
         """
         config = {
-            'id': entity.id,
-            'type': entity.type,
-            'position': entity.position,
-            'rotation': entity.rotation,
+            "id": entity.id,
+            "type": entity.type,
+            "position": entity.position,
+            "rotation": entity.rotation,
         }
         # Merge other parameters from Entity's config (e.g., size, radius, height, etc.)
         config.update(entity.config)
@@ -111,7 +117,7 @@ class SceneManager:
             # If no saved config and no parameters provided, use empty dictionary
             self._build_config = {}
 
-        if self._scene and hasattr(self._scene, 'build'):
+        if self._scene and hasattr(self._scene, "build"):
             self._scene.build(**self._build_config)
             self._is_built = True
 
@@ -131,7 +137,7 @@ class SceneManager:
 
         # Execute simulation step
         if self._is_built:
-            if hasattr(self._scene, 'step'):
+            if hasattr(self._scene, "step"):
                 self._scene.step(**kwargs)
 
     def close_scene(self) -> None:
@@ -141,13 +147,11 @@ class SceneManager:
         if not self._is_open:
             return
 
-
-
         # Destroy Scene object
         if self._scene:
-            if hasattr(self._scene, 'close'):
+            if hasattr(self._scene, "close"):
                 self._scene.close()
-            elif hasattr(self._scene, 'destroy'):
+            elif hasattr(self._scene, "destroy"):
                 self._scene.destroy()
 
         # Clean up state (but keep configs for reuse next time)

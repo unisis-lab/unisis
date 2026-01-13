@@ -11,5 +11,4 @@ from unisis.engine.transports.tcp import TCP
 UnitySyncTransport = Transport
 TCPTransport = TCP
 
-__all__ = ['Transport', 'TCP', 'UnitySyncTransport', 'TCPTransport']
-
+__all__ = ["Transport", "TCP", "UnitySyncTransport", "TCPTransport"]

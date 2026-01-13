@@ -14,6 +14,7 @@ Usage:
 import argparse
 import os
 import sys
+
 import genesis as gs
 
 from unisis.engine.sync.plugin import UnitySyncPlugin
@@ -21,14 +22,25 @@ from unisis.engine.sync.plugin import UnitySyncPlugin
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--object", type=str, default="cylinder", choices=("sphere", "cylinder", "duck"))
+    parser.add_argument(
+        "--object", type=str, default="cylinder", choices=("sphere", "cylinder", "duck")
+    )
     parser.add_argument("-v", "--vis", action="store_true", default=False)
-    parser.add_argument("--unity-sync", action="store_true", default=True,
-                        help="Enable Unity synchronization (enabled by default)")
-    parser.add_argument("--no-unity-sync", dest="unity_sync", action="store_false",
-                        help="Disable Unity synchronization")
-    parser.add_argument("--unity-port", type=int, default=8888,
-                        help="Unity sync port (default 8888)")
+    parser.add_argument(
+        "--unity-sync",
+        action="store_true",
+        default=True,
+        help="Enable Unity synchronization (enabled by default)",
+    )
+    parser.add_argument(
+        "--no-unity-sync",
+        dest="unity_sync",
+        action="store_false",
+        help="Disable Unity synchronization",
+    )
+    parser.add_argument(
+        "--unity-port", type=int, default=8888, help="Unity sync port (default 8888)"
+    )
     args = parser.parse_args()
     object_type = args.object
     horizon = 50 if "PYTEST_VERSION" in os.environ else 1000
@@ -39,7 +51,7 @@ def main():
     ########################## Start Unity Sync Plugin ##########################
     plugin = None
     if args.unity_sync:
-        plugin = UnitySyncPlugin(host='127.0.0.1', port=args.unity_port)
+        plugin = UnitySyncPlugin(host="127.0.0.1", port=args.unity_port)
         try:
             plugin.start()
         except Exception as e:
@@ -73,12 +85,28 @@ def main():
     for i in range(num_stacks):
         if i % 2 == 0:  # horizontal stack
             box_size = (box_width, box_length, box_height)
-            box_pos_0 = (-0.4 * box_length, 0, i * (box_height - 1e-3) + 0.5 * box_height)
-            box_pos_1 = (+0.4 * box_length, 0, i * (box_height - 1e-3) + 0.5 * box_height)
+            box_pos_0 = (
+                -0.4 * box_length,
+                0,
+                i * (box_height - 1e-3) + 0.5 * box_height,
+            )
+            box_pos_1 = (
+                +0.4 * box_length,
+                0,
+                i * (box_height - 1e-3) + 0.5 * box_height,
+            )
         else:  # vertical stack
             box_size = (box_length, box_width, box_height)
-            box_pos_0 = (0, -0.4 * box_length, i * (box_height - 1e-3) + 0.5 * box_height)
-            box_pos_1 = (0, +0.4 * box_length, i * (box_height - 1e-3) + 0.5 * box_height)
+            box_pos_0 = (
+                0,
+                -0.4 * box_length,
+                i * (box_height - 1e-3) + 0.5 * box_height,
+            )
+            box_pos_1 = (
+                0,
+                +0.4 * box_length,
+                i * (box_height - 1e-3) + 0.5 * box_height,
+            )
         for box_pos in (box_pos_0, box_pos_1):
             box = scene.add_entity(
                 gs.morphs.Box(
@@ -126,13 +154,15 @@ def main():
         if dropped_entity is not None:
             try:
                 # Check if it's Mesh type and has links
-                if hasattr(dropped_entity, 'links') and len(dropped_entity.links) > 0:
+                if hasattr(dropped_entity, "links") and len(dropped_entity.links) > 0:
                     # Check if it's Mesh type (not primitive geometry)
-                    if hasattr(dropped_entity, '_morph'):
+                    if hasattr(dropped_entity, "_morph"):
                         morph_type = type(dropped_entity._morph).__name__
-                        if morph_type == 'Mesh':
+                        if morph_type == "Mesh":
                             plugin.register_entity_for_mesh(dropped_entity)
-                            print(f"[INFO] Registered {object_type} entity for mesh data transmission")
+                            print(
+                                f"[INFO] Registered {object_type} entity for mesh data transmission"
+                            )
             except Exception as e:
                 print(f"[WARNING] Failed to register entity for mesh transmission: {e}")
 
@@ -140,13 +170,22 @@ def main():
         plugin.wrap_scene_step(scene, sync_interval=1)
 
     # Build entity map (for handling Unity commands)
-    entity_map = {entity.idx: entity for entity in scene.entities
-                 if hasattr(entity, 'links') and len(entity.links) > 0}
+    entity_map = {
+        entity.idx: entity
+        for entity in scene.entities
+        if hasattr(entity, "links") and len(entity.links) > 0
+    }
 
-    print(f"[INFO] Scene contains {len(scene.entities)} entities (1 plane + {num_stacks * 2} boxes + 1 {object_type})")
+    print(
+        f"[INFO] Scene contains {len(scene.entities)} entities (1 plane + {num_stacks * 2} boxes + 1 {object_type})"
+    )
     if plugin:
-        print("[INFO] Unity synchronization enabled, scene status will sync to Unity in real-time")
-        print("[INFO] You can observe real-time object dropping and collision effects in Unity")
+        print(
+            "[INFO] Unity synchronization enabled, scene status will sync to Unity in real-time"
+        )
+        print(
+            "[INFO] You can observe real-time object dropping and collision effects in Unity"
+        )
 
     try:
         for i in range(horizon):
@@ -171,4 +210,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
