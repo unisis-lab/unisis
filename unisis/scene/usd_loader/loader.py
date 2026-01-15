@@ -1,35 +1,10 @@
 import genesis as gs
+from prim_extractor import extract_prims
 from prim_loader import *
 from pxr import Usd, UsdGeom, UsdPhysics
+from prim_extractor import *
 
-
-def extract_prims(stage: Usd.Stage) -> dict[str, Usd.Prim]:
-    """
-    Extract all prims from the USD stage and return a lookup mapping from
-    prim path string to the corresponding Usd.Prim instance. This makes it
-    convenient to find and reference prims by their path.
-
-    Args:
-        stage (Usd.Stage): The USD stage to extract prims from.
-
-    Returns:
-        dict[str, Usd.Prim]: A dictionary mapping prim path strings to Usd.Prim.
-    """
-    prims: dict[str, Usd.Prim] = {}
-
-    for prim in stage.Traverse():
-        # skip the pseudo-root
-        if prim.GetPath().IsRootPrimPath():
-            continue
-        if prim.IsA(UsdPhysics.Scene):
-            prims["PhysicsScene"] = prim
-            continue
-        path_str = str(prim.GetPath())
-        prims[path_str] = prim
-    return prims
-
-
-def load_prim(scene: gs.Scene, prim: Usd.Prim) -> None:
+def load_prim(scene: gs.Scene, stage: Usd.Stage, node: Node) -> None:
     """
     Load a single USD prim into the genesis Scene.
 
@@ -37,8 +12,10 @@ def load_prim(scene: gs.Scene, prim: Usd.Prim) -> None:
         scene (gs.Scene): The genesis Scene to load the prim into.
         prim (Usd.Prim): The USD prim to load.
     """
-    if prim.IsA(UsdGeom.Cube):
-        load_cube(scene, prim)
+    if len(node.children) == 0:
+        prim = stage.GetPrimAtPath(node.path)
+        if prim.IsA(UsdGeom.Cube):
+            load_cube(scene, prim)
 
 
 def load_usd_file(usd_path: str) -> gs.Scene:
@@ -51,20 +28,23 @@ def load_usd_file(usd_path: str) -> gs.Scene:
         gs.Scene: The converted genesis Scene object.
     """
     stage = Usd.Stage.Open(usd_path)
+    GlobalXformLoader.set_mpu(stage)
     prims = extract_prims(stage)
     if "PhysicsScene" not in prims:
         scene = gs.Scene(show_viewer=True)
     else:
+        usd_scene = UsdPhysics.Scene(stage.GetPrimAtPath(prims.pop("PhysicsScene").path))
         scene = gs.Scene(
             sim_options=gs.options.SimOptions(
-                gravity=prims["PhysicsScene"].GetAttribute("gravity").Get() / 100
+                gravity=usd_scene.GetGravityDirectionAttr().Get() * GlobalXformLoader.mpu
                 or None,
             ),
             show_viewer=True,
         )
+        
     scene.add_entity(gs.morphs.Plane())
     for prim in prims.values():
-        load_prim(scene, prim)
+        load_prim(scene, stage, prim)
     return scene
 
 
@@ -72,6 +52,3 @@ if __name__ == "__main__":
     gs.init()
     usd_path = "/Users/paplet/Downloads/test.usd"
     scene = load_usd_file(usd_path)
-    scene.build()
-    while True:
-        scene.step()

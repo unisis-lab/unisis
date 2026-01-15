@@ -1,8 +1,6 @@
 from typing import Any, Union
 
 import numpy as np
-from pxr import Gf
-
 
 def gf_quat_to_array(quat: Any) -> np.ndarray:
     """
