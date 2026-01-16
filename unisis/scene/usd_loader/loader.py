@@ -1,6 +1,6 @@
 import genesis as gs
 from prim_extractor import extract_prims
-from prim_loader import *
+from gprim_loader import *
 from pxr import Usd, UsdGeom, UsdPhysics
 from prim_extractor import *
 
@@ -12,13 +12,12 @@ def load_prim(scene: gs.Scene, stage: Usd.Stage, node: Node) -> None:
         scene (gs.Scene): The genesis Scene to load the prim into.
         prim (Usd.Prim): The USD prim to load.
     """
-    if len(node.children) == 0:
-        prim = stage.GetPrimAtPath(node.path)
-        if prim.IsA(UsdGeom.Cube):
-            load_cube(scene, prim)
+    prim = stage.GetPrimAtPath(node.path)
+    if prim.IsA(UsdGeom.Gprim):
+        load_gprim(scene, prim)
 
 
-def load_usd_file(usd_path: str) -> gs.Scene:
+def load_usd_file(usd_path: str, default_plane: bool = True, default_collision: bool = True) -> gs.Scene:
     """
     Load a USD file and convert it into a genesis Scene object.
 
@@ -28,7 +27,7 @@ def load_usd_file(usd_path: str) -> gs.Scene:
         gs.Scene: The converted genesis Scene object.
     """
     stage = Usd.Stage.Open(usd_path)
-    GlobalXformLoader.set_mpu(stage)
+    GlobalXformLoader.init(stage, default_collision)
     prims = extract_prims(stage)
     if "PhysicsScene" not in prims:
         scene = gs.Scene(show_viewer=True)
@@ -41,8 +40,8 @@ def load_usd_file(usd_path: str) -> gs.Scene:
             ),
             show_viewer=True,
         )
-        
-    scene.add_entity(gs.morphs.Plane())
+    if default_plane:
+        scene.add_entity(gs.morphs.Plane())
     for prim in prims.values():
         load_prim(scene, stage, prim)
     return scene
@@ -51,4 +50,7 @@ def load_usd_file(usd_path: str) -> gs.Scene:
 if __name__ == "__main__":
     gs.init()
     usd_path = "/Users/paplet/Downloads/test.usd"
-    scene = load_usd_file(usd_path)
+    scene = load_usd_file(usd_path, default_plane=False, default_collision=True)
+    scene.build()
+    while True:
+        scene.step()

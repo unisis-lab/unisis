@@ -5,8 +5,13 @@ class XformLoader():
     def __init__(self):
         self.cache = UsdGeom.XformCache()
         self.mpu = 1
+        self.collison = True
         pass
     
+    def init(self, stage, collison):
+        self.mpu = UsdGeom.GetStageMetersPerUnit(stage)
+        self.collison = collison
+
     def clear(self):
         self.cache.Clear()
 
@@ -30,8 +35,5 @@ class XformLoader():
     def get_world_transform_cache_numpy(self, prim: Usd.Prim):
         translation, rotation, scale = self.get_world_transform_cache(prim)
         return gf_to_array(translation), gf_to_array(rotation.GetQuat()), gf_to_array(scale)
-    
-    def set_mpu(self, stage):
-        self.mpu = UsdGeom.GetStageMetersPerUnit(stage)
     
 GlobalXformLoader = XformLoader()
