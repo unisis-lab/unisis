@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Unisis Editor</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="editor-container">
+    <!-- Top Title Bar (for window dragging and traffic lights space) -->
+    <header class="title-bar">
+      <div class="title-bar-left"></div>
+      <div class="title-bar-center">
+        <span class="editor-title">Unisis Editor</span>
+      </div>
+      <div class="title-bar-right"></div>
+    </header>
+    
+    <!-- Main Content Area -->
+    <div class="main-content">
+      <!-- Left Panel -->
+      <aside class="left-panel">
+        <div class="panel-header">Scene Hierarchy</div>
+        <div class="panel-content" id="scene-hierarchy">
+          <div class="hierarchy-item">Scene Root</div>
+        </div>
+      </aside>
+
+      <!-- Unity View Container -->
+      <main class="unity-view-container">
+        <div class="unity-view-header">
+          <span>Unity View</span>
+          <div class="unity-controls">
+            <button class="control-btn" id="btn-play">▶</button>
+            <button class="control-btn" id="btn-pause">⏸</button>
+            <button class="control-btn" id="btn-stop">⏹</button>
+          </div>
+        </div>
+        <div class="unity-view-placeholder" id="unity-view">
+          <div class="placeholder-content">
+            <p>Unity View Placeholder</p>
+            <p class="placeholder-hint">Unity library will be embedded here when ready</p>
+          </div>
+        </div>
+      </main>
+
+      <!-- Right Panel -->
+      <aside class="right-panel">
+        <div class="panel-header">Inspector</div>
+        <div class="panel-content" id="property-panel">
+          <div class="property-group">
+            <div class="property-label">Selected Object</div>
+            <div class="property-value">None</div>
+          </div>
+          <div class="property-group">
+            <div class="property-label">Position</div>
+            <div class="property-value">X: 0, Y: 0, Z: 0</div>
+          </div>
+          <div class="property-group">
+            <div class="property-label">Rotation</div>
+            <div class="property-value">X: 0, Y: 0, Z: 0</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Status Bar -->
+    <footer class="status-bar">
+      <div class="status-item">Ready</div>
+      <div class="status-item">Unity: Not Connected</div>
+      <div class="status-item" id="status-fps">FPS: --</div>
+    </footer>
+  </div>
+
+  <script src="main.js"></script>
+</body>
+</html>

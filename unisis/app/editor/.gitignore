@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-package/
+*.log
+.DS_Store
+*.tsbuildinfo
+.electron-cache/
+.npm-cache/
+native/**/build/
+native/**/node_modules/
+unity-libs/

@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Scene Hierarchy</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #1e1e1e;
+      color: #d4d4d4;
+      overflow: hidden;
+      height: 100vh;
+    }
+    
+    .scene-tree {
+      padding: 8px;
+    }
+    
+    .scene-item {
+      padding: 4px 8px;
+      margin: 2px 0;
+      border-radius: 4px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      transition: background 0.2s;
+      user-select: none;
+    }
+    
+    .scene-item:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
+    
+    .scene-item.selected {
+      background: rgba(0, 122, 255, 0.3);
+    }
+    
+    .scene-item-icon {
+      width: 16px;
+      height: 16px;
+      margin-right: 6px;
+      display: inline-block;
+      opacity: 0.7;
+    }
+    
+    .scene-item-name {
+      flex: 1;
+      font-size: 13px;
+    }
+    
+    .scene-item-children {
+      margin-left: 20px;
+      border-left: 1px solid rgba(255, 255, 255, 0.1);
+      padding-left: 8px;
+    }
+    
+    .expand-icon {
+      width: 12px;
+      height: 12px;
+      margin-right: 4px;
+      display: inline-block;
+      opacity: 0.5;
+      transition: transform 0.2s;
+    }
+    
+    .expand-icon.expanded {
+      transform: rotate(90deg);
+    }
+  </style>
+</head>
+<body>
+  <div class="scene-tree">
+    <div class="scene-item selected">
+      <span class="expand-icon expanded">▶</span>
+      <span class="scene-item-icon">📁</span>
+      <span class="scene-item-name">Scene Root</span>
+    </div>
+    <div class="scene-item-children">
+      <div class="scene-item">
+        <span class="scene-item-icon">📷</span>
+        <span class="scene-item-name">Main Camera</span>
+      </div>
+      <div class="scene-item">
+        <span class="scene-item-icon">💡</span>
+        <span class="scene-item-name">Directional Light</span>
+      </div>
+      <div class="scene-item">
+        <span class="expand-icon">▶</span>
+        <span class="scene-item-icon">🎮</span>
+        <span class="scene-item-name">GameObject 1</span>
+      </div>
+      <div class="scene-item">
+        <span class="expand-icon expanded">▶</span>
+        <span class="scene-item-icon">🎮</span>
+        <span class="scene-item-name">GameObject 2</span>
+      </div>
+      <div class="scene-item-children">
+        <div class="scene-item">
+          <span class="scene-item-icon">🔲</span>
+          <span class="scene-item-name">Mesh Renderer</span>
+        </div>
+        <div class="scene-item">
+          <span class="scene-item-icon">📦</span>
+          <span class="scene-item-name">Box Collider</span>
+        </div>
+      </div>
+      <div class="scene-item">
+        <span class="scene-item-icon">🎮</span>
+        <span class="scene-item-name">Player</span>
+      </div>
+    </div>
+  </div>
+  
+  <script>
+    document.querySelectorAll('.scene-item').forEach(item => {
+      item.addEventListener('click', (e) => {
+        e.stopPropagation();
+        document.querySelectorAll('.scene-item').forEach(i => i.classList.remove('selected'));
+        item.classList.add('selected');
+      });
+      
+      const expandIcon = item.querySelector('.expand-icon');
+      if (expandIcon && item.nextElementSibling && item.nextElementSibling.classList.contains('scene-item-children')) {
+        expandIcon.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const children = item.nextElementSibling;
+          const isExpanded = expandIcon.classList.contains('expanded');
+          if (isExpanded) {
+            expandIcon.classList.remove('expanded');
+            children.style.display = 'none';
+          } else {
+            expandIcon.classList.add('expanded');
+            children.style.display = 'block';
+          }
+        });
+      }
+    });
+  </script>
+</body>
+</html>

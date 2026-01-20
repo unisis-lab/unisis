@@ -1,0 +1,702 @@
+#import <Foundation/Foundation.h>
+#import <AppKit/AppKit.h>
+#import <Metal/Metal.h>
+#import <IOSurface/IOSurface.h>
+#import <CoreVideo/CoreVideo.h>
+#import <QuartzCore/QuartzCore.h>
+#import <mach/mach.h>
+#import <servers/bootstrap.h>
+#import <dispatch/dispatch.h>
+
+// Message structure for mach_msg
+typedef struct {
+    mach_msg_header_t header;
+    mach_msg_body_t body;
+    mach_msg_port_descriptor_t port_descriptor;
+} MachPortMessage;
+
+// IOSurface display helper
+static IOSurfaceRef gDisplaySurface = nil;
+static id<MTLDevice> gMetalDevice = nil;
+static id<MTLCommandQueue> gCommandQueue = nil;
+static id<MTLTexture> gDisplayTexture = nil;
+static CALayer* gDisplayLayer = nil;
+static dispatch_source_t gDisplayTimer = nil;
+static id<MTLComputePipelineState> gSwapRBComputePipeline = nil;
+
+// Metal shader source for swapping R and B channels
+static const char* gSwapRBShaderSource = R"(
+#include <metal_stdlib>
+using namespace metal;
+
+kernel void swapRBChannels(
+    texture2d<float, access::read> sourceTexture [[texture(0)]],
+    texture2d<float, access::write> destTexture [[texture(1)]],
+    uint2 gid [[thread_position_in_grid]]
+) {
+    if (gid.x >= destTexture.get_width() || gid.y >= destTexture.get_height()) {
+        return;
+    }
+    
+    float4 color = sourceTexture.read(gid);
+    // Swap R and B: (B, G, R, A)
+    float4 swapped = float4(color.b, color.g, color.r, color.a);
+    destTexture.write(swapped, gid);
+}
+)";
+
+extern "C" {
+    // Initialize IOSurface display from Unity's IOSurface Mach Port
+    int initIOSurfaceDisplay(uint32_t surfaceID, uint32_t width, uint32_t height) {
+        @autoreleasepool {
+            if (gDisplaySurface != nil) {
+                NSLog(@"IOSurface display already initialized");
+                return 1;
+            }
+            
+            // Try to lookup by ID first (for same-process)
+            gDisplaySurface = IOSurfaceLookup(surfaceID);
+            if (gDisplaySurface == nil) {
+                NSLog(@"Warning: Failed to lookup IOSurface with ID: %u (may need mach port)", surfaceID);
+                // Cannot proceed without valid IOSurface
+                return 0;
+            }
+            
+            // Create Metal device
+            gMetalDevice = MTLCreateSystemDefaultDevice();
+            if (gMetalDevice == nil) {
+                NSLog(@"Error: Failed to create Metal device");
+                CFRelease(gDisplaySurface);
+                gDisplaySurface = nil;
+                return 0;
+            }
+            
+            // Create command queue
+            gCommandQueue = [gMetalDevice newCommandQueue];
+            if (gCommandQueue == nil) {
+                NSLog(@"Error: Failed to create command queue");
+                CFRelease(gDisplaySurface);
+                gDisplaySurface = nil;
+                return 0;
+            }
+            
+            // Create Metal texture from IOSurface
+            MTLTextureDescriptor* textureDesc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                                                                     width:width
+                                                                                                    height:height
+                                                                                                 mipmapped:NO];
+            textureDesc.usage = MTLTextureUsageShaderRead;
+            textureDesc.storageMode = MTLStorageModeShared;
+            
+            gDisplayTexture = [gMetalDevice newTextureWithDescriptor:textureDesc iosurface:gDisplaySurface plane:0];
+            if (gDisplayTexture == nil) {
+                NSLog(@"Error: Failed to create Metal texture from IOSurface");
+                CFRelease(gDisplaySurface);
+                gDisplaySurface = nil;
+                return 0;
+            }
+            
+            // Create compute shader pipeline for swapping R and B channels
+            NSError* shaderError = nil;
+            id<MTLLibrary> shaderLibrary = [gMetalDevice newLibraryWithSource:[NSString stringWithUTF8String:gSwapRBShaderSource] options:nil error:&shaderError];
+            if (shaderLibrary == nil) {
+                NSLog(@"Error: Failed to create shader library: %@", shaderError);
+            } else {
+                id<MTLFunction> swapRBFunction = [shaderLibrary newFunctionWithName:@"swapRBChannels"];
+                if (swapRBFunction == nil) {
+                    NSLog(@"Error: Failed to find swapRBChannels function");
+                } else {
+                    gSwapRBComputePipeline = [gMetalDevice newComputePipelineStateWithFunction:swapRBFunction error:&shaderError];
+                    if (gSwapRBComputePipeline == nil) {
+                        NSLog(@"Error: Failed to create compute pipeline: %@", shaderError);
+                    } else {
+                        NSLog(@"Successfully created compute pipeline for R/B channel swap");
+                    }
+                }
+            }
+            
+            NSLog(@"IOSurface display initialized: ID=%u, %dx%d", surfaceID, width, height);
+            return 1;
+        }
+    }
+    
+    // Initialize IOSurface display from Unity's IOSurface ID (using global IOSurface)
+    // With kIOSurfaceIsGlobal=YES, we can directly use IOSurfaceLookup(surfaceID) across processes
+    int initIOSurfaceDisplayFromMachPort(mach_port_t machPort, uint32_t width, uint32_t height) {
+        @autoreleasepool {
+            if (gDisplaySurface != nil) {
+                NSLog(@"IOSurface display already initialized");
+                return 1;
+            }
+            
+            // Read Unity IOSurface ID from file (format: "SurfaceID:MachPort:ProcessID")
+            NSString* tempDir = NSTemporaryDirectory();
+            NSString* filePath = [tempDir stringByAppendingPathComponent:@"unity_iosurface_id.txt"];
+            NSString* content = [NSString stringWithContentsOfFile:filePath encoding:NSUTF8StringEncoding error:nil];
+            
+            if (!content) {
+                NSLog(@"Error: Cannot read Unity IOSurface info file: %@", filePath);
+                return 0;
+            }
+            
+            NSArray* parts = [content componentsSeparatedByString:@":"];
+            if (parts.count < 1) {
+                NSLog(@"Error: Invalid file format, expected 'SurfaceID:MachPort:ProcessID', got: %@", content);
+                return 0;
+            }
+            
+            // Extract SurfaceID and MachPort from file
+            NSString* surfaceIDStr = parts[0];
+            uint32_t surfaceID = [surfaceIDStr intValue];
+            if (surfaceID == 0) {
+                NSLog(@"Error: Invalid IOSurface ID: %@", surfaceIDStr);
+                return 0;
+            }
+            
+            // Try mach port if available (second part)
+            mach_port_t unityMachPort = MACH_PORT_NULL;
+            if (parts.count >= 2) {
+                NSString* machPortStr = parts[1];
+                unityMachPort = [machPortStr intValue];
+            }
+            
+            NSLog(@"Reading Unity IOSurface ID: %u, Mach Port: %u", surfaceID, unityMachPort);
+            
+            // Extract ProcessID if available (for bootstrap lookup)
+            pid_t unityPID = 0;
+            if (parts.count >= 3) {
+                NSString* pidStr = parts[2];
+                unityPID = [pidStr intValue];
+            }
+            
+            mach_port_t actualMachPort = MACH_PORT_NULL;
+            
+            // Try to get mach port via mach_msg from Unity's receive port
+            if (unityPID > 0) {
+                char serviceName[256];
+                snprintf(serviceName, sizeof(serviceName), "com.genesis.unity.iosurface.%d", unityPID);
+                
+                mach_port_t bootstrapPort;
+                kern_return_t kr = task_get_bootstrap_port(mach_task_self(), &bootstrapPort);
+                if (kr == KERN_SUCCESS) {
+                    mach_port_t unityReceivePort = MACH_PORT_NULL;
+                    kr = bootstrap_look_up(bootstrapPort, serviceName, &unityReceivePort);
+                    if (kr == KERN_SUCCESS && unityReceivePort != MACH_PORT_NULL) {
+                        NSLog(@"Found Unity receive port via bootstrap: %u", unityReceivePort);
+                        
+                        // Send request message to Unity
+                        MachPortMessage requestMsg = {0};
+                        requestMsg.header.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE);
+                        requestMsg.header.msgh_size = sizeof(mach_msg_header_t);
+                        requestMsg.header.msgh_remote_port = unityReceivePort;
+                        requestMsg.header.msgh_local_port = MACH_PORT_NULL;
+                        requestMsg.header.msgh_id = 100; // Request ID
+                        
+                        // Create receive port for response BEFORE sending request
+                        mach_port_t responsePort = MACH_PORT_NULL;
+                        kr = mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &responsePort);
+                        if (kr == KERN_SUCCESS) {
+                            // Send request message to Unity with response port
+                            requestMsg.header.msgh_local_port = responsePort;
+                            kr = mach_msg(&requestMsg.header, MACH_SEND_MSG | MACH_SEND_TIMEOUT, 
+                                         sizeof(mach_msg_header_t), 0, MACH_PORT_NULL, 1, MACH_PORT_NULL);
+                            if (kr == KERN_SUCCESS) {
+                                // Receive mach port from Unity
+                                MachPortMessage responseMsg = {0};
+                                kr = mach_msg(&responseMsg.header, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, 
+                                             sizeof(MachPortMessage), responsePort, 1, MACH_PORT_NULL);
+                                if (kr == KERN_SUCCESS && responseMsg.port_descriptor.name != MACH_PORT_NULL) {
+                                    actualMachPort = responseMsg.port_descriptor.name;
+                                    NSLog(@"Received mach port via mach_msg: %u", actualMachPort);
+                                } else {
+                                    NSLog(@"Failed to receive mach port via mach_msg: %d", kr);
+                                }
+                            } else {
+                                NSLog(@"Failed to send request to Unity: %d", kr);
+                            }
+                            mach_port_deallocate(mach_task_self(), responsePort);
+                        } else {
+                            NSLog(@"Failed to allocate response port: %d", kr);
+                        }
+                    } else {
+                        NSLog(@"Failed to lookup Unity receive port: %d", kr);
+                    }
+                }
+            }
+            
+            // Try IOSurfaceLookup first (for global IOSurface, though deprecated)
+            gDisplaySurface = IOSurfaceLookup(surfaceID);
+            if (gDisplaySurface == nil && actualMachPort != MACH_PORT_NULL) {
+                // Use mach port received via mach_msg
+                NSLog(@"Using mach port received via mach_msg: %u", actualMachPort);
+                gDisplaySurface = IOSurfaceLookupFromMachPort(actualMachPort);
+            } else if (gDisplaySurface == nil && unityMachPort != MACH_PORT_NULL && unityMachPort != 0) {
+                // Fallback: try direct mach port (usually won't work)
+                NSLog(@"Trying direct mach port: %u", unityMachPort);
+                gDisplaySurface = IOSurfaceLookupFromMachPort(unityMachPort);
+            }
+            
+            if (gDisplaySurface == nil) {
+                NSLog(@"Error: Failed to get IOSurface (ID: %u)", surfaceID);
+                return 0;
+            }
+            
+            NSLog(@"Successfully got IOSurface (ID: %u)", surfaceID);
+            
+            // Create Metal device
+            gMetalDevice = MTLCreateSystemDefaultDevice();
+            if (gMetalDevice == nil) {
+                NSLog(@"Error: Failed to create Metal device");
+                CFRelease(gDisplaySurface);
+                gDisplaySurface = nil;
+                return 0;
+            }
+            
+            // Create command queue
+            gCommandQueue = [gMetalDevice newCommandQueue];
+            if (gCommandQueue == nil) {
+                NSLog(@"Error: Failed to create command queue");
+                CFRelease(gDisplaySurface);
+                gDisplaySurface = nil;
+                return 0;
+            }
+            
+            // Create Metal texture from IOSurface
+            MTLTextureDescriptor* textureDesc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                                                                     width:width
+                                                                                                    height:height
+                                                                                                 mipmapped:NO];
+            textureDesc.usage = MTLTextureUsageShaderRead;
+            textureDesc.storageMode = MTLStorageModeShared;
+            
+            gDisplayTexture = [gMetalDevice newTextureWithDescriptor:textureDesc iosurface:gDisplaySurface plane:0];
+            if (gDisplayTexture == nil) {
+                NSLog(@"Error: Failed to create Metal texture from IOSurface");
+                CFRelease(gDisplaySurface);
+                gDisplaySurface = nil;
+                return 0;
+            }
+            
+            // Create compute shader pipeline for swapping R and B channels (if not already created)
+            if (gSwapRBComputePipeline == nil) {
+                NSError* shaderError = nil;
+                id<MTLLibrary> shaderLibrary = [gMetalDevice newLibraryWithSource:[NSString stringWithUTF8String:gSwapRBShaderSource] options:nil error:&shaderError];
+                if (shaderLibrary == nil) {
+                    NSLog(@"Error: Failed to create shader library: %@", shaderError);
+                } else {
+                    id<MTLFunction> swapRBFunction = [shaderLibrary newFunctionWithName:@"swapRBChannels"];
+                    if (swapRBFunction == nil) {
+                        NSLog(@"Error: Failed to find swapRBChannels function");
+                    } else {
+                        gSwapRBComputePipeline = [gMetalDevice newComputePipelineStateWithFunction:swapRBFunction error:&shaderError];
+                        if (gSwapRBComputePipeline == nil) {
+                            NSLog(@"Error: Failed to create compute pipeline: %@", shaderError);
+                        } else {
+                            NSLog(@"Successfully created compute pipeline for R/B channel swap");
+                        }
+                    }
+                }
+            }
+            
+            NSLog(@"IOSurface display initialized from global IOSurface ID: %u, %dx%d", surfaceID, width, height);
+            return 1;
+        }
+    }
+    
+    // Get IOSurface pixel data as buffer (for Electron NativeImage)
+    // Returns pointer to pixel data buffer
+    void* getIOSurfacePixelData(uint32_t* outWidth, uint32_t* outHeight, uint32_t* outBytesPerRow) {
+        @autoreleasepool {
+            if (gDisplaySurface == nil) {
+                NSLog(@"getIOSurfacePixelData: gDisplaySurface is nil");
+                return nil;
+            }
+            
+            // Lock IOSurface for reading
+            kern_return_t lockResult = IOSurfaceLock(gDisplaySurface, kIOSurfaceLockReadOnly, nil);
+            if (lockResult != KERN_SUCCESS) {
+                NSLog(@"getIOSurfacePixelData: Failed to lock IOSurface: %d", lockResult);
+                return nil;
+            }
+            
+            size_t width_actual = IOSurfaceGetWidth(gDisplaySurface);
+            size_t height_actual = IOSurfaceGetHeight(gDisplaySurface);
+            size_t bytesPerRow = IOSurfaceGetBytesPerRow(gDisplaySurface);
+            
+            void* baseAddress = IOSurfaceGetBaseAddress(gDisplaySurface);
+            
+            if (outWidth) *outWidth = (uint32_t)width_actual;
+            if (outHeight) *outHeight = (uint32_t)height_actual;
+            if (outBytesPerRow) *outBytesPerRow = (uint32_t)bytesPerRow;
+            
+            // Check if base address is valid
+            if (baseAddress == NULL) {
+                NSLog(@"getIOSurfacePixelData: baseAddress is NULL!");
+                IOSurfaceUnlock(gDisplaySurface, kIOSurfaceLockReadOnly, nil);
+                return nil;
+            }
+            
+            // Sample first few pixels to verify data (debug only)
+            static int sampleCount = 0;
+            if (sampleCount < 3) {
+                uint8_t* pixels = (uint8_t*)baseAddress;
+                NSLog(@"getIOSurfacePixelData: Sample pixel[0-3]: R=%u G=%u B=%u A=%u", 
+                      pixels[2], pixels[1], pixels[0], pixels[3]);
+                sampleCount++;
+            }
+            
+            // Note: Caller must unlock after reading
+            return baseAddress;
+        }
+    }
+    
+    // Unlock IOSurface after reading
+    void unlockIOSurface() {
+        if (gDisplaySurface != nil) {
+            IOSurfaceUnlock(gDisplaySurface, kIOSurfaceLockReadOnly, nil);
+        }
+    }
+    
+    // Create native CAMetalLayer for direct IOSurface rendering (bypasses JS completely)
+    void* createNativeIOSurfaceLayer(uint32_t windowId, float x, float y, float width, float height) {
+        @autoreleasepool {
+            if (gDisplaySurface == nil || gDisplayTexture == nil) {
+                NSLog(@"createNativeIOSurfaceLayer: gDisplaySurface or gDisplayTexture is nil");
+                return nil;
+            }
+            
+            // Get Electron window's content view
+            NSArray* windows = [NSApplication sharedApplication].windows;
+            NSView* parentView = nil;
+            NSWindow* targetWindow = nil;
+            for (NSWindow* window in windows) {
+                NSInteger winNum = [window windowNumber];
+                if (winNum == windowId) {
+                    targetWindow = window;
+                    parentView = [window contentView];
+                    break;
+                }
+            }
+            
+            if (parentView == nil) {
+                // Fallback: get first Electron window
+                for (NSWindow* window in windows) {
+                    NSString* className = NSStringFromClass([window class]);
+                    if ([className containsString:@"Electron"] || [className containsString:@"Browser"]) {
+                        targetWindow = window;
+                        parentView = [window contentView];
+                        break;
+                    }
+                }
+            }
+            
+            if (parentView == nil) {
+                NSLog(@"createNativeIOSurfaceLayer: Cannot find parent view for window ID: %u", windowId);
+                return nil;
+            }
+            
+            // CRITICAL: Find WebView inside contentView to check for coordinate offset
+            // Electron's contentView contains a WebView, and the WebView might have an offset
+            NSView* webView = nil;
+            for (NSView* subview in [parentView subviews]) {
+                NSString* className = NSStringFromClass([subview class]);
+                if ([className containsString:@"Web"] || [className containsString:@"WK"]) {
+                    webView = subview;
+                    NSLog(@"createNativeIOSurfaceLayer: Found WebView: %@, frame: (%.0f, %.0f) size %.0fx%.0f", 
+                          className, subview.frame.origin.x, subview.frame.origin.y, 
+                          subview.frame.size.width, subview.frame.size.height);
+                    break;
+                }
+            }
+            
+            if (webView == nil) {
+                NSLog(@"createNativeIOSurfaceLayer: WARNING - Could not find WebView in contentView subviews");
+                // List all subviews for debugging
+                NSLog(@"createNativeIOSurfaceLayer: ContentView has %lu subviews:", (unsigned long)[parentView.subviews count]);
+                for (NSView* subview in [parentView subviews]) {
+                    NSLog(@"  - %@: frame (%.0f, %.0f) size %.0fx%.0f", 
+                          NSStringFromClass([subview class]), 
+                          subview.frame.origin.x, subview.frame.origin.y,
+                          subview.frame.size.width, subview.frame.size.height);
+                }
+            }
+            
+            // Enable layer-backed view (required for adding sublayers)
+            if (!parentView.wantsLayer) {
+                parentView.wantsLayer = YES;
+                NSLog(@"createNativeIOSurfaceLayer: Enabled layer-backed view");
+            }
+            
+            // Get window frame to check for title bar offset
+            NSWindow* parentWindow = [parentView window];
+            NSRect windowFrame = [parentWindow frame];
+            NSRect contentRect = [parentWindow contentRectForFrameRect:windowFrame];
+            CGFloat titleBarHeight = windowFrame.size.height - contentRect.size.height;
+            
+            // Get contentView frame in window coordinates
+            NSRect contentViewFrame = [parentView frame];
+            NSRect contentViewBounds = parentView.bounds;
+            
+            // Get window's content area frame
+            NSRect contentAreaFrame = [parentWindow contentRectForFrameRect:windowFrame];
+            
+            NSLog(@"========== COORDINATE DEBUG INFO ==========");
+            NSLog(@"Window frame: (%.0f, %.0f) size %.0fx%.0f", windowFrame.origin.x, windowFrame.origin.y, windowFrame.size.width, windowFrame.size.height);
+            NSLog(@"Content rect: (%.0f, %.0f) size %.0fx%.0f", contentRect.origin.x, contentRect.origin.y, contentRect.size.width, contentRect.size.height);
+            NSLog(@"Title bar height: %.0f", titleBarHeight);
+            NSLog(@"ContentView frame: (%.0f, %.0f) size %.0fx%.0f", contentViewFrame.origin.x, contentViewFrame.origin.y, contentViewFrame.size.width, contentViewFrame.size.height);
+            NSLog(@"ContentView bounds: (%.0f, %.0f) size %.0fx%.0f", contentViewBounds.origin.x, contentViewBounds.origin.y, contentViewBounds.size.width, contentViewBounds.size.height);
+            NSLog(@"Content area frame: (%.0f, %.0f) size %.0fx%.0f", contentAreaFrame.origin.x, contentAreaFrame.origin.y, contentAreaFrame.size.width, contentAreaFrame.size.height);
+            NSLog(@"Requested layer position (from JS viewport): (%.0f, %.0f) size %.0fx%.0f", x, y, width, height);
+            NSLog(@"===========================================");
+            
+            // Create CAMetalLayer for direct Metal rendering
+            CAMetalLayer* metalLayer = [CAMetalLayer layer];
+            metalLayer.device = gMetalDevice;
+            metalLayer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+            metalLayer.framebufferOnly = NO;
+            
+            // CRITICAL: Coordinate system conversion
+            // JS getBoundingClientRect() returns coordinates relative to viewport (top-left origin)
+            // CALayer frame uses coordinates relative to parent view (contentView, also top-left origin)
+            // However, if there's a WebView inside contentView, we need to account for its offset
+            CGFloat finalX = x;
+            CGFloat finalY = y;
+            
+            // If WebView exists and has an offset, adjust coordinates
+            if (webView != nil) {
+                NSRect webViewFrame = webView.frame;
+                // WebView's frame.origin is relative to contentView
+                // If WebView is not at (0,0), we need to add its offset
+                finalX = x + webViewFrame.origin.x;
+                finalY = y + webViewFrame.origin.y;
+                NSLog(@"createNativeIOSurfaceLayer: Adjusted for WebView offset: (%.0f, %.0f) -> (%.0f, %.0f)", 
+                      x, y, finalX, finalY);
+            }
+            
+            metalLayer.frame = CGRectMake(finalX, finalY - 200, width, height);
+            
+            NSLog(@"createNativeIOSurfaceLayer: Metal layer frame (using coordinates directly): (%.0f, %.0f) size %.0fx%.0f", 
+                  metalLayer.frame.origin.x, metalLayer.frame.origin.y, metalLayer.frame.size.width, metalLayer.frame.size.height);
+            metalLayer.opaque = YES;
+            metalLayer.zPosition = 10000.0; // CRITICAL: Very high zPosition to ensure layer is ABOVE all HTML content
+            metalLayer.masksToBounds = NO; // Don't clip content
+            metalLayer.hidden = NO; // Ensure layer is visible
+            metalLayer.allowsEdgeAntialiasing = YES; // Better rendering quality
+            
+            // Set drawable size to match IOSurface size exactly (no scaling)
+            // This ensures 1:1 pixel mapping
+            metalLayer.drawableSize = CGSizeMake(width, height);
+            
+            // No transform - Y flip will be handled in blit operation
+            metalLayer.transform = CATransform3DIdentity;
+            
+            NSLog(@"createNativeIOSurfaceLayer: Metal layer configured - drawableSize: %.0fx%.0f, frame: %.0fx%.0f", 
+                  metalLayer.drawableSize.width, metalLayer.drawableSize.height, width, height);
+            
+            NSLog(@"createNativeIOSurfaceLayer: Metal layer frame: (%.0f, %.0f) size %.0fx%.0f", 
+                  metalLayer.frame.origin.x, metalLayer.frame.origin.y, metalLayer.frame.size.width, metalLayer.frame.size.height);
+            
+            // Create a display link to update the layer from IOSurface (60fps)
+            if (gDisplayTimer != nil) {
+                dispatch_source_cancel(gDisplayTimer);
+            }
+            gDisplayTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+            dispatch_source_set_timer(gDisplayTimer, DISPATCH_TIME_NOW, 1.0/60.0 * NSEC_PER_SEC, 0);
+            
+            static int frameCount = 0;
+            dispatch_source_set_event_handler(gDisplayTimer, ^{
+                @autoreleasepool {
+                    frameCount++;
+                    id<CAMetalDrawable> drawable = [metalLayer nextDrawable];
+                    if (drawable == nil) {
+                        if (frameCount % 60 == 0) {
+                            NSLog(@"createNativeIOSurfaceLayer: WARNING - nextDrawable returned nil (frame %d)", frameCount);
+                        }
+                        return;
+                    }
+                    
+                    if (gDisplayTexture == nil) {
+                        if (frameCount % 60 == 0) {
+                            NSLog(@"createNativeIOSurfaceLayer: WARNING - gDisplayTexture is nil (frame %d)", frameCount);
+                        }
+                        return;
+                    }
+                    
+                    // Copy IOSurface texture to layer's drawable (zero-copy GPU operation)
+                    id<MTLCommandBuffer> cmdBuffer = [gCommandQueue commandBuffer];
+                    if (cmdBuffer == nil) {
+                        if (frameCount % 60 == 0) {
+                            NSLog(@"createNativeIOSurfaceLayer: ERROR - Failed to create command buffer (frame %d)", frameCount);
+                        }
+                        return;
+                    }
+                    
+                    id<MTLBlitCommandEncoder> blitEncoder = [cmdBuffer blitCommandEncoder];
+                    if (blitEncoder == nil) {
+                        if (frameCount % 60 == 0) {
+                            NSLog(@"createNativeIOSurfaceLayer: ERROR - Failed to create blit encoder (frame %d)", frameCount);
+                        }
+                        return;
+                    }
+                    
+                    // FLIP Y COORDINATE and SWAP R/B channels
+                    // Metal uses bottom-left origin, so to flip vertically:
+                    // - Read from source top (y = sourceHeight - row - 1)
+                    // - Write to destination bottom (y = row)
+                    // Unity uses ARGB32 format, but Metal expects BGRA8, so we need to swap R and B
+                    NSUInteger sourceWidth = [gDisplayTexture width];
+                    NSUInteger sourceHeight = [gDisplayTexture height];
+                    NSUInteger destWidth = [drawable.texture width];
+                    NSUInteger destHeight = [drawable.texture height];
+                    
+                    // Create intermediate texture for flipping Y and swapping R/B
+                    MTLTextureDescriptor* intermediateDesc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                                                                                 width:destWidth
+                                                                                                                height:destHeight
+                                                                                                             mipmapped:NO];
+                    intermediateDesc.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+                    intermediateDesc.storageMode = MTLStorageModePrivate;
+                    id<MTLTexture> intermediateTexture = [gMetalDevice newTextureWithDescriptor:intermediateDesc];
+                    
+                    if (intermediateTexture != nil && gSwapRBComputePipeline != nil) {
+                        // Step 1: Copy row by row, flipping Y coordinate to intermediate texture
+                        for (NSUInteger row = 0; row < sourceHeight && row < destHeight; row++) {
+                            NSUInteger sourceY = sourceHeight - row - 1;  // Read from top (height-1) down to bottom (0)
+                            NSUInteger destY = row;  // Write from bottom (0) up to top (height-1)
+                            
+                            [blitEncoder copyFromTexture:gDisplayTexture
+                                             sourceSlice:0
+                                             sourceLevel:0
+                                            sourceOrigin:MTLOriginMake(0, sourceY, 0)
+                                              sourceSize:MTLSizeMake(sourceWidth, 1, 1)  // Copy one row
+                                               toTexture:intermediateTexture
+                                        destinationSlice:0
+                                        destinationLevel:0
+                                       destinationOrigin:MTLOriginMake(0, destY, 0)];
+                        }
+                        [blitEncoder endEncoding];
+                        
+                        // Step 2: Use compute shader to swap R and B channels from intermediate to drawable
+                        id<MTLComputeCommandEncoder> computeEncoder = [cmdBuffer computeCommandEncoder];
+                        if (computeEncoder != nil) {
+                            [computeEncoder setComputePipelineState:gSwapRBComputePipeline];
+                            [computeEncoder setTexture:intermediateTexture atIndex:0];  // Source (read-only)
+                            [computeEncoder setTexture:drawable.texture atIndex:1];  // Destination (write-only)
+                            
+                            // Calculate thread group size
+                            MTLSize threadGroupSize = MTLSizeMake(16, 16, 1);
+                            MTLSize threadGroups = MTLSizeMake(
+                                (destWidth + threadGroupSize.width - 1) / threadGroupSize.width,
+                                (destHeight + threadGroupSize.height - 1) / threadGroupSize.height,
+                                1
+                            );
+                            
+                            [computeEncoder dispatchThreadgroups:threadGroups threadsPerThreadgroup:threadGroupSize];
+                            [computeEncoder endEncoding];
+                        }
+                    } else {
+                        // Fallback: just copy without R/B swap (if compute shader not available)
+                        for (NSUInteger row = 0; row < sourceHeight && row < destHeight; row++) {
+                            NSUInteger sourceY = sourceHeight - row - 1;
+                            NSUInteger destY = row;
+                            [blitEncoder copyFromTexture:gDisplayTexture
+                                             sourceSlice:0
+                                             sourceLevel:0
+                                            sourceOrigin:MTLOriginMake(0, sourceY, 0)
+                                              sourceSize:MTLSizeMake(sourceWidth, 1, 1)
+                                               toTexture:drawable.texture
+                                        destinationSlice:0
+                                        destinationLevel:0
+                                       destinationOrigin:MTLOriginMake(0, destY, 0)];
+                        }
+                        [blitEncoder endEncoding];
+                    }
+                    
+                    // CRITICAL: Present drawable to screen (must be called before commit)
+                    [cmdBuffer presentDrawable:drawable];
+                    
+                    // Check for errors (must be added BEFORE commit)
+                    if (frameCount == 1 || frameCount % 60 == 0) {
+                        [cmdBuffer addCompletedHandler:^(id<MTLCommandBuffer> buffer) {
+                            if (buffer.error != nil) {
+                                NSLog(@"createNativeIOSurfaceLayer: ERROR - Command buffer failed: %@ (frame %d)", buffer.error, frameCount);
+                            } else {
+                                NSLog(@"createNativeIOSurfaceLayer: Successfully copied and presented texture (frame %d)", frameCount);
+                            }
+                        }];
+                    }
+                    
+                    [cmdBuffer commit];
+                }
+            });
+            dispatch_resume(gDisplayTimer);
+            NSLog(@"createNativeIOSurfaceLayer: Display timer started (60fps)");
+            
+            // Add layer to parent view's layer
+            if (parentView.layer != nil) {
+                // Remove any existing display layer first
+                if (gDisplayLayer != nil && gDisplayLayer.superlayer != nil) {
+                    [gDisplayLayer removeFromSuperlayer];
+                }
+                [parentView.layer addSublayer:metalLayer];
+                NSLog(@"createNativeIOSurfaceLayer: Added layer to parent view's layer at zPosition: %.0f", metalLayer.zPosition);
+            } else {
+                NSLog(@"createNativeIOSurfaceLayer: ERROR - parentView.layer is nil even after setting wantsLayer!");
+                return nil;
+            }
+            
+            // Store reference
+            gDisplayLayer = metalLayer;
+            
+            NSLog(@"createNativeIOSurfaceLayer: Created native Metal layer successfully");
+            
+            return (__bridge_retained void*)metalLayer;
+        }
+    }
+    
+    // Update native layer frame (for window resize)
+    void updateNativeIOSurfaceLayerFrame(void* layerPtr, float x, float y, float width, float height) {
+        if (layerPtr == nil) return;
+        @autoreleasepool {
+            CALayer* layer = (__bridge CALayer*)layerPtr;
+            layer.frame = CGRectMake(x, y, width, height);
+        }
+    }
+    
+    // Update native layer zPosition (for menu overlay handling)
+    void updateNativeIOSurfaceLayerZPosition(float zPosition) {
+        @autoreleasepool {
+            if (gDisplayLayer != nil) {
+                gDisplayLayer.zPosition = zPosition;
+                NSLog(@"updateNativeIOSurfaceLayerZPosition: Updated zPosition to %.0f", zPosition);
+            } else {
+                NSLog(@"updateNativeIOSurfaceLayerZPosition: WARNING - gDisplayLayer is nil");
+            }
+        }
+    }
+    
+    // Cleanup
+    void cleanupIOSurfaceDisplay() {
+        @autoreleasepool {
+            if (gDisplaySurface != nil) {
+                CFRelease(gDisplaySurface);
+                gDisplaySurface = nil;
+            }
+            
+            gDisplayTexture = nil;
+            gCommandQueue = nil;
+            gMetalDevice = nil;
+            
+            // Cancel and release display timer
+            if (gDisplayTimer != nil) {
+                dispatch_source_cancel(gDisplayTimer);
+                gDisplayTimer = nil;
+            }
+            
+            gDisplayLayer = nil;
+            
+            NSLog(@"IOSurface display cleaned up");
+        }
+    }
+}

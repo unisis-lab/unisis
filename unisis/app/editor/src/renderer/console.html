@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Console</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      font-family: 'Monaco', 'Menlo', 'Courier New', monospace;
+      background: #1e1e1e;
+      color: #d4d4d4;
+      overflow: hidden;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+    }
+    
+    .console-container {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      width: 100%;
+    }
+    
+    .console-header {
+      display: flex;
+      gap: 8px;
+      padding: 8px 12px;
+      background: rgba(0, 0, 0, 0.3);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    
+    .console-button {
+      padding: 4px 12px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 4px;
+      color: #d4d4d4;
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.2s;
+      user-select: none;
+    }
+    
+    .console-button:hover {
+      background: rgba(255, 255, 255, 0.15);
+    }
+    
+    .console-output {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 12px;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+    
+    .console-line {
+      margin-bottom: 2px;
+      word-wrap: break-word;
+    }
+    
+    .console-line.log {
+      color: #d4d4d4;
+    }
+    
+    .console-line.info {
+      color: #5ac8fa;
+    }
+    
+    .console-line.warn {
+      color: #ff9500;
+    }
+    
+    .console-line.error {
+      color: #ff3b30;
+    }
+    
+    .console-timestamp {
+      color: #858585;
+      margin-right: 8px;
+      font-size: 11px;
+    }
+  </style>
+</head>
+<body>
+  <div class="console-container">
+    <div class="console-header">
+      <button class="console-button" onclick="clearConsole()">Clear</button>
+      <button class="console-button" onclick="copyConsole()">Copy</button>
+    </div>
+    
+    <div class="console-output" id="consoleOutput">
+      <div class="console-line info">
+        <span class="console-timestamp">[Console]</span>
+        Console ready. Logs will appear here.
+      </div>
+    </div>
+  </div>
+  
+  <script>
+    function clearConsole() {
+      const output = document.getElementById('consoleOutput');
+      output.innerHTML = '';
+    }
+    
+    function copyConsole() {
+      const output = document.getElementById('consoleOutput');
+      const text = output.innerText;
+      navigator.clipboard.writeText(text).then(() => {
+        console.log('Console content copied to clipboard');
+      }).catch(err => {
+        console.error('Failed to copy console content:', err);
+      });
+    }
+    
+    // Example: Add some sample log entries
+    function addLogEntry(message, type = 'log') {
+      const output = document.getElementById('consoleOutput');
+      const line = document.createElement('div');
+      line.className = `console-line ${type}`;
+      
+      const timestamp = new Date().toLocaleTimeString();
+      line.innerHTML = `<span class="console-timestamp">[${timestamp}]</span>${message}`;
+      
+      output.appendChild(line);
+      output.scrollTop = output.scrollHeight;
+    }
+    
+    // Add some sample entries on load
+    setTimeout(() => {
+      addLogEntry('Application started', 'info');
+      addLogEntry('Unity bridge initialized', 'info');
+      addLogEntry('Native UI loaded', 'info');
+    }, 500);
+  </script>
+</body>
+</html>

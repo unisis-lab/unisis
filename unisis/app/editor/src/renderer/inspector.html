@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Inspector</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #1e1e1e;
+      color: #d4d4d4;
+      overflow-y: auto;
+      overflow-x: hidden;
+      height: 100vh;
+    }
+    
+    .inspector-content {
+      padding: 12px;
+    }
+    
+    .section {
+      margin-bottom: 16px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      padding-bottom: 12px;
+    }
+    
+    .section-title {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      color: #858585;
+      margin-bottom: 8px;
+      letter-spacing: 0.5px;
+    }
+    
+    .property-row {
+      display: flex;
+      align-items: center;
+      margin-bottom: 6px;
+      padding: 4px 0;
+    }
+    
+    .property-label {
+      width: 80px;
+      font-size: 12px;
+      color: #b4b4b4;
+      flex-shrink: 0;
+    }
+    
+    .property-value {
+      flex: 1;
+      font-size: 12px;
+      color: #d4d4d4;
+      font-family: 'Monaco', 'Menlo', monospace;
+    }
+    
+    .property-input {
+      flex: 1;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 3px;
+      padding: 4px 8px;
+      color: #d4d4d4;
+      font-size: 12px;
+      font-family: 'Monaco', 'Menlo', monospace;
+    }
+    
+    .property-input:focus {
+      outline: none;
+      border-color: #007aff;
+      background: rgba(255, 255, 255, 0.15);
+    }
+    
+    .component-section {
+      background: rgba(255, 255, 255, 0.05);
+      border-radius: 4px;
+      padding: 10px;
+      margin-bottom: 12px;
+    }
+    
+    .component-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    
+    .component-name {
+      font-size: 13px;
+      font-weight: 500;
+      color: #ffffff;
+    }
+    
+    .component-toggle {
+      width: 16px;
+      height: 16px;
+      cursor: pointer;
+      opacity: 0.7;
+    }
+    
+    .tag {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-size: 10px;
+      background: rgba(0, 122, 255, 0.2);
+      color: #5ac8fa;
+      margin-left: 8px;
+    }
+    
+    .vector3-input {
+      display: flex;
+      gap: 5px; /* Slightly increased gap between inputs */
+    }
+    
+    .vector3-input input {
+      flex: 1;
+      min-width: 0; /* Allow flex items to shrink below content size */
+      max-width: 50px; /* Limit maximum width for each input (3 inputs per row) */
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 3px;
+      padding: 4px 4px; /* Reduced horizontal padding */
+      color: #d4d4d4;
+      font-size: 11px;
+      font-family: 'Monaco', 'Menlo', monospace;
+    }
+  </style>
+</head>
+<body>
+  <div class="inspector-content">
+    <div class="section">
+      <div class="section-title">GameObject</div>
+      <div class="property-row">
+        <span class="property-label">Name</span>
+        <input type="text" class="property-input" value="GameObject 2">
+      </div>
+      <div class="property-row">
+        <span class="property-label">Tag</span>
+        <span class="property-value">Untagged <span class="tag">Default</span></span>
+      </div>
+      <div class="property-row">
+        <span class="property-label">Layer</span>
+        <span class="property-value">Default</span>
+      </div>
+    </div>
+    
+    <div class="component-section">
+      <div class="component-header">
+        <span class="component-name">Transform</span>
+        <span class="component-toggle">⚙</span>
+      </div>
+      <div class="property-row">
+        <span class="property-label">Position</span>
+        <div class="vector3-input">
+          <input type="number" value="0.0" step="0.1">
+          <input type="number" value="0.0" step="0.1">
+          <input type="number" value="0.0" step="0.1">
+        </div>
+      </div>
+      <div class="property-row">
+        <span class="property-label">Rotation</span>
+        <div class="vector3-input">
+          <input type="number" value="0.0" step="1">
+          <input type="number" value="0.0" step="1">
+          <input type="number" value="0.0" step="1">
+        </div>
+      </div>
+      <div class="property-row">
+        <span class="property-label">Scale</span>
+        <div class="vector3-input">
+          <input type="number" value="1.0" step="0.1">
+          <input type="number" value="1.0" step="0.1">
+          <input type="number" value="1.0" step="0.1">
+        </div>
+      </div>
+    </div>
+    
+    <div class="component-section">
+      <div class="component-header">
+        <span class="component-name">Mesh Renderer</span>
+        <span class="component-toggle">⚙</span>
+      </div>
+      <div class="property-row">
+        <span class="property-label">Materials</span>
+        <span class="property-value">Size: 1</span>
+      </div>
+      <div class="property-row">
+        <span class="property-label">Lighting</span>
+        <span class="property-value">Auto</span>
+      </div>
+    </div>
+    
+    <div class="component-section">
+      <div class="component-header">
+        <span class="component-name">Box Collider</span>
+        <span class="component-toggle">⚙</span>
+      </div>
+      <div class="property-row">
+        <span class="property-label">Is Trigger</span>
+        <span class="property-value">false</span>
+      </div>
+      <div class="property-row">
+        <span class="property-label">Center</span>
+        <div class="vector3-input">
+          <input type="number" value="0.0" step="0.1">
+          <input type="number" value="0.0" step="0.1">
+          <input type="number" value="0.0" step="0.1">
+        </div>
+      </div>
+      <div class="property-row">
+        <span class="property-label">Size</span>
+        <div class="vector3-input">
+          <input type="number" value="1.0" step="0.1">
+          <input type="number" value="1.0" step="0.1">
+          <input type="number" value="1.0" step="0.1">
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

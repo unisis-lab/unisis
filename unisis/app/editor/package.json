@@ -1,0 +1,58 @@
+{
+  "name": "unisis-editor",
+  "version": "0.1.0",
+  "description": "Unisis Editor - Unity场景编辑器",
+  "productName": "Unisis",
+  "main": "dist/main/main.js",
+  "scripts": {
+    "dev": "tsc && cp -r src/renderer/*.html src/renderer/*.css dist/renderer/ 2>/dev/null || true && electron .",
+    "build": "tsc && cp -r src/renderer/*.html src/renderer/*.css dist/renderer/ 2>/dev/null || true",
+    "build:mac": "npm run build && electron-builder --mac --arm64",
+    "build:mac:x64": "npm run build && electron-builder --mac --x64",
+    "watch": "tsc -w",
+    "clean": "rm -rf dist node_modules/.cache .electron-cache",
+    "clean:all": "rm -rf dist node_modules/.cache .electron-cache ~/Library/Application\\ Support/Electron ~/Library/Caches/unisis-editor",
+    "postinstall": "node scripts/install-electron.js || electron-builder install-app-deps"
+  },
+  "keywords": [
+    "editor",
+    "unity",
+    "unisis"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "electron": "^28.3.3",
+    "electron-builder": "^24.9.1",
+    "typescript": "^5.3.3"
+  },
+  "dependencies": {
+    "electron-store": "^8.1.0"
+  },
+  "build": {
+    "appId": "com.unisis.editor",
+    "productName": "Unisis Editor",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist-package"
+    },
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        {
+          "target": "default",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ]
+    },
+    "files": [
+      "dist/**/*",
+      "src/renderer/**/*",
+      "unity-libs/**/*",
+      "native/**/*.node"
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "unity-loader-darwin",
+  "version": "1.0.0",
+  "description": "Unity Loader Native Module for macOS",
+  "main": "index.js",
+  "gypfile": true,
+  "scripts": {
+    "install": "node-gyp rebuild"
+  },
+  "dependencies": {
+    "node-addon-api": "^7.0.0",
+    "nan": "^2.18.0"
+  },
+  "devDependencies": {
+    "node-gyp": "^10.0.0"
+  }
+}
