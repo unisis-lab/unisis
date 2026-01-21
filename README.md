@@ -29,6 +29,13 @@ To verify the Genesis installation, you can run:
 uv run python examples/unisis_example_genesis.py
 ```
 
+### Optioal: Data Record
+
+If you want to use LeRobot data type record, install the additional deps:
+```
+uv sync --extra record-lerobot
+```
+
 ### All extras
 ```bash
 uv sync --all-extras
@@ -52,3 +59,9 @@ To start a scene with Unisis, you can use the following command:
 ```
 
 **Note:** Soon, we will provide a command-line interface based on unisis to launch the backend.
+
+## Dev
+Adding 
+```bash
+uv add lerobot --optional record.lerobot
+```
