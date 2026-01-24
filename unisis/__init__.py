@@ -1,3 +1,3 @@
-from unisis.app.unisis import Unisis
+from unisis.engine.unisis import Unisis
 
 __all__ = ["Unisis"]
