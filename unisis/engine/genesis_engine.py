@@ -150,6 +150,26 @@ class GenesisEngine(BaseEngine):
             if quat is not None:
                 morph_kwargs["quat"] = quat
             morph = gs.morphs.Cylinder(**morph_kwargs)
+        elif entity_type == "mjcf":
+            file_path = entity_config.get("file")
+            if not file_path:
+                raise ValueError("MJCF entity requires 'file' in config")
+            morph_kwargs = {"file": file_path}
+            if pos is not None:
+                morph_kwargs["pos"] = pos
+            if quat is not None:
+                morph_kwargs["quat"] = quat
+            morph = gs.morphs.MJCF(**morph_kwargs)
+        elif entity_type == "urdf":
+            file_path = entity_config.get("file")
+            if not file_path:
+                raise ValueError("URDF entity requires 'file' in config")
+            morph_kwargs = {"file": file_path}
+            if pos is not None:
+                morph_kwargs["pos"] = pos
+            if quat is not None:
+                morph_kwargs["quat"] = quat
+            morph = gs.morphs.URDF(**morph_kwargs)
         else:
             raise ValueError(f"Unsupported entity type: {entity_type}")
 

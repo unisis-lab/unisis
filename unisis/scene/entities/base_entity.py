@@ -4,21 +4,22 @@ Defines common interface for all Entities
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
+
 
 
 class BaseEntity(ABC):
     """Base Entity abstract class, defines common interface for all Entities"""
 
     def __init__(
-        self,
-        entity_id: str,
-        entity_type: str,
-        position: Optional[List[float]] = None,
-        rotation: Optional[List[float]] = None,
-        velocity: Optional[List[float]] = None,
-        config: Optional[Dict[str, Any]] = None,
-        backend_entity: Optional[Any] = None,
+            self,
+            entity_id: str,
+            entity_type: str,
+            position: Optional[List[float]] = None,
+            rotation: Optional[List[float]] = None,
+            velocity: Optional[List[float]] = None,
+            config: Optional[Dict[str, Any]] = None,
+            backend_entity: Optional[Any] = None,
     ):
         """
         Initialize entity
@@ -39,6 +40,12 @@ class BaseEntity(ABC):
         self._velocity = velocity if velocity is not None else [0.0, 0.0, 0.0]
         self._config = config if config is not None else {}
         self._backend_entity = backend_entity
+
+        # Link and joint dynamic state storage
+        # _links: {index_local: {position, rotation, velocity, force, torque}}
+        # _joints: {name: {position, velocity}}
+        self._links: Dict[int, Dict[str, List[float]]] = {}
+        self._joints: Dict[str, Dict[str, float]] = {}
 
         # Validate dimensions of position, rotation and velocity
         if len(self._position) != 3:
@@ -129,9 +136,12 @@ class BaseEntity(ABC):
         self._velocity = list(velocity)
 
     def sync_to_backend(self):
+        """Sync entity state to backend (position, rotation, velocity, links, joints)"""
         self._sync_position_to_backend(self._position)
         self._sync_rotation_to_backend(self._rotation)
         self._sync_velocity_to_backend(self._velocity)
+        self._sync_links_to_backend()
+        self._sync_joints_to_backend()
 
     @abstractmethod
     def _sync_position_to_backend(self, position: List[float]) -> None:
@@ -166,8 +176,203 @@ class BaseEntity(ABC):
     @abstractmethod
     def update_from_backend(self) -> None:
         """
-        Update position, rotation and velocity information from underlying backend entity
+        Update position, rotation, velocity, links and joints information from underlying backend entity
         Subclasses implement specific sync logic
+        """
+        pass
+
+    # Link and joint access methods
+
+    def get_links(self) -> List[Dict[str, Any]]:
+        """
+        Get all link information (including static config from backend and dynamic state)
+
+        Returns:
+            List[Dict]: Link information list, each dict contains:
+                - index_local: Local index
+                - index_global: Global index (if available)
+                - name: Link name (if available)
+                - position: Position [x, y, z] (dynamic state)
+                - rotation: Rotation [w, x, y, z] (dynamic state)
+                - velocity: Velocity [vx, vy, vz] (dynamic state, if available)
+                - force: Force [fx, fy, fz] (dynamic state, if available)
+                - torque: Torque [tx, ty, tz] (dynamic state, if available)
+        """
+        return self._get_links_impl()
+
+    def get_joints(self) -> List[Dict[str, Any]]:
+        """
+        Get all joint information (including static config from backend and dynamic state)
+
+        Returns:
+            List[Dict]: Joint information list, each dict contains:
+                - name: Joint name
+                - parent_link: Parent link index (if available)
+                - child_link: Child link index (if available)
+                - dof_index: DOF index (if available)
+                - limits: Joint limits [lower, upper] (if available)
+                - anchor_position: Anchor position [x, y, z] (if available)
+                - anchor_axis: Anchor axis [x, y, z] (if available)
+                - position: Current joint position/angle (dynamic state)
+                - velocity: Joint velocity (dynamic state, if available)
+        """
+        return self._get_joints_impl()
+
+    def get_link(self, link_id: Union[int, str]) -> Optional[Dict[str, Any]]:
+        """
+        Get link information by index or name
+
+        Args:
+            link_id: Link index (int) or name (str)
+
+        Returns:
+            Dict: Link information, or None if not found
+        """
+        links = self.get_links()
+        if isinstance(link_id, int):
+            for link in links:
+                if link.get("index_local") == link_id:
+                    return link
+        else:
+            for link in links:
+                if link.get("name") == link_id:
+                    return link
+        return None
+
+    def get_joint(self, joint_name: str) -> Optional[Dict[str, Any]]:
+        """
+        Get joint information by name
+
+        Args:
+            joint_name: Joint name
+
+        Returns:
+            Dict: Joint information, or None if not found
+        """
+        joints = self.get_joints()
+        for joint in joints:
+            if joint.get("name") == joint_name:
+                return joint
+        return None
+
+    def get_link_joints(self, link_id: Union[int, str]) -> List[Dict[str, Any]]:
+        """
+        Get all joints connected to a specific link
+
+        Args:
+            link_id: Link index (int) or name (str)
+
+        Returns:
+            List[Dict]: Joint information list
+        """
+        link = self.get_link(link_id)
+        if link is None:
+            return []
+
+        link_idx = link.get("index_local")
+        if link_idx is None:
+            return []
+
+        # Find all joints connected to this link
+        connected_joints = []
+        joints = self.get_joints()
+        for joint in joints:
+            if joint.get("parent_link") == link_idx or joint.get("child_link") == link_idx:
+                connected_joints.append(joint)
+
+        return connected_joints
+
+    def set_link_position(self, link_id: Union[int, str], position: List[float]) -> None:
+        """
+        Set link position
+
+        Args:
+            link_id: Link index (int) or name (str)
+            position: Position [x, y, z]
+        """
+        if len(position) != 3:
+            raise ValueError(
+                f"Position must be a 3D vector [x, y, z], got {len(position)} elements"
+            )
+        link = self.get_link(link_id)
+        if link is None:
+            raise ValueError(f"Link {link_id} not found")
+        link_idx = link.get("index_local")
+        if link_idx is None:
+            raise ValueError(f"Link {link_id} has no index_local")
+        if link_idx not in self._links:
+            self._links[link_idx] = {}
+        self._links[link_idx]["position"] = list(position)
+
+    def set_link_rotation(self, link_id: Union[int, str], rotation: List[float]) -> None:
+        """
+        Set link rotation
+
+        Args:
+            link_id: Link index (int) or name (str)
+            rotation: Rotation (quaternion) [w, x, y, z]
+        """
+        if len(rotation) != 4:
+            raise ValueError(
+                f"Rotation must be a quaternion [w, x, y, z], got {len(rotation)} elements"
+            )
+        link = self.get_link(link_id)
+        if link is None:
+            raise ValueError(f"Link {link_id} not found")
+        link_idx = link.get("index_local")
+        if link_idx is None:
+            raise ValueError(f"Link {link_id} has no index_local")
+        if link_idx not in self._links:
+            self._links[link_idx] = {}
+        self._links[link_idx]["rotation"] = list(rotation)
+
+    def set_joint_position(self, joint_name: str, position: float) -> None:
+        """
+        Set joint position/angle
+
+        Args:
+            joint_name: Joint name
+            position: Joint position/angle
+        """
+        if joint_name not in self._joints:
+            self._joints[joint_name] = {}
+        self._joints[joint_name]["position"] = float(position)
+
+    # Abstract methods for subclasses to implement
+
+    @abstractmethod
+    def _get_links_impl(self) -> List[Dict[str, Any]]:
+        """
+        Get all link information (implemented by subclasses)
+        Should combine static config from backend with dynamic state from self._links
+
+        Returns:
+            List[Dict]: Link information list
+        """
+        pass
+
+    @abstractmethod
+    def _get_joints_impl(self) -> List[Dict[str, Any]]:
+        """
+        Get all joint information (implemented by subclasses)
+        Should combine static config from backend with dynamic state from self._joints
+
+        Returns:
+            List[Dict]: Joint information list
+        """
+        pass
+
+    @abstractmethod
+    def _sync_links_to_backend(self) -> None:
+        """
+        Sync link dynamic state to backend entity (implemented by subclasses)
+        """
+        pass
+
+    @abstractmethod
+    def _sync_joints_to_backend(self) -> None:
+        """
+        Sync joint dynamic state to backend entity (implemented by subclasses)
         """
         pass
 

@@ -3,13 +3,154 @@ Genesis Entity implementation
 Encapsulates entity objects in Genesis backend simulation scenes
 """
 
-from typing import List
+import copy
+from typing import Any, Dict, List, Optional
 
 from unisis.scene.entities.base_entity import BaseEntity
 
 
 class GenesisEntity(BaseEntity):
     """Genesis Entity implementation, represents entity objects in Genesis backend simulation scenes"""
+
+    USE_BACKEND_ENTITY_DICT_SYNC = False
+    USE_SET_POS_FUNCTION = False
+
+    def __init__(
+            self,
+            entity_id: str,
+            entity_type: str,
+            position: Optional[List[float]] = None,
+            rotation: Optional[List[float]] = None,
+            velocity: Optional[List[float]] = None,
+            config: Optional[Dict[str, Any]] = None,
+            backend_entity: Optional[Any] = None,
+    ):
+        super().__init__(
+            entity_id=entity_id,
+            entity_type=entity_type,
+            position=position,
+            rotation=rotation,
+            velocity=velocity,
+            config=config,
+            backend_entity=backend_entity,
+        )
+        from genesis.engine.entities import RigidEntity
+        self._backend_entity: RigidEntity = backend_entity
+        self._qpos = None
+        self._qvel = None
+        self._backend_entity_dict_cache: Optional[Dict[str, Any]] = None
+
+    def sync_to_backend(self) -> None:
+        """
+        Sync entity state to backend.
+        When USE_BACKEND_ENTITY_DICT_SYNC is enabled, copy backend entity __dict__ instead.
+        """
+        if self.USE_BACKEND_ENTITY_DICT_SYNC:
+            if self._backend_entity is None or not hasattr(self._backend_entity, "__dict__"):
+                return
+            if self._backend_entity_dict_cache is None:
+                # Fallback to default behavior if no cached state exists.
+                super().sync_to_backend()
+                return
+            try:
+                # Only update attributes that exist in cache, don't clear the entire dict
+                # This preserves internal references like renderer nodes, UIDs, etc.
+                for key, value in self._backend_entity_dict_cache.items():
+                    if self._should_exclude_key(key):
+                        continue
+                    try:
+                        # Deep copy the value before setting to avoid reference issues
+                        copied_value = copy.deepcopy(value)
+                        setattr(self._backend_entity, key, copied_value)
+                    except (AttributeError, TypeError, ValueError, RuntimeError):
+                        # Skip attributes that can't be set or copied (read-only, etc.)
+                        try:
+                            # Try shallow copy as fallback
+                            setattr(self._backend_entity, key, copy.copy(value))
+                        except (AttributeError, TypeError, ValueError, RuntimeError):
+                            pass
+            except Exception as e:
+                print(f"Warning: Failed to sync backend entity dict: {e}")
+            return
+
+        super().sync_to_backend()
+
+    def _get_excluded_dict_keys(self) -> set:
+        """
+        Get keys that should be excluded when syncing __dict__.
+        These are typically internal references that shouldn't be copied.
+        """
+        excluded = {
+            # Renderer-related attributes
+            "_vis_node",
+            "_vis_nodes",
+            "vis_node",
+            "vis_nodes",
+            "_rasterizer",
+            "rasterizer",
+            "_renderer",
+            "renderer",
+            # UID and internal references
+            "uid",
+            "_uid",
+            # Scene and context references
+            "_scene",
+            "scene",
+            "_context",
+            "context",
+            # Solver and simulator references (contain references to Scene/Visualizer)
+            "_solver",
+            "solver",
+            "_sim",
+            "sim",
+            # Links and joints (contain references to Scene objects)
+            "_links",
+            "links",
+            "_joints",
+            "joints",
+            "_equalities",
+            "equalities",
+            # Geometry references (may contain Scene references)
+            "_geoms",
+            "geoms",
+            "_vgeoms",
+            "vgeoms",
+            # Material and morph references (may contain Scene references)
+            "_material",
+            "material",
+            "_morph",
+            "morph",
+            "_surface",
+            "surface",
+            # Other internal attributes that might cause issues
+            "__weakref__",
+            "__dict__",
+            "__class__",
+            "__module__",
+            "__doc__",
+        }
+        return excluded
+
+    def _should_exclude_key(self, key: str) -> bool:
+        """
+        Check if a key should be excluded from dict sync.
+        This provides additional filtering beyond the base excluded set.
+        Note: _links, links, _joints, joints are already excluded in _get_excluded_dict_keys().
+        We don't exclude all _link/link_/_joint/joint_ prefixes here to allow saving
+        configuration attributes like link_start.
+        """
+        if key in self._get_excluded_dict_keys():
+            return True
+        # Exclude keys that start with certain prefixes
+        exclude_prefixes = (
+            "_vis", "vis_", "_renderer", "renderer_", "_rasterizer", "rasterizer_",
+            "_solver", "solver_", "_sim", "sim_",
+            "_geom", "geom_",
+            "_material", "material_", "_morph", "morph_", "_surface", "surface_"
+        )
+        if any(key.startswith(prefix) for prefix in exclude_prefixes):
+            return True
+        return False
 
     def _sync_position_to_backend(self, position: List[float]) -> None:
         """
@@ -19,7 +160,7 @@ class GenesisEntity(BaseEntity):
             position: Position [x, y, z]
         """
         if self._backend_entity is not None and hasattr(
-            self._backend_entity, "set_pos"
+                self._backend_entity, "set_pos"
         ):
             try:
                 self._backend_entity.set_pos(position)
@@ -35,7 +176,7 @@ class GenesisEntity(BaseEntity):
             rotation: Rotation (quaternion) [w, x, y, z]
         """
         if self._backend_entity is not None and hasattr(
-            self._backend_entity, "set_quat"
+                self._backend_entity, "set_quat"
         ):
             try:
                 self._backend_entity.set_quat(rotation)
@@ -54,7 +195,7 @@ class GenesisEntity(BaseEntity):
             # Choose correct method based on entity type
             # RigidEntity uses set_dofs_velocity, first 3 dofs correspond to linear velocity
             if hasattr(self._backend_entity, "set_dofs_velocity") and hasattr(
-                self._backend_entity, "n_dofs"
+                    self._backend_entity, "n_dofs"
             ):
                 # Check if there are enough dofs (at least 3 for linear velocity)
                 if self._backend_entity.n_dofs >= 3:
@@ -68,10 +209,32 @@ class GenesisEntity(BaseEntity):
 
     def update_from_backend(self) -> None:
         """
-        Update position, rotation and velocity information from Genesis backend entity
+        Update position, rotation, velocity, links and joints information from Genesis backend entity
         If the underlying entity supports getting this information, sync and update
         """
         if self._backend_entity is None:
+            return
+
+        if self.USE_BACKEND_ENTITY_DICT_SYNC and hasattr(self._backend_entity, "__dict__"):
+            try:
+                # Copy dict but exclude internal references that shouldn't be copied
+                self._backend_entity_dict_cache = {}
+                for k, v in self._backend_entity.__dict__.items():
+                    if self._should_exclude_key(k):
+                        continue
+                    try:
+                        # Try to deep copy the value, skip if it fails
+                        self._backend_entity_dict_cache[k] = copy.deepcopy(v)
+                    except (TypeError, AttributeError, ValueError, RuntimeError):
+                        # Skip attributes that can't be deep copied (e.g., tensor, weakref, etc.)
+                        # Try shallow copy as fallback
+                        try:
+                            self._backend_entity_dict_cache[k] = copy.copy(v)
+                        except (TypeError, AttributeError, ValueError, RuntimeError):
+                            # Skip if both deep and shallow copy fail
+                            pass
+            except Exception as e:
+                print(f"Warning: Failed to copy backend entity dict: {e}")
             return
 
         try:
@@ -113,6 +276,741 @@ class GenesisEntity(BaseEntity):
                     vel = vel.flatten()
                 if len(vel) >= 3:
                     self._velocity = vel[:3].tolist()
+
+            # Update links and joints
+            self._update_links_from_backend()
+            self._update_joints_from_backend()
         except Exception as e:
             # Only log warning if update fails
             print(f"Warning: Failed to update from backend entity: {e}")
+
+    def _get_links_impl(self) -> List[Dict[str, Any]]:
+        """
+        Get all link information (combine static config from backend with dynamic state)
+
+        Returns:
+            List[Dict]: Link information list
+        """
+        if self._backend_entity is None or not hasattr(self._backend_entity, "links"):
+            return []
+
+        links_info = []
+        for link in self._backend_entity.links:
+            # Get local index (Genesis uses idx_local property)
+            idx_local = link.idx_local if hasattr(link, "idx_local") else None
+            if idx_local is None:
+                # Fallback: calculate from idx and link_start
+                if hasattr(link, "idx") and hasattr(self._backend_entity, "link_start"):
+                    idx_local = link.idx - self._backend_entity.link_start
+                else:
+                    continue  # Skip if we can't determine local index
+
+            link_info: Dict[str, Any] = {
+                "index_local": idx_local,
+                "index_global": link.idx if hasattr(link, "idx") else None,
+                "name": link.name if hasattr(link, "name") else f"link_{idx_local}",
+            }
+
+            # Get parent link index if available
+            if hasattr(link, "parent_idx"):
+                parent_idx_global = link.parent_idx
+                if parent_idx_global >= 0 and hasattr(self._backend_entity, "link_start"):
+                    parent_idx_local = parent_idx_global - self._backend_entity.link_start
+                    if parent_idx_local >= 0:
+                        link_info["parent_link"] = parent_idx_local
+
+            # Get dynamic state from self._links if available
+            if idx_local in self._links:
+                link_state = self._links[idx_local]
+                if "position" in link_state:
+                    link_info["position"] = link_state["position"]
+                if "rotation" in link_state:
+                    link_info["rotation"] = link_state["rotation"]
+                if "velocity" in link_state:
+                    link_info["velocity"] = link_state["velocity"]
+                if "force" in link_state:
+                    link_info["force"] = link_state["force"]
+                if "torque" in link_state:
+                    link_info["torque"] = link_state["torque"]
+
+            # Try to get link position and rotation from backend (if not in cache)
+            if "position" not in link_info and hasattr(link, "get_pos"):
+                try:
+                    pos = link.get_pos()
+                    # Handle tensor format
+                    if hasattr(pos, "cpu"):
+                        pos = pos.cpu()
+                    if hasattr(pos, "numpy"):
+                        pos = pos.numpy()
+                    if hasattr(pos, "flatten"):
+                        pos = pos.flatten()
+                    # Handle batch dimension
+                    if len(pos.shape) > 1:
+                        pos = pos[0]
+                    if len(pos) >= 3:
+                        link_info["position"] = pos[:3].tolist()
+                except Exception:
+                    pass
+
+            if "rotation" not in link_info and hasattr(link, "get_quat"):
+                try:
+                    quat = link.get_quat()
+                    # Handle tensor format
+                    if hasattr(quat, "cpu"):
+                        quat = quat.cpu()
+                    if hasattr(quat, "numpy"):
+                        quat = quat.numpy()
+                    if hasattr(quat, "flatten"):
+                        quat = quat.flatten()
+                    # Handle batch dimension
+                    if len(quat.shape) > 1:
+                        quat = quat[0]
+                    if len(quat) >= 4:
+                        link_info["rotation"] = quat[:4].tolist()
+                except Exception:
+                    pass
+
+            links_info.append(link_info)
+
+        return links_info
+
+    def _get_joints_impl(self) -> List[Dict[str, Any]]:
+        """
+        Get all joint information (combine static config from backend with dynamic state)
+
+        Returns:
+            List[Dict]: Joint information list
+        """
+        if self._backend_entity is None or not hasattr(self._backend_entity, "joints"):
+            return []
+
+        joints_info = []
+        link_start = getattr(self._backend_entity, "link_start", 0)
+
+        for joint in self._backend_entity.joints:
+            if not hasattr(joint, "name"):
+                continue
+
+            joint_info: Dict[str, Any] = {
+                "name": joint.name,
+                "index_global": joint.idx if hasattr(joint, "idx") else None,
+                "index_local": joint.idx_local if hasattr(joint, "idx_local") else None,
+            }
+
+            # Get connected child link (Genesis joint.link returns the child link)
+            if hasattr(joint, "link"):
+                try:
+                    child_link = joint.link
+                    if hasattr(child_link, "idx_local"):
+                        joint_info["child_link"] = child_link.idx_local
+                    elif hasattr(child_link, "idx"):
+                        child_link_local = child_link.idx - link_start
+                        if child_link_local >= 0:
+                            joint_info["child_link"] = child_link_local
+
+                    # Get parent link from child link's parent_idx
+                    if "child_link" in joint_info and hasattr(child_link, "parent_idx"):
+                        parent_idx_global = child_link.parent_idx
+                        if parent_idx_global >= 0:
+                            parent_idx_local = parent_idx_global - link_start
+                            if parent_idx_local >= 0:
+                                joint_info["parent_link"] = parent_idx_local
+                except Exception:
+                    pass
+            elif hasattr(joint, "link_idx"):
+                # Fallback: use link_idx property
+                try:
+                    child_link_global = joint.link_idx
+                    child_link_local = child_link_global - link_start
+                    if child_link_local >= 0:
+                        joint_info["child_link"] = child_link_local
+                except Exception:
+                    pass
+
+            # Get DOF information
+            if hasattr(joint, "dofs_idx_local"):
+                dofs_idx_local = joint.dofs_idx_local
+                if len(dofs_idx_local) > 0:
+                    joint_info["dof_index"] = dofs_idx_local[0]
+                    joint_info["dof_indices"] = list(dofs_idx_local)  # All DOF indices
+
+                    # Get dynamic state from self._joints if available
+                    if joint.name in self._joints:
+                        joint_state = self._joints[joint.name]
+                        if "position" in joint_state:
+                            joint_info["position"] = joint_state["position"]
+                        if "velocity" in joint_state:
+                            joint_info["velocity"] = joint_state["velocity"]
+
+                    # Try to get current joint position from backend (if not in cache)
+                    if "position" not in joint_info:
+                        try:
+                            if hasattr(self._backend_entity, "get_dofs_position"):
+                                pos = self._backend_entity.get_dofs_position([dofs_idx_local[0]])
+                                # Handle tensor format
+                                if hasattr(pos, "cpu"):
+                                    pos = pos.cpu()
+                                if hasattr(pos, "numpy"):
+                                    pos = pos.numpy()
+                                if hasattr(pos, "flatten"):
+                                    pos = pos.flatten()
+                                # Handle batch dimension
+                                if len(pos.shape) > 1:
+                                    pos = pos[0]
+                                if len(pos) > 0:
+                                    joint_info["position"] = float(
+                                        pos[0] if hasattr(pos, "__getitem__") else pos
+                                    )
+                        except Exception:
+                            pass
+
+                    # Try to get joint limits
+                    try:
+                        if hasattr(self._backend_entity, "get_dofs_limit"):
+                            lower, upper = self._backend_entity.get_dofs_limit([dofs_idx_local[0]])
+                            # Handle tensor format
+                            if hasattr(lower, "cpu"):
+                                lower = lower.cpu()
+                            if hasattr(upper, "cpu"):
+                                upper = upper.cpu()
+                            if hasattr(lower, "numpy"):
+                                lower = lower.numpy()
+                            if hasattr(upper, "numpy"):
+                                upper = upper.numpy()
+                            # Handle batch dimension
+                            if len(lower.shape) > 0:
+                                lower = lower[0] if hasattr(lower, "__getitem__") else lower
+                            if len(upper.shape) > 0:
+                                upper = upper[0] if hasattr(upper, "__getitem__") else upper
+                            joint_info["limits"] = [float(lower), float(upper)]
+                    except Exception:
+                        pass
+
+            # Get anchor position and axis (if available)
+            try:
+                if hasattr(joint, "get_anchor_pos"):
+                    anchor_pos = joint.get_anchor_pos()
+                    # Handle tensor format
+                    if hasattr(anchor_pos, "cpu"):
+                        anchor_pos = anchor_pos.cpu()
+                    if hasattr(anchor_pos, "numpy"):
+                        anchor_pos = anchor_pos.numpy()
+                    if hasattr(anchor_pos, "flatten"):
+                        anchor_pos = anchor_pos.flatten()
+                    # Handle batch dimension
+                    if len(anchor_pos.shape) > 1:
+                        anchor_pos = anchor_pos[0]
+                    if len(anchor_pos) >= 3:
+                        joint_info["anchor_position"] = anchor_pos[:3].tolist()
+            except Exception:
+                pass
+
+            try:
+                if hasattr(joint, "get_anchor_axis"):
+                    anchor_axis = joint.get_anchor_axis()
+                    # Handle tensor format
+                    if hasattr(anchor_axis, "cpu"):
+                        anchor_axis = anchor_axis.cpu()
+                    if hasattr(anchor_axis, "numpy"):
+                        anchor_axis = anchor_axis.numpy()
+                    if hasattr(anchor_axis, "flatten"):
+                        anchor_axis = anchor_axis.flatten()
+                    # Handle batch dimension
+                    if len(anchor_axis.shape) > 1:
+                        anchor_axis = anchor_axis[0]
+                    if len(anchor_axis) >= 3:
+                        joint_info["anchor_axis"] = anchor_axis[:3].tolist()
+            except Exception:
+                pass
+
+            joints_info.append(joint_info)
+
+        return joints_info
+
+    def _sync_links_to_backend(self) -> None:
+        """
+        Sync link dynamic state to Genesis backend entity
+        Supports both individual link access and bulk qpos/qvel update for RigidEntity
+        """
+        if self._backend_entity is None:
+            return
+
+        if self.USE_SET_POS_FUNCTION and self._qpos is not None:
+            # self._backend_entity.set_dofs_position(self._qpos)
+            return
+
+        # Try to use set_qpos/set_qvel for bulk update (more efficient for RigidEntity)
+        if hasattr(self._backend_entity, "set_qpos") and hasattr(self._backend_entity, "link_start"):
+            try:
+                import numpy as np
+
+                # Check if we have any link states to sync
+                if not self._links:
+                    return
+
+                # Get current qpos to preserve unchanged links
+                current_qpos = None
+                if hasattr(self._backend_entity, "get_qpos"):
+                    try:
+                        current_qpos = self._backend_entity.get_qpos()
+                        if hasattr(current_qpos, "cpu"):
+                            current_qpos = current_qpos.cpu()
+                        if hasattr(current_qpos, "numpy"):
+                            current_qpos = current_qpos.numpy()
+                        if hasattr(current_qpos, "flatten"):
+                            current_qpos = current_qpos.flatten()
+                        if len(current_qpos.shape) > 1:
+                            current_qpos = current_qpos[0]
+                        current_qpos = current_qpos.copy()
+                    except Exception:
+                        pass
+
+                # Get current qvel to preserve unchanged links
+                current_qvel = None
+                if hasattr(self._backend_entity, "get_qvel"):
+                    try:
+                        current_qvel = self._backend_entity.get_qvel()
+                        if hasattr(current_qvel, "cpu"):
+                            current_qvel = current_qvel.cpu()
+                        if hasattr(current_qvel, "numpy"):
+                            current_qvel = current_qvel.numpy()
+                        if hasattr(current_qvel, "flatten"):
+                            current_qvel = current_qvel.flatten()
+                        if len(current_qvel.shape) > 1:
+                            current_qvel = current_qvel[0]
+                        current_qvel = current_qvel.copy()
+                    except Exception:
+                        pass
+
+                # Build qpos and qvel arrays
+                qpos_start = getattr(self._backend_entity, "qpos_start", None)
+                link_start = self._backend_entity.link_start
+                qpos_updated = False
+                qvel_updated = False
+
+                if current_qpos is not None and qpos_start is not None:
+                    for link_idx_local, link_state in self._links.items():
+                        if link_idx_local >= len(self._backend_entity.links):
+                            continue
+
+                        link = self._backend_entity.links[link_idx_local]
+                        if not hasattr(link, "idx"):
+                            continue
+
+                        link_global_idx = link.idx
+                        if link_global_idx < link_start:
+                            continue
+
+                        # Update qpos (7 values: 3 pos + 4 quat per link)
+                        qpos_offset = (link_global_idx - qpos_start) * 7
+                        if qpos_offset >= 0 and qpos_offset + 7 <= len(current_qpos):
+                            if "position" in link_state and len(link_state["position"]) >= 3:
+                                current_qpos[qpos_offset:qpos_offset + 3] = link_state["position"][:3]
+                                qpos_updated = True
+                            if "rotation" in link_state and len(link_state["rotation"]) >= 4:
+                                current_qpos[qpos_offset + 3:qpos_offset + 7] = link_state["rotation"][:4]
+                                qpos_updated = True
+
+                    if qpos_updated:
+                        try:
+                            self._backend_entity.set_qpos(current_qpos)
+                        except Exception as e:
+                            print(f"Warning: Failed to set qpos: {e}")
+
+                if current_qvel is not None:
+                    qvel_start = getattr(self._backend_entity, "qvel_start", link_start)
+                    for link_idx_local, link_state in self._links.items():
+                        if link_idx_local >= len(self._backend_entity.links):
+                            continue
+
+                        link = self._backend_entity.links[link_idx_local]
+                        if not hasattr(link, "idx"):
+                            continue
+
+                        link_global_idx = link.idx
+                        if link_global_idx < link_start:
+                            continue
+
+                        # Update qvel (6 values: 3 linear + 3 angular velocity per link)
+                        if "velocity" in link_state and len(link_state["velocity"]) >= 3:
+                            qvel_offset = (link_global_idx - qvel_start) * 6
+                            if qvel_offset >= 0 and qvel_offset + 3 <= len(current_qvel):
+                                current_qvel[qvel_offset:qvel_offset + 3] = link_state["velocity"][:3]
+                                qvel_updated = True
+
+                    if qvel_updated and hasattr(self._backend_entity, "set_qvel"):
+                        try:
+                            self._backend_entity.set_qvel(current_qvel)
+                        except Exception as e:
+                            print(f"Warning: Failed to set qvel: {e}")
+
+                # If we successfully used set_qpos/set_qvel, return early
+                if qpos_updated or qvel_updated:
+                    return
+            except Exception as e:
+                # Fall back to individual link access if bulk update fails
+                print(f"Warning: Failed to sync links using qpos/qvel, falling back to individual access: {e}")
+
+        # Fallback: individual link access
+        for link_idx_local, link_state in self._links.items():
+            try:
+                # Get the link object from backend
+                if (
+                        hasattr(self._backend_entity, "links")
+                        and 0 <= link_idx_local < len(self._backend_entity.links)
+                ):
+                    link = self._backend_entity.links[link_idx_local]
+
+                    # Sync position
+                    if "position" in link_state and hasattr(link, "set_pos"):
+                        try:
+                            link.set_pos(link_state["position"])
+                        except Exception as e:
+                            print(
+                                f"Warning: Failed to set position on link {link_idx_local}: {e}"
+                            )
+
+                    # Sync rotation
+                    if "rotation" in link_state and hasattr(link, "set_quat"):
+                        try:
+                            link.set_quat(link_state["rotation"])
+                        except Exception as e:
+                            print(
+                                f"Warning: Failed to set rotation on link {link_idx_local}: {e}"
+                            )
+
+                    # Sync velocity (if supported)
+                    if "velocity" in link_state:
+                        if hasattr(link, "set_vel"):
+                            try:
+                                link.set_vel(link_state["velocity"])
+                            except Exception as e:
+                                print(
+                                    f"Warning: Failed to set velocity on link {link_idx_local}: {e}"
+                                )
+                        elif hasattr(link, "set_velocity"):
+                            try:
+                                link.set_velocity(link_state["velocity"])
+                            except Exception as e:
+                                print(
+                                    f"Warning: Failed to set velocity on link {link_idx_local}: {e}"
+                                )
+            except Exception as e:
+                print(f"Warning: Failed to sync link {link_idx_local} to backend: {e}")
+
+    def _sync_joints_to_backend(self) -> None:
+        """
+        Sync joint dynamic state to Genesis backend entity
+        """
+        if self._backend_entity is None:
+            return
+
+        if self.USE_SET_POS_FUNCTION and self._qpos is not None:
+            dofs_idx = [joint.dof_idx_local for joint in self._backend_entity.joints]
+            self._backend_entity.set_dofs_position(self._qpos, dofs_idx)
+            self._backend_entity.set_dofs_velocity(self._qvel, dofs_idx)
+            self._backend_entity.control_dofs_position(self._qpos, dofs_idx)
+            # input()
+            return
+
+        # Sync each joint's position
+        for joint_name, joint_state in self._joints.items():
+            try:
+                # Get the joint object from backend
+                joint = self._backend_entity.get_joint(joint_name)
+                if joint is None:
+                    continue
+
+                # Get DOF index
+                if not hasattr(joint, "dofs_idx_local") or len(joint.dofs_idx_local) == 0:
+                    continue
+
+                dof_idx = joint.dofs_idx_local[0]
+
+                # Sync position
+                if "position" in joint_state:
+                    if hasattr(self._backend_entity, "control_dofs_position"):
+                        try:
+                            import numpy as np
+
+                            self._backend_entity.control_dofs_position(
+                                np.array([joint_state["position"]]), [dof_idx]
+                            )
+                        except Exception as e:
+                            print(
+                                f"Warning: Failed to set position on joint '{joint_name}': {e}"
+                            )
+
+                # Sync velocity (if supported)
+                if "velocity" in joint_state:
+                    if hasattr(self._backend_entity, "control_dofs_velocity"):
+                        try:
+                            import numpy as np
+
+                            self._backend_entity.control_dofs_velocity(
+                                np.array([joint_state["velocity"]]), [dof_idx]
+                            )
+                        except Exception as e:
+                            print(
+                                f"Warning: Failed to set velocity on joint '{joint_name}': {e}"
+                            )
+            except Exception as e:
+                print(f"Warning: Failed to sync joint '{joint_name}' to backend: {e}")
+
+    def _update_links_from_backend(self) -> None:
+        """
+        Update link dynamic state from Genesis backend entity
+        Supports both individual link access and bulk qpos/qvel/qfrc access for RigidEntity
+        """
+        if self._backend_entity is None or not hasattr(self._backend_entity, "links"):
+            return
+
+        if self.USE_SET_POS_FUNCTION:
+            # self._qpos = self._backend_entity.get_links_pos()
+
+            return
+
+        # Try to use qpos/qvel/qfrc for bulk update (more efficient for RigidEntity)
+        if hasattr(self._backend_entity, "get_qpos") and hasattr(self._backend_entity, "link_start"):
+            try:
+                import numpy as np
+
+                # Get qpos (position and rotation for all links)
+                qpos = self._backend_entity.get_qpos()
+                # Handle tensor format
+                if hasattr(qpos, "cpu"):
+                    qpos = qpos.cpu()
+                if hasattr(qpos, "numpy"):
+                    qpos = qpos.numpy()
+                if hasattr(qpos, "flatten"):
+                    qpos = qpos.flatten()
+                # Handle batch dimension
+                if len(qpos.shape) > 1:
+                    qpos = qpos[0]
+
+                # Get qvel (velocity for all links)
+                qvel = None
+                if hasattr(self._backend_entity, "get_qvel"):
+                    try:
+                        qvel = self._backend_entity.get_qvel()
+                        if hasattr(qvel, "cpu"):
+                            qvel = qvel.cpu()
+                        if hasattr(qvel, "numpy"):
+                            qvel = qvel.numpy()
+                        if hasattr(qvel, "flatten"):
+                            qvel = qvel.flatten()
+                        if len(qvel.shape) > 1:
+                            qvel = qvel[0]
+                    except Exception:
+                        pass
+
+                # Get qfrc (force for all links)
+                qfrc = None
+                if hasattr(self._backend_entity, "get_qfrc"):
+                    try:
+                        qfrc = self._backend_entity.get_qfrc()
+                        if hasattr(qfrc, "cpu"):
+                            qfrc = qfrc.cpu()
+                        if hasattr(qfrc, "numpy"):
+                            qfrc = qfrc.numpy()
+                        if hasattr(qfrc, "flatten"):
+                            qfrc = qfrc.flatten()
+                        if len(qfrc.shape) > 1:
+                            qfrc = qfrc[0]
+                    except Exception:
+                        pass
+
+                # Extract link states from qpos/qvel/qfrc
+                link_start = self._backend_entity.link_start
+                qpos_start = getattr(self._backend_entity, "qpos_start", None)
+
+                for i, link in enumerate(self._backend_entity.links):
+                    # Initialize link state if not exists
+                    if i not in self._links:
+                        self._links[i] = {}
+
+                    # Get link's qpos indices (7 values: 3 pos + 4 quat per link)
+                    if qpos_start is not None and hasattr(link, "idx"):
+                        link_global_idx = link.idx
+                        if link_global_idx >= link_start:
+                            link_local_idx = link_global_idx - link_start
+                            # Calculate qpos offset for this link (7 values per link: 3 pos + 4 quat)
+                            qpos_offset = (link_global_idx - qpos_start) * 7
+                            if qpos_offset >= 0 and qpos_offset + 7 <= len(qpos):
+                                # Extract position (first 3 values)
+                                self._links[i]["position"] = qpos[qpos_offset:qpos_offset + 3].tolist()
+                                # Extract rotation/quaternion (next 4 values)
+                                self._links[i]["rotation"] = qpos[qpos_offset + 3:qpos_offset + 7].tolist()
+
+                    # Get link's qvel indices (6 values: 3 linear + 3 angular velocity per link)
+                    if qvel is not None and hasattr(link, "idx"):
+                        link_global_idx = link.idx
+                        if link_global_idx >= link_start:
+                            qvel_start = getattr(self._backend_entity, "qvel_start", link_start)
+                            qvel_offset = (link_global_idx - qvel_start) * 6
+                            if qvel_offset >= 0 and qvel_offset + 6 <= len(qvel):
+                                # Extract linear velocity (first 3 values)
+                                self._links[i]["velocity"] = qvel[qvel_offset:qvel_offset + 3].tolist()
+
+                    # Get link's qfrc indices (6 values: 3 force + 3 torque per link)
+                    if qfrc is not None and hasattr(link, "idx"):
+                        link_global_idx = link.idx
+                        if link_global_idx >= link_start:
+                            qfrc_start = getattr(self._backend_entity, "qfrc_start", link_start)
+                            qfrc_offset = (link_global_idx - qfrc_start) * 6
+                            if qfrc_offset >= 0 and qfrc_offset + 6 <= len(qfrc):
+                                # Extract force (first 3 values)
+                                self._links[i]["force"] = qfrc[qfrc_offset:qfrc_offset + 3].tolist()
+                                # Extract torque (next 3 values)
+                                self._links[i]["torque"] = qfrc[qfrc_offset + 3:qfrc_offset + 6].tolist()
+
+                # If we successfully used qpos/qvel/qfrc, return early
+                return
+            except Exception as e:
+                # Fall back to individual link access if bulk update fails
+                print(f"Warning: Failed to update links from qpos/qvel/qfrc, falling back to individual access: {e}")
+
+        # Fallback: individual link access
+        try:
+            for i, link in enumerate(self._backend_entity.links):
+                # Initialize link state if not exists
+                if i not in self._links:
+                    self._links[i] = {}
+
+                # Try to get position
+                if hasattr(link, "get_pos"):
+                    try:
+                        pos = link.get_pos()
+                        # Handle tensor format
+                        if hasattr(pos, "cpu"):
+                            pos = pos.cpu()
+                        if hasattr(pos, "numpy"):
+                            pos = pos.numpy()
+                        if hasattr(pos, "flatten"):
+                            pos = pos.flatten()
+                        if len(pos) >= 3:
+                            self._links[i]["position"] = pos[:3].tolist()
+                    except Exception:
+                        pass
+
+                # Try to get rotation
+                if hasattr(link, "get_quat"):
+                    try:
+                        quat = link.get_quat()
+                        # Handle tensor format
+                        if hasattr(quat, "cpu"):
+                            quat = quat.cpu()
+                        if hasattr(quat, "numpy"):
+                            quat = quat.numpy()
+                        if hasattr(quat, "flatten"):
+                            quat = quat.flatten()
+                        if len(quat) >= 4:
+                            self._links[i]["rotation"] = quat[:4].tolist()
+                    except Exception:
+                        pass
+
+                # Try to get velocity
+                if hasattr(link, "get_vel"):
+                    try:
+                        vel = link.get_vel()
+                        # Handle tensor format
+                        if hasattr(vel, "cpu"):
+                            vel = vel.cpu()
+                        if hasattr(vel, "numpy"):
+                            vel = vel.numpy()
+                        if hasattr(vel, "flatten"):
+                            vel = vel.flatten()
+                        if len(vel) >= 3:
+                            self._links[i]["velocity"] = vel[:3].tolist()
+                    except Exception:
+                        pass
+
+                # Try to get force (if available)
+                if hasattr(link, "get_force"):
+                    try:
+                        force = link.get_force()
+                        # Handle tensor format
+                        if hasattr(force, "cpu"):
+                            force = force.cpu()
+                        if hasattr(force, "numpy"):
+                            force = force.numpy()
+                        if hasattr(force, "flatten"):
+                            force = force.flatten()
+                        if len(force) >= 3:
+                            self._links[i]["force"] = force[:3].tolist()
+                    except Exception:
+                        pass
+        except Exception as e:
+            print(f"Warning: Failed to update links from backend: {e}")
+
+    def _update_joints_from_backend(self) -> None:
+        """
+        Update joint dynamic state from Genesis backend entity
+        """
+        if self._backend_entity is None or not hasattr(self._backend_entity, "joints"):
+            return
+
+        if self.USE_SET_POS_FUNCTION:
+            dofs_idx = [joint.dof_idx_local for joint in self._backend_entity.joints]
+            print("dofs_idx", self._id, dofs_idx)
+            self._qpos = self._backend_entity.get_dofs_position(dofs_idx).cpu().numpy()
+            self._qvel = self._backend_entity.get_dofs_velocity(dofs_idx).cpu().numpy()
+            print("qpos", self._qpos)
+            print(type(self._qpos))
+
+            return
+
+        try:
+            for joint in self._backend_entity.joints:
+                if not hasattr(joint, "name"):
+                    continue
+
+                joint_name = joint.name
+
+                # Initialize joint state if not exists
+                if joint_name not in self._joints:
+                    self._joints[joint_name] = {}
+
+                # Get DOF index
+                if not hasattr(joint, "dofs_idx_local") or len(joint.dofs_idx_local) == 0:
+                    continue
+
+                dof_idx = joint.dofs_idx_local[0]
+
+                # Try to get current joint position
+                if hasattr(self._backend_entity, "get_dofs_position"):
+                    try:
+                        pos = self._backend_entity.get_dofs_position([dof_idx])
+                        # Handle tensor format
+                        if hasattr(pos, "cpu"):
+                            pos = pos.cpu()
+                        if hasattr(pos, "numpy"):
+                            pos = pos.numpy()
+                        if hasattr(pos, "flatten"):
+                            pos = pos.flatten()
+                        if len(pos) > 0:
+                            self._joints[joint_name]["position"] = float(
+                                pos[0] if hasattr(pos, "__getitem__") else pos
+                            )
+                    except Exception:
+                        pass
+
+                # Try to get joint velocity
+                if hasattr(self._backend_entity, "get_dofs_velocity"):
+                    try:
+                        vel = self._backend_entity.get_dofs_velocity([dof_idx])
+                        # Handle tensor format
+                        if hasattr(vel, "cpu"):
+                            vel = vel.cpu()
+                        if hasattr(vel, "numpy"):
+                            vel = vel.numpy()
+                        if hasattr(vel, "flatten"):
+                            vel = vel.flatten()
+                        if len(vel) > 0:
+                            self._joints[joint_name]["velocity"] = float(
+                                vel[0] if hasattr(vel, "__getitem__") else vel
+                            )
+                    except Exception:
+                        pass
+        except Exception as e:
+            print(f"Warning: Failed to update joints from backend: {e}")

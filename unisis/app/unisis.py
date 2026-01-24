@@ -62,7 +62,7 @@ class Unisis:
         self._backend.initialize(**kwargs)
         self._initialized = True
 
-    def open_scene(self, auto_build: bool = False, **kwargs) -> Any:
+    def open_scene(self, auto_build: bool = True, **kwargs) -> Any:
         """
         Open scene (create Scene object and add all Entities from EntityManager)
 
@@ -181,14 +181,15 @@ class Unisis:
         """
         return self._entity_manager.get_entity(entity_id)
 
-    def close_scene(self, sync_state: bool = False) -> None:
+    def close_scene(self, sync_state: bool = True) -> None:
         """
         Close scene (destroy Scene object)
 
         Args:
             sync_state: Whether to sync state from Scene objects back to Entities in EntityManager before closing
         """
-        self.sync_entities_from_scene()
+        if sync_state:
+            self.sync_entities_from_scene()
         self._scene_manager.close_scene()
         entities = self._entity_manager.get_all_entities()
         for entity in entities:
