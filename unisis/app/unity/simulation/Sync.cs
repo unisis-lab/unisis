@@ -24,6 +24,11 @@ public class Sync : MonoBehaviour
     [Tooltip("Whether to enable horizontal mirroring to fix mesh Z-axis mirroring issues")]
     public bool enableHorizontalMirror = true;
 
+    [Header("Material Settings")]
+    public Material boxMaterial;  // Material for box entities
+    public Material sphereMaterial;  // Material for sphere entities
+    public Material cylinderMaterial;  // Material for cylinder entities
+
     private TcpClient tcpClient;
     private NetworkStream stream;
     private Thread receiveThread;
@@ -143,6 +148,9 @@ public class Sync : MonoBehaviour
 
     // Mesh data cache: entity_idx -> whether mesh data has been received
     private Dictionary<int, bool> meshDataReceived = new Dictionary<int, bool>();
+
+    // Latest IK gizmos command (processed in main thread)
+    private string latestIKGizmosCommand = null;
 
     // Camera related: store two cameras for each entity (head camera and side camera)
     [System.Serializable]
@@ -288,6 +296,14 @@ public class Sync : MonoBehaviour
         public int total_geoms;
     }
     
+    [System.Serializable]
+    public class IKGizmosCommand
+    {
+        public string command_type; // "ik_gizmos"
+        public bool enable;
+        public InteractionUI.IKGizmoInfo[] end_effectors;
+    }
+    
     // Temporary cache for assembling batched mesh data
     private Dictionary<int, MeshDataMessage> pendingMeshData = new Dictionary<int, MeshDataMessage>();
 
@@ -408,6 +424,23 @@ public class Sync : MonoBehaviour
                         Debug.LogWarning("[Sync] JointVisualizer component not found, unable to process joint information response");
                     }
                 }
+            }
+
+            // Process IK gizmos command
+            string ikGizmosCommand = null;
+            lock (stateLock)
+            {
+                if (latestIKGizmosCommand != null)
+                {
+                    ikGizmosCommand = latestIKGizmosCommand;
+                    latestIKGizmosCommand = null;
+                }
+            }
+
+            if (ikGizmosCommand != null)
+            {
+                // Process IK gizmos command in main thread
+                ProcessIKGizmosCommand(ikGizmosCommand);
             }
         }
     }
@@ -838,6 +871,20 @@ public class Sync : MonoBehaviour
                                         lock (stateLock)
                                         {
                                             latestJointInfoResponse = msg;
+                                        }
+                                    }
+                                    else if (msg.Contains("\"command_type\":\"ik_gizmos\"") || msg.Contains("\"command_type\": \"ik_gizmos\""))
+                                    {
+                                        // Handle IK gizmos command (needs to be processed in main thread)
+                                        if (showDebugLog)
+                                        {
+                                            Debug.Log($"[Sync] Received IK gizmos command");
+                                        }
+
+                                        // Store to latestIKGizmosCommand, process in main thread's Update
+                                        lock (stateLock)
+                                        {
+                                            latestIKGizmosCommand = msg;
                                         }
                                     }
                                     else
@@ -2015,6 +2062,26 @@ public class Sync : MonoBehaviour
         entityMap[idx] = go;
         return go;
     }
+    
+    /// <summary>
+    /// Get GameObject for an entity by index (public method for other scripts)
+    /// </summary>
+    public GameObject GetEntityGameObject(int entityIdx)
+    {
+        if (entityMap.ContainsKey(entityIdx))
+        {
+            return entityMap[entityIdx];
+        }
+        
+        // Try to find by name as fallback
+        GameObject found = GameObject.Find($"Entity_{entityIdx}_");
+        if (found != null)
+        {
+            return found;
+        }
+        
+        return null;
+    }
 
     GameObject GetOrCreateEntity(int idx, string name, string shapeType, ShapeParams shapeParams)
     {
@@ -2084,9 +2151,29 @@ public class Sync : MonoBehaviour
                     Debug.Log($"[Sync] Robot entity {idx} waiting for mesh data...");
                 }
             }
+            else if (shapeType == "mesh")
+            {
+                // Mesh type - try to load the actual mesh
+                if (showDebugLog)
+                {
+                    Debug.Log($"[Sync] Mesh entity {idx} ({name}) - attempting to load mesh");
+                }
+
+                // For now, create a small cube as placeholder until mesh loading is implemented
+                // TODO: Implement proper OBJ file loading from Genesis assets
+                shapeObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                shapeObject.transform.localScale = Vector3.one * 0.1f;  // Small cube instead of large sphere
+
+                // Set color to distinguish from other objects
+                Renderer renderer = shapeObject.GetComponent<Renderer>();
+                if (renderer != null)
+                {
+                    renderer.material.color = Color.green;  // Green for mesh entities
+                }
+            }
             else
             {
-                // Default to sphere (for mesh or other unknown types)
+                // Default to sphere (for other unknown types)
                 shapeObject = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 shapeObject.transform.localScale = Vector3.one * 0.5f;
             }
@@ -2096,70 +2183,81 @@ public class Sync : MonoBehaviour
                 shapeObject.transform.SetParent(go.transform);
                 shapeObject.transform.localPosition = Vector3.zero;
                 
-                // Set different colors for distinction
+                // Set material for distinction
                 Renderer renderer = shapeObject.GetComponent<Renderer>();
                 if (renderer != null)
                 {
-                    // Use URP compatible Lit Shader
-                    Shader urpLitShader = Shader.Find("Universal Render Pipeline/Lit");
-                    if (urpLitShader == null)
+                    // Try to use predefined material first
+                    Material selectedMaterial = GetMaterialForShape(shapeType);
+                    if (selectedMaterial != null)
                     {
-                        urpLitShader = Shader.Find("Universal Render Pipeline/Simple Lit");
-                    }
-                    if (urpLitShader == null)
-                    {
-                        urpLitShader = Shader.Find("Standard"); // Fallback support
-                    }
-                    Material mat = new Material(urpLitShader);
-
-                    // Plane uses dark gray, other shapes use HSV colors
-                    Color shapeColor;
-                    if (shapeType == "plane")
-                    {
-                        // Plane uses semi-transparent dark gray with alpha 0.1
-                        shapeColor = new Color(0.3f, 0.3f, 0.3f, 0.1f);
-
-                        // Set Material to transparent mode (URP)
-                        if (mat.HasProperty("_Surface"))
-                        {
-                            mat.SetFloat("_Surface", 1); // 1 = Transparent
-                        }
-                        if (mat.HasProperty("_Blend"))
-                        {
-                            mat.SetFloat("_Blend", 0); // 0 = Alpha
-                        }
-                        if (mat.HasProperty("_SrcBlend"))
-                        {
-                            mat.SetFloat("_SrcBlend", 5); // 5 = SrcAlpha
-                        }
-                        if (mat.HasProperty("_DstBlend"))
-                        {
-                            mat.SetFloat("_DstBlend", 10); // 10 = OneMinusSrcAlpha
-                        }
-                        if (mat.HasProperty("_ZWrite"))
-                        {
-                            mat.SetFloat("_ZWrite", 0); // 0 = Off (transparent objects usually don't write depth)
-                        }
-                        // Set render queue to transparent
-                        mat.renderQueue = 3000; // Transparent queue
+                        // Use predefined material
+                        renderer.material = selectedMaterial;
                     }
                     else
                     {
-                        float hue = (idx * 0.1f) % 1.0f;
-                        shapeColor = Color.HSVToRGB(hue, 0.8f, 1.0f);
-                    }
+                        // Fallback: create material with default colors
+                        // Use URP compatible Lit Shader
+                        Shader urpLitShader = Shader.Find("Universal Render Pipeline/Lit");
+                        if (urpLitShader == null)
+                        {
+                            urpLitShader = Shader.Find("Universal Render Pipeline/Simple Lit");
+                        }
+                        if (urpLitShader == null)
+                        {
+                            urpLitShader = Shader.Find("Standard"); // Fallback support
+                        }
+                        Material mat = new Material(urpLitShader);
 
-                    // URP uses _BaseColor
-                    if (mat.HasProperty("_BaseColor"))
-                    {
-                        mat.SetColor("_BaseColor", shapeColor);
-                    }
-                    else
-                    {
-                        mat.color = shapeColor; // Fallback support
-                    }
+                        // Plane uses dark gray, other shapes use HSV colors
+                        Color shapeColor;
+                        if (shapeType == "plane")
+                        {
+                            // Plane uses semi-transparent dark gray with alpha 0.1
+                            shapeColor = new Color(0.3f, 0.3f, 0.3f, 0.1f);
 
-                    renderer.material = mat;
+                            // Set Material to transparent mode (URP)
+                            if (mat.HasProperty("_Surface"))
+                            {
+                                mat.SetFloat("_Surface", 1); // 1 = Transparent
+                            }
+                            if (mat.HasProperty("_Blend"))
+                            {
+                                mat.SetFloat("_Blend", 0); // 0 = Alpha
+                            }
+                            if (mat.HasProperty("_SrcBlend"))
+                            {
+                                mat.SetFloat("_SrcBlend", 5); // 5 = SrcAlpha
+                            }
+                            if (mat.HasProperty("_DstBlend"))
+                            {
+                                mat.SetFloat("_DstBlend", 10); // 10 = OneMinusSrcAlpha
+                            }
+                            if (mat.HasProperty("_ZWrite"))
+                            {
+                                mat.SetFloat("_ZWrite", 0); // 0 = Off (transparent objects usually don't write depth)
+                            }
+                            // Set render queue to transparent
+                            mat.renderQueue = 3000; // Transparent queue
+                        }
+                        else
+                        {
+                            float hue = (idx * 0.1f) % 1.0f;
+                            shapeColor = Color.HSVToRGB(hue, 0.8f, 1.0f);
+                        }
+
+                        // URP uses _BaseColor
+                        if (mat.HasProperty("_BaseColor"))
+                        {
+                            mat.SetColor("_BaseColor", shapeColor);
+                        }
+                        else
+                        {
+                            mat.color = shapeColor; // Fallback support
+                        }
+
+                        renderer.material = mat;
+                    }
                 }
             }
             
@@ -2171,6 +2269,25 @@ public class Sync : MonoBehaviour
 
         entityMap[idx] = go;
         return go;
+    }
+
+    /// <summary>
+    /// Get material for shape type
+    /// </summary>
+    Material GetMaterialForShape(string shapeType)
+    {
+        switch (shapeType.ToLower())
+        {
+            case "box":
+            case "cube":
+                return boxMaterial;
+            case "sphere":
+                return sphereMaterial;
+            case "cylinder":
+                return cylinderMaterial;
+            default:
+                return null;
+        }
     }
 
     /// <summary>
@@ -2289,6 +2406,57 @@ public class Sync : MonoBehaviour
         entityCameras.Clear();
         
         Disconnect();
+    }
+
+    /// <summary>
+    /// Process IK gizmos command in main thread
+    /// </summary>
+    void ProcessIKGizmosCommand(string commandJson)
+    {
+        try
+        {
+            // Parse the IK gizmos command
+            // Expected format: {"command_type":"ik_gizmos","enable":true,"end_effectors":[...]}
+            var command = JsonUtility.FromJson<IKGizmosCommand>(commandJson);
+            if (command == null)
+            {
+                Debug.LogError("[Sync] Failed to parse IK gizmos command");
+                return;
+            }
+
+            // Find InteractionUI component
+            InteractionUI interactionUI = FindObjectOfType<InteractionUI>();
+            if (interactionUI == null)
+            {
+                Debug.LogError("[Sync] InteractionUI component not found, cannot process IK gizmos command");
+                return;
+            }
+
+            if (command.enable && command.end_effectors != null && command.end_effectors.Length > 0)
+            {
+                // Create IK gizmos for end-effectors
+                interactionUI.CreateIKGizmos(command.end_effectors);
+
+                if (showDebugLog)
+                {
+                    Debug.Log($"[Sync] Created IK gizmos for {command.end_effectors.Length} end-effectors");
+                }
+            }
+            else
+            {
+                // Clear IK gizmos
+                interactionUI.ClearIKGizmos();
+
+                if (showDebugLog)
+                {
+                    Debug.Log("[Sync] Cleared all IK gizmos");
+                }
+            }
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogError($"[Sync] Error processing IK gizmos command: {e.Message}");
+        }
     }
 
     void OnApplicationQuit()
