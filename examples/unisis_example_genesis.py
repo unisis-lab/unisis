@@ -49,6 +49,7 @@ def main():
         ),
         show_viewer=True,
         renderer=gs.renderers.Rasterizer(),
+        auto_build=False
     )
     print("✓ Scene opened, Entities loaded")
 
