@@ -198,7 +198,7 @@ def main():
 
             # Show progress
             if (i + 1) % 100 == 0:
-                print(f"[INFO] Step {i+1}/{horizon}")
+                print(f"[INFO] Step {i + 1}/{horizon}")
 
     except KeyboardInterrupt:
         print("\n[INFO] User interrupted")

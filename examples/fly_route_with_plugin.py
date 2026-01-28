@@ -269,7 +269,7 @@ def main():
                 print("[INFO] ✓ Unity connected! Starting data synchronization")
                 break
             if (i + 1) % 10 == 0:
-                print(f"[INFO] Still waiting for Unity connection... ({i+1}/100)")
+                print(f"[INFO] Still waiting for Unity connection... ({i + 1}/100)")
             time.sleep(0.1)
         if not plugin.server.transport.is_connected():
             print("[ERROR] Unity not connected!")
@@ -298,7 +298,7 @@ def main():
 
     try:
         for i, point in enumerate(points):
-            print(f"[INFO] Flying to target point {i+1}/{len(points)}: {point}")
+            print(f"[INFO] Flying to target point {i + 1}/{len(points)}: {point}")
             fly_to_point(
                 point,
                 controller,
@@ -309,7 +309,7 @@ def main():
                 callbacks=callbacks,
                 entity_creator=entity_creator,
             )
-            print(f"[INFO] Arrived at target point {i+1}")
+            print(f"[INFO] Arrived at target point {i + 1}")
 
         print("[INFO] All target points flight completed")
     except KeyboardInterrupt:

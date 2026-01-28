@@ -7,28 +7,28 @@ making it usable as a standalone plugin without modifying existing code.
 Usage example:
     from unisis.engine.sync.plugin import UnitySyncPlugin
     from unisis.engine.transports import TCP
-    
+
     # Create transport layer (default uses TCP)
     transport = TCPTransport(host='127.0.0.1', port=8888)
-    
+
     # Create plugin
     plugin = UnitySyncPlugin(transport=transport)
     plugin.start()
-    
+
     # Register entities that need mesh data sent after scene.build()
     plugin.register_entity_for_mesh(franka)
-    
+
     # Wrap scene.step() method to automatically sync state
     plugin.wrap_scene_step(scene, sync_interval=1)
-    
+
     # Process Unity commands in main loop
     for i in range(steps):
         plugin.process_commands(scene, entity_map, callbacks)
         # ... existing control code ...
         scene.step()
-    
+
     plugin.stop()
-    
+
     Or use convenience method (auto-create TCP transport):
     plugin = UnitySyncPlugin(host='127.0.0.1', port=8888)
     plugin.start()

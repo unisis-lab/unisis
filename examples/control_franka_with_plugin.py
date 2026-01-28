@@ -7,7 +7,7 @@ to existing control_franka.py without modifying the original code.
 Usage:
 1. First run the scene in Unity (Sync script will connect automatically)
 2. Then run this Python script:
-   python examples/rigid/control_franka_with_plugin.py -v --unity-sync --cpu
+   uv run examples/control_franka_with_plugin.py -v --unity-sync --cpu
 3. Unity will receive and display the robot arm motion status in real-time
 """
 
@@ -414,7 +414,7 @@ def main():
 
             # Show progress
             if (i + 1) % 100 == 0:
-                print(f"[INFO] Step {i+1}/{PD_CONTROL_STEPS}")
+                print(f"[INFO] Step {i + 1}/{PD_CONTROL_STEPS}")
 
     except KeyboardInterrupt:
         print("\n[INFO] User interrupted")

@@ -1,7 +1,7 @@
 """
 Unity Sync Server - Business Logic Layer
 
-Handles bidirectional communication with Unity (sending state + receiving commands), 
+Handles bidirectional communication with Unity (sending state + receiving commands),
 using transport abstraction layer for network communication.
 """
 
@@ -17,8 +17,8 @@ from unisis.engine.commands.handler import (
     JointHandler,
 )
 from unisis.engine.commands.router import Router
-from unisis.engine.data import StateDataCollector
-from unisis.engine.data.mesh import MeshDataCollector
+from unisis.engine.data.collectors.state import StateDataCollector
+from unisis.engine.data.collectors.mesh import MeshDataCollector
 from unisis.engine.entities.type import TypeRecognizer
 from unisis.engine.exceptions import (
     ConnectionError,
@@ -48,9 +48,7 @@ class UnitySyncServer:
         self.transport = transport
 
         # Business logic related state
-        self.mesh_sent_map = (
-            {}
-        )  # Track whether mesh data has been sent for each entity {entity.idx: bool}
+        self.mesh_sent_map = {}  # Track whether mesh data has been sent for each entity {entity.idx: bool}
         self.entities_for_mesh = []  # Store entity references that need mesh data sent
         self.mesh_send_lock = threading.Lock()  # Lock for mesh sending
 

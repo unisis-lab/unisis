@@ -60,8 +60,8 @@ To start a scene with Unisis, you can use the following command:
 
 **Note:** Soon, we will provide a command-line interface based on unisis to launch the backend.
 
-## Dev
-Adding 
+## Development
+Always run a formatter on your code before committing.
 ```bash
-uv add lerobot --optional record.lerobot
+uv run ruff format
 ```

@@ -283,7 +283,7 @@ def main():
     print(f"{args.robot.capitalize()} robot has {robot.n_dofs} DOFs")
     for i, config in enumerate(end_effector_configs):
         print(
-            f"End-effector {i+1}: entity_idx={config['entity_idx']}, link_name={config['link_name']}"
+            f"End-effector {i + 1}: entity_idx={config['entity_idx']}, link_name={config['link_name']}"
         )
 
     # NOTE: PD gains not set for IK demo - COPY FROM ik_franka.py: pure kinematic control
