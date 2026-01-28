@@ -5,9 +5,11 @@ Handles interactive inverse kinematics commands - when end-effector links are dr
 the robot will track them using inverse kinematics with multi-link support.
 """
 
-import torch
+from typing import Any, Dict, List, Optional, Tuple
+
 import numpy as np
-from typing import Dict, Any, Optional, List, Tuple
+import torch
+
 from unisis.engine.commands.handler.handler import Handler
 
 
@@ -36,7 +38,13 @@ class InteractiveIKHandler(Handler):
         )
     """
 
-    def __init__(self, robot_entity, end_effector_configs: List[Dict[str, Any]], enabled: bool = False, plugin=None):
+    def __init__(
+        self,
+        robot_entity,
+        end_effector_configs: List[Dict[str, Any]],
+        enabled: bool = False,
+        plugin=None,
+    ):
         """
         Initialize interactive IK handler
 
@@ -66,7 +74,9 @@ class InteractiveIKHandler(Handler):
     def set_enabled(self, enabled: bool):
         """Enable or disable interactive IK"""
         self.enabled = enabled
-        print(f"[InteractiveIKHandler] {'Enabled' if enabled else 'Disabled'} interactive IK")
+        print(
+            f"[InteractiveIKHandler] {'Enabled' if enabled else 'Disabled'} interactive IK"
+        )
 
         # When enabled, send gizmos information
         if enabled:
@@ -79,7 +89,7 @@ class InteractiveIKHandler(Handler):
             ee_info = {
                 "entity_idx": config["entity_idx"],
                 "link_name": config["link_name"],
-                "color": self._get_color_for_ee(i)
+                "color": self._get_color_for_ee(i),
             }
             ee_info_list.append(ee_info)
 
@@ -87,15 +97,21 @@ class InteractiveIKHandler(Handler):
         ik_gizmos_cmd = {
             "command_type": "ik_gizmos",
             "enable": True,
-            "end_effectors": ee_info_list
+            "end_effectors": ee_info_list,
         }
 
         if self.plugin:
             self.plugin.send_command(ik_gizmos_cmd)
-            print(f"[InteractiveIKHandler] Sent IK gizmos command for {len(ee_info_list)} end-effectors")
+            print(
+                f"[InteractiveIKHandler] Sent IK gizmos command for {len(ee_info_list)} end-effectors"
+            )
         else:
-            print(f"[InteractiveIKHandler] Cannot send IK gizmos command - no plugin available")
-            print(f"[InteractiveIKHandler] Gizmos info for {len(ee_info_list)} end-effectors: {ee_info_list}")
+            print(
+                f"[InteractiveIKHandler] Cannot send IK gizmos command - no plugin available"
+            )
+            print(
+                f"[InteractiveIKHandler] Gizmos info for {len(ee_info_list)} end-effectors: {ee_info_list}"
+            )
 
     def _get_color_for_ee(self, index: int) -> str:
         """Get color name for end-effector based on index"""
@@ -120,14 +136,19 @@ class InteractiveIKHandler(Handler):
         if not self.enabled:
             return False
 
-        command_type = cmd.get('command_type', '')
-        entity_idx = cmd.get('entity_idx', -1)
+        command_type = cmd.get("command_type", "")
+        entity_idx = cmd.get("entity_idx", -1)
 
-        if command_type == 'drag_entity':
+        if command_type == "drag_entity":
             config = self._get_config_for_entity(entity_idx)
             if config:
-                if not hasattr(self, '_last_logged_entity') or self._last_logged_entity != entity_idx:
-                    print(f"[InteractiveIKHandler] Detected drag_entity command for end-effector entity {entity_idx} ({config['link_name']})")
+                if (
+                    not hasattr(self, "_last_logged_entity")
+                    or self._last_logged_entity != entity_idx
+                ):
+                    print(
+                        f"[InteractiveIKHandler] Detected drag_entity command for end-effector entity {entity_idx} ({config['link_name']})"
+                    )
                     self._last_logged_entity = entity_idx
                 return True
 
@@ -141,10 +162,10 @@ class InteractiveIKHandler(Handler):
             cmd: Command dictionary, containing command_type, entity_idx, position_delta
             context: Context dictionary, containing scene, entity_map, callbacks
         """
-        scene = context.get('scene')
-        entity_map = context.get('entity_map', {})
+        scene = context.get("scene")
+        entity_map = context.get("entity_map", {})
 
-        entity_idx = cmd.get('entity_idx', -1)
+        entity_idx = cmd.get("entity_idx", -1)
         config = self._get_config_for_entity(entity_idx)
 
         if not config:
@@ -153,7 +174,9 @@ class InteractiveIKHandler(Handler):
         try:
             # Get target entity
             if entity_idx not in entity_map:
-                print(f"[InteractiveIKHandler] Target entity {entity_idx} not found in entity_map")
+                print(
+                    f"[InteractiveIKHandler] Target entity {entity_idx} not found in entity_map"
+                )
                 return False
 
             target_entity = entity_map[entity_idx]
@@ -180,13 +203,16 @@ class InteractiveIKHandler(Handler):
                 # Convert to numpy array
                 if isinstance(target_pos, torch.Tensor):
                     target_pos = target_pos.cpu().numpy()
-                target_pos = np.array([float(target_pos[0]), float(target_pos[1]), float(target_pos[2])])
+                target_pos = np.array(
+                    [float(target_pos[0]), float(target_pos[1]), float(target_pos[2])]
+                )
 
                 # Get target orientation
                 target_quat = config.get("quat")
                 if target_quat is None:
                     # Default: pointing down (like in keyboard_teleop.py)
                     from scipy.spatial.transform import Rotation as R
+
                     target_R = R.from_euler("y", np.pi)
                     target_quat = target_R.as_quat(scalar_first=True)
 
@@ -203,7 +229,11 @@ class InteractiveIKHandler(Handler):
                     pos=target_pos,
                     quat=target_quat,
                     return_error=True,
-                    rot_mask=[False, False, True]  # Only care about z-axis direction, copied from ik_franka.py
+                    rot_mask=[
+                        False,
+                        False,
+                        True,
+                    ],  # Only care about z-axis direction, copied from ik_franka.py
                 )
 
                 # Calculate error value for logging
@@ -222,24 +252,29 @@ class InteractiveIKHandler(Handler):
                 # Like control_franka_with_plugin.py, use PD control instead of direct set_qpos
                 motors_dof_idx = config["motors_dof_idx"]
                 if len(q) >= len(motors_dof_idx):
-                    q_control = q[:len(motors_dof_idx)]
+                    q_control = q[: len(motors_dof_idx)]
                     self.robot_entity.control_dofs_position(q_control, motors_dof_idx)
 
                 # Log occasionally to avoid spam
                 self._tracking_call_count += 1
                 if self._tracking_call_count % 20 == 0:  # Less frequent logging
                     link_name = config["link_name"]
-                    print(f"[InteractiveIKHandler] ✓ Tracking {link_name} at [{target_pos[0]:.3f}, {target_pos[1]:.3f}, {target_pos[2]:.3f}], IK error: {err_value:.6f}")
+                    print(
+                        f"[InteractiveIKHandler] ✓ Tracking {link_name} at [{target_pos[0]:.3f}, {target_pos[1]:.3f}, {target_pos[2]:.3f}], IK error: {err_value:.6f}"
+                    )
 
                 return True
             else:
-                print(f"[InteractiveIKHandler] Warning: Target entity {entity_idx} has no links")
+                print(
+                    f"[InteractiveIKHandler] Warning: Target entity {entity_idx} has no links"
+                )
                 return False
 
         except Exception as e:
             link_name = config.get("link_name", "unknown")
             print(f"[InteractiveIKHandler] Failed to track {link_name}: {e}")
             import traceback
+
             traceback.print_exc()
             return False
 

@@ -61,26 +61,32 @@ class Router:
 
     def route(self, cmd: dict) -> bool:
         """
-        Route command to corresponding handler
+        Route command to corresponding handler(s)
+
+        Note: Multiple handlers can handle the same command (e.g., EntityHandler updates position,
+        TargetTrackingHandler tracks it). All matching handlers will be added to the queue.
 
         Args:
             cmd: Command dictionary (parsed JSON from Unity)
 
         Returns:
-            bool: Whether successfully routed to a handler
+            bool: Whether successfully routed to at least one handler
         """
-        # Find handler that can handle this command in priority order
+        routed = False
+        # Find all handlers that can handle this command (in priority order)
         for handler in self.handlers:
             if handler.can_handle(cmd):
                 with self.command_lock:
                     self.pending_commands.append((handler, cmd))
                     self._has_command_data = True
                 print(f"[Router] Command routed to handler: {handler.command_type}")
-                return True
+                routed = True
 
-        # No handler found
-        print(f"[Router] Warning: No handler found for command: {cmd}")
-        return False
+        if not routed:
+            # No handler found
+            print(f"[Router] Warning: No handler found for command: {cmd}")
+
+        return routed
 
     def process_pending(self, context: Dict[str, Any]):
         """
@@ -103,9 +109,16 @@ class Router:
             self.pending_commands.clear()
             self._has_command_data = False
 
-        # Process each command
+        # Process each command (in priority order - handlers are already sorted)
+        # IMPORTANT: Multiple handlers can process the same command (e.g., EntityHandler updates position,
+        # TargetTrackingHandler tracks it). They run in priority order (lower number = higher priority).
         for handler, cmd in commands_to_process:
             try:
+                # Only log if there are multiple handlers for the same command (potential issue)
+                if len([h for h, c in commands_to_process if c == cmd]) > 1:
+                    print(
+                        f"[Router] Processing command {cmd.get('command_type')} (entity {cmd.get('entity_idx')}) with handler {handler.command_type} (priority {handler.priority})"
+                    )
                 success = handler.handle(cmd, context)
                 if not success:
                     print(

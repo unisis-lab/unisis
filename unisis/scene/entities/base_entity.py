@@ -7,19 +7,18 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, Union
 
 
-
 class BaseEntity(ABC):
     """Base Entity abstract class, defines common interface for all Entities"""
 
     def __init__(
-            self,
-            entity_id: str,
-            entity_type: str,
-            position: Optional[List[float]] = None,
-            rotation: Optional[List[float]] = None,
-            velocity: Optional[List[float]] = None,
-            config: Optional[Dict[str, Any]] = None,
-            backend_entity: Optional[Any] = None,
+        self,
+        entity_id: str,
+        entity_type: str,
+        position: Optional[List[float]] = None,
+        rotation: Optional[List[float]] = None,
+        velocity: Optional[List[float]] = None,
+        config: Optional[Dict[str, Any]] = None,
+        backend_entity: Optional[Any] = None,
     ):
         """
         Initialize entity
@@ -277,12 +276,17 @@ class BaseEntity(ABC):
         connected_joints = []
         joints = self.get_joints()
         for joint in joints:
-            if joint.get("parent_link") == link_idx or joint.get("child_link") == link_idx:
+            if (
+                joint.get("parent_link") == link_idx
+                or joint.get("child_link") == link_idx
+            ):
                 connected_joints.append(joint)
 
         return connected_joints
 
-    def set_link_position(self, link_id: Union[int, str], position: List[float]) -> None:
+    def set_link_position(
+        self, link_id: Union[int, str], position: List[float]
+    ) -> None:
         """
         Set link position
 
@@ -304,7 +308,9 @@ class BaseEntity(ABC):
             self._links[link_idx] = {}
         self._links[link_idx]["position"] = list(position)
 
-    def set_link_rotation(self, link_id: Union[int, str], rotation: List[float]) -> None:
+    def set_link_rotation(
+        self, link_id: Union[int, str], rotation: List[float]
+    ) -> None:
         """
         Set link rotation
 

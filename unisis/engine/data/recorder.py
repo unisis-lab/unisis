@@ -6,7 +6,7 @@ import json
 import os
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Callable
+from typing import Any, Callable, Dict, List, Optional
 
 
 @dataclass
@@ -243,7 +243,9 @@ class DataRecorder:
         num_frames = len(self._frames)
         self._flush_to_disk(clear_after=True)
 
-        print(f"[DataRecorder] Stopped recording episode {self._current_episode}, saved {num_frames} frames")
+        print(
+            f"[DataRecorder] Stopped recording episode {self._current_episode}, saved {num_frames} frames"
+        )
 
         return num_frames
 

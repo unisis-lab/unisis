@@ -113,12 +113,17 @@ class Creator:
             entity_size: Entity size (radius or half-height)
 
         Returns:
-            list: Spawn position [x, y, z]
+            list: Spawn position [x, y, z] (Genesis coordinate: X-right, Y-forward, Z-up)
         """
-        # Spawn position: X and Z random within range, Y set to entity size (radius or half-height) + 0.1, ensure above plane
+        # Spawn position: X and Y random within range, Z (height) set to entity size + 0.2, ensure above plane
+        # Genesis coordinate system: X-right, Y-forward, Z-up
         spawn_x = random.uniform(self._spawn_range[0], self._spawn_range[1])
-        spawn_y = float(entity_size) + 0.1  # Entity size + 0.1, ensure above plane
-        spawn_z = random.uniform(self._spawn_range[0], self._spawn_range[1])
+        spawn_y = random.uniform(
+            self._spawn_range[0], self._spawn_range[1]
+        )  # Forward direction (random)
+        spawn_z = (
+            float(entity_size) + 0.2
+        )  # Height: entity size + 0.2, ensure well above plane (was 0.1, increased to 0.2)
         return [spawn_x, spawn_y, spawn_z]
 
     def _send_entity_created_message(

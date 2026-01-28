@@ -16,14 +16,14 @@ class GenesisEntity(BaseEntity):
     USE_SET_POS_FUNCTION = False
 
     def __init__(
-            self,
-            entity_id: str,
-            entity_type: str,
-            position: Optional[List[float]] = None,
-            rotation: Optional[List[float]] = None,
-            velocity: Optional[List[float]] = None,
-            config: Optional[Dict[str, Any]] = None,
-            backend_entity: Optional[Any] = None,
+        self,
+        entity_id: str,
+        entity_type: str,
+        position: Optional[List[float]] = None,
+        rotation: Optional[List[float]] = None,
+        velocity: Optional[List[float]] = None,
+        config: Optional[Dict[str, Any]] = None,
+        backend_entity: Optional[Any] = None,
     ):
         super().__init__(
             entity_id=entity_id,
@@ -35,6 +35,7 @@ class GenesisEntity(BaseEntity):
             backend_entity=backend_entity,
         )
         from genesis.engine.entities import RigidEntity
+
         self._backend_entity: RigidEntity = backend_entity
         self._qpos = None
         self._qvel = None
@@ -46,7 +47,9 @@ class GenesisEntity(BaseEntity):
         When USE_BACKEND_ENTITY_DICT_SYNC is enabled, copy backend entity __dict__ instead.
         """
         if self.USE_BACKEND_ENTITY_DICT_SYNC:
-            if self._backend_entity is None or not hasattr(self._backend_entity, "__dict__"):
+            if self._backend_entity is None or not hasattr(
+                self._backend_entity, "__dict__"
+            ):
                 return
             if self._backend_entity_dict_cache is None:
                 # Fallback to default behavior if no cached state exists.
@@ -143,10 +146,24 @@ class GenesisEntity(BaseEntity):
             return True
         # Exclude keys that start with certain prefixes
         exclude_prefixes = (
-            "_vis", "vis_", "_renderer", "renderer_", "_rasterizer", "rasterizer_",
-            "_solver", "solver_", "_sim", "sim_",
-            "_geom", "geom_",
-            "_material", "material_", "_morph", "morph_", "_surface", "surface_"
+            "_vis",
+            "vis_",
+            "_renderer",
+            "renderer_",
+            "_rasterizer",
+            "rasterizer_",
+            "_solver",
+            "solver_",
+            "_sim",
+            "sim_",
+            "_geom",
+            "geom_",
+            "_material",
+            "material_",
+            "_morph",
+            "morph_",
+            "_surface",
+            "surface_",
         )
         if any(key.startswith(prefix) for prefix in exclude_prefixes):
             return True
@@ -160,7 +177,7 @@ class GenesisEntity(BaseEntity):
             position: Position [x, y, z]
         """
         if self._backend_entity is not None and hasattr(
-                self._backend_entity, "set_pos"
+            self._backend_entity, "set_pos"
         ):
             try:
                 self._backend_entity.set_pos(position)
@@ -176,7 +193,7 @@ class GenesisEntity(BaseEntity):
             rotation: Rotation (quaternion) [w, x, y, z]
         """
         if self._backend_entity is not None and hasattr(
-                self._backend_entity, "set_quat"
+            self._backend_entity, "set_quat"
         ):
             try:
                 self._backend_entity.set_quat(rotation)
@@ -195,7 +212,7 @@ class GenesisEntity(BaseEntity):
             # Choose correct method based on entity type
             # RigidEntity uses set_dofs_velocity, first 3 dofs correspond to linear velocity
             if hasattr(self._backend_entity, "set_dofs_velocity") and hasattr(
-                    self._backend_entity, "n_dofs"
+                self._backend_entity, "n_dofs"
             ):
                 # Check if there are enough dofs (at least 3 for linear velocity)
                 if self._backend_entity.n_dofs >= 3:
@@ -215,7 +232,9 @@ class GenesisEntity(BaseEntity):
         if self._backend_entity is None:
             return
 
-        if self.USE_BACKEND_ENTITY_DICT_SYNC and hasattr(self._backend_entity, "__dict__"):
+        if self.USE_BACKEND_ENTITY_DICT_SYNC and hasattr(
+            self._backend_entity, "__dict__"
+        ):
             try:
                 # Copy dict but exclude internal references that shouldn't be copied
                 self._backend_entity_dict_cache = {}
@@ -314,8 +333,12 @@ class GenesisEntity(BaseEntity):
             # Get parent link index if available
             if hasattr(link, "parent_idx"):
                 parent_idx_global = link.parent_idx
-                if parent_idx_global >= 0 and hasattr(self._backend_entity, "link_start"):
-                    parent_idx_local = parent_idx_global - self._backend_entity.link_start
+                if parent_idx_global >= 0 and hasattr(
+                    self._backend_entity, "link_start"
+                ):
+                    parent_idx_local = (
+                        parent_idx_global - self._backend_entity.link_start
+                    )
                     if parent_idx_local >= 0:
                         link_info["parent_link"] = parent_idx_local
 
@@ -446,7 +469,9 @@ class GenesisEntity(BaseEntity):
                     if "position" not in joint_info:
                         try:
                             if hasattr(self._backend_entity, "get_dofs_position"):
-                                pos = self._backend_entity.get_dofs_position([dofs_idx_local[0]])
+                                pos = self._backend_entity.get_dofs_position(
+                                    [dofs_idx_local[0]]
+                                )
                                 # Handle tensor format
                                 if hasattr(pos, "cpu"):
                                     pos = pos.cpu()
@@ -467,7 +492,9 @@ class GenesisEntity(BaseEntity):
                     # Try to get joint limits
                     try:
                         if hasattr(self._backend_entity, "get_dofs_limit"):
-                            lower, upper = self._backend_entity.get_dofs_limit([dofs_idx_local[0]])
+                            lower, upper = self._backend_entity.get_dofs_limit(
+                                [dofs_idx_local[0]]
+                            )
                             # Handle tensor format
                             if hasattr(lower, "cpu"):
                                 lower = lower.cpu()
@@ -479,9 +506,13 @@ class GenesisEntity(BaseEntity):
                                 upper = upper.numpy()
                             # Handle batch dimension
                             if len(lower.shape) > 0:
-                                lower = lower[0] if hasattr(lower, "__getitem__") else lower
+                                lower = (
+                                    lower[0] if hasattr(lower, "__getitem__") else lower
+                                )
                             if len(upper.shape) > 0:
-                                upper = upper[0] if hasattr(upper, "__getitem__") else upper
+                                upper = (
+                                    upper[0] if hasattr(upper, "__getitem__") else upper
+                                )
                             joint_info["limits"] = [float(lower), float(upper)]
                     except Exception:
                         pass
@@ -540,7 +571,9 @@ class GenesisEntity(BaseEntity):
             return
 
         # Try to use set_qpos/set_qvel for bulk update (more efficient for RigidEntity)
-        if hasattr(self._backend_entity, "set_qpos") and hasattr(self._backend_entity, "link_start"):
+        if hasattr(self._backend_entity, "set_qpos") and hasattr(
+            self._backend_entity, "link_start"
+        ):
             try:
                 import numpy as np
 
@@ -604,11 +637,21 @@ class GenesisEntity(BaseEntity):
                         # Update qpos (7 values: 3 pos + 4 quat per link)
                         qpos_offset = (link_global_idx - qpos_start) * 7
                         if qpos_offset >= 0 and qpos_offset + 7 <= len(current_qpos):
-                            if "position" in link_state and len(link_state["position"]) >= 3:
-                                current_qpos[qpos_offset:qpos_offset + 3] = link_state["position"][:3]
+                            if (
+                                "position" in link_state
+                                and len(link_state["position"]) >= 3
+                            ):
+                                current_qpos[
+                                    qpos_offset : qpos_offset + 3
+                                ] = link_state["position"][:3]
                                 qpos_updated = True
-                            if "rotation" in link_state and len(link_state["rotation"]) >= 4:
-                                current_qpos[qpos_offset + 3:qpos_offset + 7] = link_state["rotation"][:4]
+                            if (
+                                "rotation" in link_state
+                                and len(link_state["rotation"]) >= 4
+                            ):
+                                current_qpos[
+                                    qpos_offset + 3 : qpos_offset + 7
+                                ] = link_state["rotation"][:4]
                                 qpos_updated = True
 
                     if qpos_updated:
@@ -632,10 +675,17 @@ class GenesisEntity(BaseEntity):
                             continue
 
                         # Update qvel (6 values: 3 linear + 3 angular velocity per link)
-                        if "velocity" in link_state and len(link_state["velocity"]) >= 3:
+                        if (
+                            "velocity" in link_state
+                            and len(link_state["velocity"]) >= 3
+                        ):
                             qvel_offset = (link_global_idx - qvel_start) * 6
-                            if qvel_offset >= 0 and qvel_offset + 3 <= len(current_qvel):
-                                current_qvel[qvel_offset:qvel_offset + 3] = link_state["velocity"][:3]
+                            if qvel_offset >= 0 and qvel_offset + 3 <= len(
+                                current_qvel
+                            ):
+                                current_qvel[
+                                    qvel_offset : qvel_offset + 3
+                                ] = link_state["velocity"][:3]
                                 qvel_updated = True
 
                     if qvel_updated and hasattr(self._backend_entity, "set_qvel"):
@@ -649,15 +699,16 @@ class GenesisEntity(BaseEntity):
                     return
             except Exception as e:
                 # Fall back to individual link access if bulk update fails
-                print(f"Warning: Failed to sync links using qpos/qvel, falling back to individual access: {e}")
+                print(
+                    f"Warning: Failed to sync links using qpos/qvel, falling back to individual access: {e}"
+                )
 
         # Fallback: individual link access
         for link_idx_local, link_state in self._links.items():
             try:
                 # Get the link object from backend
-                if (
-                        hasattr(self._backend_entity, "links")
-                        and 0 <= link_idx_local < len(self._backend_entity.links)
+                if hasattr(self._backend_entity, "links") and 0 <= link_idx_local < len(
+                    self._backend_entity.links
                 ):
                     link = self._backend_entity.links[link_idx_local]
 
@@ -722,7 +773,10 @@ class GenesisEntity(BaseEntity):
                     continue
 
                 # Get DOF index
-                if not hasattr(joint, "dofs_idx_local") or len(joint.dofs_idx_local) == 0:
+                if (
+                    not hasattr(joint, "dofs_idx_local")
+                    or len(joint.dofs_idx_local) == 0
+                ):
                     continue
 
                 dof_idx = joint.dofs_idx_local[0]
@@ -771,7 +825,9 @@ class GenesisEntity(BaseEntity):
             return
 
         # Try to use qpos/qvel/qfrc for bulk update (more efficient for RigidEntity)
-        if hasattr(self._backend_entity, "get_qpos") and hasattr(self._backend_entity, "link_start"):
+        if hasattr(self._backend_entity, "get_qpos") and hasattr(
+            self._backend_entity, "link_start"
+        ):
             try:
                 import numpy as np
 
@@ -838,37 +894,53 @@ class GenesisEntity(BaseEntity):
                             qpos_offset = (link_global_idx - qpos_start) * 7
                             if qpos_offset >= 0 and qpos_offset + 7 <= len(qpos):
                                 # Extract position (first 3 values)
-                                self._links[i]["position"] = qpos[qpos_offset:qpos_offset + 3].tolist()
+                                self._links[i]["position"] = qpos[
+                                    qpos_offset : qpos_offset + 3
+                                ].tolist()
                                 # Extract rotation/quaternion (next 4 values)
-                                self._links[i]["rotation"] = qpos[qpos_offset + 3:qpos_offset + 7].tolist()
+                                self._links[i]["rotation"] = qpos[
+                                    qpos_offset + 3 : qpos_offset + 7
+                                ].tolist()
 
                     # Get link's qvel indices (6 values: 3 linear + 3 angular velocity per link)
                     if qvel is not None and hasattr(link, "idx"):
                         link_global_idx = link.idx
                         if link_global_idx >= link_start:
-                            qvel_start = getattr(self._backend_entity, "qvel_start", link_start)
+                            qvel_start = getattr(
+                                self._backend_entity, "qvel_start", link_start
+                            )
                             qvel_offset = (link_global_idx - qvel_start) * 6
                             if qvel_offset >= 0 and qvel_offset + 6 <= len(qvel):
                                 # Extract linear velocity (first 3 values)
-                                self._links[i]["velocity"] = qvel[qvel_offset:qvel_offset + 3].tolist()
+                                self._links[i]["velocity"] = qvel[
+                                    qvel_offset : qvel_offset + 3
+                                ].tolist()
 
                     # Get link's qfrc indices (6 values: 3 force + 3 torque per link)
                     if qfrc is not None and hasattr(link, "idx"):
                         link_global_idx = link.idx
                         if link_global_idx >= link_start:
-                            qfrc_start = getattr(self._backend_entity, "qfrc_start", link_start)
+                            qfrc_start = getattr(
+                                self._backend_entity, "qfrc_start", link_start
+                            )
                             qfrc_offset = (link_global_idx - qfrc_start) * 6
                             if qfrc_offset >= 0 and qfrc_offset + 6 <= len(qfrc):
                                 # Extract force (first 3 values)
-                                self._links[i]["force"] = qfrc[qfrc_offset:qfrc_offset + 3].tolist()
+                                self._links[i]["force"] = qfrc[
+                                    qfrc_offset : qfrc_offset + 3
+                                ].tolist()
                                 # Extract torque (next 3 values)
-                                self._links[i]["torque"] = qfrc[qfrc_offset + 3:qfrc_offset + 6].tolist()
+                                self._links[i]["torque"] = qfrc[
+                                    qfrc_offset + 3 : qfrc_offset + 6
+                                ].tolist()
 
                 # If we successfully used qpos/qvel/qfrc, return early
                 return
             except Exception as e:
                 # Fall back to individual link access if bulk update fails
-                print(f"Warning: Failed to update links from qpos/qvel/qfrc, falling back to individual access: {e}")
+                print(
+                    f"Warning: Failed to update links from qpos/qvel/qfrc, falling back to individual access: {e}"
+                )
 
         # Fallback: individual link access
         try:
@@ -972,7 +1044,10 @@ class GenesisEntity(BaseEntity):
                     self._joints[joint_name] = {}
 
                 # Get DOF index
-                if not hasattr(joint, "dofs_idx_local") or len(joint.dofs_idx_local) == 0:
+                if (
+                    not hasattr(joint, "dofs_idx_local")
+                    or len(joint.dofs_idx_local) == 0
+                ):
                     continue
 
                 dof_idx = joint.dofs_idx_local[0]

@@ -1,18 +1,24 @@
 from __future__ import annotations
+
 from dataclasses import dataclass, field
-from pxr import Sdf, Usd, UsdPhysics
+
 import genesis as gs
+from pxr import Sdf, Usd, UsdPhysics
+
 
 @dataclass
 class Node:
-    path : Sdf.Path
-    joints : list[Sdf.Path] = field(default_factory=list)
-    children : dict[Sdf.Path, Node] = field(default_factory=dict)
+    path: Sdf.Path
+    joints: list[Sdf.Path] = field(default_factory=list)
+    children: dict[Sdf.Path, Node] = field(default_factory=dict)
 
-def get_joint_bodies(joint : UsdPhysics.Joint):
+
+def get_joint_bodies(joint: UsdPhysics.Joint):
     body1_path = joint.GetBody1Rel().GetTargets()
     if len(body1_path) != 1:
-        gs.warn(f"Joint{str(joint.GetPath())} has {len(body1_path)} target(s), skipping")
+        gs.warn(
+            f"Joint{str(joint.GetPath())} has {len(body1_path)} target(s), skipping"
+        )
         return None
     body1_path = body1_path[0]
     body0_path = joint.GetBody0Rel().GetTargets()
@@ -51,7 +57,7 @@ def extract_prims(stage: Usd.Stage) -> dict:
             continue
         path = prim.GetPath()
         prims[path] = Node(path)
-    
+
     parents = {}
     for joint in joints:
         bodies = get_joint_bodies(UsdPhysics.Joint(joint))
@@ -60,10 +66,14 @@ def extract_prims(stage: Usd.Stage) -> dict:
         body0 = bodies[0]
         body1 = bodies[1]
         if body1 in parents:
-            gs.warn(f"{str(body1)} has already connected with {str(parents[body0])}, skipping.")
+            gs.warn(
+                f"{str(body1)} has already connected with {str(parents[body0])}, skipping."
+            )
         if body0 not in prims or body1 not in prims:
-            gs.warn(f"Cannot find {str(body0)} or {str(body1)} for joint {str(joint.GetPath())}, skipping.")
-        
+            gs.warn(
+                f"Cannot find {str(body0)} or {str(body1)} for joint {str(joint.GetPath())}, skipping."
+            )
+
         parents[body1] = body0
         path = []
 

@@ -23,19 +23,21 @@ Supported Robots:
 - Custom: Configure your own end-effector mappings
 """
 
-import genesis as gs
-import numpy as np
 import argparse
 import os
 import sys
 
+import genesis as gs
+import numpy as np
+
 # Add the project root to Python path to use local genesis
-project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, project_root)
+
+from unisis.engine.commands.handler.interactive_ik import InteractiveIKHandler
 
 # Plugin is in the same directory, can be imported directly
 from unisis.engine.sync.plugin import UnitySyncPlugin
-from unisis.engine.commands.handler.interactive_ik import InteractiveIKHandler
 
 
 def main():
@@ -44,28 +46,39 @@ def main():
         "--robot",
         choices=["humanoid", "franka", "ur5e"],
         default="humanoid",
-        help="Robot type to use (default: humanoid)"
+        help="Robot type to use (default: humanoid)",
     )
     parser.add_argument(
-        "--host",
-        default="127.0.0.1",
-        help="Server host (default: 127.0.0.1)"
+        "--host", default="127.0.0.1", help="Server host (default: 127.0.0.1)"
     )
     parser.add_argument(
-        "--port",
-        type=int,
-        default=8888,
-        help="Server port (default: 8888)"
+        "--port", type=int, default=8888, help="Server port (default: 8888)"
     )
     parser.add_argument("-v", "--vis", action="store_true", default=False)
-    parser.add_argument("-c", "--cpu", action="store_true", default=False, help="Use CPU backend (recommended for Mac)")
-    parser.add_argument("--unity-sync", action="store_true", default=True,
-                        help="Enable Unity synchronization (enabled by default)")
-    parser.add_argument("--no-unity-sync", dest="unity_sync", action="store_false",
-                        help="Disable Unity synchronization")
+    parser.add_argument(
+        "-c",
+        "--cpu",
+        action="store_true",
+        default=False,
+        help="Use CPU backend (recommended for Mac)",
+    )
+    parser.add_argument(
+        "--unity-sync",
+        action="store_true",
+        default=True,
+        help="Enable Unity synchronization (enabled by default)",
+    )
+    parser.add_argument(
+        "--no-unity-sync",
+        dest="unity_sync",
+        action="store_false",
+        help="Disable Unity synchronization",
+    )
     args = parser.parse_args()
     ########################## init ##########################
-    gs.init(backend=gs.cpu if args.cpu else gs.gpu, precision="32", logging_level="info")
+    gs.init(
+        backend=gs.cpu if args.cpu else gs.gpu, precision="32", logging_level="info"
+    )
 
     ########################## Start Unity Sync Plugin ##########################
     plugin = None
@@ -166,7 +179,9 @@ def main():
                 pos=(0.4, -0.2, 0.25),  # Proper position within workspace
                 scale=0.15,  # COPY FROM ik_franka.py
             ),
-            surface=gs.surfaces.Default(color=(1, 0.5, 0.5, 1)),  # COPY FROM ik_franka.py
+            surface=gs.surfaces.Default(
+                color=(1, 0.5, 0.5, 1)
+            ),  # COPY FROM ik_franka.py
         )
 
         # Configure end-effector settings
@@ -174,7 +189,9 @@ def main():
             {
                 "entity_idx": ee_marker.idx,
                 "link_name": "hand",
-                "motors_dof_idx": list(range(7)),  # First 7 DOFs (arm only, exclude gripper)
+                "motors_dof_idx": list(
+                    range(7)
+                ),  # First 7 DOFs (arm only, exclude gripper)
                 "quat": np.array([0, 1, 0, 0]),  # Pointing down
             },
         ]
@@ -216,7 +233,11 @@ def main():
     center = np.array([0.4, -0.2, 0.25])
     r = 0.1
     ee_link = robot.get_link("hand")
-    ee_marker = scene.entities[end_effector_configs[0]['entity_idx']] if args.robot == "franka" else None
+    ee_marker = (
+        scene.entities[end_effector_configs[0]["entity_idx"]]
+        if args.robot == "franka"
+        else None
+    )
 
     # Configure Unity sync plugin after build()
     if plugin:
@@ -224,8 +245,10 @@ def main():
         plugin.register_entity_for_mesh(robot)
         # Register end-effector markers for mesh data sending
         for config in end_effector_configs:
-            entity_idx = config['entity_idx']
-            entity = scene.entities[entity_idx] if entity_idx < len(scene.entities) else None
+            entity_idx = config["entity_idx"]
+            entity = (
+                scene.entities[entity_idx] if entity_idx < len(scene.entities) else None
+            )
             if entity:
                 plugin.register_entity_for_mesh(entity)
 
@@ -237,7 +260,7 @@ def main():
             robot_entity=robot,
             end_effector_configs=end_effector_configs,
             enabled=False,  # Start disabled, will be enabled by Unity UI
-            plugin=plugin
+            plugin=plugin,
         )
 
         # Register the interactive IK handler
@@ -245,44 +268,60 @@ def main():
 
         # Create action handler with reference to interactive IK handler (for IK mode toggle)
         from unisis.engine.commands.handler import ActionHandler
-        action_handler = ActionHandler(interactive_ik_handler=interactive_ik_handler, plugin=plugin)
+
+        action_handler = ActionHandler(
+            interactive_ik_handler=interactive_ik_handler, plugin=plugin
+        )
         plugin.register_command_handler(action_handler)
 
-        print(f"[INFO] Interactive IK handlers registered for {len(end_effector_configs)} end-effector(s)")
+        print(
+            f"[INFO] Interactive IK handlers registered for {len(end_effector_configs)} end-effector(s)"
+        )
     else:
         print("[WARNING] Unity sync plugin not enabled - interactive IK will not work")
 
     print(f"{args.robot.capitalize()} robot has {robot.n_dofs} DOFs")
     for i, config in enumerate(end_effector_configs):
-        print(f"End-effector {i+1}: entity_idx={config['entity_idx']}, link_name={config['link_name']}")
+        print(
+            f"End-effector {i+1}: entity_idx={config['entity_idx']}, link_name={config['link_name']}"
+        )
 
     # NOTE: PD gains not set for IK demo - COPY FROM ik_franka.py: pure kinematic control
 
     # Build entity map for command processing
-    entity_map = {entity.idx: entity for entity in scene.entities
-                  if hasattr(entity, 'links') and len(entity.links) > 0}
+    entity_map = {
+        entity.idx: entity
+        for entity in scene.entities
+        if hasattr(entity, "links") and len(entity.links) > 0
+    }
 
     num_ees = len(end_effector_configs)
     marker_colors = ["red", "blue", "green", "orange", "purple", "yellow"]
 
-    print("\n" + "="*60)
+    print("\n" + "=" * 60)
     print(f"Interactive IK Demo Started! ({args.robot.capitalize()} Robot)")
-    print("="*60)
+    print("=" * 60)
     print("Instructions:")
     print("1. Open Unity scene with Unisis integration")
     print("2. Enable 'Interactive IK' toggle in the UI")
     if num_ees == 1:
-        print(f"3. Drag the {marker_colors[0]} coordinate axis marker to control the end-effector")
+        print(
+            f"3. Drag the {marker_colors[0]} coordinate axis marker to control the end-effector"
+        )
     else:
         colors_text = "/".join(marker_colors[:num_ees])
-        print(f"3. Drag the {colors_text} coordinate axis markers to control end-effectors")
+        print(
+            f"3. Drag the {colors_text} coordinate axis markers to control end-effectors"
+        )
     print("4. Robot will follow the markers using inverse kinematics")
     print("5. Disable toggle to return to normal drag mode")
     if plugin:
         print(f"6. Unity sync plugin running on {args.host}:{args.port}")
     else:
-        print("6. WARNING: Unity sync plugin not enabled - interactive IK will not work")
-    print("="*60)
+        print(
+            "6. WARNING: Unity sync plugin not enabled - interactive IK will not work"
+        )
+    print("=" * 60)
 
     try:
         # Main simulation loop
@@ -295,7 +334,17 @@ def main():
             # COPY FROM ik_franka.py: automatic target position update algorithm for every frame
             # This makes the robot continuously move in a circle, just like ik_franka.py
             if args.robot == "franka":
-                target_pos = center + np.array([np.cos(step_count / 360 * np.pi), np.sin(step_count / 360 * np.pi), 0]) * r
+                target_pos = (
+                    center
+                    + np.array(
+                        [
+                            np.cos(step_count / 360 * np.pi),
+                            np.sin(step_count / 360 * np.pi),
+                            0,
+                        ]
+                    )
+                    * r
+                )
 
                 # Update ee_marker position - COPY FROM ik_franka.py: target_entity.set_qpos()
                 ee_marker.set_qpos(np.concatenate([target_pos, target_quat]))

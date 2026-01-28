@@ -1,8 +1,9 @@
 import genesis as gs
-from prim_extractor import extract_prims
 from gprim_loader import *
-from pxr import Usd, UsdGeom, UsdPhysics
 from prim_extractor import *
+from prim_extractor import extract_prims
+from pxr import Usd, UsdGeom, UsdPhysics
+
 
 def load_prim(scene: gs.Scene, stage: Usd.Stage, node: Node) -> None:
     """
@@ -17,7 +18,9 @@ def load_prim(scene: gs.Scene, stage: Usd.Stage, node: Node) -> None:
         load_gprim(scene, prim)
 
 
-def load_usd_file(usd_path: str, default_plane: bool = True, default_collision: bool = True) -> gs.Scene:
+def load_usd_file(
+    usd_path: str, default_plane: bool = True, default_collision: bool = True
+) -> gs.Scene:
     """
     Load a USD file and convert it into a genesis Scene object.
 
@@ -32,10 +35,13 @@ def load_usd_file(usd_path: str, default_plane: bool = True, default_collision: 
     if "PhysicsScene" not in prims:
         scene = gs.Scene(show_viewer=True)
     else:
-        usd_scene = UsdPhysics.Scene(stage.GetPrimAtPath(prims.pop("PhysicsScene").path))
+        usd_scene = UsdPhysics.Scene(
+            stage.GetPrimAtPath(prims.pop("PhysicsScene").path)
+        )
         scene = gs.Scene(
             sim_options=gs.options.SimOptions(
-                gravity=usd_scene.GetGravityDirectionAttr().Get() * GlobalXformLoader.mpu
+                gravity=usd_scene.GetGravityDirectionAttr().Get()
+                * GlobalXformLoader.mpu
                 or None,
             ),
             show_viewer=True,

@@ -10,14 +10,23 @@ import os
 import threading
 import time
 
-from unisis.engine.commands.handler import (ActionHandler, EntityHandler,
-                                            ForceHandler, JointHandler)
+from unisis.engine.commands.handler import (
+    ActionHandler,
+    EntityHandler,
+    ForceHandler,
+    JointHandler,
+)
 from unisis.engine.commands.router import Router
-from unisis.engine.data import MeshDataCollector, StateDataCollector
+from unisis.engine.data import StateDataCollector
+from unisis.engine.data.mesh import MeshDataCollector
 from unisis.engine.entities.type import TypeRecognizer
-from unisis.engine.exceptions import (ConnectionError, FileOperationError,
-                                      MeshExportError, SendDataError,
-                                      StateCollectionError)
+from unisis.engine.exceptions import (
+    ConnectionError,
+    FileOperationError,
+    MeshExportError,
+    SendDataError,
+    StateCollectionError,
+)
 from unisis.engine.transports import Transport
 
 

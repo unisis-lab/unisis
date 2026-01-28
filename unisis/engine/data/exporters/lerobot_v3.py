@@ -517,7 +517,9 @@ class LerobotExporter:
         info = {
             "codebase_version": "v3.0",
             "robot_type": "unknown",
-            "total_episodes": total_episodes_so_far + 1 if not append else total_episodes_so_far,
+            "total_episodes": total_episodes_so_far + 1
+            if not append
+            else total_episodes_so_far,
             "total_frames": total_frames,
             "total_tasks": len(instructions),
             "chunks_size": 1000,
@@ -566,7 +568,13 @@ class LerobotExporter:
 
         # Build per-episode stats matching pusht format (nested in episodes parquet)
         episode_stats = self._build_episode_stats(
-            frames, episode_index, video_key, has_video, video_height, video_width, video_channels
+            frames,
+            episode_index,
+            video_key,
+            has_video,
+            video_height,
+            video_width,
+            video_channels,
         )
         if episode_stats:
             for key, value in episode_stats.items():
@@ -653,12 +661,15 @@ class LerobotExporter:
         if primary_video_path and os.path.exists(primary_video_path):
             try:
                 import ffmpeg
+
                 probe = ffmpeg.probe(primary_video_path)
-                video_stream = next(s for s in probe['streams'] if s['codec_type'] == 'video')
-                video_width = int(video_stream.get('width', 96))
-                video_height = int(video_stream.get('height', 96))
-                pix_fmt = video_stream.get('pix_fmt', 'yuv420p')
-                video_channels = 3 if 'yuv' in pix_fmt else 1
+                video_stream = next(
+                    s for s in probe["streams"] if s["codec_type"] == "video"
+                )
+                video_width = int(video_stream.get("width", 96))
+                video_height = int(video_stream.get("height", 96))
+                pix_fmt = video_stream.get("pix_fmt", "yuv420p")
+                video_channels = 3 if "yuv" in pix_fmt else 1
             except Exception:
                 pass  # Use defaults
 
@@ -778,7 +789,9 @@ class LerobotExporter:
                 chunk_idx = episode_index // 1000
                 file_idx = episode_index % 1000
                 from_timestamp = 0.0
-                to_timestamp = (num_rows - 1) / fps if num_rows > 0 else 0.0  # Approximate
+                to_timestamp = (
+                    (num_rows - 1) / fps if num_rows > 0 else 0.0
+                )  # Approximate
 
                 new_columns = {}
                 for vk, vp in video_paths.items():
@@ -791,24 +804,34 @@ class LerobotExporter:
 
                     if col_name_chunk not in existing_table.column_names:
                         # Create arrays with correct length (one value per row)
-                        new_columns[col_name_chunk] = pa.array([chunk_idx] * num_rows, type=pa.int64())
-                        new_columns[col_name_file] = pa.array([file_idx] * num_rows, type=pa.int64())
-                        new_columns[col_name_from] = pa.array([from_timestamp] * num_rows, type=pa.float32())
-                        new_columns[col_name_to] = pa.array([to_timestamp] * num_rows, type=pa.float32())
+                        new_columns[col_name_chunk] = pa.array(
+                            [chunk_idx] * num_rows, type=pa.int64()
+                        )
+                        new_columns[col_name_file] = pa.array(
+                            [file_idx] * num_rows, type=pa.int64()
+                        )
+                        new_columns[col_name_from] = pa.array(
+                            [from_timestamp] * num_rows, type=pa.float32()
+                        )
+                        new_columns[col_name_to] = pa.array(
+                            [to_timestamp] * num_rows, type=pa.float32()
+                        )
 
                 # Add new columns to existing table
                 if new_columns:
                     combined_table = existing_table
                     for col_name, col_array in new_columns.items():
                         combined_table = combined_table.add_column(
-                            combined_table.num_columns,
-                            col_name,
-                            col_array
+                            combined_table.num_columns, col_name, col_array
                         )
                     pq.write_table(combined_table, episodes_path)
-                    print(f"[LerobotExporter] Added {len(new_columns)} columns ({num_rows} rows) to episodes.parquet")
+                    print(
+                        f"[LerobotExporter] Added {len(new_columns)} columns ({num_rows} rows) to episodes.parquet"
+                    )
             except Exception as e:
-                print(f"[LerobotExporter] Warning: Could not update episodes.parquet: {e}")
+                print(
+                    f"[LerobotExporter] Warning: Could not update episodes.parquet: {e}"
+                )
 
     def export_to_huggingface(
         self,
@@ -866,7 +889,7 @@ class LerobotExporter:
         task_indices = []
         indices = []
         actions = []  # Keep as list of lists to preserve per-dimension stats
-        states = []   # Keep as list of lists to preserve per-dimension stats
+        states = []  # Keep as list of lists to preserve per-dimension stats
         rewards = []
         dones = []
         successes = []
@@ -902,9 +925,17 @@ class LerobotExporter:
             if max_dim == 0:
                 return {"min": [], "max": [], "mean": [], "std": [], "count": [0]}
             # Pad each list to same length and compute stats per dimension
-            result = {"min": [], "max": [], "mean": [], "std": [], "count": [len(list_of_lists)]}
+            result = {
+                "min": [],
+                "max": [],
+                "mean": [],
+                "std": [],
+                "count": [len(list_of_lists)],
+            }
             for dim in range(max_dim):
-                dim_values = [lst[dim] for lst in list_of_lists if lst and dim < len(lst)]
+                dim_values = [
+                    lst[dim] for lst in list_of_lists if lst and dim < len(lst)
+                ]
                 if dim_values:
                     arr = np.array(dim_values)
                     result["min"].append(float(np.min(arr)))
@@ -1102,8 +1133,12 @@ dataset = load_dataset("path/to/{dataset_name}")
             mean_list = mean_vals.tolist()
             std_list = std_vals.tolist()
             return {
-                "min": [int(x) for x in min_list] if is_int and isinstance(min_list, list) else min_list,
-                "max": [int(x) for x in max_list] if is_int and isinstance(max_list, list) else max_list,
+                "min": [int(x) for x in min_list]
+                if is_int and isinstance(min_list, list)
+                else min_list,
+                "max": [int(x) for x in max_list]
+                if is_int and isinstance(max_list, list)
+                else max_list,
                 "mean": mean_list if isinstance(mean_list, list) else [mean_list],
                 "std": std_list if isinstance(std_list, list) else [std_list],
                 "count": [len(values)],
@@ -1116,10 +1151,18 @@ dataset = load_dataset("path/to/{dataset_name}")
         if states:
             states_flat = [s for state in states for s in state]
             if states_flat:
-                episode_stats[f"stats/observation.state/min"] = [compute_stats(states_flat)["min"]]
-                episode_stats[f"stats/observation.state/max"] = [compute_stats(states_flat)["max"]]
-                episode_stats[f"stats/observation.state/mean"] = [compute_stats(states_flat)["mean"]]
-                episode_stats[f"stats/observation.state/std"] = [compute_stats(states_flat)["std"]]
+                episode_stats[f"stats/observation.state/min"] = [
+                    compute_stats(states_flat)["min"]
+                ]
+                episode_stats[f"stats/observation.state/max"] = [
+                    compute_stats(states_flat)["max"]
+                ]
+                episode_stats[f"stats/observation.state/mean"] = [
+                    compute_stats(states_flat)["mean"]
+                ]
+                episode_stats[f"stats/observation.state/std"] = [
+                    compute_stats(states_flat)["std"]
+                ]
                 episode_stats[f"stats/observation.state/count"] = [len(states_flat)]
             else:
                 episode_stats[f"stats/observation.state/min"] = [[]]
@@ -1158,10 +1201,18 @@ dataset = load_dataset("path/to/{dataset_name}")
         episode_stats["stats/index/count"] = [len(indices)]
 
         # Stats for episode_index
-        episode_stats["stats/episode_index/min"] = [compute_stats(episode_indices)["min"]]
-        episode_stats["stats/episode_index/max"] = [compute_stats(episode_indices)["max"]]
-        episode_stats["stats/episode_index/mean"] = [compute_stats(episode_indices)["mean"]]
-        episode_stats["stats/episode_index/std"] = [compute_stats(episode_indices)["std"]]
+        episode_stats["stats/episode_index/min"] = [
+            compute_stats(episode_indices)["min"]
+        ]
+        episode_stats["stats/episode_index/max"] = [
+            compute_stats(episode_indices)["max"]
+        ]
+        episode_stats["stats/episode_index/mean"] = [
+            compute_stats(episode_indices)["mean"]
+        ]
+        episode_stats["stats/episode_index/std"] = [
+            compute_stats(episode_indices)["std"]
+        ]
         episode_stats["stats/episode_index/count"] = [len(episode_indices)]
 
         # Stats for frame_index
@@ -1188,15 +1239,21 @@ dataset = load_dataset("path/to/{dataset_name}")
         # Stats for next.done (bool)
         episode_stats["stats/next.done/min"] = [any(dones)]
         episode_stats["stats/next.done/max"] = [any(dones)]
-        episode_stats["stats/next.done/mean"] = [float(np.mean(dones)) if dones else 0.0]
+        episode_stats["stats/next.done/mean"] = [
+            float(np.mean(dones)) if dones else 0.0
+        ]
         episode_stats["stats/next.done/std"] = [float(np.std(dones)) if dones else 0.0]
         episode_stats["stats/next.done/count"] = [len(dones)]
 
         # Stats for next.success (bool)
         episode_stats["stats/next.success/min"] = [any(successes)]
         episode_stats["stats/next.success/max"] = [any(successes)]
-        episode_stats["stats/next.success/mean"] = [float(np.mean(successes)) if successes else 0.0]
-        episode_stats["stats/next.success/std"] = [float(np.std(successes)) if successes else 0.0]
+        episode_stats["stats/next.success/mean"] = [
+            float(np.mean(successes)) if successes else 0.0
+        ]
+        episode_stats["stats/next.success/std"] = [
+            float(np.std(successes)) if successes else 0.0
+        ]
         episode_stats["stats/next.success/count"] = [len(successes)]
 
         # Stats for observation.image (video stats - placeholder structure)
@@ -1205,16 +1262,28 @@ dataset = load_dataset("path/to/{dataset_name}")
             # [channel][height][width] -> we store a small sample structure
             video_shape = [video_channels, video_height, video_width]
             episode_stats[f"stats/{video_key}/min"] = [
-                [[[0.0] * video_width for _ in range(video_height)] for _ in range(video_channels)]
+                [
+                    [[0.0] * video_width for _ in range(video_height)]
+                    for _ in range(video_channels)
+                ]
             ]
             episode_stats[f"stats/{video_key}/max"] = [
-                [[[1.0] * video_width for _ in range(video_height)] for _ in range(video_channels)]
+                [
+                    [[1.0] * video_width for _ in range(video_height)]
+                    for _ in range(video_channels)
+                ]
             ]
             episode_stats[f"stats/{video_key}/mean"] = [
-                [[[0.5] * video_width for _ in range(video_height)] for _ in range(video_channels)]
+                [
+                    [[0.5] * video_width for _ in range(video_height)]
+                    for _ in range(video_channels)
+                ]
             ]
             episode_stats[f"stats/{video_key}/std"] = [
-                [[[0.5] * video_width for _ in range(video_height)] for _ in range(video_channels)]
+                [
+                    [[0.5] * video_width for _ in range(video_height)]
+                    for _ in range(video_channels)
+                ]
             ]
             episode_stats[f"stats/{video_key}/count"] = [len(frames)]
 

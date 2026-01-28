@@ -7,18 +7,18 @@ Usage:
 """
 
 import os
-from unisis import Unisis
 from typing import Any, Dict, List
+
 import numpy as np
+
+from unisis import Unisis
 
 
 def get_ant_xml_path() -> str:
     """Get the ant XML path from genesis assets."""
     import genesis as gs
-    ant_path = os.path.join(
-        os.path.dirname(gs.__file__),
-        "assets/xml/ant.xml"
-    )
+
+    ant_path = os.path.join(os.path.dirname(gs.__file__), "assets/xml/ant.xml")
     return ant_path
 
 
@@ -27,18 +27,22 @@ def setup(sim: Unisis) -> None:
     Setup function - configure scene with ant robot.
     """
     # Add ground plane
-    sim.add_entity({
-        "type": "plane",
-        "position": [0, 0, 0],
-    })
+    sim.add_entity(
+        {
+            "type": "plane",
+            "position": [0, 0, 0],
+        }
+    )
 
     # Add ant robot (using MJCF)
     ant_path = get_ant_xml_path()
-    sim.add_entity({
-        "type": "mjcf",
-        "file": ant_path,
-        "position": [0, 0, 0.3],
-    })
+    sim.add_entity(
+        {
+            "type": "mjcf",
+            "file": ant_path,
+            "position": [0, 0, 0.3],
+        }
+    )
 
     print("[Script] Added entities: plane, ant robot")
 
@@ -65,7 +69,7 @@ def policy(sim: Unisis, obs: Dict[str, Any]) -> List[float]:
 
     # Crawling gait - trot pattern (diagonal legs move together)
     # Phase offsets for trot gait
-    hip_amp = 0.5   # Hip swing amplitude
+    hip_amp = 0.5  # Hip swing amplitude
     ankle_amp = 0.4  # Ankle lift amplitude
 
     # Leg order in ant.xml:
@@ -83,23 +87,25 @@ def policy(sim: Unisis, obs: Dict[str, Any]) -> List[float]:
 
     action = [
         # Free joint (floating base)
-        forward_push, 0.0, 0.25, 1.0, 0.0, 0.0, 0.0,
-
+        forward_push,
+        0.0,
+        0.25,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
         # Front left leg (phase 1)
-        hip_amp * np.sin(phase1),           # hip_1
-        max(0, ankle_amp * np.sin(phase1)), # ankle_1 (lift only)
-
+        hip_amp * np.sin(phase1),  # hip_1
+        max(0, ankle_amp * np.sin(phase1)),  # ankle_1 (lift only)
         # Front right leg (phase 2)
-        hip_amp * np.sin(phase2),           # hip_2
-        max(0, ankle_amp * np.sin(phase2)), # ankle_2 (lift only)
-
+        hip_amp * np.sin(phase2),  # hip_2
+        max(0, ankle_amp * np.sin(phase2)),  # ankle_2 (lift only)
         # Back left leg (phase 2)
-        hip_amp * np.sin(phase2),           # hip_3
-        max(0, ankle_amp * np.sin(phase2)), # ankle_3 (lift only)
-
+        hip_amp * np.sin(phase2),  # hip_3
+        max(0, ankle_amp * np.sin(phase2)),  # ankle_3 (lift only)
         # Back right leg (phase 1)
-        hip_amp * np.sin(phase1),           # hip_4
-        max(0, ankle_amp * np.sin(phase1)), # ankle_4 (lift only)
+        hip_amp * np.sin(phase1),  # hip_4
+        max(0, ankle_amp * np.sin(phase1)),  # ankle_4 (lift only)
     ]
 
     return action

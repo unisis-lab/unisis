@@ -4,26 +4,42 @@ Unisis Exception Module
 Defines all business exception types for unified error handling.
 """
 
-from unisis.engine.exceptions.action import (ActionError, ActionExecutionError,
-                                             ActionNotFoundError)
+from unisis.engine.exceptions.action import (
+    ActionError,
+    ActionExecutionError,
+    ActionNotFoundError,
+)
 from unisis.engine.exceptions.base import UnisisError
-from unisis.engine.exceptions.command import (CommandError, CommandHandleError,
-                                              CommandRoutingError,
-                                              EntityNotFoundError,
-                                              InvalidCommandError)
-from unisis.engine.exceptions.entity import (EntityCreationError, EntityError,
-                                             EntityTypeError)
-from unisis.engine.exceptions.server import (EntityStateError,
-                                             FileOperationError, MeshDataError,
-                                             MeshExportError, ServerError,
-                                             StateCollectionError,
-                                             TextureResolveError,
-                                             URDFParseError)
-from unisis.engine.exceptions.transport import (ConnectionError,
-                                                InvalidMessageError,
-                                                PortInUseError,
-                                                ReceiveDataError,
-                                                SendDataError, TransportError)
+from unisis.engine.exceptions.command import (
+    CommandError,
+    CommandHandleError,
+    CommandRoutingError,
+    EntityNotFoundError,
+    InvalidCommandError,
+)
+from unisis.engine.exceptions.entity import (
+    EntityCreationError,
+    EntityError,
+    EntityTypeError,
+)
+from unisis.engine.exceptions.server import (
+    EntityStateError,
+    FileOperationError,
+    MeshDataError,
+    MeshExportError,
+    ServerError,
+    StateCollectionError,
+    TextureResolveError,
+    URDFParseError,
+)
+from unisis.engine.exceptions.transport import (
+    ConnectionError,
+    InvalidMessageError,
+    PortInUseError,
+    ReceiveDataError,
+    SendDataError,
+    TransportError,
+)
 
 __all__ = [
     # Base class

@@ -17,6 +17,7 @@ import genesis as gs
 import numpy as np
 
 from unisis.engine.entities.creator import Creator, PoolConfig
+
 # Plugin is in the same directory, can be imported directly
 from unisis.engine.sync.plugin import UnitySyncPlugin
 

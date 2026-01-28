@@ -185,7 +185,9 @@ class MeshDataCollector:
 
             if morph_type == "box":
                 size = getattr(morph, "size", [1.0, 1.0, 1.0])
-                morph_data["size"] = list(size) if hasattr(size, "__iter__") else [size, size, size]
+                morph_data["size"] = (
+                    list(size) if hasattr(size, "__iter__") else [size, size, size]
+                )
             elif morph_type == "sphere":
                 morph_data["radius"] = getattr(morph, "radius", 0.5)
             elif morph_type == "cylinder":
@@ -200,9 +202,7 @@ class MeshDataCollector:
             print(f"[MeshCollector] Failed to collect morph data: {e}")
             return {"geom_name": "primitive", "geom_type": "unknown"}
 
-    def _get_geom_param(
-        self, geom: Any, param_name: str, default: Any = None
-    ) -> Any:
+    def _get_geom_param(self, geom: Any, param_name: str, default: Any = None) -> Any:
         """
         Get geometry parameter with proper type conversion.
 

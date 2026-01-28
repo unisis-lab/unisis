@@ -20,6 +20,7 @@ import genesis as gs
 import numpy as np
 
 from unisis.engine.actions import Config, Manager
+
 # Import Unity sync plugin and action manager
 from unisis.engine.sync.plugin import UnitySyncPlugin
 

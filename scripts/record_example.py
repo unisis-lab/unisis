@@ -12,9 +12,11 @@ Usage:
     uv run unisis eval scripts/record_example.py --record --instruction "Pick up the red box" --repo-id user/my_dataset
 """
 
-from unisis import Unisis
 from typing import Any, Dict, List
+
 import numpy as np
+
+from unisis import Unisis
 
 
 def setup(sim: Unisis) -> None:
@@ -22,24 +24,30 @@ def setup(sim: Unisis) -> None:
     Setup function - configure scene and entities.
     """
     # Add ground plane
-    sim.add_entity({
-        "type": "plane",
-        "position": [0, 0, 0],
-    })
+    sim.add_entity(
+        {
+            "type": "plane",
+            "position": [0, 0, 0],
+        }
+    )
 
     # Add a box to interact with
-    sim.add_entity({
-        "type": "box",
-        "size": [0.1, 0.1, 0.1],
-        "position": [0.5, 0, 0.1],
-    })
+    sim.add_entity(
+        {
+            "type": "box",
+            "size": [0.1, 0.1, 0.1],
+            "position": [0.5, 0, 0.1],
+        }
+    )
 
     # Add a sphere
-    sim.add_entity({
-        "type": "sphere",
-        "radius": 0.05,
-        "position": [-0.5, 0, 0.1],
-    })
+    sim.add_entity(
+        {
+            "type": "sphere",
+            "radius": 0.05,
+            "position": [-0.5, 0, 0.1],
+        }
+    )
 
     print("[Script] Added entities: plane, box, sphere")
 
@@ -84,13 +92,13 @@ def policy(sim: Unisis, obs: Dict[str, Any]) -> List[float]:
     # Generate smooth sinusoidal motion
     t = frame_idx * 0.01
     action = [
-        0.1 * np.sin(t),                    # Joint 1 - oscillate left-right
-        0.1 * np.cos(t) * 0.5,              # Joint 2 - oscillate forward-back
-        0.05 * np.sin(t * 2),               # Joint 3
-        target_pos[0] * 0.1,                # Joint 4 - follow box x
-        target_pos[1] * 0.1,                # Joint 5 - follow box y
-        target_pos[2] * 0.1,                # Joint 6 - follow box z
-        0.0,                                # Joint 7
+        0.1 * np.sin(t),  # Joint 1 - oscillate left-right
+        0.1 * np.cos(t) * 0.5,  # Joint 2 - oscillate forward-back
+        0.05 * np.sin(t * 2),  # Joint 3
+        target_pos[0] * 0.1,  # Joint 4 - follow box x
+        target_pos[1] * 0.1,  # Joint 5 - follow box y
+        target_pos[2] * 0.1,  # Joint 6 - follow box z
+        0.0,  # Joint 7
     ]
 
     return action
@@ -115,5 +123,7 @@ CAMERAS = [
 
 if __name__ == "__main__":
     # Test policy standalone
-    print("This script should be run with: uv run unisis eval scripts/record_example.py")
+    print(
+        "This script should be run with: uv run unisis eval scripts/record_example.py"
+    )
     print("Use --record flag to enable recording")

@@ -140,9 +140,17 @@ class Pool:
         Returns:
             Created entity object
         """
+        # Use much higher density material (rho=2500) to make entities feel heavier and more realistic
+        # Default Rigid() has rho=200, which feels too light
+        # rho=2500 is similar to concrete/stone density (kg/m³) for realistic weight feel
+        material = gs.materials.Rigid(
+            rho=2500
+        )  # Much higher density for realistic weight
+
         if entity_type == "sphere":
             return scene.add_entity(
-                gs.morphs.Sphere(
+                material=material,
+                morph=gs.morphs.Sphere(
                     radius=size,
                     pos=self.config.far_position,  # Place at far position
                 ),
@@ -150,7 +158,8 @@ class Pool:
         elif entity_type == "box":
             # Box size is 3 values, we use same random size
             return scene.add_entity(
-                gs.morphs.Box(
+                material=material,
+                morph=gs.morphs.Box(
                     size=(
                         size * 2,
                         size * 2,
@@ -161,7 +170,8 @@ class Pool:
             )
         elif entity_type == "cylinder":
             return scene.add_entity(
-                gs.morphs.Cylinder(
+                material=material,
+                morph=gs.morphs.Cylinder(
                     radius=size,
                     height=size * 2,  # Height is 2x radius
                     pos=self.config.far_position,
@@ -170,7 +180,8 @@ class Pool:
         else:
             # Default to sphere
             return scene.add_entity(
-                gs.morphs.Sphere(
+                material=material,
+                morph=gs.morphs.Sphere(
                     radius=size,
                     pos=self.config.far_position,
                 ),

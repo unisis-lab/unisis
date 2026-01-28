@@ -7,17 +7,19 @@ Usage:
 """
 
 import os
-from unisis import Unisis
 from typing import Any, Dict, List
+
 import numpy as np
+
+from unisis import Unisis
 
 
 def get_humanoid_xml_path() -> str:
     """Get the humanoid XML path from genesis assets."""
     import genesis as gs
+
     humanoid_path = os.path.join(
-        os.path.dirname(gs.__file__),
-        "assets/xml/humanoid.xml"
+        os.path.dirname(gs.__file__), "assets/xml/humanoid.xml"
     )
     return humanoid_path
 
@@ -27,18 +29,22 @@ def setup(sim: Unisis) -> None:
     Setup function - configure scene with humanoid robot.
     """
     # Add ground plane
-    sim.add_entity({
-        "type": "plane",
-        "position": [0, 0, 0],
-    })
+    sim.add_entity(
+        {
+            "type": "plane",
+            "position": [0, 0, 0],
+        }
+    )
 
     # Add humanoid robot (using MJCF)
     humanoid_path = get_humanoid_xml_path()
-    sim.add_entity({
-        "type": "mjcf",
-        "file": humanoid_path,
-        "position": [0, 0, 0.95],
-    })
+    sim.add_entity(
+        {
+            "type": "mjcf",
+            "file": humanoid_path,
+            "position": [0, 0, 0.95],
+        }
+    )
 
     print("[Script] Added entities: plane, humanoid robot")
 
@@ -110,26 +116,25 @@ def policy(sim: Unisis, obs: Dict[str, Any]) -> List[float]:
 
     action = [
         # Free joint (floating base) - torso position and orientation
-        forward_pos,          # x (forward)
-        body_tilt,            # y (slight tilt)
-        torso_height,         # z (height)
-        1.0, 0.0, 0.0, 0.0,   # quaternion (upright)
-
+        forward_pos,  # x (forward)
+        body_tilt,  # y (slight tilt)
+        torso_height,  # z (height)
+        1.0,
+        0.0,
+        0.0,
+        0.0,  # quaternion (upright)
         # Right leg
         right_hip,
         right_knee,
         right_ankle,
-
         # Left leg
         left_hip,
         left_knee,
         left_ankle,
-
         # Right arm (swing opposite to right leg)
         -arm_swing,
         elbow_bend,
         0.0,
-
         # Left arm (swing opposite to left leg)
         arm_swing,
         elbow_bend,

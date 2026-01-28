@@ -11,8 +11,9 @@ The script can define:
 - RECORD_CONFIG: Optional recording configuration
 """
 
-from unisis import Unisis
 from typing import Any, Dict, List
+
+from unisis import Unisis
 
 
 def setup(sim: Unisis) -> None:
@@ -24,24 +25,30 @@ def setup(sim: Unisis) -> None:
         sim: Unisis simulator instance
     """
     # Add ground plane
-    sim.add_entity({
-        "type": "plane",
-        "position": [0, 0, 0],
-    })
+    sim.add_entity(
+        {
+            "type": "plane",
+            "position": [0, 0, 0],
+        }
+    )
 
     # Add a box to interact with
-    sim.add_entity({
-        "type": "box",
-        "size": [0.1, 0.1, 0.1],
-        "position": [0.5, 0, 0.1],
-    })
+    sim.add_entity(
+        {
+            "type": "box",
+            "size": [0.1, 0.1, 0.1],
+            "position": [0.5, 0, 0.1],
+        }
+    )
 
     # Add a sphere - initial position higher to see movement better
-    sim.add_entity({
-        "type": "sphere",
-        "radius": 0.05,
-        "position": [-0.5, 0, 0.3],
-    })
+    sim.add_entity(
+        {
+            "type": "sphere",
+            "radius": 0.05,
+            "position": [-0.5, 0, 0.3],
+        }
+    )
 
     print("[Script] Added entities: plane, box, sphere")
 
@@ -72,14 +79,15 @@ def policy(sim: Unisis, obs: Dict[str, Any]) -> List[float]:
     # Example: Simple periodic motion
     t = obs.get("_frame_index", 0)
     import numpy as np
+
     action = [
         0.1 * np.sin(t * 0.1),  # Joint 1
         0.1 * np.cos(t * 0.1),  # Joint 2
-        0.0,                     # Joint 3
-        0.0,                     # Joint 4
-        0.0,                     # Joint 5
-        0.0,                     # Joint 6
-        0.0,                     # Joint 7
+        0.0,  # Joint 3
+        0.0,  # Joint 4
+        0.0,  # Joint 5
+        0.0,  # Joint 6
+        0.0,  # Joint 7
     ]
 
     return action

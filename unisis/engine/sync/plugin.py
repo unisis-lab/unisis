@@ -236,6 +236,22 @@ class UnitySyncPlugin:
         """
         self.server.register_command_handler(handler)
 
+    def send_command(self, command):
+        """
+        Send a command to Unity
+
+        Args:
+            command: Command dictionary to send
+        """
+        if self.server and hasattr(self.server, "transport"):
+            try:
+                import json
+
+                json_str = json.dumps(command)
+                self.server.transport.send(json_str.encode("utf-8"))
+            except Exception as e:
+                print(f"[UnitySyncPlugin] Failed to send command: {e}")
+
     def sync_state(self, scene, step_count=None):
         """Manually sync state to Unity (usually not needed if step is wrapped)"""
         if step_count is None:

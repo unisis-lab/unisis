@@ -106,21 +106,50 @@ class EntityHandler(Handler):
                         float(current_pos_1d[2]) + position_delta[2],
                     ]
 
-                    # Ensure Z coordinate (height) is not below entity radius
-                    entity_radius = 0.15  # Default value
-                    if hasattr(entity, "_morph") and hasattr(entity._morph, "radius"):
-                        entity_radius = float(entity._morph.radius)
-                    min_height = entity_radius + 0.01
+                    # Ensure Z coordinate (height) is not below minimum height
+                    # For Box entities, use half of the smallest dimension as "radius"
+                    # For Sphere/Cylinder, use actual radius
+                    min_height = 0.01  # Minimum ground clearance
+                    if hasattr(entity, "_morph"):
+                        morph = entity._morph
+                        if hasattr(morph, "radius"):
+                            # Sphere or Cylinder
+                            entity_radius = float(morph.radius)
+                            min_height = entity_radius + 0.01
+                        elif hasattr(morph, "size"):
+                            # Box - use half of the smallest dimension
+                            size = morph.size
+                            if (
+                                isinstance(size, (list, tuple, np.ndarray))
+                                and len(size) >= 3
+                            ):
+                                min_dim = min(
+                                    float(size[0]), float(size[1]), float(size[2])
+                                )
+                                min_height = min_dim / 2.0 + 0.01
+                            else:
+                                min_height = 0.15 + 0.01  # Default fallback
+
+                    # IMPORTANT: Always respect the height delta from Unity
+                    # Only enforce minimum height if the new position would be below it
+                    # Do NOT reset height to current value if delta is small - that breaks vertical dragging!
                     if new_pos_list[2] < min_height:
+                        # Only enforce minimum if result is too low (but preserve the delta direction)
                         new_pos_list[2] = min_height
+                    # Otherwise, use the calculated new position (which includes the delta)
 
                     entity.zero_all_dofs_velocity(envs_idx=None, skip_forward=True)
                     scene.sim.rigid_solver.set_base_links_pos(
                         pos=new_pos_list, links_idx=link_idx
                     )
-                    print(
-                        f"[EntityHandler] Dragged entity {entity_idx}, position delta: {position_delta}"
-                    )
+                    # Only print occasionally to avoid log spam (every 10th command)
+                    if not hasattr(self, "_drag_call_count"):
+                        self._drag_call_count = 0
+                    self._drag_call_count += 1
+                    if self._drag_call_count % 10 == 0:
+                        print(
+                            f"[EntityHandler] Dragged entity {entity_idx}, position delta: {position_delta}, new pos: {new_pos_list}"
+                        )
                     return True
 
             elif command_type == "remove_entity":

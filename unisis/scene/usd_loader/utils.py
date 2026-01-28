@@ -2,6 +2,7 @@ from typing import Any, Union
 
 import numpy as np
 
+
 def gf_quat_to_array(quat: Any) -> np.ndarray:
     """
     Convert a Gf quaternion (Quatf, Quatd, Quath) to a numpy array (w, x, y, z).

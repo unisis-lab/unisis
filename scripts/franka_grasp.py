@@ -3,17 +3,19 @@ Franka Panda grasping example - ball on ground.
 """
 
 import os
-from unisis import Unisis
 from typing import Any, Dict, List, Optional
+
 import numpy as np
+
+from unisis import Unisis
 
 
 def get_franka_urdf_path() -> str:
     """Get the Franka URDF path from genesis assets."""
     import genesis as gs
+
     franka_dir = os.path.join(
-        os.path.dirname(gs.__file__),
-        "assets/xml/franka_sim/franka_panda.xml"
+        os.path.dirname(gs.__file__), "assets/xml/franka_sim/franka_panda.xml"
     )
     return franka_dir
 
@@ -50,24 +52,30 @@ HOLD_JOINTS = [0.0, -1.0, 0.0, -1.57, 0.0, 1.57, 0.785, 0.0, 0.0]
 
 def setup(sim: Unisis) -> None:
     """Setup scene with Franka robot and ball on ground."""
-    sim.add_entity({
-        "type": "plane",
-        "position": [0, 0, 0],
-    })
+    sim.add_entity(
+        {
+            "type": "plane",
+            "position": [0, 0, 0],
+        }
+    )
 
     franka_path = get_franka_urdf_path()
-    sim.add_entity({
-        "type": "mjcf",
-        "file": franka_path,
-        "position": [0, 0, 0],
-    })
+    sim.add_entity(
+        {
+            "type": "mjcf",
+            "file": franka_path,
+            "position": [0, 0, 0],
+        }
+    )
 
     # Ball on ground
-    sim.add_entity({
-        "type": "sphere",
-        "radius": 0.04,
-        "position": [0.75, 0, 0.04],
-    })
+    sim.add_entity(
+        {
+            "type": "sphere",
+            "radius": 0.04,
+            "position": [0.75, 0, 0.04],
+        }
+    )
 
     print("[Script] Ball at [0.75, 0, 0.04] on ground")
 
@@ -137,11 +145,31 @@ RECORD_CONFIG = {
 }
 
 CAMERAS = [
-    {"key": "observation.images", "pos": (0, -1.0, 0.5), "lookat": (0.4, 0, 0.05), "res": (640, 480), "fov": 70},
-    {"key": "observation.images.top", "pos": (0, 0, 1.5), "lookat": (0.4, 0, 0.05), "res": (640, 480), "fov": 80},
-    {"key": "observation.images.side", "pos": (1.0, 0, 0.3), "lookat": (0.4, 0, 0.05), "res": (640, 480), "fov": 70},
+    {
+        "key": "observation.images",
+        "pos": (0, -1.0, 0.5),
+        "lookat": (0.4, 0, 0.05),
+        "res": (640, 480),
+        "fov": 70,
+    },
+    {
+        "key": "observation.images.top",
+        "pos": (0, 0, 1.5),
+        "lookat": (0.4, 0, 0.05),
+        "res": (640, 480),
+        "fov": 80,
+    },
+    {
+        "key": "observation.images.side",
+        "pos": (1.0, 0, 0.3),
+        "lookat": (0.4, 0, 0.05),
+        "res": (640, 480),
+        "fov": 70,
+    },
 ]
 
 
 if __name__ == "__main__":
-    print("Run with: uv run unisis eval scripts/franka_grasp.py --record --repo-id user/franka_grasp --frames 400")
+    print(
+        "Run with: uv run unisis eval scripts/franka_grasp.py --record --repo-id user/franka_grasp --frames 400"
+    )
