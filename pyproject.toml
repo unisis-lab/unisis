@@ -8,18 +8,24 @@ version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["torch"]
+dependencies = [
+    "torch>=2.8",
+    "genesis-world>=0.3.13",
+]
 
 [project.scripts]
 unisis = "unisis.cli.cli:main"
 
-[project.optional-dependencies]
-genesis = ["genesis-world==0.3.13"]
-record-lerobot = ["lerobot==0.4.2"]
-
-[tool.setuptools.packages.find]
-include = ["unisis"]
-
 [[tool.uv.index]]
 url = "https://mirrors.ustc.edu.cn/pypi/simple"
 default = true
+
+[project.optional-dependencies]
+genesis = ["genesis-world>=0.3.13"]
+train = [
+    "rsl-rl-lib==2.2.4",
+    "tensorboard>=2.20.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["unisis"]
