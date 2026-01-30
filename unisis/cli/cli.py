@@ -204,7 +204,7 @@ def _load_script(script_path: str) -> Dict[str, Any]:
         script_path: Path to Python script
 
     Returns:
-        Dictionary with keys: setup, policy, reset, record_config, cameras
+        Dictionary with keys: setup, policy, reset, record_config, cameras, scene_config, build_config
     """
     script_file = Path(script_path)
 
@@ -229,6 +229,8 @@ def _load_script(script_path: str) -> Dict[str, Any]:
         "reset": getattr(module, "reset", None),
         "record_config": getattr(module, "RECORD_CONFIG", None),
         "cameras": getattr(module, "CAMERAS", None),
+        "scene_config": getattr(module, "SCENE_CONFIG", None),
+        "build_config": getattr(module, "BUILD_CONFIG", None),
     }
 
 
@@ -270,6 +272,8 @@ def cmd_eval(args: argparse.Namespace) -> int:
     script_reset = None
     script_record_config = None
     script_cameras = None
+    script_scene_config = None
+    script_build_config = None
 
     try:
         script_data = _load_script(args.script)
@@ -278,6 +282,8 @@ def cmd_eval(args: argparse.Namespace) -> int:
         script_reset = script_data["reset"]
         script_record_config = script_data["record_config"]
         script_cameras = script_data["cameras"]
+        script_scene_config = script_data.get("scene_config")
+        script_build_config = script_data.get("build_config")
 
         print(f"[Unisis] Loaded script: {args.script}")
         if script_setup:
@@ -288,6 +294,10 @@ def cmd_eval(args: argparse.Namespace) -> int:
             print("[Unisis] Script has RECORD_CONFIG")
         if script_cameras:
             print(f"[Unisis] Script has {len(script_cameras)} camera(s) configured")
+        if script_scene_config:
+            print("[Unisis] Script has SCENE_CONFIG")
+        if script_build_config:
+            print("[Unisis] Script has BUILD_CONFIG")
     except ImportError as e:
         print(f"[Unisis] Error: Could not load script: {e}")
         return 1
@@ -352,10 +362,13 @@ def cmd_eval(args: argparse.Namespace) -> int:
                 print(f"[Unisis]  Camera {i}: key={cam_key}, pos={cam_cfg.get('pos')}")
 
         # Open scene (without build, we'll add cameras first)
-        sim.open_scene(
-            auto_build=False,
-            show_viewer=not args.headless,
-        )
+        scene_kwargs = {}
+        if isinstance(script_scene_config, dict):
+            scene_kwargs.update(script_scene_config)
+        # CLI headless flag always wins
+        scene_kwargs["show_viewer"] = not args.headless
+        scene_kwargs["auto_build"] = False
+        sim.open_scene(**scene_kwargs)
 
         # Add cameras before build
         scene = sim.get_scene()
@@ -384,7 +397,10 @@ def cmd_eval(args: argparse.Namespace) -> int:
         print(f"[Unisis] Total cameras: {len(cameras)}")
 
         # Now build the scene
-        sim.build_scene()
+        build_kwargs = {}
+        if isinstance(script_build_config, dict):
+            build_kwargs.update(script_build_config)
+        sim.build_scene(**build_kwargs)
         print("[Unisis] Scene opened and built")
 
         # Set up state collector

@@ -3,7 +3,7 @@ Unitree Go2 quadruped robot example.
 This script demonstrates how to control a Unitree Go2 robot using a trained RL policy.
 
 Usage:
-    uv run unisis eval examples/go2/go2_walk.py --frames -1
+    uv run unisis eval examples/go2/walk.py --frames -1
 """
 
 import os
@@ -44,6 +44,32 @@ _commands: Optional[torch.Tensor] = None
 _robot_entity_id: Optional[str] = None
 _action_scale: float = 1.0
 _actions_dof_idx: Optional[torch.Tensor] = None
+
+
+def _resolve_motors_dof_idx(backend: Any, joint_names: List[str]) -> List[int]:
+    """
+    兼容不同 Genesis/URDF 版本下 joint 的 DOF 索引字段差异。
+    优先使用 `dofs_idx_local[0]`（本地 dof 索引），避免使用 `dof_start` 时出现越界。
+    """
+
+    motors: List[int] = []
+    missing: List[str] = []
+
+    for name in joint_names:
+        j = backend.get_joint(name)
+        if j is None:
+            missing.append(name)
+            continue
+        if hasattr(j, "dofs_idx_local") and getattr(j, "dofs_idx_local"):
+            motors.append(int(j.dofs_idx_local[0]))
+        elif hasattr(j, "dof_start"):
+            motors.append(int(j.dof_start))
+        else:
+            missing.append(name)
+
+    if missing:
+        raise ValueError(f"无法解析这些 joint 的 DOF 索引: {missing}")
+    return motors
 
 
 class Go2EnvWrapper:
@@ -316,17 +342,16 @@ def policy(sim: Unisis, obs: Dict[str, Any]) -> List[float]:
         # Compute DOF indices and actions_dof_idx if not yet computed
         global _actions_dof_idx
         if _actions_dof_idx is None:
+            motors_list = _resolve_motors_dof_idx(backend, _env_cfg["joint_names"])
             motors_dof_idx = torch.tensor(
-                [backend.get_joint(name).dof_start for name in _env_cfg["joint_names"]],
+                motors_list,
                 dtype=gs.tc_int,
                 device=gs.device,
             )
             _actions_dof_idx = torch.argsort(motors_dof_idx)
 
         # Get DOF indices for each joint name
-        dof_indices = [
-            backend.get_joint(name).dof_start for name in _env_cfg["joint_names"]
-        ]
+        dof_indices = _resolve_motors_dof_idx(backend, _env_cfg["joint_names"])
 
         dof_pos = backend.get_dofs_position(dof_indices)
         dof_vel = backend.get_dofs_velocity(dof_indices)
@@ -406,9 +431,7 @@ def reset(sim: Unisis) -> None:
                 _env_cfg["default_joint_angles"][name]
                 for name in _env_cfg["joint_names"]
             ]
-            dof_indices = [
-                backend.get_joint(name).dof_start for name in _env_cfg["joint_names"]
-            ]
+            dof_indices = _resolve_motors_dof_idx(backend, _env_cfg["joint_names"])
             backend.set_dofs_position(default_joint_angles, dof_indices)
 
     print("[Script] Episode reset")
