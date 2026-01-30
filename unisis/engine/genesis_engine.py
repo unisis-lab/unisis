@@ -94,12 +94,14 @@ class GenesisEngine(BaseEngine):
         Args:
             scene: Genesis scene object
             entity_config: Entity configuration dictionary
-                - type: Entity type ('plane', 'box', 'sphere', 'cylinder')
+                - type: Entity type ('plane', 'box', 'sphere', 'cylinder', 'mjcf', 'urdf')
                 - size: Size (only valid for box)
                 - radius: Radius (only valid for sphere/cylinder)
                 - height: Height (only valid for cylinder)
                 - position: Initial position [x, y, z]
                 - rotation: Initial rotation (quaternion) [w, x, y, z]
+                - file: File path (only valid for mjcf/urdf)
+                - Any other custom parameters will be passed to gs.morphs constructors
             set_pose: Whether to set position and rotation immediately (requires scene to be built)
 
         Returns:
@@ -109,7 +111,10 @@ class GenesisEngine(BaseEngine):
 
         entity_type = entity_config.get("type", "box")
 
-        # Get position and rotation (if present)
+        # Standard parameters that are handled specially
+        standard_params = {"type", "id", "position", "rotation", "velocity", "size", "radius", "height", "file"}
+
+        # Extract position and rotation (if present) - these are converted to pos/quat
         pos = None
         quat = None
         if "position" in entity_config:
@@ -117,9 +122,12 @@ class GenesisEngine(BaseEngine):
         if "rotation" in entity_config:
             quat = tuple(entity_config["rotation"])
 
-        # Create corresponding morph based on entity type, passing pos and quat
+        # Extract all custom parameters (everything except standard params)
+        custom_params = {k: v for k, v in entity_config.items() if k not in standard_params}
+
+        # Create corresponding morph based on entity type, passing pos, quat and custom params
         if entity_type == "plane":
-            morph_kwargs = {}
+            morph_kwargs = custom_params.copy()
             if pos is not None:
                 morph_kwargs["pos"] = pos
             if quat is not None:
@@ -127,7 +135,8 @@ class GenesisEngine(BaseEngine):
             morph = gs.morphs.Plane(**morph_kwargs)
         elif entity_type == "box":
             size = entity_config.get("size", [1.0, 1.0, 1.0])
-            morph_kwargs = {"size": size}
+            morph_kwargs = custom_params.copy()
+            morph_kwargs["size"] = size
             if pos is not None:
                 morph_kwargs["pos"] = pos
             if quat is not None:
@@ -135,7 +144,8 @@ class GenesisEngine(BaseEngine):
             morph = gs.morphs.Box(**morph_kwargs)
         elif entity_type == "sphere":
             radius = entity_config.get("radius", 0.5)
-            morph_kwargs = {"radius": radius}
+            morph_kwargs = custom_params.copy()
+            morph_kwargs["radius"] = radius
             if pos is not None:
                 morph_kwargs["pos"] = pos
             if quat is not None:
@@ -144,7 +154,9 @@ class GenesisEngine(BaseEngine):
         elif entity_type == "cylinder":
             radius = entity_config.get("radius", 0.5)
             height = entity_config.get("height", 1.0)
-            morph_kwargs = {"radius": radius, "height": height}
+            morph_kwargs = custom_params.copy()
+            morph_kwargs["radius"] = radius
+            morph_kwargs["height"] = height
             if pos is not None:
                 morph_kwargs["pos"] = pos
             if quat is not None:
@@ -154,7 +166,8 @@ class GenesisEngine(BaseEngine):
             file_path = entity_config.get("file")
             if not file_path:
                 raise ValueError("MJCF entity requires 'file' in config")
-            morph_kwargs = {"file": file_path}
+            morph_kwargs = custom_params.copy()
+            morph_kwargs["file"] = file_path
             if pos is not None:
                 morph_kwargs["pos"] = pos
             if quat is not None:
@@ -164,7 +177,8 @@ class GenesisEngine(BaseEngine):
             file_path = entity_config.get("file")
             if not file_path:
                 raise ValueError("URDF entity requires 'file' in config")
-            morph_kwargs = {"file": file_path}
+            morph_kwargs = custom_params.copy()
+            morph_kwargs["file"] = file_path
             if pos is not None:
                 morph_kwargs["pos"] = pos
             if quat is not None:

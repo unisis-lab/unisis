@@ -131,13 +131,15 @@ class Unisis:
         Args:
             entity_config: Entity configuration dictionary
                 - id: Entity unique identifier (optional, auto-generated if not provided)
-                - type: Entity type ('plane', 'box', 'sphere', 'cylinder')
+                - type: Entity type ('plane', 'box', 'sphere', 'cylinder', 'mjcf', 'urdf')
                 - size: Size [x, y, z] (only valid for box)
                 - radius: Radius (only valid for sphere/cylinder)
                 - height: Height (only valid for cylinder)
                 - position: Initial position [x, y, z], default [0, 0, 0]
                 - rotation: Initial rotation (quaternion) [w, x, y, z], default [1, 0, 0, 0]
                 - velocity: Initial velocity [vx, vy, vz], default [0, 0, 0]
+                - file: File path (only valid for mjcf/urdf)
+                - Any other custom parameters will be passed to backend morph constructors
 
         Returns:
             Added Entity object
@@ -146,6 +148,14 @@ class Unisis:
             # Add entity to EntityManager (does not directly affect Scene)
             ground = sim.add_entity({'type': 'plane', 'position': [0, 0, 0]})
             box = sim.add_entity({'type': 'box', 'size': [0.1, 0.1, 0.1], 'position': [0, 0, 1.0]})
+            
+            # Add entity with custom parameters
+            box_with_custom = sim.add_entity({
+                'type': 'box', 
+                'size': [0.1, 0.1, 0.1], 
+                'position': [0, 0, 1.0],
+                'custom_param': 'value'  # Will be passed to gs.morphs.Box()
+            })
 
             # When opening Scene, these Entities will be loaded into Scene
             sim.open_scene(auto_build=True)
