@@ -40,6 +40,7 @@ public class CameraController : MonoBehaviour
 
     void Start()
     {
+        Cursor.visible = true;
         // Initialize rotation angles
         Vector3 euler = transform.eulerAngles;
         currentPitch = euler.x;
@@ -112,7 +113,7 @@ public class CameraController : MonoBehaviour
         {
             isRotating = true;
             Cursor.lockState = cursorModeWhileRotating;
-            Cursor.visible = false;
+            // Cursor always visible (do not hide while rotating)
             lastMousePosition = Mouse.current.position.ReadValue();
             skipLookFrames = 1; // Safety: avoid any abnormal input generated at the moment of pressing
             return;
@@ -123,7 +124,6 @@ public class CameraController : MonoBehaviour
         {
             isRotating = false;
             Cursor.lockState = CursorLockMode.None;
-            Cursor.visible = true;
             skipLookFrames = 0;
             return;
         }

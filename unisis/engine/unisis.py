@@ -148,11 +148,11 @@ class Unisis:
             # Add entity to EntityManager (does not directly affect Scene)
             ground = sim.add_entity({'type': 'plane', 'position': [0, 0, 0]})
             box = sim.add_entity({'type': 'box', 'size': [0.1, 0.1, 0.1], 'position': [0, 0, 1.0]})
-            
+
             # Add entity with custom parameters
             box_with_custom = sim.add_entity({
-                'type': 'box', 
-                'size': [0.1, 0.1, 0.1], 
+                'type': 'box',
+                'size': [0.1, 0.1, 0.1],
                 'position': [0, 0, 1.0],
                 'custom_param': 'value'  # Will be passed to gs.morphs.Box()
             })

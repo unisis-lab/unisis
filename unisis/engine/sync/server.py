@@ -3,12 +3,16 @@ Unity Sync Server - Business Logic Layer
 
 Handles bidirectional communication with Unity (sending state + receiving commands),
 using transport abstraction layer for network communication.
+Optionally runs an HTTP server to serve mesh JSON files by URL for remote Unity clients.
 """
 
 import json
 import os
+import shutil
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import List, Optional
 
 from unisis.engine.commands.handler import (
     ActionHandler,
@@ -17,8 +21,7 @@ from unisis.engine.commands.handler import (
     JointHandler,
 )
 from unisis.engine.commands.router import Router
-from unisis.engine.data.collectors.state import StateDataCollector
-from unisis.engine.data.collectors.mesh import MeshDataCollector
+from unisis.engine.data import MeshDataCollector, StateDataCollector
 from unisis.engine.entities.type import TypeRecognizer
 from unisis.engine.exceptions import (
     ConnectionError,
@@ -30,6 +33,42 @@ from unisis.engine.exceptions import (
 from unisis.engine.transports import Transport
 
 
+def _make_mesh_file_handler(mesh_dir: str):
+    """Build a request handler class that serves files from mesh_dir under /mesh/."""
+    mesh_dir_abs = os.path.abspath(mesh_dir)
+
+    class MeshFileHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if not self.path.startswith("/mesh/"):
+                self.send_error(404, "Not Found")
+                return
+            name = self.path[len("/mesh/") :].lstrip("/")
+            if ".." in name or "/" in name or "\\" in name:
+                self.send_error(403, "Forbidden")
+                return
+            path = os.path.join(mesh_dir_abs, name)
+            if not os.path.isfile(path):
+                self.send_error(404, "Not Found")
+                return
+            try:
+                with open(path, "rb") as f:
+                    data = f.read()
+            except OSError:
+                self.send_error(500, "Internal Server Error")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, format, *args):
+            # Suppress default per-request log; optional: use print if needed
+            pass
+
+    return MeshFileHandler
+
+
 class UnitySyncServer:
     """
     Business logic layer for bidirectional communication with Unity (sending state + receiving commands)
@@ -38,19 +77,41 @@ class UnitySyncServer:
     independent of specific transport implementation (TCP, gRPC, etc.)
     """
 
-    def __init__(self, transport: Transport):
+    def __init__(
+        self,
+        transport: Transport,
+        mesh_http_port: Optional[int] = None,
+        mesh_url_host: Optional[str] = None,
+    ):
         """
-        Initialize server
+        Initialize server.
 
         Args:
             transport: Transport layer instance (TCP, GRPCTransport, etc.)
+            mesh_http_port: If set, start HTTP server to serve mesh JSON files at /mesh/<filename>.
+                Unity can then load mesh via URL (for server/client setups).
+            mesh_url_host: Host used in mesh_url (e.g. server IP or hostname). Defaults to 127.0.0.1.
+                Only used when mesh_http_port is set.
         """
         self.transport = transport
+        self.mesh_http_port = mesh_http_port
+        self.mesh_url_host = mesh_url_host or "127.0.0.1"
+        self.mesh_base_url = None  # Set in start() when HTTP server is used
+        self._mesh_http_server = None
+        self._mesh_http_thread = None
 
         # Business logic related state
-        self.mesh_sent_map = {}  # Track whether mesh data has been sent for each entity {entity.idx: bool}
+        self.mesh_sent_map = (
+            {}
+        )  # Track whether mesh data has been sent for each entity {entity.idx: bool}
         self.entities_for_mesh = []  # Store entity references that need mesh data sent
         self.mesh_send_lock = threading.Lock()  # Lock for mesh sending
+        self.entity_tags = (
+            {}
+        )  # entity_idx -> list of tag strings, sent to Unity as EntityState.tags
+        self.entity_names = (
+            {}
+        )  # entity_idx -> display name string, sent to Unity as EntityState.name
 
         # Create command router and register default handlers
         self.command_router = Router()
@@ -74,8 +135,48 @@ class UnitySyncServer:
         self.transport.set_disconnected_callback(self._on_disconnected)
 
     def start(self):
-        """Start server (via transport layer)"""
+        """Start server (via transport layer). Clears unity_mesh_data before run.
+        If mesh_http_port is set, starts HTTP server to serve mesh files by URL."""
+        self._clear_unity_mesh_data()
+        if self.mesh_http_port is not None:
+            self._start_mesh_http_server()
         return self.transport.start()
+
+    def _start_mesh_http_server(self):
+        """Start HTTP server in a daemon thread to serve unity_mesh_data under /mesh/."""
+        mesh_dir = os.path.join(
+            self.mesh_data_collector.project_root, "unity_mesh_data"
+        )
+        os.makedirs(mesh_dir, exist_ok=True)
+        handler = _make_mesh_file_handler(mesh_dir)
+
+        def run():
+            self._mesh_http_server = HTTPServer(
+                ("0.0.0.0", self.mesh_http_port), handler
+            )
+            self.mesh_base_url = f"http://{self.mesh_url_host}:{self.mesh_http_port}"
+            print(f"[UnitySync] Mesh HTTP server started: {self.mesh_base_url}/mesh/")
+            self._mesh_http_server.serve_forever()
+
+        self._mesh_http_thread = threading.Thread(target=run, daemon=True)
+        self._mesh_http_thread.start()
+
+    def _clear_unity_mesh_data(self):
+        """Clear unity_mesh_data directory so each run starts from a clean state."""
+        try:
+            unity_mesh_dir = os.path.join(
+                self.mesh_data_collector.project_root, "unity_mesh_data"
+            )
+            if os.path.isdir(unity_mesh_dir):
+                for name in os.listdir(unity_mesh_dir):
+                    path = os.path.join(unity_mesh_dir, name)
+                    if os.path.isfile(path):
+                        os.remove(path)
+                    elif os.path.isdir(path):
+                        shutil.rmtree(path)
+                print(f"[UnitySync] Cleared unity_mesh_data: {unity_mesh_dir}")
+        except Exception as e:
+            print(f"[UnitySync] Warning: could not clear unity_mesh_data: {e}")
 
     def _on_connected(self):
         """
@@ -138,7 +239,8 @@ class UnitySyncServer:
                     import traceback
 
                     traceback.print_exc()
-                time.sleep(0.2)  # Small delay between entities
+                # Delay so Unity can process first entity's mesh before receiving the next (multi-robot: G1 then Go2)
+                time.sleep(0.8)
 
         print(f"[UnitySync] All entity mesh data sending completed")
 
@@ -165,6 +267,28 @@ class UnitySyncServer:
         """
         self.command_router.register_handler(handler)
 
+    def register_entity_tags(self, entity_idx: int, tags: List[str]):
+        """
+        Set tags for an entity; these are sent to Unity as EntityState.tags (string array).
+        Call after adding the entity to the scene (e.g. after add_entity / scene.build).
+
+        Args:
+            entity_idx: Entity index (entity.idx)
+            tags: List of tag strings (e.g. ["robot", "g1"])
+        """
+        self.entity_tags[entity_idx] = list(tags)
+
+    def register_entity_name(self, entity_idx: int, name: str):
+        """
+        Set display name for an entity; sent to Unity as EntityState.name (used in GameObject name etc.).
+        Call after adding the entity to the scene (e.g. after add_entity / scene.build).
+
+        Args:
+            entity_idx: Entity index (entity.idx)
+            name: Display name string (e.g. "cube1", "franka2")
+        """
+        self.entity_names[entity_idx] = str(name)
+
     def send_state(self, scene):
         """
         Add scene state to send queue (async, non-blocking main thread)
@@ -186,7 +310,12 @@ class UnitySyncServer:
             )
 
             # Process data collection and sending in background thread
-            state_data = {"scene": scene, "entities_refs": entities_refs}
+            state_data = {
+                "scene": scene,
+                "entities_refs": entities_refs,
+                "entity_tags_map": self.entity_tags,
+                "entity_names_map": self.entity_names,
+            }
             threading.Thread(
                 target=self._collect_and_send, args=(state_data,), daemon=True
             ).start()
@@ -206,7 +335,10 @@ class UnitySyncServer:
         try:
             # Use state data collector to collect data
             state = self.state_data_collector.collect_state(
-                state_data.get("scene"), entities_refs=state_data["entities_refs"]
+                state_data.get("scene"),
+                entities_refs=state_data["entities_refs"],
+                entity_tags_map=state_data.get("entity_tags_map"),
+                entity_names_map=state_data.get("entity_names_map"),
             )
 
             # Serialize and send
@@ -251,39 +383,22 @@ class UnitySyncServer:
             MeshExportError: Raised when mesh data collection or export fails
             SendDataError: Raised when data sending fails
         """
-        print(f"[UnitySync] ===== Starting send_mesh_data call =====")
-        print(
-            f"[UnitySync] entity: {entity}, entity.idx: {entity.idx if entity else 'None'}"
-        )
-
         with self.mesh_send_lock:
-            # Check if this entity has already been sent
             if entity.idx in self.mesh_sent_map and self.mesh_sent_map[entity.idx]:
-                print(
-                    f"[UnitySync] ✗ Mesh data for entity {entity.idx} already sent, skipping"
-                )
                 return False
-
             if not self.transport.is_connected():
                 raise ConnectionError(
                     "Transport layer not connected, cannot send mesh data"
                 )
 
-            print(
-                f"[UnitySync] ✓ Checks passed, starting to collect mesh data for entity {entity.idx}..."
-            )
-
-        # Determine entity type
         is_mesh_entity = self._is_mesh_entity(entity)
-        print(f"[UnitySync] Entity type check: is_mesh_entity={is_mesh_entity}")
-
         if is_mesh_entity:
-            # Mesh type: save to file, send file path
             return self._send_mesh_data_via_file(entity)
         else:
-            # Primitive geometries usually don't need mesh data
-            print(f"[UnitySync] Primitive geometry doesn't need mesh data, skipping")
-            return False
+            # Primitive (box/sphere/cylinder/plane): no mesh file needed, Unity uses shape_params from state
+            with self.mesh_send_lock:
+                self.mesh_sent_map[entity.idx] = True
+            return True
 
     def _send_mesh_data_via_file(self, entity):
         """
@@ -313,10 +428,14 @@ class UnitySyncServer:
             f"[UnitySync] ✓ Mesh data saved to file: {file_path} ({file_size_mb:.2f} MB)"
         )
 
-        # Create file message and send
+        # Create file message and send (add mesh_url when HTTP server is used)
         file_msg = self.mesh_data_collector.create_file_message(
             mesh_data, file_path, relative_path
         )
+        if self.mesh_base_url:
+            filename = os.path.basename(file_path)
+            file_msg["mesh_url"] = f"{self.mesh_base_url}/mesh/{filename}"
+            print(f"[UnitySync] Mesh URL: {file_msg['mesh_url']}")
         file_json = json.dumps(file_msg) + "\n"
 
         if not self.transport.send(file_json):
@@ -336,6 +455,12 @@ class UnitySyncServer:
         return True
 
     def stop(self):
-        """Stop server (via transport layer)"""
+        """Stop server (via transport layer and mesh HTTP server if running)."""
+        if self._mesh_http_server is not None:
+            try:
+                self._mesh_http_server.shutdown()
+            except Exception:
+                pass
+            self._mesh_http_server = None
         self.transport.stop()
         print("[UnitySync] Server stopped")

@@ -1,7 +1,7 @@
 """
-Data resolver module.
+数据解析器模块
 
-Provides various data resolution utilities (texture paths, URDF materials, etc.).
+提供各种数据解析功能（纹理、URDF材质等）。
 """
 
 from unisis.engine.data.resolvers.texture import TextureResolver

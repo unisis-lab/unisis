@@ -1,7 +1,7 @@
 """
-Texture path resolver.
+纹理路径解析器
 
-Resolves texture paths from various sources (trimesh, MTL files, URDF files).
+负责从各种来源（trimesh、MTL文件、URDF文件）解析纹理路径。
 """
 
 import os
@@ -13,20 +13,20 @@ from unisis.engine.exceptions import TextureResolveError
 
 class TextureResolver:
     """
-    Texture path resolver.
+    纹理路径解析器
 
-    Resolves texture paths from multiple sources:
+    从多种来源解析纹理路径：
     1. trimesh visual material
-    2. MTL file
-    3. URDF file
+    2. MTL 文件
+    3. URDF 文件
     """
 
     def __init__(self, project_root: Optional[str] = None):
         """
-        Initialize texture resolver.
+        初始化纹理解析器
 
         Args:
-            project_root: Project root directory (optional, auto-detected if not provided)
+            project_root: 项目根目录（可选，如果不提供则自动检测）
         """
         if project_root is None:
             plugin_dir = os.path.dirname(
@@ -37,33 +37,33 @@ class TextureResolver:
 
     def get_texture_path(self, vis_geom, entity, link) -> Optional[str]:
         """
-        Get texture image path.
+        获取纹理图片路径
 
         Args:
-            vis_geom: VisualGeom object
-            entity: Entity object
-            link: Link object
+            vis_geom: VisualGeom 对象
+            entity: Entity 对象
+            link: Link 对象
 
         Returns:
-            str: Texture path (relative path) or None
+            str: 纹理路径（相对路径）或 None
         """
         try:
-            # Method 1: get texture path from trimesh visual material
+            # 方法1：从 trimesh visual material 获取纹理路径
             if hasattr(vis_geom, "vmesh") and hasattr(vis_geom.vmesh, "trimesh"):
                 trimesh = vis_geom.vmesh.trimesh
                 if hasattr(trimesh, "visual") and trimesh.visual.defined:
                     visual = trimesh.visual
                     if hasattr(visual, "material") and visual.material is not None:
                         material = visual.material
-                        # Check if texture image exists
+                        # 检查是否有纹理图片
                         if hasattr(material, "image") and material.image is not None:
-                            # Try to get path from image object
+                            # 尝试从image对象获取路径
                             if hasattr(material.image, "filename"):
                                 image_path = material.image.filename
                                 if image_path:
                                     return self._normalize_path(image_path)
 
-                            # If no filename, try metadata mesh_path then look up MTL file
+                            # 如果没有filename，尝试从metadata获取mesh_path，然后查找MTL文件
                             if (
                                 hasattr(vis_geom.vmesh, "metadata")
                                 and vis_geom.vmesh.metadata
@@ -72,7 +72,7 @@ class TextureResolver:
                                 if mesh_path:
                                     return self._get_texture_path_from_mtl(mesh_path)
 
-            # Method 2: get texture path from URDF file
+            # 方法2：从URDF文件获取纹理路径
             if hasattr(entity, "_morph"):
                 morph = entity._morph
                 morph_type_name = type(morph).__name__
@@ -82,48 +82,48 @@ class TextureResolver:
             return None
 
         except Exception as e:
-            print(f"[TextureResolver] Failed to get texture path: {e}")
+            print(f"[TextureResolver] 获取纹理路径失败: {e}")
             return None
 
     def _normalize_path(self, texture_path: str) -> Optional[str]:
         """
-        Normalize texture path to relative path (relative to project root).
+        规范化纹理路径为相对路径（相对于项目根目录）
 
         Args:
-            texture_path: Absolute or relative path to texture file
+            texture_path: 纹理文件的绝对路径或相对路径
 
         Returns:
-            str: Relative path (relative to project root)
+            str: 相对路径（相对于项目根目录）
         """
         try:
             if not texture_path:
                 return None
 
-            # If absolute path, convert to relative path
+            # 如果是绝对路径，转换为相对路径
             if os.path.isabs(texture_path):
                 try:
                     rel_path = os.path.relpath(texture_path, self.project_root)
                     return rel_path.replace("\\", "/")
                 except ValueError:
-                    # If cannot convert to relative, return absolute path
+                    # 如果无法转换为相对路径，返回绝对路径
                     return texture_path.replace("\\", "/")
             else:
-                # Already relative path, return as is
+                # 已经是相对路径，直接返回
                 return texture_path.replace("\\", "/")
 
         except Exception as e:
-            print(f"[TextureResolver] Failed to normalize texture path: {e}")
+            print(f"[TextureResolver] 规范化纹理路径失败: {e}")
             return texture_path.replace("\\", "/") if texture_path else None
 
     def _get_texture_path_from_mtl(self, mesh_path: str) -> Optional[str]:
         """
-        Get texture path from MTL file.
+        从MTL文件获取纹理路径
 
         Args:
-            mesh_path: Path to OBJ file
+            mesh_path: OBJ文件的路径
 
         Returns:
-            str: Texture path (relative path) or None
+            str: 纹理路径（相对路径）或 None
         """
         try:
             if not mesh_path or not os.path.exists(mesh_path):
@@ -132,25 +132,25 @@ class TextureResolver:
             mesh_dir = os.path.dirname(mesh_path)
             mesh_name = os.path.basename(mesh_path)
 
-            # Find corresponding MTL file (usually same base name as OBJ)
+            # 查找对应的MTL文件（通常与OBJ文件同名）
             mtl_name = os.path.splitext(mesh_name)[0] + ".mtl"
             mtl_path = os.path.join(mesh_dir, mtl_name)
 
             if not os.path.exists(mtl_path):
                 return None
 
-            # Parse MTL file, look for map_Kd (diffuse texture)
+            # 解析MTL文件，查找map_Kd（漫反射纹理）
             with open(mtl_path, "r", encoding="utf-8") as f:
                 for line in f:
                     line = line.strip()
                     if line.startswith("map_Kd"):
-                        # Extract texture path
+                        # 提取纹理路径
                         texture_name = line.split(" ", 1)[1] if " " in line else None
                         if texture_name:
-                            # Build full path
+                            # 构建完整路径
                             texture_path = os.path.join(mesh_dir, texture_name)
                             if os.path.exists(texture_path):
-                                # Convert to relative path
+                                # 转换为相对路径
                                 rel_path = os.path.relpath(
                                     texture_path, self.project_root
                                 )
@@ -159,23 +159,23 @@ class TextureResolver:
             return None
 
         except Exception as e:
-            print(f"[TextureResolver] Failed to get texture path from MTL file: {e}")
+            print(f"[TextureResolver] 从MTL文件获取纹理路径失败: {e}")
             return None
 
     def _get_texture_path_from_urdf(self, morph, link, vis_geom) -> Optional[str]:
         """
-        Get texture path from URDF file.
+        从URDF文件获取纹理路径
 
         Args:
-            morph: URDF morph object
-            link: Link object
-            vis_geom: VisualGeom object
+            morph: URDF morph 对象
+            link: Link 对象
+            vis_geom: VisualGeom 对象
 
         Returns:
-            str: Texture path (relative path) or None
+            str: 纹理路径（相对路径）或 None
         """
         try:
-            # Get URDF file path
+            # 获取 URDF 文件路径
             if not hasattr(morph, "file") or morph.file is None:
                 return None
 
@@ -185,7 +185,7 @@ class TextureResolver:
 
             urdf_path = urdf_file
 
-            # If path is relative, try to resolve it
+            # 如果路径是相对路径，尝试解析
             if not os.path.isabs(urdf_path):
                 possible_paths = [
                     os.path.join(
@@ -204,16 +204,16 @@ class TextureResolver:
             if not os.path.exists(urdf_path):
                 return None
 
-            # Parse URDF XML, look for texture
+            # 解析 URDF XML，查找纹理
             tree = ET.parse(urdf_path)
             root = tree.getroot()
 
-            # Find corresponding link
+            # 查找对应的 link
             link_name = link.name if hasattr(link, "name") else None
             if link_name is None:
                 return None
 
-            # Find link in URDF
+            # 在 URDF 中查找 link
             link_elem = None
             for link_candidate in root.findall(".//{*}link"):
                 if link_candidate.get("name") == link_name:
@@ -223,7 +223,7 @@ class TextureResolver:
             if link_elem is None:
                 return None
 
-            # Find texture in visual element
+            # 查找 visual 元素中的 texture
             visuals = link_elem.findall("{*}visual")
             for visual_elem in visuals:
                 material_elem = visual_elem.find("{*}material")
@@ -231,16 +231,16 @@ class TextureResolver:
                     texture_elem = material_elem.find("{*}texture")
                     if texture_elem is not None and "filename" in texture_elem.attrib:
                         texture_filename = texture_elem.attrib["filename"]
-                        # Build full path
+                        # 构建完整路径
                         urdf_dir = os.path.dirname(urdf_path)
                         texture_path = os.path.join(urdf_dir, texture_filename)
                         if os.path.exists(texture_path):
-                            # Convert to relative path
+                            # 转换为相对路径
                             rel_path = os.path.relpath(texture_path, self.project_root)
                             return rel_path.replace("\\", "/")
 
             return None
 
         except Exception as e:
-            print(f"[TextureResolver] Failed to get texture path from URDF: {e}")
+            print(f"[TextureResolver] 从URDF获取纹理路径失败: {e}")
             return None

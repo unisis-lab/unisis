@@ -1,7 +1,7 @@
 """
-URDF material resolver.
+URDF 材质解析器
 
-Resolves material color information from URDF files.
+负责从 URDF 文件中解析材质颜色信息。
 """
 
 import os
@@ -15,17 +15,17 @@ from unisis.engine.exceptions import URDFParseError
 
 class URDFMaterialResolver:
     """
-    URDF material resolver.
+    URDF 材质解析器
 
-    Resolves material color (RGBA) from URDF files.
+    从 URDF 文件中解析材质颜色（RGBA）。
     """
 
     def __init__(self, project_root: Optional[str] = None):
         """
-        Initialize URDF material resolver.
+        初始化 URDF 材质解析器
 
         Args:
-            project_root: Project root directory (optional, auto-detected if not provided)
+            project_root: 项目根目录（可选，如果不提供则自动检测）
         """
         if project_root is None:
             plugin_dir = os.path.dirname(
@@ -36,18 +36,18 @@ class URDFMaterialResolver:
 
     def get_material_color(self, morph, link, vis_geom) -> Optional[np.ndarray]:
         """
-        Get material color from URDF file.
+        从 URDF 文件中获取材质颜色
 
         Args:
-            morph: URDF morph object
-            link: Link object
-            vis_geom: VisualGeom object
+            morph: URDF morph 对象
+            link: Link 对象
+            vis_geom: VisualGeom 对象
 
         Returns:
-            numpy array (RGBA) or None
+            numpy array (RGBA) 或 None
         """
         try:
-            # Get URDF file path
+            # 获取 URDF 文件路径
             if not hasattr(morph, "file") or morph.file is None:
                 return None
 
@@ -57,7 +57,7 @@ class URDFMaterialResolver:
 
             urdf_path = urdf_file
 
-            # If path is relative, try to resolve it
+            # 如果路径是相对路径，尝试解析
             if not os.path.isabs(urdf_path):
                 possible_paths = [
                     os.path.join(
@@ -76,16 +76,16 @@ class URDFMaterialResolver:
             if not os.path.exists(urdf_path):
                 return None
 
-            # Parse URDF XML
+            # 解析 URDF XML
             tree = ET.parse(urdf_path)
             root = tree.getroot()
 
-            # Find corresponding link
+            # 查找对应的 link
             link_name = link.name if hasattr(link, "name") else None
             if link_name is None:
                 return None
 
-            # Find link in URDF (use wildcard for namespace)
+            # 在 URDF 中查找 link（使用通配符处理命名空间）
             link_elem = None
             for link_elem_candidate in root.findall(".//{*}link"):
                 if link_elem_candidate.get("name") == link_name:
@@ -95,32 +95,32 @@ class URDFMaterialResolver:
             if link_elem is None:
                 return None
 
-            # Find visual element (may have multiple, try to match)
+            # 查找 visual 元素（可能有多个，尝试匹配）
             visuals = link_elem.findall("{*}visual")
             if len(visuals) == 0:
                 return None
 
-            # Use first visual
+            # 使用第一个 visual
             visual_elem = visuals[0] if len(visuals) > 0 else None
 
-            # Find material element
+            # 查找 material 元素
             if visual_elem is not None:
                 material_elem = visual_elem.find("{*}material")
                 if material_elem is not None:
-                    # Find color element
+                    # 查找 color 元素
                     color_elem = material_elem.find("{*}color")
                     if color_elem is not None:
                         if "rgba" in color_elem.attrib:
-                            # Parse RGBA color string (format: "r g b a")
+                            # 解析 RGBA 颜色字符串（格式： "r g b a"）
                             rgba_str = color_elem.attrib["rgba"]
                             rgba_values = [float(x) for x in rgba_str.split()]
                             if len(rgba_values) >= 3:
-                                # Ensure 4 values (RGBA)
+                                # 确保是4个值（RGBA）
                                 if len(rgba_values) < 4:
                                     rgba_values.append(1.0)
                                 return np.array(rgba_values[:4], dtype=np.float32)
 
-            # If current visual has no material, try global material
+            # 如果当前 visual 没有 material，尝试查找全局 material
             material_name = None
             if visual_elem is not None:
                 material_elem = visual_elem.find("{*}material")
@@ -128,7 +128,7 @@ class URDFMaterialResolver:
                     material_name = material_elem.attrib["name"]
 
             if material_name:
-                # Find material at robot level (use wildcard for namespace)
+                # 在 robot 级别查找 material（使用通配符处理命名空间）
                 for material in root.findall(".//{*}material"):
                     if material.get("name") == material_name:
                         color_elem = material.find("{*}color")
@@ -143,5 +143,5 @@ class URDFMaterialResolver:
             return None
 
         except Exception as e:
-            print(f"[URDFMaterialResolver] Failed to get material color from URDF: {e}")
+            print(f"[URDFMaterialResolver] 从URDF获取材质颜色失败: {e}")
             return None

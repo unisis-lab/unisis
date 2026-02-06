@@ -5,7 +5,20 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.UI;
+
+/// <summary>
+/// Tag-to-Material mapping entry for configuring "which tag uses which material" in the Inspector.
+/// </summary>
+[Serializable]
+public class TagMaterialEntry
+{
+    [Tooltip("Tag name; must match the tag registered via Python register_entity_tags")]
+    public string tag;
+    [Tooltip("Material to use for this tag")]
+    public Material material;
+}
 
 /// <summary>
 /// Sync script - Receive entity states from Python Genesis and update Unity GameObjects
@@ -23,11 +36,23 @@ public class Sync : MonoBehaviour
     [Header("Rendering Settings")]
     [Tooltip("Whether to enable horizontal mirroring to fix mesh Z-axis mirroring issues")]
     public bool enableHorizontalMirror = true;
+    [Tooltip("If true, each mesh geom uses init_pos/init_quat from backend; if false, use identity (zero position, no rotation) to see default model state")]
+    public bool applyMeshTransformFromBackend = true;
 
     [Header("Material Settings")]
+    [Tooltip("Optional: assign a material from your scene's pipeline (URP/HDRP/custom). Synced meshes (robots, imported mesh) will clone this so they match your scene style. Leave empty to auto-detect pipeline and use built-in shader fallbacks.")]
+    public Material defaultMeshMaterial;
+    [Tooltip("Optional: material for grid lines and debug lines. Leave empty to use pipeline auto-detect for Unlit shader.")]
+    public Material defaultLineMaterial;
+    [Tooltip("Optional: use this material (cloned) for robot meshes to get metallic look. Leave empty to use default mesh material for robots too.")]
+    public Material defaultRobotMaterial;
     public Material boxMaterial;  // Material for box entities
     public Material sphereMaterial;  // Material for sphere entities
     public Material cylinderMaterial;  // Material for cylinder entities
+
+    [Header("Tag → Material (overrides shape materials above)")]
+    [Tooltip("Match entity tags to materials: if an entity has a tag that matches a key in this list, the corresponding material is used. Can be edited at runtime.")]
+    public List<TagMaterialEntry> tagMaterialOverrides = new List<TagMaterialEntry>();
 
     private TcpClient tcpClient;
     private NetworkStream stream;
@@ -69,41 +94,6 @@ public class Sync : MonoBehaviour
         }
     }
     
-    /// <summary>
-    /// Initialize horizontal mirror camera
-    /// </summary>
-    void InitializeMirrorCamera()
-    {
-        // Find main camera
-        Camera mainCamera = Camera.main;
-        if (mainCamera == null)
-        {
-            // If main camera not found, try to find all cameras
-            Camera[] cameras = FindObjectsOfType<Camera>();
-            foreach (Camera cam in cameras)
-            {
-                if (cam.tag == "MainCamera" || cam.gameObject.name.Contains("Main"))
-                {
-                    mainCamera = cam;
-                    break;
-                }
-            }
-
-            // If still not found, use the first camera
-            if (mainCamera == null && cameras.Length > 0)
-            {
-                mainCamera = cameras[0];
-            }
-        }
-
-        if (mainCamera == null)
-        {
-            Debug.LogWarning("[Sync] Main camera not found, cannot enable horizontal mirror function");
-            return;
-        }
-
-    }
-
     // Check if GameObject is a plane entity
     public bool IsPlaneEntity(GameObject go)
     {
@@ -140,6 +130,106 @@ public class Sync : MonoBehaviour
         return false;
     }
 
+    /// <summary>
+    /// Detect current render pipeline and return a Lit shader suitable for meshes.
+    /// Used when defaultMeshMaterial is not set. Supports Built-in, URP, HDRP.
+    /// </summary>
+    static Shader GetLitShaderForCurrentPipeline()
+    {
+        var rp = GraphicsSettings.currentRenderPipeline;
+        if (rp != null)
+        {
+            string name = rp.GetType().Name;
+            if (name.Contains("HighDefinition") || name.Contains("HDRenderPipeline"))
+            {
+                Shader s = Shader.Find("HDRP/Lit");
+                if (s != null) return s;
+                s = Shader.Find("HDRP/Simple Lit");
+                if (s != null) return s;
+            }
+            if (name.Contains("Universal"))
+            {
+                Shader s = Shader.Find("Universal Render Pipeline/Lit");
+                if (s != null) return s;
+                s = Shader.Find("Universal Render Pipeline/Simple Lit");
+                if (s != null) return s;
+            }
+        }
+        Shader fallback = Shader.Find("Standard");
+        return fallback != null ? fallback : Shader.Find("Legacy Shaders/Diffuse");
+    }
+
+    /// <summary>
+    /// Return an Unlit shader for lines/debug. Used when defaultLineMaterial is not set.
+    /// </summary>
+    static Shader GetUnlitShaderForCurrentPipeline()
+    {
+        var rp = GraphicsSettings.currentRenderPipeline;
+        if (rp != null)
+        {
+            string name = rp.GetType().Name;
+            if (name.Contains("HighDefinition") || name.Contains("HDRenderPipeline"))
+            {
+                Shader s = Shader.Find("HDRP/Unlit");
+                if (s != null) return s;
+            }
+            if (name.Contains("Universal"))
+            {
+                Shader s = Shader.Find("Universal Render Pipeline/Unlit");
+                if (s != null) return s;
+            }
+        }
+        Shader s2 = Shader.Find("Sprites/Default");
+        if (s2 != null) return s2;
+        return Shader.Find("Unlit/Color");
+    }
+
+    /// <summary>
+    /// Create or clone a material for synced mesh/primitive. Uses defaultRobotMaterial for robots (if set), else defaultMeshMaterial, else pipeline-aware Lit shader.
+    /// </summary>
+    /// <param name="entityIdx">Entity index; when shape_type is "robot" and defaultRobotMaterial is set, use that.</param>
+    Material CreateOrCloneMeshMaterial(int entityIdx = -1)
+    {
+        bool isRobot = entityIdx >= 0 && entityShapeTypeMap.TryGetValue(entityIdx, out string st) && st == "robot";
+        if (isRobot && defaultRobotMaterial != null && defaultRobotMaterial.shader != null)
+            return new Material(defaultRobotMaterial);
+        if (defaultMeshMaterial != null && defaultMeshMaterial.shader != null)
+            return new Material(defaultMeshMaterial);
+        Shader litShader = GetLitShaderForCurrentPipeline();
+        if (litShader == null)
+        {
+            Debug.LogWarning("[Sync] No Lit shader found for current pipeline. Assign defaultMeshMaterial in Sync to match your scene.");
+            return new Material(Shader.Find("Standard"));
+        }
+        return new Material(litShader);
+    }
+
+    /// <summary>
+    /// Apply metallic/smoothness to a material (URP/Built-in). Used for robot meshes when no defaultRobotMaterial is set.
+    /// </summary>
+    static void ApplyMetallicToMaterial(Material mat)
+    {
+        if (mat.HasProperty("_Metallic"))
+            mat.SetFloat("_Metallic", 0.65f);
+        if (mat.HasProperty("_Smoothness"))
+            mat.SetFloat("_Smoothness", 0.75f);
+        else if (mat.HasProperty("_Glossiness"))
+            mat.SetFloat("_Glossiness", 0.75f);
+    }
+
+    /// <summary>
+    /// Create or clone a material for LineRenderer. Uses defaultLineMaterial if set, else pipeline-aware Unlit shader.
+    /// </summary>
+    Material CreateOrCloneLineMaterial()
+    {
+        if (defaultLineMaterial != null && defaultLineMaterial.shader != null)
+            return new Material(defaultLineMaterial);
+        Shader unlitShader = GetUnlitShaderForCurrentPipeline();
+        if (unlitShader == null)
+            return new Material(Shader.Find("Sprites/Default"));
+        return new Material(unlitShader);
+    }
+
     // Entity mapping: Genesis entity ID -> Unity GameObject
     private Dictionary<int, GameObject> entityMap = new Dictionary<int, GameObject>();
 
@@ -148,6 +238,12 @@ public class Sync : MonoBehaviour
 
     // Mesh data cache: entity_idx -> whether mesh data has been received
     private Dictionary<int, bool> meshDataReceived = new Dictionary<int, bool>();
+
+    // Entity shape type from last SceneState (used to apply robot material when building mesh)
+    private Dictionary<int, string> entityShapeTypeMap = new Dictionary<int, string>();
+
+    // Root GameObject for all Genesis-synced content; move this in Unity to move the whole synced scene
+    private GameObject unisisSceneRoot;
 
     // Latest IK gizmos command (processed in main thread)
     private string latestIKGizmosCommand = null;
@@ -166,12 +262,13 @@ public class Sync : MonoBehaviour
     private RawImage cameraRawImageHead = null;  // Head camera footage
     private RawImage cameraRawImageSide = null;   // Side camera footage
 
-    // Horizontal mirror camera component
-    private MirrorCorrectionCamera mirrorCamera = null;
-
     [Header("Side Camera Settings")]
     [Tooltip("Distance of side camera from robotic arm (Unity units)")]
     public float sideCameraDistance = 1.0f;
+
+    [Header("Robot Camera Display")]
+    [Tooltip("When enabled, show two auxiliary cameras (head and side) in the top-right. Uncheck to hide them.")]
+    public bool showAuxiliaryCameras = true;
 
     // Scene state data (must be marked as Serializable to use JsonUtility)
     [System.Serializable]
@@ -206,6 +303,7 @@ public class Sync : MonoBehaviour
         public string shape_type;  // "box", "sphere", "cylinder", "plane", "mesh", "robot", "unknown"
         public ShapeParams shape_params;
         public LinkState[] links;  // Robot link states
+        public string[] tags;      // Optional tags from unisis (register_entity_tags)
     }
 
     [System.Serializable]
@@ -289,9 +387,10 @@ public class Sync : MonoBehaviour
         public int entity_idx;
         public string entity_uid;
         public string entity_name;
-        public string file_path;  // Absolute path (backup)
+        public string file_path;  // Absolute path (backup, local only)
         public string file_path_relative;  // Relative path
         public string project_root;  // Project root directory
+        public string mesh_url;  // URL to download mesh JSON (server/client mode)
         public int total_links;
         public int total_geoms;
     }
@@ -318,6 +417,8 @@ public class Sync : MonoBehaviour
     private SceneState latestState = null;
     private MeshDataMessage latestMeshData = null;
     private MeshDataFileMessage latestMeshFileData = null;
+    // Queue for multiple mesh file messages (multi-robot: G1 + Go2 each send one)
+    private System.Collections.Generic.Queue<MeshDataFileMessage> pendingMeshFileQueue = new System.Collections.Generic.Queue<MeshDataFileMessage>();
     private object stateLock = new object();
     
     // Joint information response (needs to be processed in main thread)
@@ -346,9 +447,6 @@ public class Sync : MonoBehaviour
 
     void Start()
     {
-        // Initialize horizontal mirror camera
-        InitializeMirrorCamera();
-
         if (autoConnect)
         {
             ConnectToGenesis();
@@ -360,11 +458,11 @@ public class Sync : MonoBehaviour
         // Update GameObject in main thread (Unity requirement)
         lock (stateLock)
         {
-            // Process mesh file data first (highest priority)
-            if (latestMeshFileData != null)
+            // Process mesh file data first (highest priority); queue supports multiple (e.g. G1 + Go2)
+            while (pendingMeshFileQueue.Count > 0)
             {
-                ProcessMeshDataFromFile(latestMeshFileData);
-                latestMeshFileData = null;
+                MeshDataFileMessage fileMsg = pendingMeshFileQueue.Dequeue();
+                ProcessMeshDataFromFile(fileMsg);
             }
             
             // Then process mesh data (TCP method)
@@ -834,13 +932,14 @@ public class Sync : MonoBehaviour
                                             {
                                                 if (showDebugLog)
                                                 {
-                                                    Debug.Log($"[Sync] Received mesh_data_file message: entity_idx={fileMsg.entity_idx}, file_path={fileMsg.file_path_relative}");
+                                                    string src = !string.IsNullOrEmpty(fileMsg.mesh_url) ? fileMsg.mesh_url : fileMsg.file_path_relative;
+                                                    Debug.Log($"[Sync] Received mesh_data_file message: entity_idx={fileMsg.entity_idx}, source={src}");
                                                 }
                                                 
-                                                // Process file loading in main thread
+                                                // Queue for main thread (multi-robot: do not overwrite)
                                                 lock (stateLock)
                                                 {
-                                                    latestMeshFileData = fileMsg;
+                                                    pendingMeshFileQueue.Enqueue(fileMsg);
                                                 }
                                             }
                                         }
@@ -1027,6 +1126,12 @@ public class Sync : MonoBehaviour
         {
             Debug.Log($"[Sync] Updating {state.entities.Length} entities (frame {state.frame_id})");
         }
+
+        // Remember shape_type per entity so ProcessMeshData can use robot material when building mesh
+        foreach (EntityState entityState in state.entities)
+        {
+            entityShapeTypeMap[entityState.idx] = entityState.shape_type ?? "unknown";
+        }
         
         foreach (EntityState entityState in state.entities)
         {
@@ -1037,17 +1142,42 @@ public class Sync : MonoBehaviour
                 entityState.shape_params
             );
 
+            if (go != null)
+            {
+                UnisisObject unisisObj = go.GetComponent<UnisisObject>();
+                if (unisisObj == null) unisisObj = go.AddComponent<UnisisObject>();
+                unisisObj.tags = entityState.tags != null && entityState.tags.Length > 0
+                    ? entityState.tags
+                    : new string[0];
+                // When tags contain "hidden", hide the object (inactive via SetActive but still in scene)
+                bool hasHidden = false;
+                if (unisisObj.tags != null)
+                {
+                    for (int t = 0; t < unisisObj.tags.Length; t++)
+                    {
+                        if (string.Equals(unisisObj.tags[t], "hidden", System.StringComparison.OrdinalIgnoreCase))
+                        {
+                            hasHidden = true;
+                            break;
+                        }
+                    }
+                }
+                go.SetActive(!hasHidden);
+                // Tag → material: if entity tags match an entry in tagMaterialOverrides, apply that material
+                ApplyMaterialByTags(go, entityState.tags);
+            }
+
             if (go != null && entityState.position != null && entityState.position.Length >= 3)
             {
-                // Unity(x, y, z) = Genesis(x, z, -y)
+                // Unity(x, y, z) = Genesis(x, z, -y). Store as local under UnisisScene so moving UnisisScene moves everything.
                 Vector3 pos = new Vector3(
                     entityState.position[0],  
                     entityState.position[2],  // Genesis Z -> Unity Y
                     -entityState.position[1]  // Genesis Y -> Unity -Z
                 );
-                go.transform.position = pos;
+                go.transform.localPosition = pos;
 
-                // Update rotation (quaternion)
+                // Update rotation (quaternion) — local so UnisisScene rotation/position affect the whole scene
                 if (entityState.rotation != null && entityState.rotation.Length >= 4)
                 {
                     // Unity quaternion order: (x, y, z, w)
@@ -1058,16 +1188,16 @@ public class Sync : MonoBehaviour
                         -entityState.rotation[2], // -y (after conversion)
                         entityState.rotation[0]  // w
                     );
-                    go.transform.rotation = rot;
+                    go.transform.localRotation = rot;
                 }
                 
-                // If it's a robot, update position and rotation of all links
+                // If it's a robot, update position and rotation of all links (all in UnisisScene-local space so moving UnisisScene moves the whole robot)
                 if (entityState.shape_type == "robot" && entityState.links != null && 
                     linkMap.ContainsKey(entityState.idx))
                 {
-                    // Get world position and rotation of entity root node
-                    Vector3 entityWorldPos = go.transform.position;
-                    Quaternion entityWorldRot = go.transform.rotation;
+                    // Use entity root's LOCAL position/rotation so link locals are in scene-local space (independent of UnisisScene transform)
+                    Vector3 entityLocalPos = go.transform.localPosition;
+                    Quaternion entityLocalRot = go.transform.localRotation;
                     
                     foreach (LinkState linkState in entityState.links)
                     {
@@ -1077,30 +1207,30 @@ public class Sync : MonoBehaviour
                             
                             if (linkState.position != null && linkState.position.Length >= 3)
                             {
-                                // Link world position (Genesis coordinate system to Unity coordinate system)
-                                Vector3 linkWorldPos = new Vector3(
+                                // Link position in same scene-local space (Genesis coords converted to Unity)
+                                Vector3 linkScenePos = new Vector3(
                                     linkState.position[0],
                                     linkState.position[2],  // Z -> Y
                                     -linkState.position[1] // -Y -> Z
                                 );
                                 
-                                // Calculate local position relative to entity root node
-                                Vector3 localPos = Quaternion.Inverse(entityWorldRot) * (linkWorldPos - entityWorldPos);
+                                // Link local position relative to entity root (both in UnisisScene-local space)
+                                Vector3 localPos = Quaternion.Inverse(entityLocalRot) * (linkScenePos - entityLocalPos);
                                 linkGo.transform.localPosition = localPos;
                             }
                             
                             if (linkState.rotation != null && linkState.rotation.Length >= 4)
                             {
-                                // Link world rotation (Genesis coordinate system to Unity coordinate system)
-                                Quaternion linkWorldRot = new Quaternion(
+                                // Link rotation in Unity coords (scene-local)
+                                Quaternion linkSceneRot = new Quaternion(
                                     linkState.rotation[1],  // x
                                     linkState.rotation[3],  // z -> y
                                     -linkState.rotation[2], // -y -> z
                                     linkState.rotation[0]   // w
                                 );
                                 
-                                // Calculate local rotation relative to entity root node
-                                Quaternion localRot = Quaternion.Inverse(entityWorldRot) * linkWorldRot;
+                                // Link local rotation relative to entity root
+                                Quaternion localRot = Quaternion.Inverse(entityLocalRot) * linkSceneRot;
                                 linkGo.transform.localRotation = localRot;
                             }
                         }
@@ -1124,16 +1254,36 @@ public class Sync : MonoBehaviour
     
     void ProcessMeshDataFromFile(MeshDataFileMessage fileMsg)
     {
-        Debug.Log($"[Sync] ========== ProcessMeshDataFromFile start ==========");
-        
+        Debug.Log("[Sync] ========== ProcessMeshDataFromFile start ==========");
+
         if (fileMsg == null)
         {
             Debug.LogError("[Sync] Mesh file message is null!");
             return;
         }
-        
+
+        // Prefer URL when present (server/client mode): download then parse
+        if (!string.IsNullOrEmpty(fileMsg.mesh_url))
+        {
+            Debug.Log($"[Sync] Loading mesh from URL: {fileMsg.mesh_url}");
+            MeshDataLoader.LoadFromUrl(this, fileMsg.mesh_url,
+                onDone: ProcessMeshData,
+                onError: err => Debug.LogError($"[Sync] Mesh load from URL failed: {err}"));
+            return;
+        }
+
+        // Local path mode: resolve path then load via loader
         string filePath = null;
-        if (!string.IsNullOrEmpty(fileMsg.file_path_relative) && !string.IsNullOrEmpty(fileMsg.project_root))
+        if (!string.IsNullOrEmpty(fileMsg.file_path))
+        {
+            string absPath = fileMsg.file_path.Replace('\\', '/');
+            if (System.IO.File.Exists(absPath))
+            {
+                filePath = absPath;
+                Debug.Log($"[Sync] Using absolute path: {filePath}");
+            }
+        }
+        if (string.IsNullOrEmpty(filePath) && !string.IsNullOrEmpty(fileMsg.file_path_relative) && !string.IsNullOrEmpty(fileMsg.project_root))
         {
             string combinedPath = System.IO.Path.Combine(fileMsg.project_root, fileMsg.file_path_relative);
             combinedPath = combinedPath.Replace('\\', '/');
@@ -1143,10 +1293,8 @@ public class Sync : MonoBehaviour
                 Debug.Log($"[Sync] Using combined path: {filePath}");
             }
         }
-        
         if (string.IsNullOrEmpty(filePath) && !string.IsNullOrEmpty(fileMsg.file_path_relative))
         {
-            // Try relative to Unity project root directory
             string unityProjectRoot = System.IO.Directory.GetCurrentDirectory();
             string relativePath = System.IO.Path.Combine(unityProjectRoot, fileMsg.file_path_relative);
             relativePath = relativePath.Replace('\\', '/');
@@ -1156,53 +1304,29 @@ public class Sync : MonoBehaviour
                 Debug.Log($"[Sync] Using Unity project relative path: {filePath}");
             }
         }
-        
-        if (string.IsNullOrEmpty(filePath) && !string.IsNullOrEmpty(fileMsg.file_path))
-        {
-            if (System.IO.File.Exists(fileMsg.file_path))
-            {
-                filePath = fileMsg.file_path;
-                Debug.Log($"[Sync] Using absolute path: {filePath}");
-            }
-        }
-        
+
         if (string.IsNullOrEmpty(filePath))
         {
-            Debug.LogError($"[Sync] Cannot find mesh file!");
+            Debug.LogError("[Sync] Cannot find mesh file!");
             Debug.LogError($"[Sync] Attempted paths: relative={fileMsg.file_path_relative}, absolute={fileMsg.file_path}, project_root={fileMsg.project_root}");
             return;
         }
-        
+
         if (!System.IO.File.Exists(filePath))
         {
             Debug.LogError($"[Sync] Mesh file does not exist: {filePath}");
             return;
         }
-        
-        Debug.Log($"[Sync] Loading mesh data from file: {filePath}");
-        
-        try
-        {
-            string jsonContent = System.IO.File.ReadAllText(filePath);
-            MeshDataMessage meshData = JsonUtility.FromJson<MeshDataMessage>(jsonContent);
-            
-            if (meshData == null)
-            {
-                Debug.LogError("[Sync] JSON deserialization failed!");
-                return;
-            }
-            
-            Debug.Log($"[Sync] ✓ Successfully loaded mesh data from file: entity_idx={meshData.entity_idx}, links count={meshData.links?.Length ?? 0}");
-            
+
+        if (MeshDataLoader.LoadFromPath(filePath, out MeshDataMessage meshData))
             ProcessMeshData(meshData);
-        }
-        catch (System.Exception ex)
-        {
-            Debug.LogError($"[Sync] Failed to read mesh file: {ex.Message}");
-            Debug.LogError($"[Sync] File path: {filePath}");
-        }
     }
 
+    /// <summary>
+    /// Build entity mesh hierarchy from full mesh data. Called after loading one JSON file (ProcessMeshDataFromFile)
+    /// or after assembling streamed link_mesh_data messages. All links and geoms are handled the same;
+    /// there is no different logic for "first" or "last" mesh/link (only link0 gets extra logging).
+    /// </summary>
     void ProcessMeshData(MeshDataMessage meshData)
     {
         Debug.Log($"[Sync] ========== ProcessMeshData start ==========");
@@ -1232,9 +1356,18 @@ public class Sync : MonoBehaviour
         // Create entity root GameObject
         GameObject entityRoot = GetOrCreateEntityRoot(entityIdx, meshData.entity_name);
         
-        if (!linkMap.ContainsKey(entityIdx))
+        // Clear existing mesh hierarchy for this entity to avoid duplicates (e.g. head+body appearing twice at different angles)
+        if (linkMap.ContainsKey(entityIdx))
+        {
+            linkMap[entityIdx].Clear();
+        }
+        else
         {
             linkMap[entityIdx] = new Dictionary<int, GameObject>();
+        }
+        for (int i = entityRoot.transform.childCount - 1; i >= 0; i--)
+        {
+            Destroy(entityRoot.transform.GetChild(i).gameObject);
         }
         
         int totalGeoms = 0;
@@ -1260,7 +1393,7 @@ public class Sync : MonoBehaviour
             }
             
             GameObject linkGo = new GameObject($"Link_{linkData.link_idx_local}_{linkData.link_name}");
-            linkGo.transform.SetParent(entityRoot.transform);
+            linkGo.transform.SetParent(entityRoot.transform, false);
             linkGo.transform.localPosition = Vector3.zero;
             linkGo.transform.localRotation = Quaternion.identity;
             
@@ -1281,52 +1414,41 @@ public class Sync : MonoBehaviour
                 if (mesh != null)
                 {
                     GameObject geomGo = new GameObject($"Geom_{geomData.geom_idx}");
-                    geomGo.transform.SetParent(linkGo.transform);
+                    geomGo.transform.SetParent(linkGo.transform, false);
                     
-                    if (geomData.init_pos != null && geomData.init_pos.Length >= 3)
+                    // Geom local transform: one path for all geoms. Use backend when toggle on and data valid; else identity.
+                    // init_pos.Length >= 3: need 3 floats for [x,y,z]; init_quat.Length >= 4: need 4 for [w,x,y,z]. Avoids null/empty and index OOR.
+                    Vector3 localPos = Vector3.zero;
+                    Quaternion localRot = Quaternion.identity;
+                    if (applyMeshTransformFromBackend)
                     {
-                        geomGo.transform.localPosition = new Vector3(
-                            geomData.init_pos[0],
-                            geomData.init_pos[2],  // Z -> Y
-                            -geomData.init_pos[1]   // -Y -> Z
-                        );
+                        if (geomData.init_pos != null && geomData.init_pos.Length >= 3)
+                            localPos = new Vector3(geomData.init_pos[0], geomData.init_pos[2], -geomData.init_pos[1]);
+                        if (geomData.init_quat != null && geomData.init_quat.Length >= 4)
+                            localRot = new Quaternion(geomData.init_quat[1], geomData.init_quat[3], -geomData.init_quat[2], geomData.init_quat[0]);
                     }
-                    else
-                    {
-                        geomGo.transform.localPosition = Vector3.zero;
-                    }
+                    geomGo.transform.localPosition = localPos;
+                    geomGo.transform.localRotation = localRot;
                     
-                    if (geomData.init_quat != null && geomData.init_quat.Length >= 4)
+                    // Optional: log geom transform for debugging wrong mesh position/rotation (e.g. G1 partial mesh wrong)
+                    if (showDebugLog && totalGeoms < 30)
                     {
-                        // Genesis(w,x,y,z) -> Unity(x,y,z,w)
-                        geomGo.transform.localRotation = new Quaternion(
-                            geomData.init_quat[1],  // x
-                            geomData.init_quat[3],  // z -> y 
-                            -geomData.init_quat[2], // -y -> z
-                            geomData.init_quat[0]   // w
-                        );
-                    }
-                    else
-                    {
-                        geomGo.transform.localRotation = Quaternion.identity;
+                        string posStr = geomData.init_pos != null && geomData.init_pos.Length >= 3
+                            ? $"Genesis pos=({geomData.init_pos[0]:F4},{geomData.init_pos[1]:F4},{geomData.init_pos[2]:F4})"
+                            : "pos=null";
+                        string quatStr = geomData.init_quat != null && geomData.init_quat.Length >= 4
+                            ? $"Genesis quat wxyz=({geomData.init_quat[0]:F4},{geomData.init_quat[1]:F4},{geomData.init_quat[2]:F4},{geomData.init_quat[3]:F4})"
+                            : "quat=identity";
+                        Debug.Log($"[Sync] Geom transform: link=\"{linkData.link_name}\" linkIdx={linkData.link_idx_local} geom_idx={geomData.geom_idx} {posStr} {quatStr} -> Unity localPos={geomGo.transform.localPosition} localRot={geomGo.transform.localRotation.eulerAngles}");
                     }
                     
                     MeshFilter meshFilter = geomGo.AddComponent<MeshFilter>();
                     meshFilter.mesh = mesh;
                     
                     MeshRenderer meshRenderer = geomGo.AddComponent<MeshRenderer>();
-                    Shader urpLitShader = Shader.Find("Universal Render Pipeline/Lit");
-                    if (urpLitShader == null)
-                    {
-                        urpLitShader = Shader.Find("Universal Render Pipeline/Simple Lit");
-                    }
-                    if (urpLitShader == null)
-                    {
-                        Debug.LogError("[Sync] Unable to find URP Shader! Please ensure URP is properly installed.");
-                        urpLitShader = Shader.Find("Standard");
-                    }
-                    Material mat = new Material(urpLitShader);
-                    
+                    Material mat = CreateOrCloneMeshMaterial(entityIdx);
+                    if (entityShapeTypeMap.TryGetValue(entityIdx, out string entityShape) && entityShape == "robot")
+                        ApplyMetallicToMaterial(mat);
                     mat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
                     
                     bool textureLoaded = false;
@@ -1426,13 +1548,8 @@ public class Sync : MonoBehaviour
                     
                     
                     if (linkData.link_idx_local == 0)
-                    {
                         geomGo.SetActive(true);
-                        Bounds bounds = mesh.bounds;
-                        Debug.LogWarning($"[Sync] ⚠⚠⚠ link0's geom: {geomGo.name}, mesh bounds: center={bounds.center}, size={bounds.size}, extents={bounds.extents}");
 
-                    }
-                    
                     MeshCollider meshCollider = geomGo.AddComponent<MeshCollider>();
                     meshCollider.sharedMesh = mesh;
                     meshCollider.convex = false; 
@@ -1563,7 +1680,7 @@ public class Sync : MonoBehaviour
         GameObject geomGo = geomTransform.gameObject;
         
         GameObject cameraGo = new GameObject("RobotHeadCamera");
-        cameraGo.transform.SetParent(geomGo.transform);
+        cameraGo.transform.SetParent(geomGo.transform, false);
         
         MeshFilter meshFilter = geomGo.GetComponent<MeshFilter>();
         if (meshFilter != null && meshFilter.mesh != null)
@@ -1704,7 +1821,7 @@ public class Sync : MonoBehaviour
         GameObject geomGo = geomTransform.gameObject;
         
         GameObject sideCameraGo = new GameObject("RobotSideCamera");
-        sideCameraGo.transform.SetParent(geomGo.transform);
+        sideCameraGo.transform.SetParent(geomGo.transform, false);
         
         MeshFilter meshFilter = geomGo.GetComponent<MeshFilter>();
         if (meshFilter != null && meshFilter.mesh != null)
@@ -1751,6 +1868,7 @@ public class Sync : MonoBehaviour
             {
                 CreateCameraRawImages(cameraCanvas);
             }
+            cameraCanvas.gameObject.SetActive(showAuxiliaryCameras);
             return;
         }
         
@@ -1758,6 +1876,7 @@ public class Sync : MonoBehaviour
         if (cameraCanvas != null && cameraCanvas.name == "RobotCameraCanvas")
         {
             CreateCameraRawImages(cameraCanvas);
+            cameraCanvas.gameObject.SetActive(showAuxiliaryCameras);
             return;
         }
         
@@ -1774,6 +1893,7 @@ public class Sync : MonoBehaviour
         canvasObj.AddComponent<GraphicRaycaster>();
         
         CreateCameraRawImages(cameraCanvas);
+        cameraCanvas.gameObject.SetActive(showAuxiliaryCameras);
 
         Debug.Log("[Sync] ✓ Created RobotCameraCanvas for displaying robot camera screen");
     }
@@ -1999,15 +2119,29 @@ public class Sync : MonoBehaviour
         }
         mesh.vertices = vertices;
         
+        // Triangle indices must be in [0, vertexCount-1]. Out-of-range can cause "stitching", missing hand, or wireframe.
         int[] triangles = new int[geomData.faces.Length];
+        int maxVert = vertexCount - 1;
+        bool hadOutOfRange = false;
         for (int i = 0; i < faceCount; i++)
         {
             int baseIdx = i * 3;
-            // Keep original order (if it looks inverted, can try reversing)
-            triangles[baseIdx] = geomData.faces[baseIdx];
-            triangles[baseIdx + 1] = geomData.faces[baseIdx + 1];
-            triangles[baseIdx + 2] = geomData.faces[baseIdx + 2];
+            int a = geomData.faces[baseIdx];
+            int b = geomData.faces[baseIdx + 1];
+            int c = geomData.faces[baseIdx + 2];
+            if (a < 0 || a > maxVert || b < 0 || b > maxVert || c < 0 || c > maxVert)
+            {
+                hadOutOfRange = true;
+                a = Mathf.Clamp(a, 0, maxVert);
+                b = Mathf.Clamp(b, 0, maxVert);
+                c = Mathf.Clamp(c, 0, maxVert);
+            }
+            triangles[baseIdx] = a;
+            triangles[baseIdx + 1] = b;
+            triangles[baseIdx + 2] = c;
         }
+        if (hadOutOfRange && showDebugLog)
+            Debug.LogWarning($"[Sync] Geom {geomData.geom_idx} had face indices out of range [0,{maxVert}], clamped. Check export (0-based vs 1-based).");
         mesh.triangles = triangles;
         
         // Normals (if available)
@@ -2050,6 +2184,27 @@ public class Sync : MonoBehaviour
         
         return mesh;
     }
+
+    const string UnisisSceneRootName = "UnisisScene";
+
+    /// <summary>
+    /// Get or create the root GameObject for all Genesis-synced entities. Move this in Unity to move the whole synced scene.
+    /// </summary>
+    public GameObject GetOrCreateUnisisSceneRoot()
+    {
+        if (unisisSceneRoot != null)
+            return unisisSceneRoot;
+        unisisSceneRoot = GameObject.Find(UnisisSceneRootName);
+        if (unisisSceneRoot == null)
+        {
+            unisisSceneRoot = new GameObject(UnisisSceneRootName);
+            if (showDebugLog)
+                Debug.Log("[Sync] Created UnisisScene root for all synced content.");
+        }
+        // Root localScale affects world scale of entire subtree: X=-1 corrects unisis mesh X-axis flip
+        unisisSceneRoot.transform.localScale = new Vector3(-1f, 1f, 1f);
+        return unisisSceneRoot;
+    }
     
     GameObject GetOrCreateEntityRoot(int idx, string name)
     {
@@ -2059,6 +2214,7 @@ public class Sync : MonoBehaviour
         }
         
         GameObject go = new GameObject($"Entity_{idx}_{name}");
+        go.transform.SetParent(GetOrCreateUnisisSceneRoot().transform, false);
         entityMap[idx] = go;
         return go;
     }
@@ -2101,19 +2257,16 @@ public class Sync : MonoBehaviour
         if (go == null)
         {
             go = new GameObject($"Entity_{idx}_{name}");
+            go.transform.SetParent(GetOrCreateUnisisSceneRoot().transform, false);
 
             // Create corresponding geometry based on shape type
             GameObject shapeObject = null;
 
             if (shapeType == "box" && shapeParams != null && shapeParams.size != null && shapeParams.size.Length >= 3)
             {
+                float sx = shapeParams.size[0], sy = shapeParams.size[1], sz = shapeParams.size[2];
                 shapeObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                // Unity's Cube is 1x1x1 by default, needs scaling
-                shapeObject.transform.localScale = new Vector3(
-                    shapeParams.size[0],
-                    shapeParams.size[2], // Z -> Y (coordinate system conversion)
-                    shapeParams.size[1]  // Y -> Z
-                );
+                shapeObject.transform.localScale = new Vector3(sx, sz, sy);
             }
             else if (shapeType == "sphere" && shapeParams != null)
             {
@@ -2133,15 +2286,10 @@ public class Sync : MonoBehaviour
                     radius * 2.0f
                 );
             }
-            else if (shapeType == "plane" && shapeParams != null)
+            else if (shapeType == "plane")
             {
-                shapeObject = GameObject.CreatePrimitive(PrimitiveType.Plane);
-                float size = shapeParams.size != null && shapeParams.size.Length > 0 ? shapeParams.size[0] : 10.0f;
-                // Plane default is 10x10
-                shapeObject.transform.localScale = Vector3.one * (size / 10.0f);
-
-                // No longer adding grid lines to plane (disabled)
-                // AddGridLinesToPlane(shapeObject, size);
+                // Default plane type: no mesh rendered; keep entity node for sync only, do not create Plane geometry
+                shapeObject = null;
             }
             else if (shapeType == "robot")
             {
@@ -2180,7 +2328,7 @@ public class Sync : MonoBehaviour
             
             if (shapeObject != null)
             {
-                shapeObject.transform.SetParent(go.transform);
+                shapeObject.transform.SetParent(go.transform, false);
                 shapeObject.transform.localPosition = Vector3.zero;
                 
                 // Set material for distinction
@@ -2196,18 +2344,8 @@ public class Sync : MonoBehaviour
                     }
                     else
                     {
-                        // Fallback: create material with default colors
-                        // Use URP compatible Lit Shader
-                        Shader urpLitShader = Shader.Find("Universal Render Pipeline/Lit");
-                        if (urpLitShader == null)
-                        {
-                            urpLitShader = Shader.Find("Universal Render Pipeline/Simple Lit");
-                        }
-                        if (urpLitShader == null)
-                        {
-                            urpLitShader = Shader.Find("Standard"); // Fallback support
-                        }
-                        Material mat = new Material(urpLitShader);
+                        // Fallback: create material with default colors (pipeline-aware or defaultMeshMaterial)
+                        Material mat = CreateOrCloneMeshMaterial();
 
                         // Plane uses dark gray, other shapes use HSV colors
                         Color shapeColor;
@@ -2291,6 +2429,42 @@ public class Sync : MonoBehaviour
     }
 
     /// <summary>
+    /// Get the first matching material from tagMaterialOverrides for the given tag list; returns null if no match.
+    /// </summary>
+    Material GetMaterialForTags(string[] tags)
+    {
+        if (tags == null || tagMaterialOverrides == null || tagMaterialOverrides.Count == 0)
+            return null;
+        for (int i = 0; i < tagMaterialOverrides.Count; i++)
+        {
+            var entry = tagMaterialOverrides[i];
+            if (entry == null || string.IsNullOrEmpty(entry.tag) || entry.material == null)
+                continue;
+            for (int t = 0; t < tags.Length; t++)
+            {
+                if (string.Equals(entry.tag, tags[t], StringComparison.OrdinalIgnoreCase))
+                    return entry.material;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Apply material to all Renderers on the GameObject and its children based on entity tags (only when a tag matches tagMaterialOverrides).
+    /// </summary>
+    void ApplyMaterialByTags(GameObject go, string[] tags)
+    {
+        Material mat = GetMaterialForTags(tags);
+        if (mat == null)
+            return;
+        Renderer[] renderers = go.GetComponentsInChildren<Renderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            renderers[i].material = mat;
+        }
+    }
+
+    /// <summary>
     /// Add grid lines to plane for easier observation of object movement
     /// </summary>
     void AddGridLinesToPlane(GameObject planeObject, float planeSize)
@@ -2323,13 +2497,7 @@ public class Sync : MonoBehaviour
             lineObj.transform.localRotation = Quaternion.identity;
 
             LineRenderer lr = lineObj.AddComponent<LineRenderer>();
-            // Use URP compatible Unlit Shader (LineRenderer typically uses Unlit)
-            Shader lineShader = Shader.Find("Universal Render Pipeline/Unlit");
-            if (lineShader == null)
-            {
-                lineShader = Shader.Find("Sprites/Default"); // Fallback support
-            }
-            lr.material = new Material(lineShader);
+            lr.material = CreateOrCloneLineMaterial();
             lr.startColor = gridColor;
             lr.endColor = gridColor;
             lr.startWidth = lineWidth;
@@ -2356,13 +2524,7 @@ public class Sync : MonoBehaviour
             lineObj.transform.localRotation = Quaternion.identity;
 
             LineRenderer lr = lineObj.AddComponent<LineRenderer>();
-            // Use URP compatible Unlit Shader (LineRenderer typically uses Unlit)
-            Shader lineShader = Shader.Find("Universal Render Pipeline/Unlit");
-            if (lineShader == null)
-            {
-                lineShader = Shader.Find("Sprites/Default"); // Fallback support
-            }
-            lr.material = new Material(lineShader);
+            lr.material = CreateOrCloneLineMaterial();
             lr.startColor = gridColor;
             lr.endColor = gridColor;
             lr.startWidth = lineWidth;

@@ -75,20 +75,34 @@ class UnitySyncPlugin:
         plugin.stop()
     """
 
-    def __init__(self, transport: Transport = None, host="127.0.0.1", port=8888):
+    def __init__(
+        self,
+        transport: Transport = None,
+        host="127.0.0.1",
+        port=8888,
+        mesh_http_port=8080,
+        mesh_url_host=None,
+    ):
         """
-        Initialize plugin
+        Initialize plugin.
 
         Args:
-            transport: Transport layer instance (optional, auto-creates TCPTransport if not provided)
-            host: TCP server address (only used when transport is None)
-            port: TCP server port (only used when transport is None)
+            transport: Transport layer instance (optional, auto-creates TCPTransport if not provided).
+            host: TCP server address (only used when transport is None).
+            port: TCP server port (only used when transport is None).
+            mesh_http_port: Port for HTTP server that serves mesh JSON at /mesh/<filename>.
+                Default 8080 so Unity always receives mesh_url and loads via URL (works for both
+                same-machine and server/client). Set to None to disable (Unity will use file paths only).
+            mesh_url_host: Host used in mesh_url (e.g. server IP). Defaults to same as host.
         """
         # If no transport provided, default to TCP transport (maintain backward compatibility)
         if transport is None:
             transport = TCP(host=host, port=port)
 
-        self.server = UnitySyncServer(transport=transport)
+        url_host = mesh_url_host if mesh_url_host is not None else host
+        self.server = UnitySyncServer(
+            transport=transport, mesh_http_port=mesh_http_port, mesh_url_host=url_host
+        )
         self._original_step = None
         self._step_count = 0
         self._sync_interval = 1
@@ -143,6 +157,28 @@ class UnitySyncPlugin:
                 print(
                     f"[UnitySyncPlugin] Warning: Failed to send mesh data for entity {entity.idx}!"
                 )
+
+    def register_entity_tags(self, entity, tags):
+        """
+        Set tags for an entity; sent to Unity as EntityState.tags (string array).
+        Call after adding the entity (e.g. after add_entity / scene.build).
+
+        Args:
+            entity: Genesis entity (must have .idx)
+            tags: List of tag strings (e.g. ["robot", "g1"])
+        """
+        self.server.register_entity_tags(entity.idx, list(tags))
+
+    def register_entity_name(self, entity, name: str):
+        """
+        Set display name for an entity; sent to Unity as EntityState.name.
+        Call after adding the entity (e.g. after add_entity / scene.build).
+
+        Args:
+            entity: Genesis entity (must have .idx)
+            name: Display name string (e.g. "cube1", "franka2")
+        """
+        self.server.register_entity_name(entity.idx, name)
 
     def wrap_scene_step(self, scene, sync_interval=1):
         """

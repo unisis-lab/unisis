@@ -204,8 +204,8 @@ def get_contact_force(entity, scene, link_idx=None, envs_idx=None):
 
     Args:
         entity: Entity object
-        link_idx: Link index (local to entity). If None, returns total force on entity.
         scene: Scene object
+        link_idx: Link index (local to entity). If None, returns total force on entity.
         envs_idx: Environment indices (optional)
 
     Returns:

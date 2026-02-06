@@ -112,7 +112,17 @@ class GenesisEngine(BaseEngine):
         entity_type = entity_config.get("type", "box")
 
         # Standard parameters that are handled specially
-        standard_params = {"type", "id", "position", "rotation", "velocity", "size", "radius", "height", "file"}
+        standard_params = {
+            "type",
+            "id",
+            "position",
+            "rotation",
+            "velocity",
+            "size",
+            "radius",
+            "height",
+            "file",
+        }
 
         # Extract position and rotation (if present) - these are converted to pos/quat
         pos = None
@@ -123,7 +133,9 @@ class GenesisEngine(BaseEngine):
             quat = tuple(entity_config["rotation"])
 
         # Extract all custom parameters (everything except standard params)
-        custom_params = {k: v for k, v in entity_config.items() if k not in standard_params}
+        custom_params = {
+            k: v for k, v in entity_config.items() if k not in standard_params
+        }
 
         # Create corresponding morph based on entity type, passing pos, quat and custom params
         if entity_type == "plane":

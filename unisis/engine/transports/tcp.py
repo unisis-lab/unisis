@@ -97,18 +97,23 @@ class TCP(Transport):
             return False
 
     def stop(self):
-        """Stop TCP server"""
+        """Stop TCP server and wait for worker threads to exit before closing sockets."""
         self.running = False
+        # Wait for send thread to exit first (avoid "Bad file descriptor" when closing socket while it's sending)
+        if self._send_thread and self._send_thread.is_alive():
+            self._send_thread.join(timeout=0.5)
+        if self._receive_thread and self._receive_thread.is_alive():
+            self._receive_thread.join(timeout=0.3)
         if self.client:
             try:
                 self.client.close()
-            except:
+            except Exception:
                 pass
             self.client = None
         if self.socket:
             try:
                 self.socket.close()
-            except:
+            except Exception:
                 pass
             self.socket = None
         print("[TCP] Server stopped")
@@ -220,13 +225,14 @@ class TCP(Transport):
                         else:
                             self.client.sendall(data_bytes)
                     except Exception as e:
-                        print(f"[TCP] ✗✗✗ Failed to send data: {e}")
-                        import traceback
+                        if self.running:
+                            print(f"[TCP] ✗✗✗ Failed to send data: {e}")
+                            import traceback
 
-                        traceback.print_exc()
+                            traceback.print_exc()
                         self.client = None
-                        # Call disconnection callback
-                        if self.disconnected_callback:
+                        # Call disconnection callback only when not shutting down
+                        if self.running and self.disconnected_callback:
                             self.disconnected_callback()
 
                 # Avoid excessive CPU usage

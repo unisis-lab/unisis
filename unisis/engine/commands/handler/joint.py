@@ -190,9 +190,9 @@ class JointHandler(Handler):
             # Try common joint naming patterns
             candidate_names = [
                 f"joint{joint_index}",  # Standard naming: joint1, joint2, ...
-                f"finger_joint{joint_index - 7}"
-                if joint_index >= 8
-                else None,  # finger joints
+                (
+                    f"finger_joint{joint_index - 7}" if joint_index >= 8 else None
+                ),  # finger joints
             ]
 
             # Verify if joint exists

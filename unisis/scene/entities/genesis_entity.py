@@ -641,17 +641,17 @@ class GenesisEntity(BaseEntity):
                                 "position" in link_state
                                 and len(link_state["position"]) >= 3
                             ):
-                                current_qpos[qpos_offset : qpos_offset + 3] = (
-                                    link_state["position"][:3]
-                                )
+                                current_qpos[
+                                    qpos_offset : qpos_offset + 3
+                                ] = link_state["position"][:3]
                                 qpos_updated = True
                             if (
                                 "rotation" in link_state
                                 and len(link_state["rotation"]) >= 4
                             ):
-                                current_qpos[qpos_offset + 3 : qpos_offset + 7] = (
-                                    link_state["rotation"][:4]
-                                )
+                                current_qpos[
+                                    qpos_offset + 3 : qpos_offset + 7
+                                ] = link_state["rotation"][:4]
                                 qpos_updated = True
 
                     if qpos_updated:
@@ -683,9 +683,9 @@ class GenesisEntity(BaseEntity):
                             if qvel_offset >= 0 and qvel_offset + 3 <= len(
                                 current_qvel
                             ):
-                                current_qvel[qvel_offset : qvel_offset + 3] = (
-                                    link_state["velocity"][:3]
-                                )
+                                current_qvel[
+                                    qvel_offset : qvel_offset + 3
+                                ] = link_state["velocity"][:3]
                                 qvel_updated = True
 
                     if qvel_updated and hasattr(self._backend_entity, "set_qvel"):
