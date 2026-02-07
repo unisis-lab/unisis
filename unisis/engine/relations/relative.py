@@ -10,11 +10,17 @@ All functions calculate relative relationships at the current simulation state.
 
 from typing import Union
 
-import genesis.utils.geom as gu
 import numpy as np
 import torch
 
 from unisis.engine.relations.utils import get_entity_center
+
+
+def _get_gu():
+    """Lazy import genesis.utils.geom (avoid loading when --backend mujoco)."""
+    import genesis.utils.geom as gu
+
+    return gu
 
 
 def get_relative_position(entity_a, entity_b, scene, envs_idx=None):
@@ -52,6 +58,7 @@ def get_relative_position(entity_a, entity_b, scene, envs_idx=None):
 
     # Transform to B's local frame
     # Inverse transform: rotate by inverse quaternion
+    gu = _get_gu()
     quat_b_inv = gu.inv_quat(quat_b)
     rel_pos_local = gu.transform_by_quat(rel_pos_world, quat_b_inv)
 
@@ -95,6 +102,7 @@ def get_relative_orientation(entity_a, entity_b, scene, envs_idx=None, as_euler=
 
     # Calculate relative orientation: quat_a relative to quat_b
     # rel_quat = quat_b^-1 * quat_a
+    gu = _get_gu()
     quat_b_inv = gu.inv_quat(quat_b)
     rel_quat = gu.transform_quat_by_quat(quat_a, quat_b_inv)
 
@@ -191,6 +199,7 @@ def is_parallel(entity_a, entity_b, scene, axis="z", tolerance=0.1, envs_idx=Non
     axis_vec = axis_map[axis]
 
     # Transform axis vectors to world frame
+    gu = _get_gu()
     axis_a_world = gu.transform_by_quat(axis_vec, quat_a)
     axis_b_world = gu.transform_by_quat(axis_vec, quat_b)
 

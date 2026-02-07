@@ -63,107 +63,118 @@ class EntityHandler(Handler):
             return False
 
         entity = entity_map[entity_idx]
+        idx_to_unisis = context.get("idx_to_unisis_entity", {})
+        server = context.get("server")
+        state_collector = (
+            getattr(server, "state_data_collector", None) if server else None
+        )
+        unisis_entity = idx_to_unisis.get(entity_idx)
 
-        # If there's a custom callback, call it first to handle special logic (e.g., entity pool management)
-        # But callback should not intercept command, only handle additional logic
         if callbacks and "on_entity_command" in callbacks:
             callbacks["on_entity_command"](entity, cmd)
-            # After callback processing, continue with default logic (callback only handles additional logic, doesn't intercept)
 
-        # Use default handling logic
         try:
             if command_type == "stop_entity":
-                entity.zero_all_dofs_velocity(envs_idx=None, skip_forward=True)
+                if unisis_entity is not None:
+                    unisis_entity.zero_all_dofs_velocity()
+                else:
+                    entity.zero_all_dofs_velocity(envs_idx=None, skip_forward=True)
                 print(f"[EntityHandler] Stopped movement of entity {entity_idx}")
                 return True
 
             elif command_type == "drag_entity":
+                position_delta = cmd.get("position_delta", [0, 0, 0])
+                # Prefer engine-agnostic path when Unisis entity and state collector available
+                if (
+                    unisis_entity is not None
+                    and state_collector is not None
+                    and hasattr(state_collector, "get_entity_position")
+                ):
+                    current_pos = state_collector.get_entity_position(scene, entity_idx)
+                    if current_pos is not None and len(current_pos) >= 3:
+                        new_pos_list = [
+                            float(current_pos[0]) + position_delta[0],
+                            float(current_pos[1]) + position_delta[1],
+                            float(current_pos[2]) + position_delta[2],
+                        ]
+                        if new_pos_list[2] < 0.01:
+                            new_pos_list[2] = 0.01
+                        unisis_entity.set_position(new_pos_list)
+                        unisis_entity.sync_to_backend()
+                        unisis_entity.zero_all_dofs_velocity()
+                        if not hasattr(self, "_drag_call_count"):
+                            self._drag_call_count = 0
+                        self._drag_call_count += 1
+                        if self._drag_call_count % 10 == 0:
+                            print(
+                                f"[EntityHandler] Dragged entity {entity_idx}, new pos: {new_pos_list}"
+                            )
+                        return True
+
+                # Fallback: backend-specific path (e.g. Genesis scene.sim.rigid_solver)
                 if len(entity.links) > 0:
                     link_idx = [entity.links[0].idx]
-                    position_delta = cmd.get("position_delta", [0, 0, 0])
-
-                    # Get current position
                     current_pos = scene.sim.rigid_solver.get_links_pos(link_idx)
-
-                    # Convert to numpy
                     if isinstance(current_pos, torch.Tensor):
                         current_pos_np = current_pos.cpu().numpy()
                     else:
                         current_pos_np = np.array(current_pos)
-
-                    # Extract current position
                     if current_pos_np.ndim == 3:
                         current_pos_1d = current_pos_np[0, 0]
                     elif current_pos_np.ndim == 2:
                         current_pos_1d = current_pos_np[0]
                     else:
                         current_pos_1d = current_pos_np
-
-                    # Calculate new position
                     new_pos_list = [
                         float(current_pos_1d[0]) + position_delta[0],
                         float(current_pos_1d[1]) + position_delta[1],
                         float(current_pos_1d[2]) + position_delta[2],
                     ]
-
-                    # Ensure Z coordinate (height) is not below minimum height
-                    # For Box entities, use half of the smallest dimension as "radius"
-                    # For Sphere/Cylinder, use actual radius
-                    min_height = 0.01  # Minimum ground clearance
+                    min_height = 0.01
                     if hasattr(entity, "_morph"):
                         morph = entity._morph
                         if hasattr(morph, "radius"):
-                            # Sphere or Cylinder
-                            entity_radius = float(morph.radius)
-                            min_height = entity_radius + 0.01
+                            min_height = float(morph.radius) + 0.01
                         elif hasattr(morph, "size"):
-                            # Box - use half of the smallest dimension
                             size = morph.size
                             if (
                                 isinstance(size, (list, tuple, np.ndarray))
                                 and len(size) >= 3
                             ):
-                                min_dim = min(
-                                    float(size[0]), float(size[1]), float(size[2])
+                                min_height = (
+                                    min(float(size[0]), float(size[1]), float(size[2]))
+                                    / 2.0
+                                    + 0.01
                                 )
-                                min_height = min_dim / 2.0 + 0.01
-                            else:
-                                min_height = 0.15 + 0.01  # Default fallback
-
-                    # IMPORTANT: Always respect the height delta from Unity
-                    # Only enforce minimum height if the new position would be below it
-                    # Do NOT reset height to current value if delta is small - that breaks vertical dragging!
                     if new_pos_list[2] < min_height:
-                        # Only enforce minimum if result is too low (but preserve the delta direction)
                         new_pos_list[2] = min_height
-                    # Otherwise, use the calculated new position (which includes the delta)
-
                     entity.zero_all_dofs_velocity(envs_idx=None, skip_forward=True)
                     scene.sim.rigid_solver.set_base_links_pos(
                         pos=new_pos_list, links_idx=link_idx
                     )
-                    # Only print occasionally to avoid log spam (every 10th command)
                     if not hasattr(self, "_drag_call_count"):
                         self._drag_call_count = 0
                     self._drag_call_count += 1
                     if self._drag_call_count % 10 == 0:
                         print(
-                            f"[EntityHandler] Dragged entity {entity_idx}, position delta: {position_delta}, new pos: {new_pos_list}"
+                            f"[EntityHandler] Dragged entity {entity_idx}, new pos: {new_pos_list}"
                         )
                     return True
 
             elif command_type == "remove_entity":
-                if len(entity.links) > 0:
+                far_position = [1000.0, 1000.0, 1000.0]
+                if unisis_entity is not None:
+                    unisis_entity.set_position(far_position)
+                    unisis_entity.sync_to_backend()
+                    unisis_entity.zero_all_dofs_velocity()
+                elif len(entity.links) > 0:
                     link_idx = [entity.links[0].idx]
-                    far_position = [1000.0, 1000.0, 1000.0]
                     entity.zero_all_dofs_velocity(envs_idx=None, skip_forward=True)
                     scene.sim.rigid_solver.set_base_links_pos(
                         pos=far_position, links_idx=link_idx
                     )
-                    print(
-                        f"[EntityHandler] Removed entity {entity_idx} (moved far away)"
-                    )
-                    return True
+                print(f"[EntityHandler] Removed entity {entity_idx} (moved far away)")
+                return True
         except Exception as e:
             print(f"[EntityHandler] Failed to handle entity operation command: {e}")
             import traceback

@@ -45,6 +45,7 @@ class JointHandler(Handler):
         """
         scene = context.get("scene")
         entity_map = context.get("entity_map", {})
+        idx_to_unisis_entity = context.get("idx_to_unisis_entity", {})
         callbacks = context.get("callbacks")
 
         entity_idx = cmd.get("entity_idx", -1)
@@ -53,6 +54,7 @@ class JointHandler(Handler):
             return False
 
         entity = entity_map[entity_idx]
+        unisis_entity = idx_to_unisis_entity.get(entity_idx)
 
         # Handle get_joint_info command (request joint information)
         command_type = cmd.get("command_type", "")
@@ -100,7 +102,12 @@ class JointHandler(Handler):
                 if len(current_pos.shape) > 0:
                     current_pos = current_pos[0]
                 target_pos = current_pos + delta_value
-                entity.control_dofs_position(np.array([target_pos]), [dof_idx])
+                if unisis_entity is not None:
+                    unisis_entity.control_joint_positions(
+                        [float(target_pos)], joint_indices=[dof_idx]
+                    )
+                else:
+                    entity.control_dofs_position(np.array([target_pos]), [dof_idx])
 
                 # Record this control for a period of time (avoid being overwritten by action_manager)
                 # Persist for 500 steps (about 5 seconds, assuming dt=0.01), ensure enough time to see the effect
@@ -117,7 +124,12 @@ class JointHandler(Handler):
 
             elif control_type == "position":
                 # Position control: directly set target position
-                entity.control_dofs_position(np.array([target_value]), [dof_idx])
+                if unisis_entity is not None:
+                    unisis_entity.control_joint_positions(
+                        [float(target_value)], joint_indices=[dof_idx]
+                    )
+                else:
+                    entity.control_dofs_position(np.array([target_value]), [dof_idx])
 
                 # Record this control for a period of time (avoid being overwritten by action_manager)
                 # Persist for 500 steps (about 5 seconds, assuming dt=0.01), ensure enough time to see the effect
@@ -270,8 +282,6 @@ class JointHandler(Handler):
             bool: Whether handling was successful
         """
         try:
-            import genesis as gs
-
             link_idx_local = cmd.get("link_idx_local", -1)
             is_parent_joint = cmd.get("is_parent_joint", True)
 

@@ -1,7 +1,5 @@
 """
-Mesh Data Collector
-
-Responsible for collecting, converting, and serializing entity mesh data, decoupled from transport layer.
+Mesh collector: Genesis implementation of IMeshCollector.
 """
 
 import json
@@ -12,20 +10,17 @@ from typing import Any, Dict, Optional, Tuple
 import numpy as np
 import torch
 
+from unisis.engine.data.collectors.base_collectors import IMeshCollector
 from unisis.engine.data.resolvers.texture import TextureResolver
 from unisis.engine.data.resolvers.urdf_material import URDFMaterialResolver
 from unisis.engine.entities.type import TypeRecognizer
 from unisis.engine.exceptions import FileOperationError, MeshExportError
 
 
-class MeshDataCollector:
+class GenesisMeshCollector(IMeshCollector):
     """
-    Mesh Data Collector
-
-    Responsible for collecting entity mesh data (vertices, faces, colors, textures, etc.),
-    converting to Unity-compatible format, and saving to file.
-
-    Not responsible for transmission, only data collection and serialization.
+    Genesis implementation of IMeshCollector.
+    Collects entity mesh data from Genesis entities (links, vgeoms) and saves to file.
     """
 
     def __init__(
@@ -39,14 +34,20 @@ class MeshDataCollector:
             project_root: Project root directory (optional, auto-detected if not provided)
         """
         self.type_recognizer = type_recognizer
+        # Auto-detect project root directory (this file is in data/collectors/)
+        if project_root is None:
+            plugin_dir = os.path.dirname(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            )
+            project_root = os.path.dirname(plugin_dir)
+        self._project_root = project_root
         self.texture_resolver = TextureResolver(project_root)
         self.urdf_material_resolver = URDFMaterialResolver(project_root)
 
-        # Auto-detect project root directory
-        if project_root is None:
-            plugin_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            project_root = os.path.dirname(plugin_dir)
-        self.project_root = project_root
+    @property
+    def project_root(self) -> str:
+        """Project root path for saving mesh files (IMeshCollector abstract)."""
+        return self._project_root
 
     def is_mesh_entity(self, entity) -> bool:
         """Check if entity is mesh type"""
@@ -385,3 +386,7 @@ class MeshDataCollector:
             "total_links": len(mesh_data["links"]),
             "total_geoms": total_geoms,
         }
+
+
+# Backward compatibility
+MeshDataCollector = GenesisMeshCollector

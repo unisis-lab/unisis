@@ -1,0 +1,174 @@
+"""
+Unisis unified config: device, service address, camera, simulation options.
+All public API uses Unisis enums and config; no exposure of the underlying physics engine.
+
+Defaults can be loaded from unisis/config.yaml; override via env UNISIS_CONFIG or external yaml path.
+"""
+
+import os
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import yaml
+
+
+class Device(Enum):
+    """Run device: chosen via Unisis enum, then mapped to engine (e.g. Genesis cpu/gpu)."""
+
+    CPU = "cpu"
+    GPU = "gpu"
+
+
+@dataclass
+class ServiceConfig:
+    """
+    Backend service config: communication and optional resource URL.
+    - host/port: Unity sync address (e.g. TCP)
+    - mesh_http_port: optional HTTP port for serving mesh assets
+    - mesh_url_host: optional host used in mesh URLs (e.g. server IP)
+    """
+
+    host: str = "127.0.0.1"
+    port: int = 8888
+    mesh_http_port: Optional[int] = 8080
+    mesh_url_host: Optional[str] = None
+
+
+@dataclass
+class CameraConfig:
+    """
+    Camera/viewport config: Unisis abstraction; backend adapts (e.g. Genesis ViewerOptions).
+    """
+
+    camera_pos: Tuple[float, float, float] = (0.0, -3.5, 2.5)
+    camera_lookat: Tuple[float, float, float] = (0.0, 0.0, 0.5)
+    camera_fov: float = 40.0
+    max_FPS: int = 60
+    res: Optional[Tuple[int, int]] = None  # (width, height), optional
+
+
+@dataclass
+class SimOptionsConfig:
+    """Simulation options: dt, gravity, etc."""
+
+    dt: float = 0.002
+    gravity: Tuple[float, float, float] = (0.0, 0.0, -9.81)
+
+
+@dataclass
+class RigidOptionsConfig:
+    """Rigid/constraint solver options (e.g. Genesis RigidOptions). Optional, engine-specific."""
+
+    iterations: int = 100
+    ls_iterations: int = 100
+    noslip_iterations: int = 5
+    constraint_timeconst: float = 0.01
+    tolerance: float = 1e-6
+
+
+def _seq_to_tuple(seq: Optional[List[Any]], size: int) -> Optional[Tuple[Any, ...]]:
+    if seq is None or len(seq) != size:
+        return None
+    return tuple(seq)
+
+
+def _dict_to_service_config(d: Optional[Dict[str, Any]]) -> ServiceConfig:
+    if not d:
+        return ServiceConfig()
+    return ServiceConfig(
+        host=str(d.get("host", "127.0.0.1")),
+        port=int(d.get("port", 8888)),
+        mesh_http_port=int(d["mesh_http_port"])
+        if d.get("mesh_http_port") is not None
+        else None,
+        mesh_url_host=d.get("mesh_url_host"),
+    )
+
+
+def _dict_to_camera_config(d: Optional[Dict[str, Any]]) -> CameraConfig:
+    if not d:
+        return CameraConfig()
+    res = d.get("res")
+    if res is not None and isinstance(res, list) and len(res) == 2:
+        res = (int(res[0]), int(res[1]))
+    else:
+        res = None
+    return CameraConfig(
+        camera_pos=tuple(d.get("camera_pos", (0.0, -3.5, 2.5)))[:3],
+        camera_lookat=tuple(d.get("camera_lookat", (0.0, 0.0, 0.5)))[:3],
+        camera_fov=float(d.get("camera_fov", 40.0)),
+        max_FPS=int(d.get("max_FPS", 60)),
+        res=res,
+    )
+
+
+def _dict_to_sim_options_config(d: Optional[Dict[str, Any]]) -> SimOptionsConfig:
+    if not d:
+        return SimOptionsConfig()
+    g = d.get("gravity", (0.0, 0.0, -9.81))
+    return SimOptionsConfig(
+        dt=float(d.get("dt", 0.002)),
+        gravity=tuple(g)[:3] if g else (0.0, 0.0, -9.81),
+    )
+
+
+def _dict_to_rigid_options_config(d: Optional[Dict[str, Any]]) -> RigidOptionsConfig:
+    if not d:
+        return RigidOptionsConfig()
+    return RigidOptionsConfig(
+        iterations=int(d.get("iterations", 100)),
+        ls_iterations=int(d.get("ls_iterations", 100)),
+        noslip_iterations=int(d.get("noslip_iterations", 5)),
+        constraint_timeconst=float(d.get("constraint_timeconst", 0.01)),
+        tolerance=float(d.get("tolerance", 1e-6)),
+    )
+
+
+def load_from_file(path: Path | str) -> Dict[str, Any]:
+    """
+    Load config from a YAML file; returns dataclass configs keyed by
+    service, camera, sim_options, rigid_options.
+    """
+    path = Path(path)
+    if not path.exists():
+        return {}
+    with path.open(encoding="utf-8") as f:
+        raw = yaml.safe_load(f) or {}
+    return {
+        "service": _dict_to_service_config(raw.get("service")),
+        "camera": _dict_to_camera_config(raw.get("camera")),
+        "sim_options": _dict_to_sim_options_config(raw.get("sim_options")),
+        "rigid_options": _dict_to_rigid_options_config(raw.get("rigid_options")),
+    }
+
+
+def load_default() -> Dict[str, Any]:
+    """
+    Load default config: from path in UNISIS_CONFIG if set, else from package unisis/config.yaml.
+    """
+    env_path = os.environ.get("UNISIS_CONFIG")
+    if env_path and Path(env_path).exists():
+        return load_from_file(env_path)
+    try:
+        from importlib import resources
+
+        with resources.files("unisis").joinpath("config.yaml").open(
+            encoding="utf-8"
+        ) as f:
+            raw = yaml.safe_load(f) or {}
+    except FileNotFoundError:
+        # Fallback when package not installed (e.g. dev)
+        return {
+            "service": ServiceConfig(),
+            "camera": CameraConfig(),
+            "sim_options": SimOptionsConfig(),
+            "rigid_options": RigidOptionsConfig(),
+        }
+    return {
+        "service": _dict_to_service_config(raw.get("service")),
+        "camera": _dict_to_camera_config(raw.get("camera")),
+        "sim_options": _dict_to_sim_options_config(raw.get("sim_options")),
+        "rigid_options": _dict_to_rigid_options_config(raw.get("rigid_options")),
+    }

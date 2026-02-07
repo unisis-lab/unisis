@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from unisis import Unisis
-from unisis.engine.data import DataRecorder, LerobotExporter
+from unisis.engine.data.exporters import LerobotExporter
+from unisis.engine.data.recorder import DataRecorder
 
 
 def _apply_action_to_entities(

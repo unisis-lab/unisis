@@ -6,20 +6,19 @@ Manages all entities
 from typing import Any, Dict, List, Optional, Type
 
 from unisis.scene.entities.base_entity import BaseEntity
-from unisis.scene.entities.genesis_entity import GenesisEntity
 
 
 class EntityManager:
-    """Entity manager, manages all Entity objects"""
+    """Entity manager, manages all Entity objects."""
 
     def __init__(self, entity_class: Optional[Type[BaseEntity]] = None):
         """
-        Initialize entity manager
+        Initialize entity manager.
 
         Args:
-            entity_class: Entity class, defaults to GenesisEntity if not provided
+            entity_class: Entity class (required; e.g. from engine registry by backend).
         """
-        self._entity_class = entity_class if entity_class is not None else GenesisEntity
+        self._entity_class = entity_class
         self._entities: Dict[str, BaseEntity] = {}
 
     def add_entity(self, entity_config: Dict[str, Any]) -> BaseEntity:
@@ -60,6 +59,10 @@ class EntityManager:
         if self.has_entity(entity_id):
             raise ValueError(f"Entity with id '{entity_id}' already exists")
 
+        if self._entity_class is None:
+            raise ValueError(
+                "EntityManager requires entity_class (e.g. from registry by backend)"
+            )
         # Create Entity object using specified Entity class
         entity = self._entity_class(
             entity_id=entity_id,

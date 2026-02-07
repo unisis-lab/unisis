@@ -1089,3 +1089,128 @@ class GenesisEntity(BaseEntity):
                         pass
         except Exception as e:
             print(f"Warning: Failed to update joints from backend: {e}")
+
+    # --- Robot / engine-agnostic API (delegate to Genesis backend) ---
+
+    def get_backend_index(self) -> Optional[int]:
+        if self._backend_entity is None:
+            return None
+        return getattr(self._backend_entity, "idx", None)
+
+    def get_joint_count(self) -> int:
+        if self._backend_entity is None:
+            return 0
+        return getattr(self._backend_entity, "n_dofs", 0)
+
+    def get_joint_indices(self, joint_names: Optional[List[str]] = None) -> List[int]:
+        if self._backend_entity is None or not hasattr(self._backend_entity, "joints"):
+            return []
+        n_dofs = getattr(self._backend_entity, "n_dofs", 0)
+        if joint_names is None:
+            return list(range(n_dofs))
+        indices = []
+        for name in joint_names:
+            joint = self._backend_entity.get_joint(name)
+            if (
+                joint is not None
+                and hasattr(joint, "dofs_idx_local")
+                and joint.dofs_idx_local
+            ):
+                indices.append(joint.dofs_idx_local[0])
+        return indices
+
+    def set_joint_gains(
+        self,
+        kp: Any,
+        kv: Any,
+        joint_indices_or_names: Optional[Any] = None,
+    ) -> None:
+        if self._backend_entity is None:
+            return
+        if not hasattr(self._backend_entity, "set_dofs_gains"):
+            return
+        dofs_idx = joint_indices_or_names
+        if dofs_idx is None:
+            dofs_idx = self.get_joint_indices(None)
+        if isinstance(kp, (int, float)):
+            kp = [float(kp)] * len(dofs_idx)
+        if isinstance(kv, (int, float)):
+            kv = [float(kv)] * len(dofs_idx)
+        try:
+            if hasattr(self._backend_entity, "set_dofs_gains"):
+                self._backend_entity.set_dofs_gains(kp, kv, dofs_idx)
+            elif hasattr(self._backend_entity, "set_dofs_kp") and hasattr(
+                self._backend_entity, "set_dofs_kv"
+            ):
+                self._backend_entity.set_dofs_kp(kp, dofs_idx)
+                self._backend_entity.set_dofs_kv(kv, dofs_idx)
+            else:
+                print("Warning: backend has no set_dofs_gains/set_dofs_kp/set_dofs_kv")
+        except Exception as e:
+            print(f"Warning: set_joint_gains failed: {e}")
+
+    def set_joint_force_range(
+        self,
+        lower: Any,
+        upper: Any,
+        joint_indices: Optional[List[int]] = None,
+    ) -> None:
+        import numpy as np
+
+        if self._backend_entity is None or not hasattr(
+            self._backend_entity, "set_dofs_force_range"
+        ):
+            return
+        if joint_indices is None:
+            joint_indices = self.get_joint_indices(None)
+        lower = np.asarray(lower).flatten()
+        upper = np.asarray(upper).flatten()
+        try:
+            self._backend_entity.set_dofs_force_range(lower, upper, joint_indices)
+        except Exception as e:
+            print(f"Warning: set_joint_force_range failed: {e}")
+
+    def control_joint_positions(
+        self, q: Any, joint_indices: Optional[List[int]] = None
+    ) -> None:
+        if self._backend_entity is None or not hasattr(
+            self._backend_entity, "control_dofs_position"
+        ):
+            raise NotImplementedError("control_dofs_position not available")
+        import numpy as np
+
+        q = np.asarray(q).flatten()
+        if joint_indices is None:
+            joint_indices = self.get_joint_indices(None)
+        self._backend_entity.control_dofs_position(q, joint_indices)
+
+    def inverse_kinematics(
+        self,
+        target_pos: List[float],
+        ee_link_name: str,
+        target_quat: Optional[List[float]] = None,
+        **kwargs: Any,
+    ) -> tuple:
+        if self._backend_entity is None or not hasattr(
+            self._backend_entity, "inverse_kinematics"
+        ):
+            raise NotImplementedError("inverse_kinematics not available")
+        link = self._backend_entity.get_link(ee_link_name)
+        if link is None:
+            raise ValueError(f"Link '{ee_link_name}' not found")
+        return self._backend_entity.inverse_kinematics(
+            link=link, pos=target_pos, quat=target_quat, **kwargs
+        )
+
+    def get_link(self, link_name: str) -> Optional[Any]:
+        if self._backend_entity is None or not hasattr(
+            self._backend_entity, "get_link"
+        ):
+            return None
+        return self._backend_entity.get_link(link_name)
+
+    def zero_all_dofs_velocity(self, **kwargs: Any) -> None:
+        if self._backend_entity is None:
+            return
+        if hasattr(self._backend_entity, "zero_all_dofs_velocity"):
+            self._backend_entity.zero_all_dofs_velocity(**kwargs)

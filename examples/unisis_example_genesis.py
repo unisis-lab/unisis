@@ -1,25 +1,19 @@
 """
-Unisis usage example
-Demonstrates entity addition functionality: box falling, adding new box after pause
+Unisis 使用示例：实体添加与场景开关（仅 Unisis API，不直接使用 genesis）
 """
 
-import genesis as gs
-
 from unisis import Unisis
+from unisis.engine.config import CameraConfig, Device, SimOptionsConfig
 
 
 def main():
     """Main demo function"""
     print("=== Unisis Entity Addition Demo ===")
 
-    # 2. Create Unisis instance
-    sim = Unisis(backend="genesis")
-
-    # 3. Initialize backend
-    sim.initialize(backend=gs.cpu)
+    sim = Unisis(backend="genesis", device=Device.CPU)
+    sim.initialize()
     print("✓ Genesis backend initialized")
 
-    # 4. Add entities to EntityManager (does not directly affect Scene)
     print("\n=== Adding Entities to EntityManager ===")
     ground = sim.add_entity({"type": "plane", "position": [0, 0, 0]})
     print("✓ Added ground entity")
@@ -28,41 +22,33 @@ def main():
         {
             "type": "box",
             "size": [0.1, 0.1, 0.1],
-            "position": [0, 0, 2.0],  # 2 meters above ground
+            "position": [0, 0, 2.0],
         }
     )
     print("✓ Added first box entity")
 
-    # 5. Open Scene and build (load Entities from EntityManager into Scene)
     print("\n=== Opening Scene and Building ===")
     sim.open_scene(
-        # auto_build=False,  # Manual build control
-        viewer_options=gs.options.ViewerOptions(
+        auto_build=False,
+        camera=CameraConfig(
             camera_pos=(0, -3.5, 2.5),
             camera_lookat=(0.0, 0.0, 0.5),
             camera_fov=30,
             res=(960, 640),
             max_FPS=60,
         ),
-        sim_options=gs.options.SimOptions(
-            dt=0.01,
-        ),
+        sim_options=SimOptionsConfig(dt=0.01),
         show_viewer=True,
-        renderer=gs.renderers.Rasterizer(),
-        auto_build=False,
     )
     print("✓ Scene opened, Entities loaded")
 
     sim.build_scene(compile_kernels=True)
     print("✓ Scene built")
 
-    # 6. Run simulation (first box falling)
     print("\n=== Phase 1: First Box Falling ===")
-    print("First box falling naturally...")
     for i in range(50):
         sim.step_scene()
         try:
-            # Get position and velocity through Entity object (need to get from backend_entity)
             backend_entity = sim.get_scene_manager().get_backend_entity(box1.id)
             if backend_entity:
                 pos = backend_entity.get_pos().cpu().numpy().flatten()
@@ -76,38 +62,28 @@ def main():
         except Exception as e:
             print(f"  Frame {i + 1}: Failed to get state: {e}")
 
-    # 7. Close Scene, add new Entity, reopen Scene
     print("\n=== Closing Scene and Adding Second Box ===")
-    sim.close_scene(sync_state=True)  # Sync state back to Entity (optional)
+    sim.close_scene(sync_state=True)
     print("✓ Scene closed")
 
-    # Add second box to EntityManager (does not directly affect Scene)
     box2 = sim.add_entity(
         {
             "type": "box",
             "size": [0.1, 0.1, 0.1],
-            "position": [
-                0.5,
-                0,
-                1.0,
-            ],  # To the right of first box, 1 meter above ground
+            "position": [0.5, 0, 1.0],
         }
     )
     print("✓ Added second box to EntityManager (position: [0.5, 0, 1.0])")
 
-    for entity in sim._entity_manager.get_all_entities():
+    for entity in sim.get_entity_manager().get_all_entities():
         print(entity)
-    # Reopen Scene (containing all Entities)
+
     print("\n=== Reopening Scene (with two boxes) ===")
-    sim.open_scene(
-        auto_build=False,
-    )
+    sim.open_scene(auto_build=False)
     sim.build_scene()
     print("✓ Scene reopened and built, containing two boxes")
 
-    # 8. Run simulation (both boxes falling simultaneously)
     print("\n=== Phase 2: Both Boxes Falling ===")
-    print("Both boxes falling simultaneously...")
     for i in range(100):
         sim.step_scene()
         try:
@@ -129,10 +105,8 @@ def main():
         except Exception as e:
             print(f"  Frame {i + 1}: Failed to get state: {e}")
 
-    # 9. Display final state
     print("\n=== Final State ===")
     try:
-        # Sync state back to Entity
         sim.sync_entities_from_scene()
         print(f"Box1 final position (Entity): {box1.position}")
         print(f"Box2 final position (Entity): {box2.position}")
@@ -151,7 +125,6 @@ def main():
     except Exception as e:
         print(f"Cannot get final position: {e}")
 
-    # 12. Cleanup
     print("\n=== Cleanup Resources ===")
     sim.close_scene()
     print("✓ Scene closed")

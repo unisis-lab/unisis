@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["torch>=2.8", "genesis-world>=0.3.13"]
+dependencies = ["torch>=2.8", "genesis-world>=0.3.13", "pyyaml>=6.0"]
 
 [project.scripts]
 unisis = "unisis.cli.cli:main"
@@ -23,6 +23,9 @@ train = ["rsl-rl-lib==2.2.4", "tensorboard>=2.20.0"]
 
 [tool.setuptools.packages.find]
 include = ["unisis"]
+
+[tool.setuptools.package-data]
+unisis = ["config.yaml"]
 
 
 [tool.ruff]

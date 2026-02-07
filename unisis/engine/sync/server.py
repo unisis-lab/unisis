@@ -21,7 +21,8 @@ from unisis.engine.commands.handler import (
     JointHandler,
 )
 from unisis.engine.commands.router import Router
-from unisis.engine.data import MeshDataCollector, StateDataCollector
+from unisis.engine.data.collectors.mesh_genesis import MeshDataCollector
+from unisis.engine.data.collectors.state_genesis import StateDataCollector
 from unisis.engine.entities.type import TypeRecognizer
 from unisis.engine.exceptions import (
     ConnectionError,
@@ -82,6 +83,8 @@ class UnitySyncServer:
         transport: Transport,
         mesh_http_port: Optional[int] = None,
         mesh_url_host: Optional[str] = None,
+        state_collector=None,
+        mesh_collector=None,
     ):
         """
         Initialize server.
@@ -92,6 +95,10 @@ class UnitySyncServer:
                 Unity can then load mesh via URL (for server/client setups).
             mesh_url_host: Host used in mesh_url (e.g. server IP or hostname). Defaults to 127.0.0.1.
                 Only used when mesh_http_port is set.
+            state_collector: Optional IStateCollector implementation (e.g. from backend).
+                If None, defaults to Genesis StateDataCollector for backward compatibility.
+            mesh_collector: Optional IMeshCollector implementation (e.g. from backend).
+                If None, defaults to Genesis MeshDataCollector for backward compatibility.
         """
         self.transport = transport
         self.mesh_http_port = mesh_http_port
@@ -103,7 +110,7 @@ class UnitySyncServer:
         # Business logic related state
         self.mesh_sent_map = (
             {}
-        )  # Track whether mesh data has been sent for each entity {entity.idx: bool}
+        )  # Track whether mesh data has been sent per backend entity index
         self.entities_for_mesh = []  # Store entity references that need mesh data sent
         self.mesh_send_lock = threading.Lock()  # Lock for mesh sending
         self.entity_tags = (
@@ -112,6 +119,7 @@ class UnitySyncServer:
         self.entity_names = (
             {}
         )  # entity_idx -> display name string, sent to Unity as EntityState.name
+        self._scene = None  # 保存 scene 引用，用于 mesh collector 获取 model
 
         # Create command router and register default handlers
         self.command_router = Router()
@@ -122,12 +130,18 @@ class UnitySyncServer:
         self.command_router.register_handler(ActionHandler())
         self.command_router.register_handler(EntityHandler())
 
-        # Create entity type recognizer
-        self.entity_type_recognizer = TypeRecognizer()
-
-        # Create data collectors
-        self.mesh_data_collector = MeshDataCollector(self.entity_type_recognizer)
-        self.state_data_collector = StateDataCollector(self.entity_type_recognizer)
+        # Data collectors: use injected ones from backend or default Genesis collectors
+        if state_collector is not None:
+            self.state_data_collector = state_collector
+        else:
+            self.entity_type_recognizer = TypeRecognizer()
+            self.state_data_collector = StateDataCollector(self.entity_type_recognizer)
+        if mesh_collector is not None:
+            self.mesh_data_collector = mesh_collector
+        else:
+            if not hasattr(self, "entity_type_recognizer"):
+                self.entity_type_recognizer = TypeRecognizer()
+            self.mesh_data_collector = MeshDataCollector(self.entity_type_recognizer)
 
         # Set transport layer callbacks
         self.transport.set_receive_callback(self._on_receive)
@@ -205,36 +219,36 @@ class UnitySyncServer:
         print(f"[UnitySync] Starting to send mesh data...")
 
         for entity in self.entities_for_mesh:
-            if (
-                entity.idx not in self.mesh_sent_map
-                or not self.mesh_sent_map[entity.idx]
-            ):
-                print(f"[UnitySync] Sending mesh data for entity {entity.idx}...")
+            _, idx = self._resolve_backend_entity(entity)
+            if idx is None:
+                continue
+            if idx not in self.mesh_sent_map or not self.mesh_sent_map[idx]:
+                print(f"[UnitySync] Sending mesh data for entity {idx}...")
                 try:
                     success = self.send_mesh_data(entity)
                     if success:
                         print(
-                            f"[UnitySync] ✓ Mesh data for entity {entity.idx} sent successfully!"
+                            f"[UnitySync] ✓ Mesh data for entity {idx} sent successfully!"
                         )
                     else:
                         print(
-                            f"[UnitySync] ✗ Failed to send mesh data for entity {entity.idx}!"
+                            f"[UnitySync] ✗ Failed to send mesh data for entity {idx}!"
                         )
                 except ConnectionError as e:
                     print(
-                        f"[UnitySync] ✗ Failed to send mesh data for entity {entity.idx}: {e}"
+                        f"[UnitySync] ✗ Failed to send mesh data for entity {idx}: {e}"
                     )
                 except MeshExportError as e:
                     print(
-                        f"[UnitySync] ✗ Failed to export mesh data for entity {entity.idx}: {e}"
+                        f"[UnitySync] ✗ Failed to export mesh data for entity {idx}: {e}"
                     )
                 except SendDataError as e:
                     print(
-                        f"[UnitySync] ✗ Failed to send mesh data for entity {entity.idx}: {e}"
+                        f"[UnitySync] ✗ Failed to send mesh data for entity {idx}: {e}"
                     )
                 except Exception as e:
                     print(
-                        f"[UnitySync] ✗ Unknown error while sending mesh data for entity {entity.idx}: {e}"
+                        f"[UnitySync] ✗ Unknown error while sending mesh data for entity {idx}: {e}"
                     )
                     import traceback
 
@@ -294,7 +308,7 @@ class UnitySyncServer:
         Add scene state to send queue (async, non-blocking main thread)
 
         Args:
-            scene: Genesis Scene object
+            scene: Backend scene object (collector interprets it).
 
         Returns:
             bool: Whether successfully added to send queue (returns False when not connected, no exception thrown)
@@ -302,12 +316,12 @@ class UnitySyncServer:
         if not self.transport.is_connected():
             return False
 
+        # 保存 scene 引用，用于 mesh collector 获取 model
+        self._scene = scene
+
         try:
-            # Quickly collect entity references (avoid GPU->CPU sync, use lazy fetching)
-            # Use StateDataCollector's filter method for unified entity type checking logic
-            entities_refs = self.state_data_collector.filter_rigid_entities(
-                scene.entities
-            )
+            # Get entity refs via collector (no direct scene.entities; backend-agnostic)
+            entities_refs = self.state_data_collector.get_entities_refs(scene)
 
             # Process data collection and sending in background thread
             state_data = {
@@ -365,70 +379,89 @@ class UnitySyncServer:
         """Check if entity is mesh type (MJCF/URDF/Drone, etc.), not primitive geometry"""
         return self.mesh_data_collector.is_mesh_entity(entity)
 
+    def _resolve_backend_entity(self, entity):
+        """Resolve backend entity and its index (entity may be Unisis or backend)."""
+        be = getattr(entity, "backend_entity", None)
+        if be is not None:
+            return be, getattr(be, "idx", None)
+        return entity, getattr(entity, "idx", None)
+
     def send_mesh_data(self, entity):
         """
-        Send entity mesh data to Unity
+        Send entity mesh data to Unity. Entity may be Unisis BaseEntity or backend entity.
 
-        For mesh types (MJCF/URDF/Drone): save to JSON file, send file path
-        For primitive geometries (Box/Sphere/Cylinder/Plane): usually no mesh data needed
-
-        Args:
-            entity: Genesis entity object
+        For mesh types (MJCF/URDF/Drone): save to JSON file, send file path.
+        For primitive geometries: no mesh file needed.
 
         Returns:
             bool: Whether send was successful
-
-        Raises:
-            ConnectionError: Raised when transport layer not connected
-            MeshExportError: Raised when mesh data collection or export fails
-            SendDataError: Raised when data sending fails
         """
+        be, idx = self._resolve_backend_entity(entity)
+        if idx is None:
+            return False
         with self.mesh_send_lock:
-            if entity.idx in self.mesh_sent_map and self.mesh_sent_map[entity.idx]:
+            if idx in self.mesh_sent_map and self.mesh_sent_map[idx]:
                 return False
             if not self.transport.is_connected():
                 raise ConnectionError(
                     "Transport layer not connected, cannot send mesh data"
                 )
 
-        is_mesh_entity = self._is_mesh_entity(entity)
+        # 对于 mjcf/urdf 类型，强制发送 mesh，移除所有判断
+        et = (
+            getattr(be, "type", None) or getattr(be, "entity_type", None) or ""
+        ).lower()
+        if et in ("mjcf", "urdf", "robot"):
+            return self._send_mesh_data_via_file(entity, be, idx)
+
+        # 其他类型按原逻辑
+        is_mesh_entity = self._is_mesh_entity(be)
         if is_mesh_entity:
-            return self._send_mesh_data_via_file(entity)
+            return self._send_mesh_data_via_file(entity, be, idx)
         else:
-            # Primitive (box/sphere/cylinder/plane): no mesh file needed, Unity uses shape_params from state
             with self.mesh_send_lock:
-                self.mesh_sent_map[entity.idx] = True
+                self.mesh_sent_map[idx] = True
             return True
 
-    def _send_mesh_data_via_file(self, entity):
+    def _send_mesh_data_via_file(self, entity, backend_entity, entity_idx: int):
         """
-        Mesh type: save to JSON file, send file path
-
-        Args:
-            entity: Genesis entity object
-
-        Returns:
-            bool: Whether send was successful
-
-        Raises:
-            MeshExportError: Raised when mesh data collection fails
-            FileOperationError: Raised when file operation fails
-            SendDataError: Raised when data sending fails
+        Mesh type: save to JSON file, send file path. Uses backend_entity for collector.
         """
         print(f"[UnitySync] ===== Sending mesh data via file =====")
 
-        # Use mesh data collector to collect data (may raise MeshExportError)
-        mesh_data = self.mesh_data_collector.collect_mesh_data(entity)
+        # 强制从 scene 获取 model（MuJoCo entity 可能没有 _model）
+        scene = self._scene
+        if scene is None:
+            scene = getattr(backend_entity, "_scene", None)
+        if scene is None:
+            scene = getattr(entity, "_scene", None)
 
-        # Save to file (may raise FileOperationError)
+        # 如果 scene 有 model，强制设置到 backend_entity 上
+        if scene is not None and hasattr(scene, "model"):
+            backend_entity._model = scene.model
+            backend_entity._data = getattr(scene, "data", None)
+
+        mesh_data = self.mesh_data_collector.collect_mesh_data(backend_entity)
+        if (
+            not mesh_data
+            or not isinstance(mesh_data, dict)
+            or "type" not in mesh_data
+            or not mesh_data.get("links")
+        ):
+            self.mesh_sent_map[entity_idx] = True
+            print(f"[UnitySync] No mesh data for entity {entity_idx}, skip file send")
+            return True
+
         file_path, relative_path = self.mesh_data_collector.save_to_file(mesh_data)
+        if not file_path:
+            self.mesh_sent_map[entity_idx] = True
+            return True
 
         file_size_mb = os.path.getsize(file_path) / (1024 * 1024)
         print(
             f"[UnitySync] ✓ Mesh data saved to file: {file_path} ({file_size_mb:.2f} MB)"
         )
 
-        # Create file message and send (add mesh_url when HTTP server is used)
         file_msg = self.mesh_data_collector.create_file_message(
             mesh_data, file_path, relative_path
         )
@@ -443,10 +476,10 @@ class UnitySyncServer:
                 "Failed to send mesh file path message", data_size=len(file_json)
             )
 
-        self.mesh_sent_map[entity.idx] = True
+        self.mesh_sent_map[entity_idx] = True
         total_geoms = sum(len(link_data["geoms"]) for link_data in mesh_data["links"])
         print(
-            f"[UnitySync] ✓✓✓ Mesh file path sent for entity {entity.idx}: {file_path}"
+            f"[UnitySync] ✓✓✓ Mesh file path sent for entity {entity_idx}: {file_path}"
         )
         print(
             f"[UnitySync] ✓✓✓ Contains {len(mesh_data['links'])} links, {total_geoms} geoms"

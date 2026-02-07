@@ -344,6 +344,15 @@ class BaseEntity(ABC):
             self._joints[joint_name] = {}
         self._joints[joint_name]["position"] = float(position)
 
+    def set_joint_positions(
+        self,
+        q: Any,
+        joint_indices: Optional[List[int]] = None,
+        joint_names: Optional[List[str]] = None,
+    ) -> None:
+        """直接设置关节位置（写入仿真状态，如 MuJoCo 的 qpos/qvel）。子类实现；默认 no-op。"""
+        pass
+
     # Abstract methods for subclasses to implement
 
     @abstractmethod
@@ -380,6 +389,66 @@ class BaseEntity(ABC):
         """
         Sync joint dynamic state to backend entity (implemented by subclasses)
         """
+        pass
+
+    # --- Robot / engine-agnostic control API (optional; override in backend entity) ---
+
+    def get_backend_index(self) -> Optional[int]:
+        """Backend entity index (e.g. scene.entities idx). Default: from backend_entity.idx if present."""
+        if self._backend_entity is None:
+            return None
+        return getattr(self._backend_entity, "idx", None)
+
+    def get_joint_count(self) -> int:
+        """Number of DOFs/joints. Override in robot entity; default 0."""
+        return 0
+
+    def get_joint_indices(self, joint_names: Optional[List[str]] = None) -> List[int]:
+        """DOF indices for given joint names, or all arm DOFs if None. Override in robot entity."""
+        return []
+
+    def set_joint_gains(
+        self,
+        kp: Union[float, List[float]],
+        kv: Union[float, List[float]],
+        joint_indices_or_names: Optional[Union[List[int], List[str]]] = None,
+    ) -> None:
+        """Set PD gains for joints. Override in robot entity; default no-op."""
+        pass
+
+    def set_joint_force_range(
+        self,
+        lower: Union[float, List[float]],
+        upper: Union[float, List[float]],
+        joint_indices: Optional[List[int]] = None,
+    ) -> None:
+        """Set force/torque range for joints. Override in robot entity; default no-op."""
+        pass
+
+    def control_joint_positions(
+        self, q: Union[List[float], Any], joint_indices: Optional[List[int]] = None
+    ) -> None:
+        """Command joint positions (and optionally which DOFs). Override in robot entity."""
+        raise NotImplementedError(
+            "control_joint_positions not implemented for this entity"
+        )
+
+    def inverse_kinematics(
+        self,
+        target_pos: List[float],
+        ee_link_name: str,
+        target_quat: Optional[List[float]] = None,
+        **kwargs: Any,
+    ) -> tuple:
+        """Solve IK: (q, err). Override in robot entity."""
+        raise NotImplementedError("inverse_kinematics not implemented for this entity")
+
+    def get_link(self, link_name: str) -> Optional[Any]:
+        """Backend link object by name (e.g. for IK). Override in robot entity; default None."""
+        return None
+
+    def zero_all_dofs_velocity(self, **kwargs: Any) -> None:
+        """Zero all DOF velocities (e.g. stop movement). Override in robot entity; default no-op."""
         pass
 
     def set_backend_entity(self, backend_entity: Any) -> None:

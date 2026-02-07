@@ -82,6 +82,8 @@ class UnitySyncPlugin:
         port=8888,
         mesh_http_port=8080,
         mesh_url_host=None,
+        state_collector=None,
+        mesh_collector=None,
     ):
         """
         Initialize plugin.
@@ -94,6 +96,8 @@ class UnitySyncPlugin:
                 Default 8080 so Unity always receives mesh_url and loads via URL (works for both
                 same-machine and server/client). Set to None to disable (Unity will use file paths only).
             mesh_url_host: Host used in mesh_url (e.g. server IP). Defaults to same as host.
+            state_collector: Optional IStateCollector (e.g. from backend.get_state_collector()).
+            mesh_collector: Optional IMeshCollector (e.g. from backend.get_mesh_collector()).
         """
         # If no transport provided, default to TCP transport (maintain backward compatibility)
         if transport is None:
@@ -101,7 +105,11 @@ class UnitySyncPlugin:
 
         url_host = mesh_url_host if mesh_url_host is not None else host
         self.server = UnitySyncServer(
-            transport=transport, mesh_http_port=mesh_http_port, mesh_url_host=url_host
+            transport=transport,
+            mesh_http_port=mesh_http_port,
+            mesh_url_host=url_host,
+            state_collector=state_collector,
+            mesh_collector=mesh_collector,
         )
         self._original_step = None
         self._step_count = 0
@@ -130,55 +138,53 @@ class UnitySyncPlugin:
         """Stop Unity sync server"""
         self.server.stop()
 
+    def _entity_backend_idx(self, entity):
+        """Backend entity index (Unisis entity or backend entity)."""
+        if hasattr(entity, "get_backend_index") and callable(entity.get_backend_index):
+            return entity.get_backend_index()
+        return getattr(entity, "idx", None)
+
     def register_entity_for_mesh(self, entity):
-        """Register entity that needs mesh data sent (supports multiple entities)"""
-        # Check if already registered
+        """Register entity that needs mesh data sent (Unisis or backend entity)."""
         if entity not in self.server.entities_for_mesh:
             self.server.entities_for_mesh.append(entity)
+            idx = self._entity_backend_idx(entity)
             print(
-                f"[UnitySyncPlugin] Registered entity {entity.idx} for mesh data transmission (total {len(self.server.entities_for_mesh)} entities)"
+                f"[UnitySyncPlugin] Registered entity {idx} for mesh data transmission (total {len(self.server.entities_for_mesh)} entities)"
             )
         else:
-            print(f"[UnitySyncPlugin] Entity {entity.idx} already registered, skipping")
-
-        # If Unity is already connected, send immediately
-        if self.server.transport.is_connected():
             print(
-                f"[UnitySyncPlugin] Unity connected, immediately sending mesh data for entity {entity.idx}..."
+                f"[UnitySyncPlugin] Entity {self._entity_backend_idx(entity)} already registered, skipping"
             )
-            time.sleep(0.2)  # Wait for connection to stabilize
+
+        if self.server.transport.is_connected():
+            idx = self._entity_backend_idx(entity)
+            print(
+                f"[UnitySyncPlugin] Unity connected, immediately sending mesh data for entity {idx}..."
+            )
+            time.sleep(0.2)
             success = self.server.send_mesh_data(entity)
             if success:
                 print(
-                    f"[UnitySyncPlugin] Mesh data for entity {entity.idx} sent successfully, waiting for Unity to process..."
+                    f"[UnitySyncPlugin] Mesh data for entity {idx} sent successfully, waiting for Unity to process..."
                 )
-                time.sleep(0.5)  # Give Unity time to process mesh data
+                time.sleep(0.5)
             else:
                 print(
-                    f"[UnitySyncPlugin] Warning: Failed to send mesh data for entity {entity.idx}!"
+                    f"[UnitySyncPlugin] Warning: Failed to send mesh data for entity {idx}!"
                 )
 
     def register_entity_tags(self, entity, tags):
-        """
-        Set tags for an entity; sent to Unity as EntityState.tags (string array).
-        Call after adding the entity (e.g. after add_entity / scene.build).
-
-        Args:
-            entity: Genesis entity (must have .idx)
-            tags: List of tag strings (e.g. ["robot", "g1"])
-        """
-        self.server.register_entity_tags(entity.idx, list(tags))
+        """Set tags for an entity; sent to Unity as EntityState.tags. Entity: Unisis or backend (must have .idx or get_backend_index())."""
+        idx = self._entity_backend_idx(entity)
+        if idx is not None:
+            self.server.register_entity_tags(idx, list(tags))
 
     def register_entity_name(self, entity, name: str):
-        """
-        Set display name for an entity; sent to Unity as EntityState.name.
-        Call after adding the entity (e.g. after add_entity / scene.build).
-
-        Args:
-            entity: Genesis entity (must have .idx)
-            name: Display name string (e.g. "cube1", "franka2")
-        """
-        self.server.register_entity_name(entity.idx, name)
+        """Set display name for an entity; sent to Unity as EntityState.name. Entity: Unisis or backend."""
+        idx = self._entity_backend_idx(entity)
+        if idx is not None:
+            self.server.register_entity_name(idx, name)
 
     def wrap_scene_step(self, scene, sync_interval=1):
         """
@@ -188,6 +194,9 @@ class UnitySyncPlugin:
             scene: Genesis Scene object
             sync_interval: Sync every N steps (default sync every step)
         """
+        # Store scene reference so mesh collector can access model
+        self.server._scene = scene
+
         self._sync_interval = sync_interval
         self._original_step = scene.step
         self._step_count = 0
@@ -207,41 +216,45 @@ class UnitySyncPlugin:
             f"[UnitySyncPlugin] Wrapped scene.step(), sync interval: {sync_interval} steps"
         )
 
-    def process_commands(self, scene, entity_map=None, callbacks=None):
+    def process_commands(
+        self, scene, entity_map=None, idx_to_unisis_entity=None, callbacks=None
+    ):
         """
         Process commands from Unity
 
         Args:
-            scene: Genesis Scene object
-            entity_map: Entity index mapping dictionary {entity_idx: entity}, used for force commands and entity operations
-            callbacks: Callback function dictionary, containing:
-                - on_force: Callback for handling force commands (entity, force_cmd) -> None
-                - on_entity_command: Callback for handling entity operations (entity, cmd) -> None
-                - on_action_command: Callback for handling action control (cmd) -> None
-                - on_create_entity: Callback for handling entity creation (cmd) -> entity or None
+            scene: Backend scene object (e.g. Genesis Scene)
+            entity_map: Backend entity index -> backend entity (for force/entity ops)
+            idx_to_unisis_entity: Backend entity index -> Unisis BaseEntity (for engine-agnostic control)
+            callbacks: Callback function dictionary (on_force, on_entity_command, etc.)
 
         If callbacks are not provided, default handling logic will be used
         """
         if entity_map is None:
-            # Auto-build entity_map
-            entity_map = {
-                entity.idx: entity
-                for entity in scene.entities
-                if hasattr(entity, "links") and len(entity.links) > 0
-            }
+            # Auto-build entity_map from scene.entities when available (Genesis)
+            entity_map = {}
+            if hasattr(scene, "entities"):
+                entity_map = {
+                    entity.idx: entity
+                    for entity in scene.entities
+                    if hasattr(entity, "links") and len(entity.links) > 0
+                }
+        if idx_to_unisis_entity is None:
+            idx_to_unisis_entity = {}
 
         # Check if mesh data needs to be sent (if Unity just connected)
         if (
             self.server.transport.is_connected()
             and len(self.server.entities_for_mesh) > 0
         ):
-            # Check if there are unsent entities
-            unsent_entities = [
-                e
-                for e in self.server.entities_for_mesh
-                if e.idx not in self.server.mesh_sent_map
-                or not self.server.mesh_sent_map[e.idx]
-            ]
+            unsent_entities = []
+            for e in self.server.entities_for_mesh:
+                idx = self._entity_backend_idx(e)
+                if idx is not None and (
+                    idx not in self.server.mesh_sent_map
+                    or not self.server.mesh_sent_map[idx]
+                ):
+                    unsent_entities.append(e)
             if unsent_entities:
                 print(
                     f"[UnitySyncPlugin] Detected Unity connected but {len(unsent_entities)} entities' mesh not sent, sending immediately..."
@@ -250,7 +263,7 @@ class UnitySyncPlugin:
                     success = self.server.send_mesh_data(entity)
                     if success:
                         print(
-                            f"[UnitySyncPlugin] Mesh data for entity {entity.idx} sent successfully!"
+                            f"[UnitySyncPlugin] Mesh data for entity {self._entity_backend_idx(entity)} sent successfully!"
                         )
                         time.sleep(0.3)  # Small delay between entities
 
@@ -258,8 +271,9 @@ class UnitySyncPlugin:
         context = {
             "scene": scene,
             "entity_map": entity_map,
+            "idx_to_unisis_entity": idx_to_unisis_entity,
             "callbacks": callbacks,
-            "server": self.server,  # Add server to context for handlers that need to send responses
+            "server": self.server,
         }
         self.server.command_router.process_pending(context)
 

@@ -1,10 +1,11 @@
 """
-Genesis Backend implementation
+Genesis Backend implementation.
 """
 
-from typing import Any
+from typing import Any, Dict, Optional
 
 from unisis.engine.base_engine import BaseEngine
+from unisis.engine.config import Device
 
 
 class GenesisEngine(BaseEngine):
@@ -31,13 +32,8 @@ class GenesisEngine(BaseEngine):
                 raise ImportError(f"Genesis module not available: {e}")
         return self._genesis_module
 
-    def initialize(self, **kwargs) -> None:
-        """
-        Initialize Genesis Backend
-
-        Args:
-            **kwargs: Initialization parameters, passed to genesis.init()
-        """
+    def initialize(self, device: Device = Device.CPU, **kwargs) -> None:
+        """Initialize Genesis backend. Device from Unisis enum is mapped to gs.cpu / gs.gpu."""
         gs = self._get_genesis_module()
 
         # Skip if already initialized
@@ -45,8 +41,9 @@ class GenesisEngine(BaseEngine):
             self._initialized = True
             return
 
-        # Initialize Genesis
-        gs.init(**kwargs)
+        # Unisis Device -> Genesis backend
+        backend = gs.cpu if device == Device.CPU else gs.gpu
+        gs.init(backend=backend, **kwargs)
         self._initialized = True
 
     def is_available(self) -> bool:
@@ -122,7 +119,11 @@ class GenesisEngine(BaseEngine):
             "radius",
             "height",
             "file",
+            "gravity_compensation",
+            "surface_color",
         }
+        gravity_compensation = entity_config.get("gravity_compensation")
+        surface_color = entity_config.get("surface_color")
 
         # Extract position and rotation (if present) - these are converted to pos/quat
         pos = None
@@ -199,8 +200,22 @@ class GenesisEngine(BaseEngine):
         else:
             raise ValueError(f"Unsupported entity type: {entity_type}")
 
-        # Add entity to scene
-        entity = scene.add_entity(morph)
+        # Add entity to scene (box may use material/surface, e.g. target cube with gravity_compensation)
+        if entity_type == "box" and (
+            gravity_compensation is not None or surface_color is not None
+        ):
+            material_kw = {"rho": 300}
+            if gravity_compensation is not None:
+                material_kw["gravity_compensation"] = float(gravity_compensation)
+            material = gs.materials.Rigid(**material_kw)
+            surface = (
+                gs.surfaces.Default(color=tuple(surface_color))
+                if surface_color is not None
+                else gs.surfaces.Default()
+            )
+            entity = scene.add_entity(material=material, morph=morph, surface=surface)
+        else:
+            entity = scene.add_entity(morph)
 
         return entity
 
@@ -229,3 +244,56 @@ class GenesisEngine(BaseEngine):
         except Exception as e:
             # Print warning but don't raise exception if setting fails
             print(f"Warning: Failed to set entity pose/velocity: {e}")
+
+    def to_scene_kwargs(
+        self,
+        camera: Any = None,
+        sim_options: Any = None,
+        rigid_options: Any = None,
+        show_viewer: bool = False,
+        **kwargs: Any,
+    ) -> Dict[str, Any]:
+        """Convert Unisis config to Genesis create_scene kwargs (ViewerOptions, SimOptions, RigidOptions)."""
+        import genesis as gs
+
+        out = dict(kwargs)
+        if camera is not None:
+            res = getattr(camera, "res", None)
+            vo = dict(
+                camera_pos=camera.camera_pos,
+                camera_lookat=camera.camera_lookat,
+                camera_fov=camera.camera_fov,
+                max_FPS=camera.max_FPS,
+            )
+            if res is not None:
+                vo["res"] = res
+            out["viewer_options"] = gs.options.ViewerOptions(**vo)
+        if sim_options is not None:
+            out["sim_options"] = gs.options.SimOptions(
+                dt=sim_options.dt,
+                gravity=sim_options.gravity,
+            )
+        if rigid_options is not None:
+            out["rigid_options"] = gs.options.RigidOptions(
+                iterations=rigid_options.iterations,
+                ls_iterations=rigid_options.ls_iterations,
+                noslip_iterations=rigid_options.noslip_iterations,
+                constraint_timeconst=rigid_options.constraint_timeconst,
+                tolerance=rigid_options.tolerance,
+            )
+        out["show_viewer"] = show_viewer
+        return out
+
+    def get_state_collector(self) -> Optional[Any]:
+        """Return Genesis state collector for Unity sync."""
+        from unisis.engine.data.collectors.state_genesis import GenesisStateCollector
+        from unisis.engine.entities.type import TypeRecognizer
+
+        return GenesisStateCollector(TypeRecognizer())
+
+    def get_mesh_collector(self, project_root: Optional[str] = None) -> Optional[Any]:
+        """Return Genesis mesh collector for Unity sync."""
+        from unisis.engine.data.collectors.mesh_genesis import GenesisMeshCollector
+        from unisis.engine.entities.type import TypeRecognizer
+
+        return GenesisMeshCollector(TypeRecognizer(), project_root=project_root)

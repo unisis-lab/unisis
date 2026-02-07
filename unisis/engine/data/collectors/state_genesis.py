@@ -1,7 +1,5 @@
 """
-State Data Collector
-
-Responsible for collecting and converting scene state data, decoupled from transport layer.
+State collector: Genesis implementation of IStateCollector.
 """
 
 import json
@@ -10,18 +8,15 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import torch
 
+from unisis.engine.data.collectors.base_collectors import IStateCollector
 from unisis.engine.entities.type import TypeRecognizer
 from unisis.engine.exceptions import EntityStateError, StateCollectionError
 
 
-class StateDataCollector:
+class GenesisStateCollector(IStateCollector):
     """
-    State Data Collector
-
-    Responsible for collecting scene state (entity positions, rotations, link information, etc.),
-    converting to Unity-compatible format.
-
-    Not responsible for transmission, only data collection and serialization.
+    Genesis implementation of IStateCollector.
+    Collects scene state from Genesis scene/entities into a unified dict.
     """
 
     def __init__(self, type_recognizer: TypeRecognizer):
@@ -265,3 +260,25 @@ class StateDataCollector:
             str: JSON string (with newline)
         """
         return json.dumps(state) + "\n"
+
+    def get_entity_position(self, scene: Any, entity_idx: int) -> Optional[List[float]]:
+        """Get world position [x,y,z] for entity by backend index (Genesis: first link or base)."""
+        if not hasattr(scene, "entities"):
+            return None
+        for entity in scene.entities:
+            if getattr(entity, "idx", None) == entity_idx:
+                try:
+                    pos = entity.get_pos()
+                    if isinstance(pos, torch.Tensor):
+                        pos = pos.cpu().numpy()
+                    if hasattr(pos, "ndim") and pos.ndim > 1:
+                        pos = pos[0]
+                    pos_list = pos.tolist() if hasattr(pos, "tolist") else list(pos)
+                    return pos_list[:3] if len(pos_list) >= 3 else None
+                except Exception:
+                    return None
+        return None
+
+
+# Backward compatibility
+StateDataCollector = GenesisStateCollector

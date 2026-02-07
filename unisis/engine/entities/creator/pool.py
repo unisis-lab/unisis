@@ -7,7 +7,12 @@ Manages pre-created entity pool, including entity creation, finding, release, et
 import random
 from typing import Any, Dict, List, Optional, Tuple
 
-import genesis as gs
+
+def _get_genesis():
+    """Lazy import genesis (avoid loading when --backend mujoco, prevents Tk crash on macOS)."""
+    import genesis as gs
+
+    return gs
 
 
 class PoolConfig:
@@ -143,6 +148,7 @@ class Pool:
         # Use much higher density material (rho=2500) to make entities feel heavier and more realistic
         # Default Rigid() has rho=200, which feels too light
         # rho=2500 is similar to concrete/stone density (kg/m³) for realistic weight feel
+        gs = _get_genesis()
         material = gs.materials.Rigid(
             rho=2500
         )  # Much higher density for realistic weight
