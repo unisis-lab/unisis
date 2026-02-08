@@ -9,6 +9,7 @@ Optionally runs an HTTP server to serve mesh JSON files by URL for remote Unity 
 import json
 import os
 import shutil
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -358,19 +359,32 @@ class UnitySyncServer:
             # Serialize and send
             json_str = self.state_data_collector.serialize(state)
             if not self.transport.send(json_str):
+                try:
+                    reason = (
+                        "Unity not connected or disconnected"
+                        if not self.transport.is_connected()
+                        else "send queue or transport rejected (unknown)"
+                    )
+                except Exception:
+                    reason = "could not determine (is_connected check failed)"
                 raise SendDataError(
-                    "Failed to send state data", data_size=len(json_str)
+                    "Failed to send state data",
+                    data_size=len(json_str),
+                    reason=reason,
                 )
 
         except StateCollectionError as e:
             # State collection failed, log
             print(f"[UnitySync] Failed to collect state data: {e}")
+            sys.stdout.flush()
         except SendDataError as e:
-            # Send failed, log
+            # Send failed, log (not suppressed; message includes reason in e.details)
             print(f"[UnitySync] Failed to send state data: {e}")
+            sys.stdout.flush()
         except Exception as e:
             # Other unknown errors
             print(f"[UnitySync] Unknown error while processing state data: {e}")
+            sys.stdout.flush()
             import traceback
 
             traceback.print_exc()
@@ -472,8 +486,18 @@ class UnitySyncServer:
         file_json = json.dumps(file_msg) + "\n"
 
         if not self.transport.send(file_json):
+            try:
+                reason = (
+                    "Unity not connected or disconnected"
+                    if not self.transport.is_connected()
+                    else "send queue or transport rejected (unknown)"
+                )
+            except Exception:
+                reason = "could not determine (is_connected check failed)"
             raise SendDataError(
-                "Failed to send mesh file path message", data_size=len(file_json)
+                "Failed to send mesh file path message",
+                data_size=len(file_json),
+                reason=reason,
             )
 
         self.mesh_sent_map[entity_idx] = True

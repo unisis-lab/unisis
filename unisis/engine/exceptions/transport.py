@@ -66,16 +66,21 @@ class SendDataError(TransportError):
     Raised when sending data fails.
     """
 
-    def __init__(self, message: str, data_size: int = None):
+    def __init__(self, message: str, data_size: int = None, reason: str = None):
         """
         Initialize exception
 
         Args:
             message: Error message
             data_size: Data size (bytes, optional)
+            reason: Specific cause of send failure (e.g. "Unity not connected")
         """
-        super().__init__(message, {"data_size": data_size})
+        details = {"data_size": data_size}
+        if reason is not None:
+            details["reason"] = reason
+        super().__init__(message, details)
         self.data_size = data_size
+        self.reason = reason
 
 
 class ReceiveDataError(TransportError):
