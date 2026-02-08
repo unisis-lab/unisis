@@ -168,8 +168,9 @@ class GenesisMeshCollector(IMeshCollector):
             faces = np.clip(faces, 0, n_verts - 1)
 
         # Convert to flat arrays (Unity JsonUtility requires)
-        vertices_flat = vertices.flatten().tolist()
-        faces_flat = faces.flatten().tolist()
+        # Ensure all values are finite to avoid NaN/Infinity issues in Unity JsonUtility
+        vertices_flat = self._ensure_finite_values(vertices.flatten().tolist())
+        faces_flat = self._ensure_finite_values(faces.flatten().tolist())
 
         # Get color information
         color = self._get_geom_color(vis_geom, entity, link)
@@ -191,14 +192,27 @@ class GenesisMeshCollector(IMeshCollector):
         if normals is not None:
             if normals.ndim > 1:
                 normals = normals.reshape(-1, 3)
-            geom_data["normals"] = normals.flatten().tolist()
+            geom_data["normals"] = self._ensure_finite_values(normals.flatten().tolist())
 
         if uvs is not None:
             if uvs.ndim > 1:
                 uvs = uvs.reshape(-1, 2)
-            geom_data["uvs"] = uvs.flatten().tolist()
+            geom_data["uvs"] = self._ensure_finite_values(uvs.flatten().tolist())
 
         return geom_data
+
+    def _ensure_finite_values(self, values: list) -> list:
+        """
+        Ensure all values in the list are finite (not NaN, Infinity, or -Infinity).
+        Unity JsonUtility cannot parse NaN/Infinity values.
+
+        Args:
+            values: List of numeric values
+
+        Returns:
+            list: List with all non-finite values replaced with 0.0
+        """
+        return [0.0 if not np.isfinite(v) else v for v in values]
 
     def _get_init_transform(self, vis_geom) -> Tuple[list, list]:
         """Get geometry's initial position and rotation (geom in link frame; Genesis: Z-up, quat wxyz)."""
@@ -217,8 +231,8 @@ class GenesisMeshCollector(IMeshCollector):
             init_quat = init_quat[0]
 
         return (
-            init_pos.tolist() if hasattr(init_pos, "tolist") else list(init_pos),
-            init_quat.tolist() if hasattr(init_quat, "tolist") else list(init_quat),
+            self._ensure_finite_values(init_pos.tolist() if hasattr(init_pos, "tolist") else list(init_pos)),
+            self._ensure_finite_values(init_quat.tolist() if hasattr(init_quat, "tolist") else list(init_quat)),
         )
 
     def _get_geom_color(self, vis_geom, entity, link) -> list:
@@ -309,7 +323,7 @@ class GenesisMeshCollector(IMeshCollector):
         if len(color) < 4:
             color = np.append(color[:3], [1.0])[:4]
 
-        return color.tolist() if hasattr(color, "tolist") else list(color[:4])
+        return self._ensure_finite_values(color.tolist() if hasattr(color, "tolist") else list(color[:4]))
 
     def save_to_file(
         self, mesh_data: Dict[str, Any], output_dir: Optional[str] = None
