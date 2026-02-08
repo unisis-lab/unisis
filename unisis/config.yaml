@@ -2,9 +2,9 @@
 # Loaded via load_default() (examples and scripts can use it); override with another yaml path via env var UNISIS_CONFIG.
 
 service:
-  host: "127.0.0.1"
+  host: "0.0.0.0"
   port: 8888
-  mesh_http_port: 8080
+  mesh_http_port: 8889
   mesh_url_host: null   # optional, e.g. server IP for mesh URLs
 
 camera:
