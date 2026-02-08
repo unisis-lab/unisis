@@ -1,5 +1,5 @@
-# Unisis 默认配置：同步地址/端口、相机、仿真参数。
-# 通过 load_default() 读取（examples 与脚本可调用）；可通过环境变量 UNISIS_CONFIG 指定其它 yaml 路径覆盖。
+# Unisis default config: sync address/port, camera, simulation parameters.
+# Loaded via load_default() (examples and scripts can use it); override with another yaml path via env var UNISIS_CONFIG.
 
 service:
   host: "127.0.0.1"

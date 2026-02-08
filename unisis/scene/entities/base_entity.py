@@ -471,6 +471,14 @@ class BaseEntity(ABC):
         """Backend link object by name (e.g. for IK). Override in robot entity; default None."""
         return None
 
+    def get_link_orientation_quat(self, link_name: str) -> Any:
+        """Link orientation as quaternion (w,x,y,z), numpy float32. Override in rigid entity."""
+        raise NotImplementedError("get_link_orientation_quat not implemented")
+
+    def get_link_angular_velocity(self, link_name: str) -> Any:
+        """Link angular velocity in world frame (3,), numpy float32. Override in rigid entity."""
+        raise NotImplementedError("get_link_angular_velocity not implemented")
+
     def zero_all_dofs_velocity(self, **kwargs: Any) -> None:
         """Zero all DOF velocities (e.g. stop movement). Override in robot entity; default no-op."""
         pass

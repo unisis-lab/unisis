@@ -82,6 +82,11 @@ _ASSET_PRESETS = {
         ["xml/franka_emika_panda/panda.xml"],
         "assets/xml/franka_emika_panda/panda.xml",
     ),
+    "g1": (
+        "G1_URDF_PATH",
+        ["assets/g1_description/g1_29dof_rev_1_0.urdf"],
+        "assets/g1_description/g1_29dof_rev_1_0.urdf",
+    ),
 }
 
 
@@ -89,7 +94,7 @@ def resolve_asset_path_preset(
     preset: str,
     project_root: Optional[str] = None,
 ) -> str:
-    """预设解析：preset 取 "go2" 或 "franka"。"""
+    """预设解析：preset 取 "go2"、"franka" 或 "g1"。"""
     if preset not in _ASSET_PRESETS:
         raise ValueError(f"未知预设: {preset}，可选: {list(_ASSET_PRESETS)}")
     env_var, rel_paths, genesis_subpath = _ASSET_PRESETS[preset]

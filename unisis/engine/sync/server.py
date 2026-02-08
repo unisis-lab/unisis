@@ -93,7 +93,7 @@ class UnitySyncServer:
             transport: Transport layer instance (TCP, GRPCTransport, etc.)
             mesh_http_port: If set, start HTTP server to serve mesh JSON files at /mesh/<filename>.
                 Unity can then load mesh via URL (for server/client setups).
-            mesh_url_host: Host used in mesh_url (e.g. server IP or hostname). Defaults to 127.0.0.1.
+            mesh_url_host: Host used in mesh_url (e.g. server IP or hostname). Defaults to 0.0.0.0.
                 Only used when mesh_http_port is set.
             state_collector: Optional IStateCollector implementation (e.g. from backend).
                 If None, defaults to Genesis StateDataCollector for backward compatibility.
@@ -102,7 +102,7 @@ class UnitySyncServer:
         """
         self.transport = transport
         self.mesh_http_port = mesh_http_port
-        self.mesh_url_host = mesh_url_host or "127.0.0.1"
+        self.mesh_url_host = mesh_url_host or "0.0.0.0"
         self.mesh_base_url = None  # Set in start() when HTTP server is used
         self._mesh_http_server = None
         self._mesh_http_thread = None

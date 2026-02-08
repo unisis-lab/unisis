@@ -1189,8 +1189,6 @@ class GenesisEntity(BaseEntity):
     ) -> None:
         if self._backend_entity is None:
             return
-        if not hasattr(self._backend_entity, "set_dofs_gains"):
-            return
         dofs_idx = joint_indices_or_names
         if dofs_idx is None:
             dofs_idx = self.get_joint_indices(None)
@@ -1270,6 +1268,26 @@ class GenesisEntity(BaseEntity):
         ):
             return None
         return self._backend_entity.get_link(link_name)
+
+    def get_link_orientation_quat(self, link_name: str) -> Any:
+        """Link orientation (w,x,y,z) as numpy float32."""
+        import numpy as np
+        link = self.get_link(link_name)
+        if link is None or not hasattr(link, "get_quat"):
+            return np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+        q = link.get_quat()
+        q = np.asarray(q, dtype=np.float32).flatten()
+        return q if q.size >= 4 else np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+
+    def get_link_angular_velocity(self, link_name: str) -> Any:
+        """Link angular velocity in world frame (3,) as numpy float32."""
+        import numpy as np
+        link = self.get_link(link_name)
+        if link is None or not hasattr(link, "get_ang"):
+            return np.zeros(3, dtype=np.float32)
+        ang = link.get_ang()
+        ang = np.asarray(ang, dtype=np.float32).flatten()
+        return ang[:3] if ang.size >= 3 else np.zeros(3, dtype=np.float32)
 
     def zero_all_dofs_velocity(self, **kwargs: Any) -> None:
         if self._backend_entity is None:
