@@ -269,19 +269,35 @@ class GenesisEngine(BaseEngine):
                 vo["res"] = res
             out["viewer_options"] = gs.options.ViewerOptions(**vo)
         if sim_options is not None:
-            out["sim_options"] = gs.options.SimOptions(
-                dt=sim_options.dt,
-                gravity=sim_options.gravity,
-            )
+            sim_kw = dict(dt=sim_options.dt, gravity=sim_options.gravity)
+            if getattr(sim_options, "substeps", None) is not None:
+                sim_kw["substeps"] = sim_options.substeps
+            out["sim_options"] = gs.options.SimOptions(**sim_kw)
         if rigid_options is not None:
-            out["rigid_options"] = gs.options.RigidOptions(
+            rigid_kw = dict(
                 iterations=rigid_options.iterations,
                 ls_iterations=rigid_options.ls_iterations,
                 noslip_iterations=rigid_options.noslip_iterations,
                 constraint_timeconst=rigid_options.constraint_timeconst,
                 tolerance=rigid_options.tolerance,
             )
+            if getattr(rigid_options, "dt", None) is not None:
+                rigid_kw["dt"] = rigid_options.dt
+            if getattr(rigid_options, "constraint_solver", None) is not None:
+                solver_name = rigid_options.constraint_solver
+                rigid_kw["constraint_solver"] = getattr(
+                    gs.constraint_solver, solver_name, solver_name
+                )
+            if getattr(rigid_options, "enable_collision", None) is not None:
+                rigid_kw["enable_collision"] = rigid_options.enable_collision
+            if getattr(rigid_options, "enable_joint_limit", None) is not None:
+                rigid_kw["enable_joint_limit"] = rigid_options.enable_joint_limit
+            if getattr(rigid_options, "max_collision_pairs", None) is not None:
+                rigid_kw["max_collision_pairs"] = rigid_options.max_collision_pairs
+            out["rigid_options"] = gs.options.RigidOptions(**rigid_kw)
         out["show_viewer"] = show_viewer
+        # 关闭 Genesis 底层 FPS 刷屏日志（Running at X.XX FPS）
+        out["profiling_options"] = gs.options.ProfilingOptions(show_FPS=False)
         return out
 
     def get_state_collector(self) -> Optional[Any]:

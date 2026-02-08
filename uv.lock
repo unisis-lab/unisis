@@ -2277,6 +2277,7 @@ source = { editable = "." }
 dependencies = [
     { name = "genesis-world" },
     { name = "pyyaml" },
+    { name = "rsl-rl-lib" },
     { name = "torch" },
 ]
 
@@ -2293,6 +2294,7 @@ train = [
 requires-dist = [
     { name = "genesis-world", specifier = ">=0.3.13" },
     { name = "pyyaml", specifier = ">=6.0" },
+    { name = "rsl-rl-lib", specifier = "==2.2.4" },
     { name = "rsl-rl-lib", marker = "extra == 'train'", specifier = "==2.2.4" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.14" },
     { name = "tensorboard", marker = "extra == 'train'", specifier = ">=2.20.0" },

@@ -95,33 +95,43 @@ class Unisis:
             **kwargs,
         )
 
-    def start_unity_sync(self) -> None:
-        """Start Unity sync service (call before open_scene when service config is set)."""
+    def start_sync(self) -> None:
+        """Start sync service (call before create_scene). No-op if no service config or already started. On failure, clears sync state and returns without raising."""
         if self._service is None:
-            raise RuntimeError("ServiceConfig was not provided to Unisis")
+            return
         if self._unity_started:
             return
-        from unisis.engine.sync.plugin import UnitySyncPlugin
-        from unisis.engine.transports import TCP
+        try:
+            from unisis.engine.sync.plugin import UnitySyncPlugin
+            from unisis.engine.transports import TCP
 
-        transport = TCP(host=self._service.host, port=self._service.port)
-        state_collector = self._backend.get_state_collector() if self._backend else None
-        mesh_collector = self._backend.get_mesh_collector() if self._backend else None
-        self._unity_plugin = UnitySyncPlugin(
-            transport=transport,
-            mesh_http_port=self._service.mesh_http_port,
-            mesh_url_host=self._service.mesh_url_host,
-            state_collector=state_collector,
-            mesh_collector=mesh_collector,
-        )
-        self._unity_plugin.start()
-        self._unity_started = True
-        print(
-            f"[Unity] Sync service started, listening on {self._service.host}:{self._service.port}. Start this process first, then run Unity."
-        )
+            transport = TCP(host=self._service.host, port=self._service.port)
+            state_collector = (
+                self._backend.get_state_collector() if self._backend else None
+            )
+            mesh_collector = (
+                self._backend.get_mesh_collector() if self._backend else None
+            )
+            self._unity_plugin = UnitySyncPlugin(
+                transport=transport,
+                mesh_http_port=self._service.mesh_http_port,
+                mesh_url_host=self._service.mesh_url_host,
+                state_collector=state_collector,
+                mesh_collector=mesh_collector,
+            )
+            self._unity_plugin.start()
+            self._unity_started = True
+            print(
+                f"[Unity] Sync service started, listening on {self._service.host}:{self._service.port}. Start this process first, then run Unity."
+            )
+        except Exception as e:
+            print(f"[WARNING] Sync 连接失败: {e}")
+            self._service = None
+            self._unity_plugin = None
+            self._unity_started = False
 
-    def stop_unity_sync(self) -> None:
-        """Stop Unity sync service."""
+    def stop_sync(self) -> None:
+        """Stop sync service."""
         if self._unity_plugin is not None:
             self._unity_plugin.stop()
             self._unity_plugin = None
@@ -201,7 +211,7 @@ class Unisis:
                 idx_to_unisis[be.idx] = entity
         return idx_to_unisis
 
-    def open_scene(
+    def create_scene(
         self,
         auto_build: bool = True,
         camera: Optional[CameraConfig] = None,
@@ -212,14 +222,14 @@ class Unisis:
         **kwargs: Any,
     ) -> Any:
         """
-        Open scene. camera/sim_options/rigid_options are converted to backend params.
-        If service is set and enable_unity_sync is True, start_unity_sync is called when not yet started.
+        Create scene. camera/sim_options/rigid_options are converted to backend params.
+        If service is set and enable_unity_sync is True, start_sync is called when not yet started.
         """
         if not self._backend:
             raise RuntimeError("Backend not initialized. Call initialize() first.")
 
         if self._service is not None and enable_unity_sync and not self._unity_started:
-            self.start_unity_sync()
+            self.start_sync()
 
         backend_kwargs = self._to_backend_scene_kwargs(
             camera=camera,
@@ -229,7 +239,7 @@ class Unisis:
             **kwargs,
         )
         entities = self._entity_manager.get_all_entities()
-        scene = self._scene_manager.open_scene(
+        scene = self._scene_manager.create_scene(
             self._backend, entities, **backend_kwargs
         )
 
@@ -408,7 +418,7 @@ class Unisis:
         self._unity_sync_interval = max(1, interval)
 
     def add_entity(self, entity_config: Dict[str, Any]) -> BaseEntity:
-        """Add entity to EntityManager (does not affect open scene until next open_scene)."""
+        """Add entity to EntityManager (does not affect scene until next create_scene)."""
         return self._entity_manager.add_entity(entity_config)
 
     def remove_entity(self, entity_id: str) -> None:

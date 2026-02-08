@@ -40,6 +40,8 @@ class GenesisEntity(BaseEntity):
         self._qpos = None
         self._qvel = None
         self._backend_entity_dict_cache: Optional[Dict[str, Any]] = None
+        # Lazy name->DOF index map (Unisis layer). dof_start preferred so control/state match training.
+        self._joint_name_to_index: Optional[Dict[str, int]] = None
 
     def sync_to_backend(self) -> None:
         """
@@ -1102,22 +1104,82 @@ class GenesisEntity(BaseEntity):
             return 0
         return getattr(self._backend_entity, "n_dofs", 0)
 
+    def _joint_index(self, name: str) -> int:
+        """Resolve name -> DOF index; cache. Prefer dof_start so indices match backend control API."""
+        if self._joint_name_to_index is None:
+            self._joint_name_to_index = {}
+        if name in self._joint_name_to_index:
+            return self._joint_name_to_index[name]
+        joint = self._backend_entity.get_joint(name) if self._backend_entity else None
+        if joint is None:
+            raise ValueError(f"Joint not found: {name}")
+        idx = (
+            int(joint.dof_start)
+            if hasattr(joint, "dof_start")
+            else (
+                int(joint.dofs_idx_local[0])
+                if getattr(joint, "dofs_idx_local", None)
+                else None
+            )
+        )
+        if idx is None:
+            raise ValueError(f"Cannot get DOF index for joint: {name}")
+        self._joint_name_to_index[name] = idx
+        return idx
+
     def get_joint_indices(self, joint_names: Optional[List[str]] = None) -> List[int]:
         if self._backend_entity is None or not hasattr(self._backend_entity, "joints"):
             return []
         n_dofs = getattr(self._backend_entity, "n_dofs", 0)
         if joint_names is None:
             return list(range(n_dofs))
-        indices = []
-        for name in joint_names:
-            joint = self._backend_entity.get_joint(name)
-            if (
-                joint is not None
-                and hasattr(joint, "dofs_idx_local")
-                and joint.dofs_idx_local
-            ):
-                indices.append(joint.dofs_idx_local[0])
-        return indices
+        return [self._joint_index(n) for n in joint_names]
+
+    def get_orientation_quat(self) -> Any:
+        """Quat (w,x,y,z) from backend."""
+        if self._backend_entity is None:
+            raise NotImplementedError("No backend entity")
+        return self._backend_entity.get_quat()
+
+    def get_angular_velocity_world(self) -> Any:
+        """Angular velocity in world frame."""
+        if self._backend_entity is None:
+            raise NotImplementedError("No backend entity")
+        return self._backend_entity.get_ang()
+
+    def get_dof_positions(self, joint_indices: Optional[List[int]] = None) -> Any:
+        if self._backend_entity is None:
+            raise NotImplementedError("No backend entity")
+        if joint_indices is None:
+            joint_indices = self.get_joint_indices(None)
+        return self._backend_entity.get_dofs_position(joint_indices)
+
+    def get_dof_velocities(self, joint_indices: Optional[List[int]] = None) -> Any:
+        if self._backend_entity is None:
+            raise NotImplementedError("No backend entity")
+        if joint_indices is None:
+            joint_indices = self.get_joint_indices(None)
+        return self._backend_entity.get_dofs_velocity(joint_indices)
+
+    def set_dofs_position(
+        self,
+        position: Any,
+        joint_indices: Optional[List[int]] = None,
+    ) -> None:
+        """One-shot set DOF positions (e.g. reset); backend must support set_dofs_position."""
+        if self._backend_entity is None or not hasattr(
+            self._backend_entity, "set_dofs_position"
+        ):
+            return
+        import numpy as np
+
+        pos = np.asarray(position).flatten()
+        if joint_indices is None:
+            joint_indices = self.get_joint_indices(None)
+        try:
+            self._backend_entity.set_dofs_position(pos, joint_indices)
+        except Exception as e:
+            print(f"Warning: set_dofs_position failed: {e}")
 
     def set_joint_gains(
         self,

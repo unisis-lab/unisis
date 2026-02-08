@@ -407,6 +407,30 @@ class BaseEntity(ABC):
         """DOF indices for given joint names, or all arm DOFs if None. Override in robot entity."""
         return []
 
+    def get_orientation_quat(self) -> Any:
+        """Body orientation as quaternion (w,x,y,z). Override in rigid entity."""
+        raise NotImplementedError("get_orientation_quat not implemented")
+
+    def get_angular_velocity_world(self) -> Any:
+        """Angular velocity in world frame. Override in rigid entity."""
+        raise NotImplementedError("get_angular_velocity_world not implemented")
+
+    def get_dof_positions(self, joint_indices: Optional[List[int]] = None) -> Any:
+        """Joint positions for given DOF indices (same order). Override in robot entity."""
+        raise NotImplementedError("get_dof_positions not implemented")
+
+    def get_dof_velocities(self, joint_indices: Optional[List[int]] = None) -> Any:
+        """Joint velocities for given DOF indices. Override in robot entity."""
+        raise NotImplementedError("get_dof_velocities not implemented")
+
+    def set_dofs_position(
+        self,
+        position: Union[List[float], Any],
+        joint_indices: Optional[List[int]] = None,
+    ) -> None:
+        """Set DOF positions once (e.g. reset). Override in robot entity; default no-op."""
+        pass
+
     def set_joint_gains(
         self,
         kp: Union[float, List[float]],

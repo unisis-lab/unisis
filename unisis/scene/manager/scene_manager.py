@@ -19,7 +19,7 @@ class SceneManager:
         self._is_built = False  # Whether Scene is built
         self._scene_config: Optional[
             dict
-        ] = None  # Save scene creation config (for reuse in next open_scene)
+        ] = None  # Save scene creation config (for reuse in next create_scene)
         self._build_config: Optional[
             dict
         ] = None  # Save build config (for reuse in next build_scene)
@@ -30,9 +30,9 @@ class SceneManager:
             {}
         )  # Entity ID -> Entity object mapping (for setting pose after build)
 
-    def open_scene(self, backend: Any, entities: List[BaseEntity], **kwargs) -> Any:
+    def create_scene(self, backend: Any, entities: List[BaseEntity], **kwargs) -> Any:
         """
-        Open scene (create Scene object and add Entities to it)
+        Create scene (create Scene object and add Entities to it)
 
         Args:
             backend: Backend object
@@ -108,7 +108,7 @@ class SceneManager:
             **kwargs: Build parameters. If not provided, will use last saved configuration
         """
         if not self._is_open:
-            raise RuntimeError("Scene is not open. Call open_scene() first.")
+            raise RuntimeError("Scene is not open. Call create_scene() first.")
 
         # If parameters are provided, update saved config; otherwise use saved config
         if kwargs:
@@ -161,7 +161,7 @@ class SceneManager:
         self._is_built = False
         self._backend_entities_map.clear()
         self._entities_map.clear()
-        # Note: Do not clear _scene_config and _build_config, for reuse in next open_scene and build_scene
+        # Note: Do not clear _scene_config and _build_config, for reuse in next create_scene and build_scene
 
     def get_scene(self) -> Optional[Any]:
         """Get scene object"""

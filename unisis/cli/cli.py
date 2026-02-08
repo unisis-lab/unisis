@@ -369,7 +369,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
         # CLI headless flag always wins
         scene_kwargs["show_viewer"] = not args.headless
         scene_kwargs["auto_build"] = False
-        sim.open_scene(**scene_kwargs)
+        sim.create_scene(**scene_kwargs)
 
         # Add cameras before build
         scene = sim.get_scene()

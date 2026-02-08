@@ -1,8 +1,7 @@
 """
-Unisis unified config: device, service address, camera, simulation options.
-All public API uses Unisis enums and config; no exposure of the underlying physics engine.
-
-Defaults can be loaded from unisis/config.yaml; override via env UNISIS_CONFIG or external yaml path.
+Unisis 统一配置：device、同步地址、相机、仿真参数等。
+默认值来自 unisis/config.yaml，由 load_default() 读取；examples 与脚本通过 load_default() 获取，
+可通过环境变量 UNISIS_CONFIG 指定其它 yaml 路径覆盖。
 """
 
 import os
@@ -51,10 +50,11 @@ class CameraConfig:
 
 @dataclass
 class SimOptionsConfig:
-    """Simulation options: dt, gravity, etc."""
+    """Simulation options: dt, gravity, substeps, etc."""
 
     dt: float = 0.002
     gravity: Tuple[float, float, float] = (0.0, 0.0, -9.81)
+    substeps: Optional[int] = None  # Genesis substeps per step (e.g. 2)
 
 
 @dataclass
@@ -66,6 +66,11 @@ class RigidOptionsConfig:
     noslip_iterations: int = 5
     constraint_timeconst: float = 0.01
     tolerance: float = 1e-6
+    dt: Optional[float] = None  # rigid solver dt (usually same as sim dt)
+    constraint_solver: Optional[str] = None  # e.g. "Newton"
+    enable_collision: Optional[bool] = None
+    enable_joint_limit: Optional[bool] = None
+    max_collision_pairs: Optional[int] = None
 
 
 def _seq_to_tuple(seq: Optional[List[Any]], size: int) -> Optional[Tuple[Any, ...]]:
