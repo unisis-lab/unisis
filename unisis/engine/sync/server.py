@@ -35,6 +35,17 @@ from unisis.engine.exceptions import (
 from unisis.engine.transports import Transport
 
 
+def _log_sync_error(msg: str):
+    """Print sync error to both stdout and stderr and flush, so it's visible on servers (nohup, systemd, etc.)."""
+    print(msg)
+    sys.stdout.flush()
+    try:
+        sys.stderr.write(msg + "\n")
+        sys.stderr.flush()
+    except Exception:
+        pass
+
+
 def _make_mesh_file_handler(mesh_dir: str):
     """Build a request handler class that serves files from mesh_dir under /mesh/."""
     mesh_dir_abs = os.path.abspath(mesh_dir)
@@ -374,20 +385,18 @@ class UnitySyncServer:
                 )
 
         except StateCollectionError as e:
-            # State collection failed, log
-            print(f"[UnitySync] Failed to collect state data: {e}")
-            sys.stdout.flush()
+            _log_sync_error(f"[UnitySync] Failed to collect state data: {e}")
         except SendDataError as e:
-            # Send failed, log (not suppressed; message includes reason in e.details)
-            print(f"[UnitySync] Failed to send state data: {e}")
-            sys.stdout.flush()
+            _log_sync_error(f"[UnitySync] Failed to send state data: {e}")
         except Exception as e:
-            # Other unknown errors
-            print(f"[UnitySync] Unknown error while processing state data: {e}")
-            sys.stdout.flush()
+            _log_sync_error(f"[UnitySync] Unknown error while processing state data: {e}")
             import traceback
 
             traceback.print_exc()
+            try:
+                sys.stderr.flush()
+            except Exception:
+                pass
 
     def _is_mesh_entity(self, entity):
         """Check if entity is mesh type (MJCF/URDF/Drone, etc.), not primitive geometry"""

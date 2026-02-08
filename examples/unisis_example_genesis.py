@@ -28,7 +28,7 @@ def main():
     print("✓ Added first box entity")
 
     print("\n=== Opening Scene and Building ===")
-    sim.open_scene(
+    sim.create_scene(
         auto_build=False,
         camera=CameraConfig(
             camera_pos=(0, -3.5, 2.5),
@@ -79,7 +79,7 @@ def main():
         print(entity)
 
     print("\n=== Reopening Scene (with two boxes) ===")
-    sim.open_scene(auto_build=False)
+    sim.create_scene(auto_build=False)
     sim.build_scene()
     print("✓ Scene reopened and built, containing two boxes")
 

@@ -31,7 +31,7 @@ def main():
     )
 
     ########################## create a scene ##########################
-    sim.open_scene(
+    sim.create_scene(
         viewer_options=gs.options.ViewerOptions(
             camera_pos=(3, -1, 1.5),
             camera_lookat=(0.0, 0.0, 0.5),
@@ -84,7 +84,7 @@ def main():
             "position": [0.65, 0.0, 0.02],
         }
     )
-    sim.open_scene(auto_build=True)
+    sim.create_scene(auto_build=True)
     franka = sim.get_scene_manager().get_backend_entity(franka_entity.id)
     end_effector = franka.get_link("hand")
 

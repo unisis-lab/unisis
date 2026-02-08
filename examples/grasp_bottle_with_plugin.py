@@ -170,12 +170,16 @@ def main():
     # move to pre-grasp pose
     qpos = franka.inverse_kinematics(
         link=end_effector,
-        pos=np.array([0.65, 0.0, 0.25])
-        if args.n_envs == 0
-        else np.array([[0.65, 0.0, 0.25]] * args.n_envs),
-        quat=np.array([0, 1, 0, 0])
-        if args.n_envs == 0
-        else np.array([[0, 1, 0, 0]] * args.n_envs),
+        pos=(
+            np.array([0.65, 0.0, 0.25])
+            if args.n_envs == 0
+            else np.array([[0.65, 0.0, 0.25]] * args.n_envs)
+        ),
+        quat=(
+            np.array([0, 1, 0, 0])
+            if args.n_envs == 0
+            else np.array([[0, 1, 0, 0]] * args.n_envs)
+        ),
     )
     qpos[..., -2:] = 0.04
 
@@ -200,12 +204,16 @@ def main():
         # Action 2: Reach position
         reach_qpos = franka.inverse_kinematics(
             link=end_effector,
-            pos=np.array([0.65, 0.0, 0.142])
-            if args.n_envs == 0
-            else np.array([[0.65, 0.0, 0.142]] * args.n_envs),
-            quat=np.array([0, 1, 0, 0])
-            if args.n_envs == 0
-            else np.array([[0, 1, 0, 0]] * args.n_envs),
+            pos=(
+                np.array([0.65, 0.0, 0.142])
+                if args.n_envs == 0
+                else np.array([[0.65, 0.0, 0.142]] * args.n_envs)
+            ),
+            quat=(
+                np.array([0, 1, 0, 0])
+                if args.n_envs == 0
+                else np.array([[0, 1, 0, 0]] * args.n_envs)
+            ),
         )
 
         # Action 3: Grasp (close fingers)
@@ -215,12 +223,16 @@ def main():
         # Action 4: Lift
         lift_qpos = franka.inverse_kinematics(
             link=end_effector,
-            pos=np.array([0.65, 0.0, 0.3])
-            if args.n_envs == 0
-            else np.array([[0.65, 0.0, 0.3]] * args.n_envs),
-            quat=np.array([0, 1, 0, 0])
-            if args.n_envs == 0
-            else np.array([[0, 1, 0, 0]] * args.n_envs),
+            pos=(
+                np.array([0.65, 0.0, 0.3])
+                if args.n_envs == 0
+                else np.array([[0.65, 0.0, 0.3]] * args.n_envs)
+            ),
+            quat=(
+                np.array([0, 1, 0, 0])
+                if args.n_envs == 0
+                else np.array([[0, 1, 0, 0]] * args.n_envs)
+            ),
         )
 
         # Add action configurations (use only motors_dof, exclude fingers)
@@ -327,12 +339,16 @@ def main():
     # reach
     qpos = franka.inverse_kinematics(
         link=end_effector,
-        pos=np.array([0.65, 0.0, 0.142])
-        if args.n_envs == 0
-        else np.array([[0.65, 0.0, 0.142]] * args.n_envs),
-        quat=np.array([0, 1, 0, 0])
-        if args.n_envs == 0
-        else np.array([[0, 1, 0, 0]] * args.n_envs),
+        pos=(
+            np.array([0.65, 0.0, 0.142])
+            if args.n_envs == 0
+            else np.array([[0.65, 0.0, 0.142]] * args.n_envs)
+        ),
+        quat=(
+            np.array([0, 1, 0, 0])
+            if args.n_envs == 0
+            else np.array([[0, 1, 0, 0]] * args.n_envs)
+        ),
     )
     franka.control_dofs_position(qpos[..., :-2], motors_dof)
     for i in range(100):
@@ -364,18 +380,24 @@ def main():
     # lift
     qpos = franka.inverse_kinematics(
         link=end_effector,
-        pos=np.array([0.65, 0.0, 0.3])
-        if args.n_envs == 0
-        else np.array([[0.65, 0.0, 0.3]] * args.n_envs),
-        quat=np.array([0, 1, 0, 0])
-        if args.n_envs == 0
-        else np.array([[0, 1, 0, 0]] * args.n_envs),
+        pos=(
+            np.array([0.65, 0.0, 0.3])
+            if args.n_envs == 0
+            else np.array([[0.65, 0.0, 0.3]] * args.n_envs)
+        ),
+        quat=(
+            np.array([0, 1, 0, 0])
+            if args.n_envs == 0
+            else np.array([[0, 1, 0, 0]] * args.n_envs)
+        ),
     )
     franka.control_dofs_position(qpos[..., :-2], motors_dof)
     franka.control_dofs_force(
-        np.array([-20, -20])
-        if args.n_envs == 0
-        else np.array([[-20, -20]] * args.n_envs),
+        (
+            np.array([-20, -20])
+            if args.n_envs == 0
+            else np.array([[-20, -20]] * args.n_envs)
+        ),
         fingers_dof,
     )  # can also use force control
     for i in range(1000):

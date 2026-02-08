@@ -1,35 +1,25 @@
 """
-Franka: entry-level Unisis demo.
-
-Unisis works with the client (e.g. Unity) by default; mesh and EE tracking are handled by the engine.
-- No direct genesis import; no register_* in app code.
-- Device, service, camera, sim options via Unisis config.
-
-Usage:
-  1. Run the client scene (connects automatically).
-  2. From repo root: python -m examples.unisis_example.franka_demo -v --cpu
-     Or: uv run python examples/unisis_example/franka_demo.py -v --cpu
+Franka: entry-level Unisis example. Syncs with Unity by default; mesh/EE handled by engine.
+Usage: uv run python examples/unisis_example/franka_demo.py -v --cpu
 """
 
 import argparse
-import os
-import sys
 
 import numpy as np
-
-_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-if _root not in sys.path:
-    sys.path.insert(0, _root)
 
 from unisis import Unisis
 from unisis.engine.config import (
     CameraConfig,
     Device,
     RigidOptionsConfig,
-    ServiceConfig,
     SimOptionsConfig,
+    load_default,
 )
+from unisis.utils import get_example_root, resolve_asset_path_preset
 
+_root = get_example_root(__file__)
+
+# ---------- Config (edit here; sync host/port in unisis/config.yaml) ----------
 JOINTS_NAME = (
     "joint1",
     "joint2",
@@ -53,68 +43,24 @@ MAIN_LOOP_STEPS = 500_000  # ~16+ min @ dt=0.002; start Unity then observe
 ACTION_SWITCH_INTERVAL = 10_000  # switch pose every 10k steps
 
 
-def resolve_franka_xml():
-    """Resolve Franka panda.xml path: env FRANKA_XML_PATH then project/sibling dirs."""
-    candidates = []
-    if os.environ.get("FRANKA_XML_PATH"):
-        candidates.append(os.environ["FRANKA_XML_PATH"])
-    candidates.extend(
-        [
-            "xml/franka_emika_panda/panda.xml",
-            os.path.join(_root, "xml", "franka_emika_panda", "panda.xml"),
-            os.path.join(os.getcwd(), "xml", "franka_emika_panda", "panda.xml"),
-        ]
-    )
-    parent = os.path.dirname(_root)
-    candidates.extend(
-        [
-            os.path.join(
-                parent,
-                "Genesis",
-                "genesis",
-                "assets",
-                "xml",
-                "franka_emika_panda",
-                "panda.xml",
-            ),
-            os.path.join(
-                parent, "genesis", "assets", "xml", "franka_emika_panda", "panda.xml"
-            ),
-            os.path.join(
-                parent, "Genesis", "assets", "xml", "franka_emika_panda", "panda.xml"
-            ),
-        ]
-    )
-    for path in candidates:
-        path = os.path.normpath(os.path.abspath(path))
-        if os.path.isfile(path):
-            return path
-    raise FileNotFoundError(
-        "Franka model panda.xml not found. Set FRANKA_XML_PATH or place panda.xml under "
-        "project_root/xml/franka_emika_panda/. Tried: " + ", ".join(candidates[:6])
-    )
-
-
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description="Franka Unisis example")
     parser.add_argument("-v", "--vis", action="store_true", help="Show viewer")
     parser.add_argument("-c", "--cpu", action="store_true", help="Use CPU")
-    parser.add_argument(
-        "--port", type=int, default=8888, help="Port for client connection"
-    )
     parser.add_argument(
         "--no-client",
         dest="client",
         action="store_false",
         default=True,
-        help="Do not start Unity sync; omit this to listen and let Unity connect",
+        help="Disable Unity sync (enabled by default)",
     )
     args = parser.parse_args()
 
-    service = ServiceConfig(host="127.0.0.1", port=args.port) if args.client else None
+    cfg = load_default()
+    service = cfg["service"] if args.client else None
     if not args.client:
         print(
-            "[Unity] With --no-client, sync is disabled. Remove --no-client and start this demo first, then run Unity."
+            "[Unity] Sync disabled with --no-client; remove it and start this demo first, then run Unity."
         )
 
     sim = Unisis(
@@ -123,17 +69,9 @@ def main():
         device=Device.CPU if args.cpu else Device.GPU,
     )
     sim.initialize()
+    sim.start_sync()
 
-    if service is not None:
-        try:
-            sim.start_unity_sync()
-        except Exception as e:
-            print(f"[WARNING] Client connection failed: {e}")
-            sim._service = None
-            sim._unity_plugin = None
-            sim._unity_started = False
-
-    franka_file = resolve_franka_xml()
+    franka_file = resolve_asset_path_preset("franka", project_root=_root)
     sim.add_entity({"type": "plane", "position": [0, 0, 0]})
     franka_entity = sim.add_entity({"type": "mjcf", "file": franka_file})
     target_entity = sim.add_entity(
@@ -148,7 +86,7 @@ def main():
     )
     sim.set_ee_tracking(franka_entity, target_entity, ee_link_name="hand")
 
-    sim.open_scene(
+    sim.create_scene(
         auto_build=False,
         camera=CameraConfig(
             camera_pos=(0, -3.5, 2.5),
@@ -220,8 +158,7 @@ def main():
     except KeyboardInterrupt:
         print("Interrupted")
     finally:
-        if service is not None:
-            sim.stop_unity_sync()
+        sim.stop_sync()
         sim.close_scene()
         print("Done.")
 
