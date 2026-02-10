@@ -13,6 +13,7 @@ dependencies = [
     "genesis-world>=0.3.13",
     "pyyaml>=6.0",
     "rsl-rl-lib==2.2.4",
+    "grpcio>=1.76.0",
 ]
 
 [project.scripts]
@@ -23,7 +24,7 @@ url = "https://mirrors.ustc.edu.cn/pypi/simple"
 default = true
 
 [project.optional-dependencies]
-dev = ["ruff>=0.14"]
+dev = ["ruff>=0.14", "grpcio-tools>=1.76.0"]
 train = ["rsl-rl-lib==2.2.4", "tensorboard>=2.20.0"]
 
 [tool.setuptools.packages.find]
@@ -36,6 +37,7 @@ unisis = ["config.yaml"]
 [tool.ruff]
 respect-gitignore = true
 target-version = "py312"
+extend-exclude = ["unisis/transport"]
 
 [tool.ruff.lint]
 select = ["I"]
