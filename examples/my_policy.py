@@ -1,8 +1,8 @@
 """
 Example policy script for unisis eval.
 This script demonstrates how to write a policy that can be run with:
-    uv run unisis eval scripts/my_policy.py
-    uv run unisis eval scripts/my_policy.py --record --repo-id user/my_dataset
+    uv run unisis eval examples/my_policy.py
+    uv run unisis eval examples/my_policy.py --record --repo-id user/my_dataset
 
 The script can define:
 - setup(sim): Configure scene and entities

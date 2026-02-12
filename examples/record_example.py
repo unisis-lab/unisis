@@ -3,13 +3,13 @@ Example policy that records data in lerobot format.
 
 Usage:
     # Run without recording
-    uv run unisis eval scripts/record_example.py --repo-id user/my_dataset
+    uv run unisis eval examples/record_example.py --repo-id user/my_dataset
 
     # Run with recording (uses RECORD_CONFIG from script)
-    uv run unisis eval scripts/record_example.py --record --repo-id user/my_dataset
+    uv run unisis eval examples/record_example.py --record --repo-id user/my_dataset
 
     # Override script language_instruction with CLI
-    uv run unisis eval scripts/record_example.py --record --instruction "Pick up the red box" --repo-id user/my_dataset
+    uv run unisis eval examples/record_example.py --record --instruction "Pick up the red box" --repo-id user/my_dataset
 """
 
 from typing import Any, Dict, List
@@ -124,6 +124,6 @@ CAMERAS = [
 if __name__ == "__main__":
     # Test policy standalone
     print(
-        "This script should be run with: uv run unisis eval scripts/record_example.py"
+        "This script should be run with: uv run unisis eval examples/record_example.py"
     )
     print("Use --record flag to enable recording")

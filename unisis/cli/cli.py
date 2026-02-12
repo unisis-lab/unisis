@@ -119,16 +119,20 @@ def _add_eval_command(subparsers) -> argparse.ArgumentParser:
         description="""
 Examples:
   # Run a policy script
-  uv run unisis eval scripts/my_policy.py
+  uv run unisis eval examples/my_policy.py
 
   # Run with recording enabled
-  uv run unisis eval scripts/my_policy.py --record
+  uv run unisis eval examples/my_policy.py --record
 
   # Record to custom output
-  uv run unisis eval scripts/my_policy.py --record --output my_data --episode 1
+  uv run unisis eval examples/my_policy.py --record --output my_data --episode 1
 
   # Run with custom episode length
-  uv run unisis eval scripts/my_policy.py --frames 500
+  uv run unisis eval examples/my_policy.py --frames 500
+
+  # Use remote LeRobot policy (start server first in another terminal):
+  #   Terminal 1: uv run python examples/lerobot_policy_server.py --port 50051
+  #   Terminal 2: uv run unisis eval examples/my_policy.py --remote-policy localhost:50051
         """,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -193,6 +197,13 @@ Examples:
         default=1,
         help="Number of episodes to run (default: 1)",
     )
+    parser.add_argument(
+        "--remote-policy",
+        type=str,
+        default=None,
+        metavar="HOST:PORT",
+        help="Use remote policy server (e.g. localhost:50051). Start server with: uv run python examples/lerobot_policy_server.py --port 50051",
+    )
 
     return parser
 
@@ -233,6 +244,30 @@ def _load_script(script_path: str) -> Dict[str, Any]:
         "scene_config": getattr(module, "SCENE_CONFIG", None),
         "build_config": getattr(module, "BUILD_CONFIG", None),
     }
+
+
+def _build_observation_state(obs: Dict[str, Any]) -> List[float]:
+    """
+    Build a flat state vector from collect_state() entity_* entries for LeRobot observation.state.
+    Order: entities sorted by id; each entity contributes position(3), rotation(3 or 4), velocity(3).
+    """
+    out: List[float] = []
+    keys = sorted(k for k in obs if k.startswith("entity_"))
+    for k in keys:
+        v = obs[k]
+        if not isinstance(v, dict):
+            continue
+        for field in ("position", "rotation", "velocity"):
+            x = v.get(field)
+            if x is None:
+                continue
+            if hasattr(x, "tolist"):
+                out.extend(x.tolist())
+            elif isinstance(x, (list, tuple)):
+                out.extend(float(z) for z in x)
+            else:
+                out.append(float(x))
+    return out
 
 
 def _default_run_policy(sim: Unisis, obs: Dict[str, Any]) -> List[float]:
@@ -432,8 +467,54 @@ def cmd_eval(args: argparse.Namespace) -> int:
         all_episode_elapsed = 0.0
         all_episode_frames = 0
 
-        # Determine policy function to use
-        policy_fn = script_policy if script_policy else _default_run_policy
+        # Determine policy function to use (remote server or script policy)
+        if getattr(args, "remote_policy", None):
+            from unisis.learning import RemotePolicyClient
+
+            remote_spec = args.remote_policy.strip()
+            if ":" in remote_spec:
+                host, port_str = remote_spec.rsplit(":", 1)
+                host = host or "localhost"
+                port = int(port_str)
+            else:
+                host = remote_spec or "localhost"
+                port = 50051
+            remote_client = RemotePolicyClient(host=host, port=port)
+            if not remote_client.ready():
+                print(
+                    f"[Unisis] Error: Remote policy server not running at {host}:{port}."
+                )
+                print(
+                    f"         Start it first: uv run python examples/lerobot_policy_server.py --port {port}"
+                )
+                return 1
+            print(f"[Unisis] Using remote policy at {host}:{port}")
+            # Inject language instruction for remote LeRobot policy (e.g. SmolVLA)
+            _remote_instruction = getattr(args, "instruction", "") or (
+                (script_record_config or {}).get("language_instruction", "")
+            )
+
+            def _remote_policy_fn(sim, obs: Dict[str, Any]) -> List[float]:
+                obs_send = dict(obs)
+                if _remote_instruction and "language_instruction" not in obs_send:
+                    obs_send["language_instruction"] = _remote_instruction
+                try:
+                    return remote_client.get_action(obs_send)
+                except Exception as e:
+                    details = e.details() if hasattr(e, "details") else str(e)
+                    print(f"[Unisis] Error: Remote policy call failed: {details}")
+                    print(
+                        "         Is the policy server still running? Stop eval (Ctrl+C) and restart the server if needed."
+                    )
+                    raise SystemExit(1) from e
+
+            policy_fn = _remote_policy_fn
+            use_remote_policy = True
+            remote_instruction = _remote_instruction
+        else:
+            policy_fn = script_policy if script_policy else _default_run_policy
+            use_remote_policy = False
+            remote_instruction = ""
 
         for episode_idx in range(total_episodes):
             current_episode = starting_episode + episode_idx
@@ -481,17 +562,40 @@ def cmd_eval(args: argparse.Namespace) -> int:
                 # Collect observation
                 obs = collect_state()
 
-                # Capture image if cameras are enabled
-                if cameras and args.record:
-                    for camera_obj, cam_key in cameras:
+                # Assemble observation for LeRobot/remote: state, images, language_instruction
+                obs.setdefault("observation", {})
+                obs["observation"]["state"] = _build_observation_state(obs)
+                if use_remote_policy and remote_instruction:
+                    obs["language_instruction"] = remote_instruction
+
+                # Cameras: render and optionally fill observation.images for remote policy; when recording, add video paths
+                if cameras:
+                    obs["observation"].setdefault("images", {})
+                    for cam_index, (camera_obj, cam_key) in enumerate(cameras):
                         try:
-                            # Render camera frame (for video recording)
                             camera_obj.render()
-                            # Add video path to observation (relative to output dir)
-                            if cam_key in episode_video_paths:
+                            if args.record and cam_key in episode_video_paths:
                                 if "videos" not in obs:
                                     obs["videos"] = {}
                                 obs["videos"][cam_key] = episode_video_paths[cam_key]
+                            # Get current frame pixels for remote policy (SmolVLA expects camera1/camera2/camera3)
+                            img = None
+                            if hasattr(camera_obj, "get_image"):
+                                img = camera_obj.get_image()
+                            elif hasattr(camera_obj, "get_frame"):
+                                img = camera_obj.get_frame()
+                            if img is not None:
+                                key = (
+                                    f"camera{cam_index + 1}"
+                                    if cam_index < 3
+                                    else cam_key
+                                )
+                                if hasattr(img, "tolist"):
+                                    obs["observation"]["images"][key] = img.tolist()
+                                elif isinstance(img, (list, tuple)):
+                                    obs["observation"]["images"][key] = list(img)
+                                else:
+                                    obs["observation"]["images"][key] = img
                         except Exception as e:
                             pass  # Silent fail for camera
 

@@ -3,7 +3,7 @@ Ant crawling example.
 This script demonstrates how to control an ant robot to crawl.
 
 Usage:
-    uv run unisis eval scripts/ant_crawl.py --record --repo-id user/ant_crawl --frames 500
+    uv run unisis eval examples/ant_crawl.py --record --repo-id user/ant_crawl --frames 500
 """
 
 import os
@@ -148,5 +148,5 @@ CAMERAS = [
 
 
 if __name__ == "__main__":
-    print("This script should be run with: uv run unisis eval scripts/ant_crawl.py")
+    print("This script should be run with: uv run unisis eval examples/ant_crawl.py")
     print("Use --record flag to enable recording")

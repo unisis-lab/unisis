@@ -171,5 +171,5 @@ CAMERAS = [
 
 if __name__ == "__main__":
     print(
-        "Run with: uv run unisis eval scripts/franka_grasp.py --record --repo-id user/franka_grasp --frames 400"
+        "Run with: uv run unisis eval examples/franka_grasp.py --record --repo-id user/franka_grasp --frames 400"
     )
