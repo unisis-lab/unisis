@@ -3,7 +3,7 @@ Humanoid walking example.
 This script demonstrates how to control a humanoid robot to walk while maintaining balance.
 
 Usage:
-    uv run unisis eval scripts/humanoid_walk.py --record --repo-id user/humanoid_walk --frames 800
+    uv run unisis eval examples/humanoid_walk.py --record --repo-id user/humanoid_walk --frames 800
 """
 
 import os
@@ -181,5 +181,7 @@ CAMERAS = [
 
 
 if __name__ == "__main__":
-    print("This script should be run with: uv run unisis eval scripts/humanoid_walk.py")
+    print(
+        "This script should be run with: uv run unisis eval examples/humanoid_walk.py"
+    )
     print("Use --record flag to enable recording")

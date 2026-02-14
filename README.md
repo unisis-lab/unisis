@@ -65,3 +65,8 @@ Always run a formatter on your code before committing.
 ```bash
 uv run ruff format
 ```
+
+## protobuf & gRPC
+```bash
+uv run python -m grpc_tools.protoc -I . --python_out=. --grpc_python_out=. unisis/transport/services.proto
+```
