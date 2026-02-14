@@ -27,6 +27,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   minimize: () => ipcRenderer.invoke('window:minimize'),
   maximize: () => ipcRenderer.invoke('window:maximize'),
   close: () => ipcRenderer.invoke('window:close'),
+
+  // Assets tree (for Resources panel)
+  getAssetsTree: () => ipcRenderer.invoke('get-assets-tree'),
 });
 
 // TypeScript type definitions (for renderer process)
@@ -45,6 +48,7 @@ declare global {
       minimize: () => Promise<void>;
       maximize: () => Promise<void>;
       close: () => Promise<void>;
+      getAssetsTree: () => Promise<{ success: boolean; tree: { name: string; path: string; isDirectory: boolean; children?: any[] } | null; error?: string }>;
     };
   }
 }

@@ -2,21 +2,21 @@
 #import <AppKit/AppKit.h>
 #import <UnityFramework/UnityFramework.h>
 
-// Unity Framework 实例
+// Unity Framework instance
 static UnityFramework* gUFW = nil;
 static NSView* gUnityView = nil;
 static NSView* gParentView = nil;
 
-// 获取 Electron 窗口的 NSView（通过窗口 ID）
+// Get Electron window's NSView (via window ID)
 extern "C" {
     void* getNSViewFromWindowId(uint32_t windowId) {
         @autoreleasepool {
-            // 通过窗口 ID 查找对应的 NSWindow
-            // Electron 使用窗口 ID 来标识窗口
+            // Find corresponding NSWindow via window ID
+            // Electron uses window ID to identify windows
             NSArray* windows = [NSApplication sharedApplication].windows;
             for (NSWindow* window in windows) {
-                // 尝试通过窗口的 contentView 获取
-                // 注意：这需要 Electron 窗口已经创建
+                // Try to get via window's contentView
+                // Note: This requires Electron window to be already created
                 if ([window contentView]) {
                     return (__bridge void*)[window contentView];
                 }
@@ -28,83 +28,83 @@ extern "C" {
     int initUnity(const char* frameworkPath, uint32_t windowId) {
         @autoreleasepool {
             if (gUFW != nil) {
-                NSLog(@"Unity 已经初始化");
+                NSLog(@"Unity already initialized");
                 return 1;
             }
             
-            // 通过窗口 ID 获取 NSView
+            // Get NSView via window ID
             void* viewPtr = getNSViewFromWindowId(windowId);
             if (viewPtr == nil) {
-                NSLog(@"错误: 无法通过窗口 ID 获取视图");
+                NSLog(@"Error: Cannot get view via window ID");
                 return 0;
             }
             
             NSView* parentView = (__bridge NSView*)viewPtr;
             if (parentView == nil) {
-                NSLog(@"错误: 父视图为空");
+                NSLog(@"Error: Parent view is null");
                 return 0;
             }
             
-            // 加载 Unity Framework
+            // Load Unity Framework
             NSString* frameworkPathStr = [NSString stringWithUTF8String:frameworkPath];
             NSBundle* bundle = [NSBundle bundleWithPath:frameworkPathStr];
             
             if (bundle == nil) {
-                NSLog(@"错误: 无法找到 Unity Framework: %@", frameworkPathStr);
+                NSLog(@"Error: Cannot find Unity Framework: %@", frameworkPathStr);
                 return 0;
             }
             
             if (![bundle load]) {
-                NSLog(@"错误: 无法加载 Unity Framework");
+                NSLog(@"Error: Cannot load Unity Framework");
                 return 0;
             }
             
-            // 获取 Unity Framework 实例
+            // Get Unity Framework instance
             Class principalClass = [bundle principalClass];
             if (principalClass == nil) {
-                NSLog(@"错误: 无法获取 Unity Framework 主类");
+                NSLog(@"Error: Cannot get Unity Framework principal class");
                 return 0;
             }
             
             UnityFramework* ufw = [principalClass getInstance];
             if (ufw == nil) {
-                NSLog(@"错误: 无法获取 Unity Framework 实例");
+                NSLog(@"Error: Cannot get Unity Framework instance");
                 return 0;
             }
             
-            // 启动 Unity（无窗口模式）
+            // Launch Unity (headless mode)
             if (![ufw appLaunch]) {
-                NSLog(@"错误: Unity 启动失败");
+                NSLog(@"Error: Unity launch failed");
                 return 0;
             }
             
             gUFW = ufw;
             gParentView = parentView;
             
-            // 获取 Unity 视图
+            // Get Unity view
             gUnityView = [[ufw appController] unityView];
             if (gUnityView == nil) {
-                NSLog(@"错误: 无法获取 Unity 视图");
+                NSLog(@"Error: Cannot get Unity view");
                 return 0;
             }
             
-            // 设置 Unity 视图的 frame 和 autoresizing
+            // Set Unity view's frame and autoresizing
             [gUnityView setFrame:[parentView bounds]];
             [gUnityView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
             
-            // 将 Unity 视图添加到父视图
+            // Add Unity view to parent view
             [parentView addSubview:gUnityView];
             
-            NSLog(@"Unity 初始化成功");
+            NSLog(@"Unity initialized successfully");
             return 1;
         }
     }
     
-    // 发送消息到 Unity
+    // Send message to Unity
     void sendMessageToUnity(const char* gameObject, const char* method, const char* message) {
         @autoreleasepool {
             if (gUFW == nil) {
-                NSLog(@"警告: Unity 未初始化，无法发送消息");
+                NSLog(@"Warning: Unity not initialized, cannot send message");
                 return;
             }
             
@@ -116,27 +116,27 @@ extern "C" {
         }
     }
     
-    // 退出 Unity
+    // Quit Unity
     void quitUnity() {
         @autoreleasepool {
             if (gUFW != nil) {
-                // 从父视图移除 Unity 视图
+                // Remove Unity view from parent view
                 if (gUnityView != nil && gParentView != nil) {
                     [gUnityView removeFromSuperview];
                 }
                 
-                // 卸载 Unity
+                // Unload Unity
                 [gUFW unloadApplication];
                 gUFW = nil;
                 gUnityView = nil;
                 gParentView = nil;
                 
-                NSLog(@"Unity 已退出");
+                NSLog(@"Unity has quit");
             }
         }
     }
     
-    // 检查 Unity 是否已初始化
+    // Check if Unity is initialized
     int isUnityReady() {
         return (gUFW != nil) ? 1 : 0;
     }

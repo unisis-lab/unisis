@@ -93,17 +93,106 @@
       color: #b4b4b4;
       line-height: 1.6;
     }
+
+    /* Assets 资源管理器：Unity 风格，左到右网格 + 面包屑 + 可滚动 */
+    #assets.tab-pane.active {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 0;
+      padding: 0;
+    }
+    .assets-browser {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .assets-breadcrumb {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 12px;
+      background: rgba(0,0,0,0.25);
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      font-size: 12px;
+      color: #858585;
+    }
+    .assets-breadcrumb span {
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 3px;
+    }
+    .assets-breadcrumb span:hover { color: #d4d4d4; background: rgba(255,255,255,0.08); }
+    .assets-breadcrumb .sep { cursor: default; color: #555; }
+    .assets-grid-wrap {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+    .assets-grid {
+      display: flex;
+      flex-wrap: wrap;
+      align-content: flex-start;
+      gap: 10px 16px;
+      padding: 12px;
+    }
+    .asset-item {
+      width: 72px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 8px 4px;
+      cursor: pointer;
+      border-radius: 4px;
+      color: #b4b4b4;
+      font-size: 11px;
+      text-align: center;
+      word-break: break-all;
+    }
+    .asset-item:hover {
+      background: rgba(255,255,255,0.1);
+      color: #fff;
+    }
+    .asset-item .icon {
+      font-size: 28px;
+      margin-bottom: 4px;
+      flex-shrink: 0;
+    }
+    .asset-item.folder .icon { color: #e2c08d; }
+    .asset-item.file .icon { color: #9cdcfe; }
+    .assets-loading, .assets-error {
+      padding: 16px 12px;
+      font-size: 12px;
+      color: #858585;
+    }
+    .assets-error { color: #f48771; }
   </style>
 </head>
 <body>
   <div class="tab-container">
     <div class="tab-header">
-      <div class="tab-button active" data-tab="scene">Scene</div>
+      <div class="tab-button" data-tab="assets">Assets</div>
+      <div class="tab-button active" data-tab="scene">Scene1</div>
       <div class="tab-button" data-tab="learning">Learning</div>
       <div class="tab-button" data-tab="validation">Validation</div>
     </div>
     
     <div class="tab-content">
+      <div class="tab-pane" id="assets">
+        <div class="assets-browser">
+          <div class="assets-breadcrumb" id="assets-breadcrumb">assets</div>
+          <div class="assets-grid-wrap" id="assets-grid-wrap">
+            <div id="assets-grid-container">
+              <span class="assets-loading">Loading…</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      
       <div class="tab-pane active" id="scene">
         <div class="section">
           <div class="section-title">Scene Management</div>
@@ -151,6 +240,107 @@
         document.getElementById(tabName).classList.add('active');
       });
     });
+
+    var assetsFullTree = null;
+    var assetsCurrentPath = '';
+
+    function getChildrenAtPath(tree, pathStr) {
+      if (!tree || !tree.children) return [];
+      if (!pathStr) return tree.children;
+      var parts = pathStr.split('/').filter(Boolean);
+      var node = tree;
+      for (var i = 0; i < parts.length && node; i++) {
+        node = (node.children || []).find(function(c) { return c.name === parts[i] && c.isDirectory; });
+      }
+      return node && node.children ? node.children : [];
+    }
+
+    function renderBreadcrumb(pathStr) {
+      var bc = document.getElementById('assets-breadcrumb');
+      var parts = pathStr ? pathStr.split('/') : [];
+      bc.innerHTML = '';
+      var span = document.createElement('span');
+      span.textContent = 'assets';
+      span.onclick = function() { setAssetsPath(''); };
+      bc.appendChild(span);
+      for (var i = 0; i < parts.length; i++) {
+        var sep = document.createElement('span');
+        sep.className = 'sep';
+        sep.textContent = '>';
+        bc.appendChild(sep);
+        var s = document.createElement('span');
+        var p = parts.slice(0, i + 1).join('/');
+        s.textContent = parts[i];
+        s.onclick = (function(path) { return function() { setAssetsPath(path); }; })(p);
+        bc.appendChild(s);
+      }
+    }
+
+    function renderGrid(children) {
+      var container = document.getElementById('assets-grid-container');
+      container.innerHTML = '';
+      container.className = 'assets-grid';
+      children.forEach(function(node) {
+        var item = document.createElement('div');
+        item.className = 'asset-item ' + (node.isDirectory ? 'folder' : 'file');
+        var icon = document.createElement('div');
+        icon.className = 'icon';
+        icon.textContent = node.isDirectory ? '\uD83D\uDCC1' : '\uD83D\uDCC4';
+        var name = document.createElement('div');
+        name.textContent = node.name;
+        name.style.maxWidth = '72px';
+        name.style.overflow = 'hidden';
+        name.style.textOverflow = 'ellipsis';
+        name.style.whiteSpace = 'nowrap';
+        item.appendChild(icon);
+        item.appendChild(name);
+        item.addEventListener('dblclick', function() {
+          if (node.isDirectory) {
+            var next = assetsCurrentPath ? assetsCurrentPath + '/' + node.name : node.name;
+            setAssetsPath(next);
+          } else {
+            var fullPath = assetsCurrentPath ? assetsCurrentPath + '/' + node.name : node.name;
+            if (window.electronAPI && window.electronAPI.openAssetPath) {
+              window.electronAPI.openAssetPath(fullPath);
+            } else {
+              console.log('Open asset: ' + fullPath);
+            }
+          }
+        });
+        container.appendChild(item);
+      });
+    }
+
+    function setAssetsPath(pathStr) {
+      assetsCurrentPath = pathStr;
+      renderBreadcrumb(pathStr);
+      var children = getChildrenAtPath(assetsFullTree, pathStr);
+      renderGrid(children);
+    }
+
+    function loadAssetsTree() {
+      var container = document.getElementById('assets-grid-container');
+      if (!window.electronAPI || !window.electronAPI.getAssetsTree) {
+        container.innerHTML = '<span class="assets-error">API not available.</span>';
+        return;
+      }
+      window.electronAPI.getAssetsTree().then(function(res) {
+        if (!res.success) {
+          container.innerHTML = '<span class="assets-error">' + (res.error || 'Failed to load assets') + '</span>';
+          return;
+        }
+        if (!res.tree) {
+          container.innerHTML = '<span class="assets-loading">No assets.</span>';
+          return;
+        }
+        assetsFullTree = res.tree;
+        setAssetsPath('');
+      }).catch(function(e) {
+        container.innerHTML = '<span class="assets-error">' + (e && e.message ? e.message : String(e)) + '</span>';
+      });
+    }
+
+    loadAssetsTree();
   </script>
 </body>
 </html>

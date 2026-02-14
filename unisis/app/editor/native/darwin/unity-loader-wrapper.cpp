@@ -10,12 +10,12 @@ extern "C" {
     int isUnityReady();
 }
 
-// 获取 NSView（辅助函数）
+// Get NSView (helper function)
 Napi::Value GetNSViewFromWindowId(const Napi::CallbackInfo& info) {
     Napi::Env env = info.Env();
     
     if (info.Length() < 1 || !info[0].IsNumber()) {
-        Napi::TypeError::New(env, "需要 1 个数字参数: windowId")
+        Napi::TypeError::New(env, "Need 1 number parameter: windowId")
             .ThrowAsJavaScriptException();
         return env.Null();
     }
@@ -59,12 +59,12 @@ Napi::Value InitUnity(const Napi::CallbackInfo& info) {
     return Napi::Number::New(env, result);
 }
 
-// 发送消息到 Unity
+// Send message to Unity
 Napi::Value SendMessageToUnity(const Napi::CallbackInfo& info) {
     Napi::Env env = info.Env();
     
     if (info.Length() < 3) {
-        Napi::TypeError::New(env, "需要 3 个参数: gameObject, method, message")
+        Napi::TypeError::New(env, "Need 3 parameters: gameObject, method, message")
             .ThrowAsJavaScriptException();
         return env.Undefined();
     }
@@ -77,20 +77,20 @@ Napi::Value SendMessageToUnity(const Napi::CallbackInfo& info) {
     return env.Undefined();
 }
 
-// 退出 Unity
+// Quit Unity
 Napi::Value QuitUnity(const Napi::CallbackInfo& info) {
     quitUnity();
     return info.Env().Undefined();
 }
 
-// 检查 Unity 是否就绪
+// Check if Unity is ready
 Napi::Value IsUnityReady(const Napi::CallbackInfo& info) {
     Napi::Env env = info.Env();
     int ready = isUnityReady();
     return Napi::Boolean::New(env, ready == 1);
 }
 
-// 初始化模块
+// Initialize module
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set(
         Napi::String::New(env, "getNSViewFromWindowId"),

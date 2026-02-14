@@ -1,8 +1,10 @@
 #import <Foundation/Foundation.h>
 #import <AppKit/AppKit.h>
+#import <WebKit/WebKit.h>
 #import <Metal/Metal.h>
 #import <IOSurface/IOSurface.h>
 #import <QuartzCore/QuartzCore.h>
+#include <mutex>
 
 // Draggable title bar view for window movement
 @interface DraggableTitleBarView : NSView
@@ -56,11 +58,27 @@ static CALayer* gUnityLayer = nil;
 static NSOutlineView* gSceneHierarchyView = nil;
 static NSScrollView* gLeftScrollView = nil;
 
-// Right panel - Inspector
-// Right panel uses BrowserView for content, no native scroll views needed
+// Right panel - Inspector (WKWebView as subview, follows panel layout)
+static WKWebView* gRightWebView = nil;
+// Left panel - Optional WKWebView to replace native outline (keep outline for now, only use WKWebView for right/bottom)
+static WKWebView* gLeftWebView = nil;
+// Bottom panel - Resources / Console two WKWebViews, shown/hidden by tabs
+static WKWebView* gBottomResourcesWebView = nil;
+static WKWebView* gBottomConsoleWebView = nil;
 
 // Unity rendering area (for easy identification)
 static NSView* gUnityRenderingArea = nil;
+static NSView* gCenterHeader = nil;  // "Unity View" header bar, Y fixed to center top
+// During drag, use screenshot overlay to cover 3D, overlay auto-resizes with parent view, smooth without delay
+static NSImageView* gDragOverlayView = nil;
+static BOOL gDragInProgress = NO;
+static uint32_t gCapturedImageWidth = 0;
+static uint32_t gCapturedImageHeight = 0;
+
+// Unity render resolution, used to maintain 3D layer aspect ratio
+static uint32_t gUnityRenderWidth = 0;
+static uint32_t gUnityRenderHeight = 0;
+static BOOL gUnityDimensionsKnown = NO;
 
 // Bottom panel tab control
 static NSSegmentedControl* gBottomTabControl = nil;
@@ -74,16 +92,281 @@ static int gBottomTabSelectedIndex = 0; // 0 = Resources, 1 = Console
 - (void)tabControlChanged:(NSSegmentedControl*)sender {
     NSInteger selectedSegment = [sender selectedSegment];
     gBottomTabSelectedIndex = (int)selectedSegment;
+    if (gBottomResourcesWebView != nil) gBottomResourcesWebView.hidden = (selectedSegment != 0);
+    if (gBottomConsoleWebView != nil) gBottomConsoleWebView.hidden = (selectedSegment != 1);
     NSLog(@"Bottom tab changed to: %ld", (long)selectedSegment);
-    
-    // Post notification that Electron can listen to
-    [[NSNotificationCenter defaultCenter] postNotificationName:@"BottomTabChanged" 
-                                                        object:nil 
-                                                      userInfo:@{@"index": @(selectedSegment)}];
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"BottomTabChanged" object:nil userInfo:@{@"index": @(selectedSegment)}];
 }
 @end
 
 static BottomTabHandler* gBottomTabHandler = nil;
+
+// Splitters: Draggable to adjust left/right/top/bottom proportions
+const float kSplitterWidth = 5.0f;
+const float kMinLeftPanelWidth = 100.0f;
+const float kMinRightPanelWidth = 100.0f;
+const float kMinBottomPanelHeight = 80.0f;
+const float kMinCenterWidth = 150.0f;
+const float kMinCenterHeight = 80.0f;
+
+static float gLeftPanelWidth = 250.0f;
+static float gRightPanelWidth = 300.0f;
+static float gBottomPanelHeight = 200.0f;
+static std::mutex gLayoutMutex;  // Lock when reading/writing layout across threads (Cocoa main thread writes, Node polls reads)
+static NSView* gLeftSplitter = nil;   // Left|Center vertical
+static NSView* gRightSplitter = nil; // Center|Right vertical
+static NSView* gBottomSplitter = nil;// Center|Bottom horizontal
+
+extern void NativeUINotifyLayoutChanged(void);
+extern void NativeUIDragStarted(void);
+extern void NativeUIDragEnded(void);
+extern "C" void updateNativeUILayout(float width, float height);
+extern "C" void getCenterViewBounds(float* x, float* y, float* width, float* height);
+extern "C" void setPanelContentURLs(const char* leftPath, const char* rightPath, const char* resourcesPath, const char* consolePath);
+extern "C" void setUnityRenderDimensions(uint32_t width, uint32_t height);
+extern "C" void* getIOSurfacePixelData(uint32_t* outWidth, uint32_t* outHeight, uint32_t* outBytesPerRow);
+extern "C" void unlockIOSurface(void);
+
+// 3D fullscreen: Click play button to make surface fill entire window; press ESC to exit fullscreen
+static BOOL g3DFullscreen = NO;
+static id gEscMonitor = nil; // NSEvent local monitor, listens for ESC in fullscreen
+
+static void exit3DFullscreen(void) {
+    if (gNativeWindow == nil) return;
+    g3DFullscreen = NO;
+    if (gEscMonitor != nil) {
+        [NSEvent removeMonitor:gEscMonitor];
+        gEscMonitor = nil;
+    }
+    if (gTitleBar != nil) gTitleBar.hidden = NO;
+    if (gLeftPanel != nil) gLeftPanel.hidden = NO;
+    if (gRightPanel != nil) gRightPanel.hidden = NO;
+    if (gBottomPanel != nil) gBottomPanel.hidden = NO;
+    if (gLeftSplitter != nil) gLeftSplitter.hidden = NO;
+    if (gRightSplitter != nil) gRightSplitter.hidden = NO;
+    if (gBottomSplitter != nil) gBottomSplitter.hidden = NO;
+    if (gCenterHeader != nil) gCenterHeader.hidden = NO;
+    NSView* contentView = gNativeWindow.contentView;
+    NSRect bounds = contentView.bounds;
+    updateNativeUILayout((float)bounds.size.width, (float)bounds.size.height);
+    NativeUINotifyLayoutChanged();
+    NSLog(@"3D fullscreen OFF (ESC or button)");
+}
+
+@interface PlayButtonHandler : NSObject
+@end
+@implementation PlayButtonHandler
+- (void)playButtonClicked:(id)sender {
+    if (gNativeWindow == nil || gCenterView == nil || gUnityRenderingArea == nil) return;
+    g3DFullscreen = !g3DFullscreen;
+    if (g3DFullscreen) {
+        NSView* contentView = gNativeWindow.contentView;
+        NSRect bounds = contentView.bounds;
+        CGFloat w = bounds.size.width;
+        CGFloat h = bounds.size.height;
+        if (gTitleBar != nil) gTitleBar.hidden = YES;
+        if (gLeftPanel != nil) gLeftPanel.hidden = YES;
+        if (gRightPanel != nil) gRightPanel.hidden = YES;
+        if (gBottomPanel != nil) gBottomPanel.hidden = YES;
+        if (gLeftSplitter != nil) gLeftSplitter.hidden = YES;
+        if (gRightSplitter != nil) gRightSplitter.hidden = YES;
+        if (gBottomSplitter != nil) gBottomSplitter.hidden = YES;
+        if (gCenterHeader != nil) gCenterHeader.hidden = YES;
+        gCenterView.frame = NSMakeRect(0, 0, w, h);
+        gUnityRenderingArea.frame = NSMakeRect(0, 0, w, h);
+        NSLog(@"3D fullscreen ON: %.0fx%.0f (press ESC to exit)", w, h);
+        NativeUINotifyLayoutChanged();
+
+        // Listen for ESC key to exit fullscreen
+        gEscMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventTypeKeyDown handler:^NSEvent*(NSEvent* event) {
+            if ([event keyCode] == 53) { // ESC
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (g3DFullscreen) exit3DFullscreen();
+                });
+                return nil; // Consume event
+            }
+            return event;
+        }];
+    } else {
+        exit3DFullscreen();
+    }
+}
+@end
+static PlayButtonHandler* gPlayButtonHandler = nil;
+
+typedef NS_ENUM(NSInteger, SplitterType) {
+    SplitterTypeLeftRight,   // Left|Center, drag changes gLeftPanelWidth
+    SplitterTypeRightLeft,   // Center|Right, drag changes gRightPanelWidth
+    SplitterTypeVertical     // Center|Bottom, drag changes gBottomPanelHeight
+};
+
+@interface SplitterView : NSView
+@property (assign) SplitterType splitterType;
+@property (assign) CGFloat dragStartValue;  // Width or height when drag started
+@property (assign) NSPoint dragStartPoint;
+@end
+
+@implementation SplitterView
+- (void)updateTrackingArea {
+    [self removeTrackingArea:self.trackingAreas.firstObject];
+    NSTrackingArea* ta = [[NSTrackingArea alloc] initWithRect:self.bounds
+        options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways
+        owner:self userInfo:nil];
+    [self addTrackingArea:ta];
+}
+- (void)mouseEntered:(NSEvent *)event {
+    if (self.splitterType == SplitterTypeVertical) {
+        [[NSCursor resizeUpDownCursor] set];
+    } else {
+        [[NSCursor resizeLeftRightCursor] set];
+    }
+}
+- (void)mouseExited:(NSEvent *)event {
+    [[NSCursor arrowCursor] set];
+}
+- (void)mouseDown:(NSEvent *)event {
+    NSWindow* win = self.window;
+    if (!win) return;
+    NSPoint loc = [win mouseLocationOutsideOfEventStream];
+    NSView* contentView = win.contentView;
+    NSPoint inContent = [contentView convertPoint:loc fromView:nil];
+    _dragStartPoint = inContent;
+    if (self.splitterType == SplitterTypeLeftRight) _dragStartValue = gLeftPanelWidth;
+    else if (self.splitterType == SplitterTypeRightLeft) _dragStartValue = gRightPanelWidth;
+    else _dragStartValue = gBottomPanelHeight;
+    if (gCenterView != nil && gUnityRenderingArea != nil) {
+        gDragInProgress = YES;
+        // Get pixel data directly from IOSurface to create screenshot, avoid wrong capture area
+        uint32_t width, height, bytesPerRow;
+        void* pixelData = getIOSurfacePixelData(&width, &height, &bytesPerRow);
+        if (pixelData) {
+            gCapturedImageWidth = width;
+            gCapturedImageHeight = height;
+            NSLog(@"IOSurface capture: width=%u, height=%u, bytesPerRow=%u", width, height, bytesPerRow);
+            NSRect unityFrame = gUnityRenderingArea.frame;
+            NSLog(@"Unity area: width=%.0f, height=%.0f", unityFrame.size.width, unityFrame.size.height);
+        }
+        if (pixelData) {
+            // IOSurface is BGRA format (can be seen from debug output R=2, G=1, B=0, A=3)
+            NSBitmapImageRep* bitmapRep = [[NSBitmapImageRep alloc]
+                initWithBitmapDataPlanes:NULL
+                pixelsWide:width
+                pixelsHigh:height
+                bitsPerSample:8
+                samplesPerPixel:4
+                hasAlpha:YES
+                isPlanar:NO
+                colorSpaceName:NSCalibratedRGBColorSpace
+                bitmapFormat:NSBitmapFormatThirtyTwoBitBigEndian | NSBitmapFormatAlphaNonpremultiplied
+                bytesPerRow:bytesPerRow
+                bitsPerPixel:32];
+            if (bitmapRep) {
+                memcpy([bitmapRep bitmapData], pixelData, height * bytesPerRow);
+                unlockIOSurface();
+                NSImage* img = [[NSImage alloc] initWithSize:NSMakeSize(width, height)];
+                [img addRepresentation:bitmapRep];
+                if (img) {
+                    // Vertically flip image (IOSurface is upside down by default)
+                    [img lockFocus];
+                    NSAffineTransform* transform = [NSAffineTransform transform];
+                    [transform translateXBy:0 yBy:height];
+                    [transform scaleXBy:1 yBy:-1];
+                    [transform concat];
+                    NSRect imageRect = NSMakeRect(0, 0, width, height);
+                    [img drawInRect:imageRect fromRect:imageRect operation:NSCompositingOperationCopy fraction:1.0];
+                    [img unlockFocus];
+
+                    // Maintain aspect ratio display: calculate scale to ensure image fully shows in container
+                    NSSize imageSize = img.size;  // Image size after flipping
+                    NSSize viewSize = gUnityRenderingArea.frame.size;
+
+                    CGFloat scaleX = viewSize.width / imageSize.width;
+                    CGFloat scaleY = viewSize.height / imageSize.height;
+                    CGFloat scale = MIN(scaleX, scaleY); // Take minimum value to ensure full fit
+
+                    NSSize scaledSize = NSMakeSize(imageSize.width * scale, imageSize.height * scale);
+                    NSPoint origin = NSMakePoint(
+                        (viewSize.width - scaledSize.width) / 2.0,
+                        (viewSize.height - scaledSize.height) / 2.0
+                    );
+
+                    // Create centered overlay view
+                    gDragOverlayView = [[NSImageView alloc] initWithFrame:NSMakeRect(
+                        gUnityRenderingArea.frame.origin.x + origin.x,
+                        gUnityRenderingArea.frame.origin.y + origin.y,
+                        scaledSize.width,
+                        scaledSize.height
+                    )];
+
+                    // Create proportionally scaled image
+                    NSImage* scaledImg = [[NSImage alloc] initWithSize:scaledSize];
+                    [scaledImg lockFocus];
+                    [img drawInRect:NSMakeRect(0, 0, scaledSize.width, scaledSize.height)
+                           fromRect:NSMakeRect(0, 0, imageSize.width, imageSize.height)
+                          operation:NSCompositingOperationCopy
+                           fraction:1.0];
+                    [scaledImg unlockFocus];
+
+                    gDragOverlayView.image = scaledImg;
+                    gDragOverlayView.imageScaling = NSImageScaleNone; // No scaling, use our calculated size
+
+                    [gCenterView addSubview:gDragOverlayView positioned:NSWindowAbove relativeTo:gUnityRenderingArea];
+                    NativeUIDragStarted();
+                }
+            } else {
+                unlockIOSurface();
+            }
+        }
+    }
+}
+- (void)mouseDragged:(NSEvent *)event {
+    NSWindow* win = self.window;
+    if (!win || !gNativeWindow) return;
+    NSPoint loc = [win mouseLocationOutsideOfEventStream];
+    NSView* contentView = win.contentView;
+    NSPoint inContent = [contentView convertPoint:loc fromView:nil];
+    CGFloat contentWidth = contentView.bounds.size.width;
+    CGFloat contentHeight = contentView.bounds.size.height;
+
+    {
+        std::lock_guard<std::mutex> lock(gLayoutMutex);
+        if (self.splitterType == SplitterTypeLeftRight) {
+            CGFloat delta = inContent.x - _dragStartPoint.x;
+            CGFloat newLeft = _dragStartValue + delta;
+            CGFloat maxLeft = contentWidth - kSplitterWidth*2 - kMinRightPanelWidth - kMinCenterWidth;
+            newLeft = fmax(kMinLeftPanelWidth, fmin(newLeft, maxLeft));
+            gLeftPanelWidth = newLeft;
+        } else if (self.splitterType == SplitterTypeRightLeft) {
+            CGFloat delta = _dragStartPoint.x - inContent.x;
+            CGFloat newRight = _dragStartValue + delta;
+            CGFloat maxRight = contentWidth - kSplitterWidth*2 - kMinLeftPanelWidth - kMinCenterWidth;
+            newRight = fmax(kMinRightPanelWidth, fmin(newRight, maxRight));
+            gRightPanelWidth = newRight;
+        } else {
+            CGFloat delta = inContent.y - _dragStartPoint.y;
+            CGFloat newBottom = _dragStartValue + delta;
+            CGFloat maxBottom = contentHeight - 30 - kSplitterWidth - kMinCenterHeight;
+            newBottom = fmax(kMinBottomPanelHeight, fmin(newBottom, maxBottom));
+            gBottomPanelHeight = newBottom;
+        }
+    }
+    updateNativeUILayout(contentWidth, contentHeight);
+    NativeUINotifyLayoutChanged();
+}
+- (void)mouseUp:(NSEvent *)event {
+    if (gDragInProgress) {
+        gDragInProgress = NO;
+        gCapturedImageWidth = 0;
+        gCapturedImageHeight = 0;
+        if (gDragOverlayView != nil) {
+            [gDragOverlayView removeFromSuperview];
+            gDragOverlayView = nil;
+        }
+        NativeUIDragEnded();
+    }
+    [[NSCursor arrowCursor] set];
+}
+@end
 
 extern "C" {
     // Create native UI window and layout
@@ -178,21 +461,16 @@ extern "C" {
             
             [contentView addSubview:gTitleBar];
             
-            // Panel widths
-            const float leftPanelWidth = 250;
-            const float rightPanelWidth = 300;
-            const float centerWidth = width - leftPanelWidth - rightPanelWidth;
-            const float bottomPanelHeight = 200; // Height for bottom panel
-            const float contentHeight = height - 30; // Exclude title bar
-            const float panelHeight = contentHeight - bottomPanelHeight; // Height for left/center/right panels (exclude bottom panel)
+            float contentHeight = height - 30;
+            float centerWidth = width - gLeftPanelWidth - gRightPanelWidth - kSplitterWidth * 2;
+            float panelHeight = contentHeight - gBottomPanelHeight - kSplitterWidth;
             
-            // Create bottom panel first (at Y=0, height=200)
-            gBottomPanel = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, width, bottomPanelHeight)];
+            // Bottom panel: Only center column (starts from right of left splitter)
+            gBottomPanel = [[NSView alloc] initWithFrame:NSMakeRect(gLeftPanelWidth + kSplitterWidth, 0, centerWidth, gBottomPanelHeight)];
             gBottomPanel.wantsLayer = YES;
             gBottomPanel.layer.backgroundColor = [[NSColor colorWithRed:0.15 green:0.15 blue:0.15 alpha:1.0] CGColor];
             
-            // Bottom panel header with Tab control
-            NSView* bottomHeader = [[NSView alloc] initWithFrame:NSMakeRect(0, bottomPanelHeight - 30, width, 30)];
+            NSView* bottomHeader = [[NSView alloc] initWithFrame:NSMakeRect(0, gBottomPanelHeight - 30, centerWidth, 30)];
             bottomHeader.wantsLayer = YES;
             bottomHeader.layer.backgroundColor = [[NSColor colorWithRed:0.18 green:0.18 blue:0.18 alpha:1.0] CGColor];
             
@@ -217,17 +495,15 @@ extern "C" {
             
             [contentView addSubview:gBottomPanel];
             
-            // Create left panel - Scene Hierarchy (Y starts at bottomPanelHeight, height is panelHeight)
-            gLeftPanel = [[NSView alloc] initWithFrame:NSMakeRect(0, bottomPanelHeight, leftPanelWidth, panelHeight)];
+            gLeftPanel = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, gLeftPanelWidth, contentHeight)];
             gLeftPanel.wantsLayer = YES;
             // gLeftPanel.layer.backgroundColor = [[NSColor yellowColor] CGColor]; // Yellow background
             
-            // Left panel header (at top of left panel, Y = panelHeight - 30 relative to left panel)
-            NSView* leftHeader = [[NSView alloc] initWithFrame:NSMakeRect(0, panelHeight - 30, leftPanelWidth, 30)];
+            NSView* leftHeader = [[NSView alloc] initWithFrame:NSMakeRect(0, contentHeight - 30, gLeftPanelWidth, 30)];
             leftHeader.wantsLayer = YES;
             // leftHeader.layer.backgroundColor = [[NSColor yellowColor] CGColor]; // Yellow background
             
-            NSTextField* leftHeaderLabel = [[NSTextField alloc] initWithFrame:NSMakeRect(12, 5, leftPanelWidth - 24, 20)];
+            NSTextField* leftHeaderLabel = [[NSTextField alloc] initWithFrame:NSMakeRect(12, 5, gLeftPanelWidth - 24, 20)];
             leftHeaderLabel.stringValue = @"Scene Hierarchy";
             leftHeaderLabel.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
             leftHeaderLabel.textColor = [NSColor colorWithRed:0.8 green:0.8 blue:0.8 alpha:1.0];
@@ -238,24 +514,22 @@ extern "C" {
             [leftHeader addSubview:leftHeaderLabel];
             [gLeftPanel addSubview:leftHeader];
             
-            // Left panel content - Outline view for hierarchy (below header, height = panelHeight - 30)
-            gLeftScrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, leftPanelWidth, panelHeight - 30)];
+            const float leftContentHeight = contentHeight - 30;
+            gLeftScrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, gLeftPanelWidth, leftContentHeight)];
             gLeftScrollView.hasVerticalScroller = YES;
             gLeftScrollView.hasHorizontalScroller = NO;
             gLeftScrollView.autohidesScrollers = YES;
             gLeftScrollView.borderType = NSNoBorder;
-            gLeftScrollView.backgroundColor = [NSColor yellowColor]; // Yellow background
+            gLeftScrollView.backgroundColor = [NSColor colorWithRed:0.12 green:0.12 blue:0.12 alpha:1.0]; // Dark background
             
-            // Calculate proper frame for hierarchy view - should fill the scroll view content area
-            // Width: leftPanelWidth - 20 (account for scrollbar), Height: panelHeight - 30 (match scroll view height)
-            gSceneHierarchyView = [[NSOutlineView alloc] initWithFrame:NSMakeRect(0, 0, leftPanelWidth - 20, panelHeight - 30)];
+            gSceneHierarchyView = [[NSOutlineView alloc] initWithFrame:NSMakeRect(0, 0, gLeftPanelWidth - 20, leftContentHeight)];
             gSceneHierarchyView.headerView = nil;
-            gSceneHierarchyView.backgroundColor = [NSColor yellowColor]; // Yellow background
+            gSceneHierarchyView.backgroundColor = [NSColor colorWithRed:0.12 green:0.12 blue:0.12 alpha:1.0]; // Dark background
             gSceneHierarchyView.selectionHighlightStyle = NSTableViewSelectionHighlightStyleSourceList;
             
             // Add sample data
             NSTableColumn* column = [[NSTableColumn alloc] initWithIdentifier:@"name"];
-            column.width = leftPanelWidth - 20;
+            column.width = gLeftPanelWidth - 20;
             [gSceneHierarchyView addTableColumn:column];
             gSceneHierarchyView.outlineTableColumn = column;
             
@@ -268,8 +542,7 @@ extern "C" {
             
             [contentView addSubview:gLeftPanel];
             
-            // Create center view (for Unity 3D rendering) - Y starts at bottomPanelHeight, height is panelHeight
-            gCenterView = [[NSView alloc] initWithFrame:NSMakeRect(leftPanelWidth, bottomPanelHeight, centerWidth, panelHeight)];
+            gCenterView = [[NSView alloc] initWithFrame:NSMakeRect(gLeftPanelWidth + kSplitterWidth, gBottomPanelHeight + kSplitterWidth, centerWidth, panelHeight)];
             gCenterView.wantsLayer = YES;
             gCenterView.layer.backgroundColor = [[NSColor colorWithRed:0.12 green:0.12 blue:0.12 alpha:1.0] CGColor];
             
@@ -291,42 +564,45 @@ extern "C" {
             // Create Unity rendering area (below header, with gold background for debugging, height = panelHeight - 30)
             gUnityRenderingArea = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, centerWidth, panelHeight - 30)];
             gUnityRenderingArea.wantsLayer = YES;
-            gUnityRenderingArea.layer.backgroundColor = [[NSColor colorWithRed:1.0 green:0.84 blue:0.0 alpha:1.0] CGColor]; // Gold background for debugging
+            gUnityRenderingArea.layer.backgroundColor = [[NSColor colorWithRed:0.12 green:0.12 blue:0.12 alpha:1.0] CGColor]; // Dark background
             [gCenterView addSubview:gUnityRenderingArea];
             
             // Control buttons
-            NSButton* playBtn = [[NSButton alloc] initWithFrame:NSMakeRect(centerWidth - 90, 3, 24, 24)];
+            if (gPlayButtonHandler == nil) gPlayButtonHandler = [[PlayButtonHandler alloc] init];
+            NSButton* playBtn = [[NSButton alloc] initWithFrame:NSMakeRect((CGFloat)centerWidth - 90, 3, 24, 24)];
             [playBtn setTitle:@"▶"];
             [playBtn setBezelStyle:NSBezelStyleRegularSquare];
             [playBtn setButtonType:NSButtonTypeMomentaryPushIn];
+            [playBtn setTarget:gPlayButtonHandler];
+            [playBtn setAction:@selector(playButtonClicked:)];
             [centerHeader addSubview:playBtn];
             
-            NSButton* pauseBtn = [[NSButton alloc] initWithFrame:NSMakeRect(centerWidth - 60, 3, 24, 24)];
+            NSButton* pauseBtn = [[NSButton alloc] initWithFrame:NSMakeRect((CGFloat)centerWidth - 60, 3, 24, 24)];
             [pauseBtn setTitle:@"⏸"];
             [pauseBtn setBezelStyle:NSBezelStyleRegularSquare];
             [pauseBtn setButtonType:NSButtonTypeMomentaryPushIn];
             [centerHeader addSubview:pauseBtn];
             
-            NSButton* stopBtn = [[NSButton alloc] initWithFrame:NSMakeRect(centerWidth - 30, 3, 24, 24)];
+            NSButton* stopBtn = [[NSButton alloc] initWithFrame:NSMakeRect((CGFloat)centerWidth - 30, 3, 24, 24)];
             [stopBtn setTitle:@"⏹"];
             [stopBtn setBezelStyle:NSBezelStyleRegularSquare];
             [stopBtn setButtonType:NSButtonTypeMomentaryPushIn];
             [centerHeader addSubview:stopBtn];
             
+            gCenterHeader = centerHeader;
             [gCenterView addSubview:centerHeader];
             [contentView addSubview:gCenterView];
             
-            // Create right panel - Inspector (Y starts at bottomPanelHeight, height is panelHeight)
-            gRightPanel = [[NSView alloc] initWithFrame:NSMakeRect(leftPanelWidth + centerWidth, bottomPanelHeight, rightPanelWidth, panelHeight)];
+            gRightPanel = [[NSView alloc] initWithFrame:NSMakeRect(width - gRightPanelWidth, 0, gRightPanelWidth, contentHeight)];
             gRightPanel.wantsLayer = YES;
             // gRightPanel.layer.backgroundColor = [[NSColor greenColor] CGColor]; // Green background
             
-            // Right panel header (at top of right panel, Y = panelHeight - 30 relative to right panel)
-            NSView* rightHeader = [[NSView alloc] initWithFrame:NSMakeRect(0, panelHeight - 30, rightPanelWidth, 30)];
+            // Right panel header (at top of right panel)
+            NSView* rightHeader = [[NSView alloc] initWithFrame:NSMakeRect(0, contentHeight - 30, gRightPanelWidth, 30)];
             rightHeader.wantsLayer = YES;
             // rightHeader.layer.backgroundColor = [[NSColor greenColor] CGColor]; // Green background
             
-            NSTextField* rightHeaderLabel = [[NSTextField alloc] initWithFrame:NSMakeRect(12, 5, rightPanelWidth - 24, 20)];
+            NSTextField* rightHeaderLabel = [[NSTextField alloc] initWithFrame:NSMakeRect(12, 5, gRightPanelWidth - 24, 20)];
             rightHeaderLabel.stringValue = @"Inspector";
             rightHeaderLabel.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
             rightHeaderLabel.textColor = [NSColor colorWithRed:0.8 green:0.8 blue:0.8 alpha:1.0];
@@ -342,9 +618,30 @@ extern "C" {
             
             [contentView addSubview:gRightPanel];
             
-            NSLog(@"createNativeUIWindow: Created native UI layout - Left: 250px, Center: %.0fpx, Right: 300px", centerWidth);
+            // Splitters (placed at top level to receive mouse events)
+            gLeftSplitter = [[SplitterView alloc] initWithFrame:NSMakeRect(gLeftPanelWidth, 0, kSplitterWidth, contentHeight)];
+            [(SplitterView*)gLeftSplitter setSplitterType:SplitterTypeLeftRight];
+            gLeftSplitter.wantsLayer = YES;
+            gLeftSplitter.layer.backgroundColor = [[NSColor colorWithWhite:0.2 alpha:0.5] CGColor];
+            [(SplitterView*)gLeftSplitter updateTrackingArea];
+            [contentView addSubview:gLeftSplitter];
             
-            return (__bridge_retained void*)gCenterView; // Return center view for Unity layer
+            gRightSplitter = [[SplitterView alloc] initWithFrame:NSMakeRect(width - gRightPanelWidth - kSplitterWidth, 0, kSplitterWidth, contentHeight)];
+            [(SplitterView*)gRightSplitter setSplitterType:SplitterTypeRightLeft];
+            gRightSplitter.wantsLayer = YES;
+            gRightSplitter.layer.backgroundColor = [[NSColor colorWithWhite:0.2 alpha:0.5] CGColor];
+            [(SplitterView*)gRightSplitter updateTrackingArea];
+            [contentView addSubview:gRightSplitter];
+            
+            gBottomSplitter = [[SplitterView alloc] initWithFrame:NSMakeRect(gLeftPanelWidth + kSplitterWidth, gBottomPanelHeight, centerWidth, kSplitterWidth)];
+            [(SplitterView*)gBottomSplitter setSplitterType:SplitterTypeVertical];
+            gBottomSplitter.wantsLayer = YES;
+            gBottomSplitter.layer.backgroundColor = [[NSColor colorWithWhite:0.2 alpha:0.5] CGColor];
+            [(SplitterView*)gBottomSplitter updateTrackingArea];
+            [contentView addSubview:gBottomSplitter];
+            
+            NSLog(@"createNativeUIWindow: Created layout with splitters - Left: %.0f, Center: %.0f, Right: %.0f, Bottom: %.0f", gLeftPanelWidth, centerWidth, gRightPanelWidth, gBottomPanelHeight);
+            return (__bridge_retained void*)gCenterView;
         }
     }
     
@@ -352,30 +649,82 @@ extern "C" {
     // Get center view bounds for Unity layer placement
     // Returns the bounds of gUnityRenderingArea (the actual Unity rendering area, excluding header)
     // CRITICAL: Coordinates are relative to contentView, using NSView coordinate system (bottom=0, top=max)
+    // Get center view bounds for Unity layer placement
+    // Returns the bounds of gUnityRenderingArea (the actual Unity rendering area, excluding header)
+    // CRITICAL: Coordinates are relative to contentView, using NSView coordinate system (bottom=0, top=max)
+    // Set Unity rendering dimensions (called when IOSurface is initialized)
+    void setUnityRenderDimensions(uint32_t width, uint32_t height) {
+        gUnityRenderWidth = width;
+        gUnityRenderHeight = height;
+        gUnityDimensionsKnown = YES;
+        NSLog(@"setUnityRenderDimensions: Unity render size set to %ux%u", width, height);
+    }
+
     void getCenterViewBounds(float* x, float* y, float* width, float* height) {
+        // In 3D fullscreen: return entire contentView area, surface fills window
+        if (g3DFullscreen && gNativeWindow != nil) {
+            NSView* contentView = gNativeWindow.contentView;
+            if (contentView != nil) {
+                NSRect bounds = contentView.bounds;
+                if (x) *x = 0;
+                if (y) *y = 0;
+                if (width) *width = (float)bounds.size.width;
+                if (height) *height = (float)bounds.size.height;
+                return;
+            }
+        }
         if (gUnityRenderingArea != nil && gCenterView != nil) {
             // Get gUnityRenderingArea's frame relative to gCenterView
             NSRect unityAreaFrame = gUnityRenderingArea.frame;
             // Get gCenterView's frame relative to contentView
             NSRect centerViewFrame = gCenterView.frame;
-            // Calculate absolute position in contentView coordinates
-            // In NSView coordinate system (bottom=0), gUnityRenderingArea.y = 0 (at bottom of gCenterView)
-            // So absolute Y = centerViewFrame.origin.y + unityAreaFrame.origin.y = centerViewFrame.origin.y + 0
-            if (x) *x = centerViewFrame.origin.x + unityAreaFrame.origin.x;
-            if (y) *y = centerViewFrame.origin.y + unityAreaFrame.origin.y; // This is bottomPanelHeight (200px)
-            if (width) *width = unityAreaFrame.size.width;
-            if (height) *height = unityAreaFrame.size.height;
-            
-            NSLog(@"getCenterViewBounds: gCenterView frame: (%.0f, %.0f) size %.0fx%.0f", 
-                  centerViewFrame.origin.x, centerViewFrame.origin.y, 
-                  centerViewFrame.size.width, centerViewFrame.size.height);
-            NSLog(@"getCenterViewBounds: gUnityRenderingArea frame (relative to gCenterView): (%.0f, %.0f) size %.0fx%.0f", 
-                  unityAreaFrame.origin.x, unityAreaFrame.origin.y, 
-                  unityAreaFrame.size.width, unityAreaFrame.size.height);
-            NSLog(@"getCenterViewBounds: Returning absolute bounds: (%.0f, %.0f) size %.0fx%.0f", 
-                  centerViewFrame.origin.x + unityAreaFrame.origin.x, 
-                  centerViewFrame.origin.y + unityAreaFrame.origin.y,
-                  unityAreaFrame.size.width, unityAreaFrame.size.height);
+
+            // Check if we know Unity's render dimensions and should keep aspect ratio
+            if (gUnityDimensionsKnown && gUnityRenderWidth > 0 && gUnityRenderHeight > 0) {
+                // Calculate scale to fit Unity aspect ratio within gUnityRenderingArea
+                NSSize containerSize = unityAreaFrame.size;
+                CGFloat scaleX = containerSize.width / (CGFloat)gUnityRenderWidth;
+                CGFloat scaleY = containerSize.height / (CGFloat)gUnityRenderHeight;
+                CGFloat scale = MIN(scaleX, scaleY); // Keep aspect ratio
+
+                NSSize scaledSize = NSMakeSize((CGFloat)gUnityRenderWidth * scale, (CGFloat)gUnityRenderHeight * scale);
+                NSPoint offset = NSMakePoint(
+                    (containerSize.width - scaledSize.width) / 2.0,
+                    (containerSize.height - scaledSize.height) / 2.0
+                );
+
+                // Position within gUnityRenderingArea (relative to gCenterView)
+                NSRect scaledFrame = NSMakeRect(
+                    unityAreaFrame.origin.x + offset.x,
+                    unityAreaFrame.origin.y + offset.y,
+                    scaledSize.width,
+                    scaledSize.height
+                );
+
+                // Convert to absolute contentView coordinates
+                if (x) *x = centerViewFrame.origin.x + scaledFrame.origin.x;
+                if (y) *y = centerViewFrame.origin.y + scaledFrame.origin.y;
+                if (width) *width = scaledSize.width;
+                if (height) *height = scaledSize.height;
+
+                NSLog(@"getCenterViewBounds: Unity resolution: %ux%u, Container: %.0fx%.0f, Scale: %.3f",
+                      gUnityRenderWidth, gUnityRenderHeight, containerSize.width, containerSize.height, scale);
+                NSLog(@"getCenterViewBounds: Returning proportional bounds: (%.0f, %.0f) size %.0fx%.0f",
+                      centerViewFrame.origin.x + scaledFrame.origin.x,
+                      centerViewFrame.origin.y + scaledFrame.origin.y,
+                      scaledSize.width, scaledSize.height);
+            } else {
+                // Fallback to filling entire area if Unity dimensions not known yet
+                if (x) *x = centerViewFrame.origin.x + unityAreaFrame.origin.x;
+                if (y) *y = centerViewFrame.origin.y + unityAreaFrame.origin.y;
+                if (width) *width = unityAreaFrame.size.width;
+                if (height) *height = unityAreaFrame.size.height;
+
+                NSLog(@"getCenterViewBounds: Unity dimensions not known yet, filling entire area: (%.0f, %.0f) size %.0fx%.0f",
+                      centerViewFrame.origin.x + unityAreaFrame.origin.x,
+                      centerViewFrame.origin.y + unityAreaFrame.origin.y,
+                      unityAreaFrame.size.width, unityAreaFrame.size.height);
+            }
         } else if (gCenterView != nil) {
             // Fallback to center view bounds if gUnityRenderingArea is not available
             NSRect frame = gCenterView.frame;
@@ -383,85 +732,206 @@ extern "C" {
             if (y) *y = frame.origin.y;
             if (width) *width = frame.size.width;
             if (height) *height = frame.size.height - 30; // Exclude header
-            NSLog(@"getCenterViewBounds: Fallback - Using gCenterView bounds: (%.0f, %.0f) size %.0fx%.0f", 
+            NSLog(@"getCenterViewBounds: Fallback - Using gCenterView bounds: (%.0f, %.0f) size %.0fx%.0f",
                   frame.origin.x, frame.origin.y, frame.size.width, frame.size.height - 30);
         }
     }
     
-    // Update window layout on resize
     void updateNativeUILayout(float width, float height) {
         @autoreleasepool {
             if (gNativeWindow == nil) return;
-            const float leftPanelWidth = 250;
-            const float rightPanelWidth = 300;
-            const float centerWidth = width - leftPanelWidth - rightPanelWidth;
-            const float bottomPanelHeight = 200; // Height for bottom panel
-            const float contentHeight = height - 30; // Exclude title bar
-            const float panelHeight = contentHeight - bottomPanelHeight; // Height for left/center/right panels
+            // In 3D fullscreen: only update center/Unity to full window size, keep filled when window resizes
+            if (g3DFullscreen) {
+                if (gCenterView != nil) gCenterView.frame = NSMakeRect(0, 0, width, height);
+                if (gUnityRenderingArea != nil) gUnityRenderingArea.frame = NSMakeRect(0, 0, width, height);
+                NativeUINotifyLayoutChanged();
+                return;
+            }
+            float contentHeight = height - 30;
+            float centerWidth = width - gLeftPanelWidth - gRightPanelWidth - kSplitterWidth * 2;
+            float panelHeight = contentHeight - gBottomPanelHeight - kSplitterWidth;
+            float leftContentHeight = contentHeight - 30;
             
-            // Update title bar
             if (gTitleBar != nil) {
                 gTitleBar.frame = NSMakeRect(0, height - 30, width, 30);
             }
-            
-            // Update bottom panel
             if (gBottomPanel != nil) {
-                gBottomPanel.frame = NSMakeRect(0, 0, width, bottomPanelHeight);
-                // Update bottom panel header
+                gBottomPanel.frame = NSMakeRect(gLeftPanelWidth + kSplitterWidth, 0, centerWidth, gBottomPanelHeight);
                 if (gBottomPanel.subviews.count > 0) {
                     NSView* bottomHeader = gBottomPanel.subviews[0];
-                    bottomHeader.frame = NSMakeRect(0, bottomPanelHeight - 30, width, 30);
+                    bottomHeader.frame = NSMakeRect(0, gBottomPanelHeight - 30, centerWidth, 30);
                 }
             }
-            
-            // Update left panel (Y starts at bottomPanelHeight, height is panelHeight)
             if (gLeftPanel != nil) {
-                gLeftPanel.frame = NSMakeRect(0, bottomPanelHeight, leftPanelWidth, panelHeight);
-                // Update header
+                gLeftPanel.frame = NSMakeRect(0, 0, gLeftPanelWidth, contentHeight);
                 if (gLeftPanel.subviews.count > 0) {
                     NSView* header = gLeftPanel.subviews[0];
-                    header.frame = NSMakeRect(0, panelHeight - 30, leftPanelWidth, 30);
+                    header.frame = NSMakeRect(0, contentHeight - 30, gLeftPanelWidth, 30);
                 }
-                // Update scroll view
                 if (gLeftScrollView != nil) {
-                    gLeftScrollView.frame = NSMakeRect(0, 0, leftPanelWidth, panelHeight - 30);
+                    gLeftScrollView.frame = NSMakeRect(0, 0, gLeftPanelWidth, leftContentHeight);
                 }
-                // Update scene hierarchy view frame to match scroll view content area
                 if (gSceneHierarchyView != nil) {
-                    gSceneHierarchyView.frame = NSMakeRect(0, 0, leftPanelWidth - 20, panelHeight - 30);
+                    gSceneHierarchyView.frame = NSMakeRect(0, 0, gLeftPanelWidth - 20, leftContentHeight);
                 }
             }
-            
-            // Update center view (Y starts at bottomPanelHeight, height is panelHeight)
             if (gCenterView != nil) {
-                gCenterView.frame = NSMakeRect(leftPanelWidth, bottomPanelHeight, centerWidth, panelHeight);
-                // Update header (should be first subview)
-                if (gCenterView.subviews.count > 0) {
-                    NSView* header = gCenterView.subviews[0];
-                    header.frame = NSMakeRect(0, panelHeight - 30, centerWidth, 30);
+                gCenterView.frame = NSMakeRect(gLeftPanelWidth + kSplitterWidth, gBottomPanelHeight + kSplitterWidth, centerWidth, panelHeight);
+                if (gCenterHeader != nil) {
+                    gCenterHeader.frame = NSMakeRect(0, panelHeight - 30, centerWidth, 30);
                 }
-                // Update Unity rendering area
                 if (gUnityRenderingArea != nil) {
                     gUnityRenderingArea.frame = NSMakeRect(0, 0, centerWidth, panelHeight - 30);
                 }
+                if (gDragInProgress && gDragOverlayView != nil && gCapturedImageWidth > 0 && gCapturedImageHeight > 0) {
+                    // Recalculate overlay frame and image during drag, maintain aspect ratio
+                    NSSize originalImageSize = NSMakeSize(gCapturedImageWidth, gCapturedImageHeight); // Original IOSurface size
+                    NSSize viewSize = gUnityRenderingArea.frame.size;
+
+                    CGFloat scaleX = viewSize.width / originalImageSize.width;
+                    CGFloat scaleY = viewSize.height / originalImageSize.height;
+                    CGFloat scale = MIN(scaleX, scaleY);
+
+                    NSSize scaledSize = NSMakeSize(originalImageSize.width * scale, originalImageSize.height * scale);
+                    NSPoint origin = NSMakePoint(
+                        (viewSize.width - scaledSize.width) / 2.0,
+                        (viewSize.height - scaledSize.height) / 2.0
+                    );
+
+                    // Recreate proportionally scaled image
+                    NSImage* scaledImg = [[NSImage alloc] initWithSize:scaledSize];
+                    [scaledImg lockFocus];
+                    [gDragOverlayView.image drawInRect:NSMakeRect(0, 0, scaledSize.width, scaledSize.height)
+                                               fromRect:NSMakeRect(0, 0, gDragOverlayView.image.size.width, gDragOverlayView.image.size.height)
+                                              operation:NSCompositingOperationCopy
+                                               fraction:1.0];
+                    [scaledImg unlockFocus];
+
+                    gDragOverlayView.image = scaledImg;
+                    gDragOverlayView.frame = NSMakeRect(
+                        gUnityRenderingArea.frame.origin.x + origin.x,
+                        gUnityRenderingArea.frame.origin.y + origin.y,
+                        scaledSize.width,
+                        scaledSize.height
+                    );
+                }
             }
-            
-            // Update right panel (Y starts at bottomPanelHeight, height is panelHeight)
             if (gRightPanel != nil) {
-                gRightPanel.frame = NSMakeRect(leftPanelWidth + centerWidth, bottomPanelHeight, rightPanelWidth, panelHeight);
-                // Update header
+                gRightPanel.frame = NSMakeRect(width - gRightPanelWidth, 0, gRightPanelWidth, contentHeight);
                 if (gRightPanel.subviews.count > 0) {
                     NSView* header = gRightPanel.subviews[0];
-                    header.frame = NSMakeRect(0, panelHeight - 30, rightPanelWidth, 30);
+                    header.frame = NSMakeRect(0, contentHeight - 30, gRightPanelWidth, 30);
                 }
-                // Right panel uses BrowserView, no need to update native scroll view
+                if (gRightWebView != nil) {
+                    gRightWebView.frame = NSMakeRect(0, 0, gRightPanelWidth, contentHeight - 30);
+                }
             }
-            
-            NSLog(@"updateNativeUILayout: Updated layout - Width: %.0f, Height: %.0f, Center: %.0fpx, Bottom: %.0fpx", width, height, centerWidth, bottomPanelHeight);
+            if (gBottomPanel != nil && (gBottomResourcesWebView != nil || gBottomConsoleWebView != nil)) {
+                float bottomContentH = gBottomPanelHeight - 30;
+                if (gBottomResourcesWebView != nil) {
+                    gBottomResourcesWebView.frame = NSMakeRect(0, 0, centerWidth, bottomContentH);
+                    gBottomResourcesWebView.hidden = (gBottomTabSelectedIndex != 0);
+                }
+                if (gBottomConsoleWebView != nil) {
+                    gBottomConsoleWebView.frame = NSMakeRect(0, 0, centerWidth, bottomContentH);
+                    gBottomConsoleWebView.hidden = (gBottomTabSelectedIndex != 1);
+                }
+            }
+            if (gLeftPanel != nil && gLeftWebView != nil) {
+                gLeftWebView.frame = NSMakeRect(0, 0, gLeftPanelWidth, leftContentHeight);
+            }
+            if (gLeftSplitter != nil) {
+                gLeftSplitter.frame = NSMakeRect(gLeftPanelWidth, 0, kSplitterWidth, contentHeight);
+            }
+            if (gRightSplitter != nil) {
+                gRightSplitter.frame = NSMakeRect(width - gRightPanelWidth - kSplitterWidth, 0, kSplitterWidth, contentHeight);
+            }
+            if (gBottomSplitter != nil) {
+                gBottomSplitter.frame = NSMakeRect(gLeftPanelWidth + kSplitterWidth, gBottomPanelHeight, centerWidth, kSplitterWidth);
+            }
         }
     }
     
-    // Get current bottom tab index (0 = Resources, 1 = Console)
+    void setPanelContentURLs(const char* leftPath, const char* rightPath, const char* resourcesPath, const char* consolePath) {
+        @autoreleasepool {
+            if (gNativeWindow == nil) return;
+            NSView* contentView = gNativeWindow.contentView;
+            if (contentView == nil) return;
+            NSRect bounds = contentView.bounds;
+            float w = (float)bounds.size.width;
+            float h = (float)bounds.size.height;
+            float contentHeight = h - 30;
+            float leftContentHeight = contentHeight - 30;
+            float centerWidth = w - gLeftPanelWidth - gRightPanelWidth - kSplitterWidth * 2;
+            float bottomContentH = gBottomPanelHeight - 30;
+
+            WKWebViewConfiguration* config = [[WKWebViewConfiguration alloc] init];
+            config.processPool = [WKProcessPool new];
+
+            if (leftPath && strlen(leftPath) > 0 && gLeftPanel != nil) {
+                NSString* path = [NSString stringWithUTF8String:leftPath];
+                NSURL* url = [NSURL fileURLWithPath:path];
+                if (url != nil) {
+                    gLeftWebView = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, gLeftPanelWidth, leftContentHeight) configuration:config];
+                    gLeftWebView.wantsLayer = YES;
+                    [gLeftWebView loadFileURL:url allowingReadAccessToURL:url.URLByDeletingLastPathComponent];
+                    [gLeftPanel addSubview:gLeftWebView positioned:NSWindowAbove relativeTo:gLeftScrollView];
+                    if (gLeftScrollView != nil) gLeftScrollView.hidden = YES;
+                }
+            }
+            if (rightPath && strlen(rightPath) > 0 && gRightPanel != nil) {
+                NSString* path = [NSString stringWithUTF8String:rightPath];
+                NSURL* url = [NSURL fileURLWithPath:path];
+                if (url != nil) {
+                    gRightWebView = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, gRightPanelWidth, contentHeight - 30) configuration:config];
+                    gRightWebView.wantsLayer = YES;
+                    [gRightWebView loadFileURL:url allowingReadAccessToURL:url.URLByDeletingLastPathComponent];
+                    [gRightPanel addSubview:gRightWebView];
+                }
+            }
+            if (resourcesPath && strlen(resourcesPath) > 0 && gBottomPanel != nil) {
+                NSString* path = [NSString stringWithUTF8String:resourcesPath];
+                NSURL* url = [NSURL fileURLWithPath:path];
+                if (url != nil) {
+                    gBottomResourcesWebView = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, centerWidth, bottomContentH) configuration:config];
+                    gBottomResourcesWebView.wantsLayer = YES;
+                    [gBottomResourcesWebView loadFileURL:url allowingReadAccessToURL:url.URLByDeletingLastPathComponent];
+                    [gBottomPanel addSubview:gBottomResourcesWebView];
+                    gBottomResourcesWebView.hidden = (gBottomTabSelectedIndex != 0);
+                }
+            }
+            if (consolePath && strlen(consolePath) > 0 && gBottomPanel != nil) {
+                NSString* path = [NSString stringWithUTF8String:consolePath];
+                NSURL* url = [NSURL fileURLWithPath:path];
+                if (url != nil) {
+                    gBottomConsoleWebView = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, centerWidth, bottomContentH) configuration:config];
+                    gBottomConsoleWebView.wantsLayer = YES;
+                    [gBottomConsoleWebView loadFileURL:url allowingReadAccessToURL:url.URLByDeletingLastPathComponent];
+                    [gBottomPanel addSubview:gBottomConsoleWebView];
+                    gBottomConsoleWebView.hidden = (gBottomTabSelectedIndex != 1);
+                }
+            }
+            updateNativeUILayout(w, h);
+        }
+    }
+
+    void setLayerFrameFromNative(void* layerPtr, float x, float y, float w, float h) {
+        if (!layerPtr) return;
+        [(__bridge CALayer*)layerPtr setFrame:CGRectMake(x, y, w, h)];
+    }
+
+    void setLayerHiddenFromNative(void* layerPtr, bool hidden) {
+        if (!layerPtr) return;
+        [(__bridge CALayer*)layerPtr setHidden:hidden ? YES : NO];
+    }
+
+    void getLayout(float* leftW, float* rightW, float* bottomH) {
+        std::lock_guard<std::mutex> lock(gLayoutMutex);
+        if (leftW) *leftW = gLeftPanelWidth;
+        if (rightW) *rightW = gRightPanelWidth;
+        if (bottomH) *bottomH = gBottomPanelHeight;
+    }
+
     int getBottomTabIndex() {
         return gBottomTabSelectedIndex;
     }

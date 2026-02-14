@@ -1,11 +1,47 @@
 #include <napi.h>
+#include <memory>
 
-// Declare C functions from native-ui.mm
 extern "C" {
     void* createNativeUIWindow(uint32_t windowId, float width, float height);
     void getCenterViewBounds(float* x, float* y, float* width, float* height);
     void updateNativeUILayout(float width, float height);
+    void setPanelContentURLs(const char* leftPath, const char* rightPath, const char* resourcesPath, const char* consolePath);
+    void setLayerFrameFromNative(void* layerPtr, float x, float y, float w, float h);
+    void setLayerHiddenFromNative(void* layerPtr, bool hidden);
+    void getLayout(float* leftW, float* rightW, float* bottomH);
     int getBottomTabIndex();
+}
+
+static std::unique_ptr<Napi::ThreadSafeFunction> gLayoutChangeTsfn;
+static void* gLayerPtr = nullptr;
+
+static void updateCenterLayerFrameSync() {
+    if (!gLayerPtr) return;
+    float x = 0, y = 0, w = 0, h = 0;
+    getCenterViewBounds(&x, &y, &w, &h);
+    setLayerFrameFromNative(gLayerPtr, x, y, w, h);
+}
+
+// Called by native-ui.mm when splitter is dragged
+void NativeUIDragStarted(void) {
+    if (gLayerPtr) setLayerHiddenFromNative(gLayerPtr, true);
+}
+void NativeUIDragEnded(void) {
+    if (gLayerPtr) {
+        setLayerHiddenFromNative(gLayerPtr, false);
+        updateCenterLayerFrameSync();
+    }
+}
+
+void NativeUINotifyLayoutChanged(void) {
+    updateCenterLayerFrameSync();
+    if (gLayoutChangeTsfn) {
+        float l = 0, r = 0, b = 0;
+        getLayout(&l, &r, &b);
+        gLayoutChangeTsfn->NonBlockingCall([l, r, b](Napi::Env env, Napi::Function jsCallback) {
+            jsCallback.Call({ Napi::Number::New(env, l), Napi::Number::New(env, r), Napi::Number::New(env, b) });
+        });
+    }
 }
 
 // Create native UI window
@@ -125,7 +161,71 @@ Napi::Value GetBottomTabIndex(const Napi::CallbackInfo& info) {
     return Napi::Number::New(env, index);
 }
 
-// Module initialization
+// Get current layout (left width, right width, bottom height)
+Napi::Value GetLayout(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    float leftW = 0, rightW = 0, bottomH = 0;
+    getLayout(&leftW, &rightW, &bottomH);
+    Napi::Object o = Napi::Object::New(env);
+    o.Set("leftPanelWidth", Napi::Number::New(env, leftW));
+    o.Set("rightPanelWidth", Napi::Number::New(env, rightW));
+    o.Set("bottomPanelHeight", Napi::Number::New(env, bottomH));
+    return o;
+}
+
+// Set panel HTML paths and create WKWebViews as subviews (left, right, resources, console)
+Napi::Value SetPanelContentURLs(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 4) {
+        Napi::TypeError::New(env, "Need 4 parameters: leftPath, rightPath, resourcesPath, consolePath (strings)")
+            .ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    auto str = [](const Napi::Value& v) -> std::string {
+        if (!v.IsString()) return "";
+        return v.As<Napi::String>().Utf8Value();
+    };
+    std::string left = str(info[0]);
+    std::string right = str(info[1]);
+    std::string resources = str(info[2]);
+    std::string console = str(info[3]);
+    setPanelContentURLs(left.empty() ? nullptr : left.c_str(),
+                        right.empty() ? nullptr : right.c_str(),
+                        resources.empty() ? nullptr : resources.c_str(),
+                        console.empty() ? nullptr : console.c_str());
+    return env.Undefined();
+}
+
+// Main process sets 3D layer pointer, directly setFrame on native side during drag, synchronous update without delay
+// createNativeIOSurfaceLayer returns Napi::External, not Number, must be compatible
+Napi::Value SetIOSurfaceLayerPtr(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1) return env.Undefined();
+    if (info[0].IsNull() || info[0].IsUndefined()) {
+        gLayerPtr = nullptr;
+    } else if (info[0].IsExternal()) {
+        gLayerPtr = info[0].As<Napi::External<void>>().Data();
+    } else if (info[0].IsNumber()) {
+        int64_t v = info[0].As<Napi::Number>().Int64Value();
+        gLayerPtr = (v != 0) ? (void*)(uintptr_t)v : nullptr;
+    } else {
+        gLayerPtr = nullptr;
+    }
+    return env.Undefined();
+}
+
+// Set callback when user drags a splitter (leftPanelWidth, rightPanelWidth, bottomPanelHeight)
+Napi::Value SetLayoutChangeCallback(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1 || !info[0].IsFunction()) {
+        if (gLayoutChangeTsfn) gLayoutChangeTsfn.reset();
+        return env.Undefined();
+    }
+    gLayoutChangeTsfn = std::make_unique<Napi::ThreadSafeFunction>(
+        Napi::ThreadSafeFunction::New(env, info[0].As<Napi::Function>(), "LayoutChange", 0, 1));
+    return env.Undefined();
+}
+
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set(Napi::String::New(env, "createNativeUIWindow"),
                 Napi::Function::New(env, CreateNativeUIWindow));
@@ -133,6 +233,10 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
                 Napi::Function::New(env, GetCenterViewBounds));
     exports.Set(Napi::String::New(env, "updateNativeUILayout"),
                 Napi::Function::New(env, UpdateNativeUILayout));
+    exports.Set(Napi::String::New(env, "getLayout"), Napi::Function::New(env, GetLayout));
+    exports.Set(Napi::String::New(env, "setPanelContentURLs"), Napi::Function::New(env, SetPanelContentURLs));
+    exports.Set(Napi::String::New(env, "setIOSurfaceLayerPtr"), Napi::Function::New(env, SetIOSurfaceLayerPtr));
+    exports.Set(Napi::String::New(env, "setLayoutChangeCallback"), Napi::Function::New(env, SetLayoutChangeCallback));
     exports.Set(Napi::String::New(env, "getBottomTabIndex"),
                 Napi::Function::New(env, GetBottomTabIndex));
     return exports;

@@ -46,6 +46,9 @@ kernel void swapRBChannels(
 )";
 
 extern "C" {
+    // Set Unity render dimensions for proportional scaling
+    void setUnityRenderDimensions(uint32_t width, uint32_t height);
+
     // Initialize IOSurface display from Unity's IOSurface Mach Port
     int initIOSurfaceDisplay(uint32_t surfaceID, uint32_t width, uint32_t height) {
         @autoreleasepool {
@@ -115,6 +118,9 @@ extern "C" {
                 }
             }
             
+            // Set Unity render dimensions for proportional 3D layer scaling
+            setUnityRenderDimensions(width, height);
+
             NSLog(@"IOSurface display initialized: ID=%u, %dx%d", surfaceID, width, height);
             return 1;
         }
@@ -298,6 +304,9 @@ extern "C" {
                 }
             }
             
+            // Set Unity render dimensions for proportional 3D layer scaling
+            setUnityRenderDimensions(width, height);
+
             NSLog(@"IOSurface display initialized from global IOSurface ID: %u, %dx%d", surfaceID, width, height);
             return 1;
         }
@@ -456,25 +465,10 @@ extern "C" {
             metalLayer.pixelFormat = MTLPixelFormatBGRA8Unorm;
             metalLayer.framebufferOnly = NO;
             
-            // CRITICAL: Coordinate system conversion
-            // JS getBoundingClientRect() returns coordinates relative to viewport (top-left origin)
-            // CALayer frame uses coordinates relative to parent view (contentView, also top-left origin)
-            // However, if there's a WebView inside contentView, we need to account for its offset
-            CGFloat finalX = x;
-            CGFloat finalY = y;
-            
-            // If WebView exists and has an offset, adjust coordinates
-            if (webView != nil) {
-                NSRect webViewFrame = webView.frame;
-                // WebView's frame.origin is relative to contentView
-                // If WebView is not at (0,0), we need to add its offset
-                finalX = x + webViewFrame.origin.x;
-                finalY = y + webViewFrame.origin.y;
-                NSLog(@"createNativeIOSurfaceLayer: Adjusted for WebView offset: (%.0f, %.0f) -> (%.0f, %.0f)", 
-                      x, y, finalX, finalY);
-            }
-            
-            metalLayer.frame = CGRectMake(finalX, finalY - 200, width, height);
+            // Input (x,y) matches getCenterViewBounds(): contentView bottom-left origin, y=bottom edge (= bottom tab bar height 200).
+            // contentView.layer also has bottom-left origin, set frame directly without conversion.
+            NSLog(@"createNativeIOSurfaceLayer: frame (x=%.0f, y=%.0f) size %.0fx%.0f (y=距底 200 即 Tab 栏高)", x, y, width, height);
+            metalLayer.frame = CGRectMake(x, y, width, height);
             
             NSLog(@"createNativeIOSurfaceLayer: Metal layer frame (using coordinates directly): (%.0f, %.0f) size %.0fx%.0f", 
                   metalLayer.frame.origin.x, metalLayer.frame.origin.y, metalLayer.frame.size.width, metalLayer.frame.size.height);
@@ -655,7 +649,7 @@ extern "C" {
         }
     }
     
-    // Update native layer frame (for window resize)
+    // Input (x,y) uses bottom-left origin, y=bottom edge (bottom tab bar height), set frame directly.
     void updateNativeIOSurfaceLayerFrame(void* layerPtr, float x, float y, float width, float height) {
         if (layerPtr == nil) return;
         @autoreleasepool {

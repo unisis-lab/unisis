@@ -5,8 +5,8 @@
   "productName": "Unisis",
   "main": "dist/main/main.js",
   "scripts": {
-    "dev": "tsc && cp -r src/renderer/*.html src/renderer/*.css dist/renderer/ 2>/dev/null || true && electron .",
-    "build": "tsc && cp -r src/renderer/*.html src/renderer/*.css dist/renderer/ 2>/dev/null || true",
+    "dev": "npx tsc && cp -r src/renderer/*.html src/renderer/*.css dist/renderer/ 2>/dev/null || true && npx electron .",
+    "build": "npx tsc && cp -r src/renderer/*.html src/renderer/*.css dist/renderer/ 2>/dev/null || true",
     "build:mac": "npm run build && electron-builder --mac --arm64",
     "build:mac:x64": "npm run build && electron-builder --mac --x64",
     "watch": "tsc -w",

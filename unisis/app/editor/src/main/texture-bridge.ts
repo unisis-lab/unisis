@@ -287,6 +287,10 @@ interface NativeUINative {
   createNativeUIWindow(windowHandle: Buffer | number, width: number, height: number): any;
   getCenterViewBounds(): { x: number; y: number; width: number; height: number };
   updateNativeUILayout(width: number, height: number): void;
+  getLayout(): { leftPanelWidth: number; rightPanelWidth: number; bottomPanelHeight: number };
+  setPanelContentURLs(leftPath: string, rightPath: string, resourcesPath: string, consolePath: string): void;
+  setIOSurfaceLayerPtr(layerPtr: number | object | null): void;  // object = Napi::External
+  setLayoutChangeCallback(cb: ((left: number, right: number, bottom: number) => void) | null): void;
   getBottomTabIndex(): number;
 }
 
@@ -401,12 +405,57 @@ export class NativeUIBridge {
   }
 
   /**
-   * Get current bottom tab index (0 = Resources, 1 = Console)
+   * Get current layout (from splitters)
    */
-  getBottomTabIndex(): number {
-    if (!this.nativeUI) {
-      return 0; // Default to Resources
+  getLayout(): { leftPanelWidth: number; rightPanelWidth: number; bottomPanelHeight: number } | null {
+    if (!this.nativeUI) return null;
+    try {
+      return this.nativeUI.getLayout();
+    } catch (error) {
+      console.error('Error getting layout:', error);
+      return null;
     }
+  }
+
+  /**
+   * Set panel HTML file paths and create WKWebViews as subviews (left, right, resources, console).
+   * Uses native WKWebView so layout follows panel on splitter drag.
+   */
+  setPanelContentURLs(leftPath: string, rightPath: string, resourcesPath: string, consolePath: string): void {
+    if (!this.nativeUI) return;
+    try {
+      this.nativeUI.setPanelContentURLs(leftPath, rightPath, resourcesPath, consolePath);
+    } catch (error) {
+      console.error('Error setting panel content URLs:', error);
+    }
+  }
+
+  /**
+   * 设置 3D 层指针，拖拽时在原生侧直接 setFrame，同步更新无延迟
+   */
+  setIOSurfaceLayerPtr(layerPtr: number | null): void {
+    if (!this.nativeUI) return;
+    try {
+      this.nativeUI.setIOSurfaceLayerPtr(layerPtr ?? null);
+    } catch (error) {
+      console.error('Error setting IOSurface layer ptr:', error);
+    }
+  }
+
+  /**
+   * Register callback when user drags a splitter (left, right, bottomPanelHeight)
+   */
+  setLayoutChangeCallback(cb: ((left: number, right: number, bottom: number) => void) | null): void {
+    if (!this.nativeUI) return;
+    try {
+      this.nativeUI.setLayoutChangeCallback(cb);
+    } catch (error) {
+      console.error('Error setting layout change callback:', error);
+    }
+  }
+
+  getBottomTabIndex(): number {
+    if (!this.nativeUI) return 0;
     try {
       return this.nativeUI.getBottomTabIndex();
     } catch (error) {

@@ -124,6 +124,7 @@
       "libraries": [
         "-framework Foundation",
         "-framework AppKit",
+        "-framework WebKit",
         "-framework Metal",
         "-framework IOSurface",
         "-framework QuartzCore"

@@ -1,5 +1,6 @@
 import { app, BrowserWindow, BrowserView, ipcMain, Menu } from 'electron';
 import * as path from 'path';
+import * as fs from 'fs';
 import { UnityBridge } from './unity-bridge';
 import { TextureBridge, NativeUIBridge } from './texture-bridge';
 
@@ -12,96 +13,95 @@ let leftPanelBrowserView: BrowserView | null = null; // BrowserView for left pan
 let rightPanelBrowserView: BrowserView | null = null; // BrowserView for right panel (Inspector)
 let resourcesBrowserView: BrowserView | null = null; // BrowserView for Resources tab (contains Scene, Learning, Validation)
 let consoleBrowserView: BrowserView | null = null; // BrowserView for Console tab
-let bottomTabCheckInterval: NodeJS.Timeout | null = null; // Interval to check bottom tab selection
 let textureUpdateInterval: NodeJS.Timeout | null = null; // Store texture update interval timer
 let unityPollInterval: NodeJS.Timeout | null = null; // Store Unity polling interval timer
 let resizeTimeout: NodeJS.Timeout | null = null; // Store resize debounce timer
 
-// Function to update BrowserView bounds on window resize (global scope for access from setupLayerResizeListener)
-  function updatePanelBrowserViews(windowWidth: number, windowHeight: number) {
-    if (!mainWindow) return;
-    
-    const leftPanelWidth = 250;
-    const rightPanelWidth = 300;
-    const titleBarHeight = 30;
-    const bottomPanelHeight = 200; // Height for bottom panel
-    const panelHeaderHeight = 30;
-    const contentHeight = windowHeight - titleBarHeight;
-    const panelHeight = contentHeight - bottomPanelHeight; // Height for left/right panels (exclude bottom panel)
-    const panelContentHeight = panelHeight - panelHeaderHeight; // Content area below header
-  
-  console.log(`Updating BrowserViews - Window: ${windowWidth}x${windowHeight}, Right panel X: ${windowWidth - rightPanelWidth}`);
-  
+const DEFAULT_LEFT_PANEL_WIDTH = 250;
+const DEFAULT_RIGHT_PANEL_WIDTH = 300;
+const DEFAULT_BOTTOM_PANEL_HEIGHT = 200;
+const PANEL_HEADER_HEIGHT = 30;
+const SPLITTER_WIDTH = 5;
+
+type Layout = { leftPanelWidth: number; rightPanelWidth: number; bottomPanelHeight: number };
+
+function getLayoutFromNative(): Layout {
+  if (nativeUIBridge) {
+    const L = nativeUIBridge.getLayout();
+    if (L) return L;
+  }
+  return {
+    leftPanelWidth: DEFAULT_LEFT_PANEL_WIDTH,
+    rightPanelWidth: DEFAULT_RIGHT_PANEL_WIDTH,
+    bottomPanelHeight: DEFAULT_BOTTOM_PANEL_HEIGHT
+  };
+}
+
+function getBottomPanelBounds(windowWidth: number, windowHeight: number, layout?: Layout) {
+  const L = layout ?? getLayoutFromNative();
+  const centerWidth = Math.max(0, windowWidth - L.leftPanelWidth - L.rightPanelWidth - SPLITTER_WIDTH * 2);
+  const y = windowHeight - L.bottomPanelHeight + PANEL_HEADER_HEIGHT;
+  return {
+    x: L.leftPanelWidth + SPLITTER_WIDTH,
+    y,
+    width: centerWidth,
+    height: Math.max(0, L.bottomPanelHeight - PANEL_HEADER_HEIGHT)
+  };
+}
+
+function getBottomPanelHiddenBounds(windowWidth: number, windowHeight: number, layout?: Layout) {
+  const b = getBottomPanelBounds(windowWidth, windowHeight, layout);
+  return { ...b, x: -10000 };
+}
+
+function ensureNumber(v: unknown, def: number): number {
+  const n = Number(v);
+  return isFinite(n) ? n : def;
+}
+
+function updatePanelBrowserViews(windowWidth: number, windowHeight: number, layout?: Layout) {
+  if (!mainWindow) return;
+  const L = layout ?? getLayoutFromNative();
+  const w = ensureNumber(windowWidth, 800);
+  const h = ensureNumber(windowHeight, 600);
+  const leftW = ensureNumber(L.leftPanelWidth, DEFAULT_LEFT_PANEL_WIDTH);
+  const rightW = ensureNumber(L.rightPanelWidth, DEFAULT_RIGHT_PANEL_WIDTH);
+  const bottomH = ensureNumber(L.bottomPanelHeight, DEFAULT_BOTTOM_PANEL_HEIGHT);
+  const centerWidth = Math.max(0, w - leftW - rightW - SPLITTER_WIDTH * 2);
+  const titleBarHeight = 30;
+  const contentHeight = h - titleBarHeight;
+  const leftRightContentHeight = Math.max(0, contentHeight - PANEL_HEADER_HEIGHT);
+
   if (leftPanelBrowserView) {
-    const bounds = {
+    leftPanelBrowserView.setBounds({
       x: 0,
-      y: titleBarHeight + panelHeaderHeight,
-      width: leftPanelWidth,
-      height: Math.max(0, panelContentHeight) // Ensure height is never negative
-    };
-    // CRITICAL: setBounds must be called to update BrowserView position
-    leftPanelBrowserView.setBounds(bounds);
-    console.log(`Left BrowserView updated - bounds:`, bounds);
+      y: titleBarHeight + PANEL_HEADER_HEIGHT,
+      width: leftW,
+      height: leftRightContentHeight
+    });
   }
-  
-    if (rightPanelBrowserView) {
-      // CRITICAL: Calculate X position from right edge of window
-      // This ensures the panel stays at the right edge when window resizes
-      const rightPanelX = Math.max(0, windowWidth - rightPanelWidth);
-      const bounds = {
-        x: rightPanelX,
-        y: bottomPanelHeight + panelHeaderHeight, // Y starts at bottomPanelHeight (native) + panelHeaderHeight
-        width: rightPanelWidth,
-        height: Math.max(0, panelContentHeight) // Ensure height is never negative
-      };
-    // CRITICAL: setBounds must be called to update BrowserView position
-    rightPanelBrowserView.setBounds(bounds);
-    console.log(`Right BrowserView updated - bounds:`, bounds, `windowWidth: ${windowWidth}, rightPanelWidth: ${rightPanelWidth}`);
+  if (rightPanelBrowserView) {
+    rightPanelBrowserView.setBounds({
+      x: Math.max(0, w - rightW),
+      y: titleBarHeight + PANEL_HEADER_HEIGHT,
+      width: rightW,
+      height: leftRightContentHeight
+    });
   }
-  
-  // Update bottom panel BrowserViews (Resources and Console)
-  const bottomPanelY = windowHeight - bottomPanelHeight + panelHeaderHeight; // Start after header
-  const bottomPanelBounds = {
-    x: 0,
-    y: bottomPanelY,
-    width: windowWidth,
-    height: Math.max(0, bottomPanelHeight - panelHeaderHeight) // Content area height
-  };
-  const hiddenBounds = {
-    x: -10000, // Move off-screen to hide
-    y: bottomPanelY,
-    width: windowWidth,
-    height: Math.max(0, bottomPanelHeight - panelHeaderHeight)
-  };
-  
-  // Update bounds for both BrowserViews, but only show the active one
-  // We need to check which tab is currently active
+  const bottomPanelBounds = getBottomPanelBounds(w, h, { leftPanelWidth: leftW, rightPanelWidth: rightW, bottomPanelHeight: bottomH });
+  const hiddenBounds = getBottomPanelHiddenBounds(w, h, { leftPanelWidth: leftW, rightPanelWidth: rightW, bottomPanelHeight: bottomH });
   if (nativeUIBridge) {
     try {
       const currentTabIndex = nativeUIBridge.getBottomTabIndex();
-      if (resourcesBrowserView) {
-        resourcesBrowserView.setBounds(currentTabIndex === 0 ? bottomPanelBounds : hiddenBounds);
-      }
-      if (consoleBrowserView) {
-        consoleBrowserView.setBounds(currentTabIndex === 1 ? bottomPanelBounds : hiddenBounds);
-      }
+      if (resourcesBrowserView) resourcesBrowserView.setBounds(currentTabIndex === 0 ? bottomPanelBounds : hiddenBounds);
+      if (consoleBrowserView) consoleBrowserView.setBounds(currentTabIndex === 1 ? bottomPanelBounds : hiddenBounds);
     } catch (e) {
-      // Fallback: update both to visible position if we can't get tab index
-      if (resourcesBrowserView) {
-        resourcesBrowserView.setBounds(bottomPanelBounds);
-      }
-      if (consoleBrowserView) {
-        consoleBrowserView.setBounds(bottomPanelBounds);
-      }
+      if (resourcesBrowserView) resourcesBrowserView.setBounds(bottomPanelBounds);
+      if (consoleBrowserView) consoleBrowserView.setBounds(bottomPanelBounds);
     }
   } else {
-    // Fallback if nativeUIBridge is not available
-    if (resourcesBrowserView) {
-      resourcesBrowserView.setBounds(bottomPanelBounds);
-    }
-    if (consoleBrowserView) {
-      consoleBrowserView.setBounds(bottomPanelBounds);
-    }
+    if (resourcesBrowserView) resourcesBrowserView.setBounds(bottomPanelBounds);
+    if (consoleBrowserView) consoleBrowserView.setBounds(bottomPanelBounds);
   }
 }
 
@@ -348,9 +348,22 @@ function createWindow() {
         if (centerView) {
           console.log('Native UI layout created successfully');
           
-          // Create BrowserViews for left and right panels
           createPanelBrowserViews(windowBounds.width, windowBounds.height);
-          
+          // 拖拽 splitter 时只用来同步 3D 层 frame（中心区大小由 updateNativeUILayout 已算好）
+          nativeUIBridge.setLayoutChangeCallback(() => {
+            if (mainWindow?.isDestroyed() || !nativeLayerPtr || !textureBridge || !nativeUIBridge) return;
+            const centerBounds = nativeUIBridge.getCenterViewBounds();
+            if (centerBounds) {
+              textureBridge.updateNativeIOSurfaceLayerFrame(
+                nativeLayerPtr,
+                Math.round(centerBounds.x),
+                Math.round(centerBounds.y),
+                Math.round(centerBounds.width),
+                Math.round(centerBounds.height)
+              );
+            }
+          });
+
           // Get center view bounds for Unity layer
           const centerBounds = nativeUIBridge.getCenterViewBounds();
           if (centerBounds) {
@@ -417,181 +430,14 @@ function createWindow() {
     }
   });
 
-  // Function to create BrowserViews for left and right panels
-  function createPanelBrowserViews(windowWidth: number, windowHeight: number) {
-    if (!mainWindow) return;
-    
-    const leftPanelWidth = 250;
-    const rightPanelWidth = 300;
-    const titleBarHeight = 30;
-    const bottomPanelHeight = 200; // Height for bottom panel
-    const panelHeaderHeight = 30;
-    const contentHeight = windowHeight - titleBarHeight;
-    const panelHeight = contentHeight - bottomPanelHeight; // Height for left/right panels (exclude bottom panel)
-    const panelContentHeight = panelHeight - panelHeaderHeight; // Content area below header
-    
-    // Create left panel BrowserView (Scene Hierarchy)
-    // IMPORTANT: BrowserView should NOT cover the title bar (y starts at titleBarHeight + panelHeaderHeight)
-    leftPanelBrowserView = new BrowserView({
-      webPreferences: {
-        nodeIntegration: false,
-        contextIsolation: true
-      }
-    });
-    
-    const leftPanelHtmlPath = path.join(__dirname, '../renderer/scene-hierarchy.html');
-    // Set bounds BEFORE adding to window (important for proper positioning)
-    // y starts at bottomPanelHeight (native) + panelHeaderHeight
-    leftPanelBrowserView.setBounds({
-      x: 0,
-      y: panelHeaderHeight + 30,
-      width: leftPanelWidth,
-      height: panelContentHeight
-    });
-    mainWindow.addBrowserView(leftPanelBrowserView);
-    leftPanelBrowserView.webContents.loadFile(leftPanelHtmlPath);
-    
-    // Create right panel BrowserView (Inspector)
-    // IMPORTANT: BrowserView should NOT cover the title bar (y starts at titleBarHeight + panelHeaderHeight)
-    rightPanelBrowserView = new BrowserView({
-      webPreferences: {
-        nodeIntegration: false,
-        contextIsolation: true
-      }
-    });
-    
-    const rightPanelHtmlPath = path.join(__dirname, '../renderer/inspector.html');
-    // Set bounds BEFORE adding to window (important for proper positioning)
-    // x is calculated from right edge: windowWidth - rightPanelWidth
-    // y starts at bottomPanelHeight (native) + panelHeaderHeight
-    rightPanelBrowserView.setBounds({
-      x: windowWidth - rightPanelWidth,
-      y: panelHeaderHeight + 30,
-      width: rightPanelWidth,
-      height: panelContentHeight
-    });
-    mainWindow.addBrowserView(rightPanelBrowserView);
-    rightPanelBrowserView.webContents.loadFile(rightPanelHtmlPath);
-    
-    // Create Resources BrowserView (contains Scene, Learning, Validation tabs)
-    resourcesBrowserView = new BrowserView({
-      webPreferences: {
-        nodeIntegration: false,
-        contextIsolation: true
-      }
-    });
-    
-    const resourcesHtmlPath = path.join(__dirname, '../renderer/bottom-panel.html');
-    const bottomPanelY = windowHeight - bottomPanelHeight + panelHeaderHeight; // Start after header
-    resourcesBrowserView.setBounds({
-      x: 0,
-      y: bottomPanelY,
-      width: windowWidth,
-      height: bottomPanelHeight - panelHeaderHeight // Content area height
-    });
-    mainWindow.addBrowserView(resourcesBrowserView);
-    resourcesBrowserView.webContents.loadFile(resourcesHtmlPath);
-    
-    // Create Console BrowserView
-    consoleBrowserView = new BrowserView({
-      webPreferences: {
-        nodeIntegration: false,
-        contextIsolation: true
-      }
-    });
-    
-    const consoleHtmlPath = path.join(__dirname, '../renderer/console.html');
-    consoleBrowserView.setBounds({
-      x: 0,
-      y: bottomPanelY,
-      width: windowWidth,
-      height: bottomPanelHeight - panelHeaderHeight // Content area height
-    });
-    mainWindow.addBrowserView(consoleBrowserView);
-    consoleBrowserView.webContents.loadFile(consoleHtmlPath);
-    
-    // Initially show Resources tab (index 0), hide Console tab (index 1)
-    // Both BrowserViews are added, we'll control visibility via bounds
-    // Hide Console by moving it off-screen
-    if (consoleBrowserView) {
-      const hiddenBounds = {
-        x: -10000, // Move off-screen
-        y: bottomPanelY,
-        width: windowWidth,
-        height: bottomPanelHeight - panelHeaderHeight
-      };
-      consoleBrowserView.setBounds(hiddenBounds);
-    }
-    
-    // Start checking for tab changes
-    startBottomTabChecker();
-    
-    console.log(`Created BrowserViews - Left: (0, ${titleBarHeight + panelHeaderHeight}) ${leftPanelWidth}x${panelContentHeight}, Right: (${windowWidth - rightPanelWidth}, ${titleBarHeight + panelHeaderHeight}) ${rightPanelWidth}x${panelContentHeight}, Resources: (0, ${bottomPanelY}) ${windowWidth}x${bottomPanelHeight - panelHeaderHeight}`);
-    
-    console.log('Created BrowserViews for left, right, and bottom panels');
-  }
-  
-  // Function to check and update bottom tab visibility
-  function startBottomTabChecker() {
-    if (bottomTabCheckInterval) {
-      clearInterval(bottomTabCheckInterval);
-    }
-    
-    let lastTabIndex = -1; // Track last tab index to avoid unnecessary updates
-    
-    bottomTabCheckInterval = setInterval(() => {
-      if (!nativeUIBridge || !mainWindow) return;
-      
-      try {
-        const currentTabIndex = nativeUIBridge.getBottomTabIndex();
-        
-        // Only update if tab index changed
-        if (currentTabIndex === lastTabIndex) return;
-        lastTabIndex = currentTabIndex;
-        
-        // Get current window bounds for proper positioning
-        const windowBounds = mainWindow.getBounds();
-        const bottomPanelHeight = 200;
-        const panelHeaderHeight = 30;
-        const bottomPanelY = windowBounds.height - bottomPanelHeight + panelHeaderHeight;
-        const bottomPanelBounds = {
-          x: 0,
-          y: bottomPanelY,
-          width: windowBounds.width,
-          height: bottomPanelHeight - panelHeaderHeight
-        };
-        const hiddenBounds = {
-          x: -10000, // Move off-screen to hide
-          y: bottomPanelY,
-          width: windowBounds.width,
-          height: bottomPanelHeight - panelHeaderHeight
-        };
-        
-        // Show/hide BrowserViews based on tab selection by moving bounds
-        // Show Resources (index 0), hide Console (index 1)
-        if (resourcesBrowserView) {
-          if (currentTabIndex === 0) {
-            // Show Resources - move to visible position
-            resourcesBrowserView.setBounds(bottomPanelBounds);
-          } else {
-            // Hide Resources - move off-screen
-            resourcesBrowserView.setBounds(hiddenBounds);
-          }
-        }
-        
-        if (consoleBrowserView) {
-          if (currentTabIndex === 1) {
-            // Show Console - move to visible position
-            consoleBrowserView.setBounds(bottomPanelBounds);
-          } else {
-            // Hide Console - move off-screen
-            consoleBrowserView.setBounds(hiddenBounds);
-          }
-        }
-      } catch (error) {
-        console.error('Error checking bottom tab index:', error);
-      }
-    }, 100); // Check every 100ms
+  function createPanelBrowserViews(_windowWidth: number, _windowHeight: number) {
+    if (!mainWindow || !nativeUIBridge) return;
+    const leftPath = path.resolve(__dirname, '../renderer/scene-hierarchy.html');
+    const rightPath = path.resolve(__dirname, '../renderer/inspector.html');
+    const resourcesPath = path.resolve(__dirname, '../renderer/bottom-panel.html');
+    const consolePath = path.resolve(__dirname, '../renderer/console.html');
+    nativeUIBridge.setPanelContentURLs(leftPath, rightPath, resourcesPath, consolePath);
+    console.log('Panel WKWebViews created (left, right, resources, console)');
   }
   // Use 'close' event instead of 'closed' to clean up BEFORE window is destroyed
   mainWindow.on('close', (event) => {
@@ -647,11 +493,6 @@ function createWindow() {
       }
       consoleBrowserView = null;
     }
-    if (bottomTabCheckInterval) {
-      clearInterval(bottomTabCheckInterval);
-      bottomTabCheckInterval = null;
-    }
-    
     // Clean up other resources
     if (unityBridge) {
       try {
@@ -671,6 +512,10 @@ function createWindow() {
     }
     
     nativeLayerPtr = null;
+    if (nativeUIBridge) {
+      nativeUIBridge.setIOSurfaceLayerPtr(null);
+      nativeUIBridge.setLayoutChangeCallback(null);
+    }
     
     // IMPORTANT: Don't call event.preventDefault() - allow window to close
     console.log('Cleanup complete, allowing window to close');
@@ -757,19 +602,16 @@ ipcMain.handle('texture:display-unity', async (event, data: { surfaceID: number;
           const windowId = mainWindow.getNativeWindowHandle().readUInt32LE(0);
           console.log(`Attempting native rendering with native UI layout, window ID: ${windowId}`);
           
-          // Get center view bounds from native UI
+          // getCenterViewBounds() 返回的是原生左下角原点：y=0 在窗口底部，y=200 是 3D 区域底边（在 Resources 栏上方）
+          // Metal 层在 contentView.layer 上也是左下原点，直接传原生 x,y，不要做 y 转换
           if (nativeUIBridge !== null) {
             const centerBounds = nativeUIBridge.getCenterViewBounds();
             if (centerBounds) {
-              // centerBounds already excludes header (30px) and gives us the Unity rendering area
-              // Unity layer should be placed directly at centerBounds coordinates
               const layerX = Math.round(centerBounds.x);
-              const layerY = Math.round(centerBounds.y); // Unity area starts at centerView.y (header is at top)
+              const layerY = Math.round(centerBounds.y);
               const layerWidth = Math.round(centerBounds.width);
               const layerHeight = Math.round(centerBounds.height);
-              
-              console.log(`Creating Unity layer in center view: (${layerX}, ${layerY}) size ${layerWidth}x${layerHeight}`);
-              
+              console.log(`Creating Unity layer (native bottom-left y=${layerY}): (${layerX}, ${layerY}) ${layerWidth}x${layerHeight}`);
               const layerPtr = textureBridge.createNativeIOSurfaceLayer(
                 windowId, 
                 layerX, 
@@ -780,6 +622,7 @@ ipcMain.handle('texture:display-unity', async (event, data: { surfaceID: number;
             
               if (layerPtr) {
                 nativeLayerPtr = layerPtr; // Store layer pointer for resize updates
+                if (nativeUIBridge) nativeUIBridge.setIOSurfaceLayerPtr(layerPtr);
                 console.log('Native IOSurface layer created in native UI center view - JS rendering DISABLED');
                 
                 // Setup window resize listener to update layer frame
@@ -826,6 +669,48 @@ ipcMain.handle('texture:set-layer-zposition', async (event, zPosition: number) =
     return { success: false, message: 'Texture bridge not initialized' };
   } catch (error: any) {
     return { success: false, message: error.message || 'Failed to update zPosition' };
+  }
+});
+
+// Assets tree for Resources panel: project root is 5 levels up from dist/main (editor -> app -> unisis -> repo root)
+interface AssetNode {
+  name: string;
+  path: string;
+  isDirectory: boolean;
+  children?: AssetNode[];
+}
+async function readDirRecursive(dirPath: string, basePath: string): Promise<AssetNode[]> {
+  const entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
+  const nodes: AssetNode[] = [];
+  for (const e of entries) {
+    const fullPath = path.join(dirPath, e.name);
+    const relativePath = path.relative(basePath, fullPath);
+    if (e.isDirectory()) {
+      try {
+        const children = await readDirRecursive(fullPath, basePath);
+        nodes.push({ name: e.name, path: relativePath, isDirectory: true, children });
+      } catch {
+        nodes.push({ name: e.name, path: relativePath, isDirectory: true, children: [] });
+      }
+    } else {
+      nodes.push({ name: e.name, path: relativePath, isDirectory: false });
+    }
+  }
+  nodes.sort((a, b) => (a.isDirectory === b.isDirectory ? a.name.localeCompare(b.name) : (a.isDirectory ? -1 : 1)));
+  return nodes;
+}
+ipcMain.handle('get-assets-tree', async () => {
+  try {
+    const assetsDir = path.resolve(path.join(__dirname, '../../../../..', 'assets'));
+    const stat = await fs.promises.stat(assetsDir);
+    if (!stat.isDirectory()) {
+      return { success: false, tree: null, error: 'assets is not a directory' };
+    }
+    const children = await readDirRecursive(assetsDir, assetsDir);
+    const tree: AssetNode = { name: 'assets', path: 'assets', isDirectory: true, children };
+    return { success: true, tree };
+  } catch (err: any) {
+    return { success: false, tree: null, error: err?.message || String(err) };
   }
 });
 
@@ -975,9 +860,8 @@ function setupLayerResizeListener() {
       clearTimeout(resizeTimeout);
     }
     
-    // CRITICAL: Update BrowserViews immediately (no debounce for responsiveness)
     const windowBounds = mainWindow.getBounds();
-    updatePanelBrowserViews(windowBounds.width, windowBounds.height);
+    if (nativeUIBridge) nativeUIBridge.updateNativeUILayout(windowBounds.width, windowBounds.height);
     
     // Update Unity layer with debounce
     resizeTimeout = setTimeout(async () => {
@@ -994,16 +878,10 @@ function setupLayerResizeListener() {
           // Get updated center view bounds
           const centerBounds = nativeUIBridge.getCenterViewBounds();
           if (centerBounds) {
-            // centerBounds already excludes header (30px) and gives us the Unity rendering area
-            // Unity layer should be placed directly at centerBounds coordinates
             const layerX = Math.round(centerBounds.x);
-            const layerY = Math.round(centerBounds.y); // Unity area starts at centerView.y (header is at top)
+            const layerY = Math.round(centerBounds.y);
             const layerWidth = Math.round(centerBounds.width);
             const layerHeight = Math.round(centerBounds.height);
-            
-            console.log(`Window resized - Updating layer frame: (${layerX}, ${layerY}) size ${layerWidth}x${layerHeight}`);
-            
-            // Update native layer frame
             textureBridge.updateNativeIOSurfaceLayerFrame(
               nativeLayerPtr,
               layerX,
@@ -1019,10 +897,9 @@ function setupLayerResizeListener() {
     }, 16); // Debounce: wait 16ms (~60fps) for smoother resize updates
   });
   
-  // Also listen to move events to update BrowserViews
   mainWindow.on('move', () => {
-    if (!mainWindow) return;
+    if (!mainWindow || !nativeUIBridge) return;
     const windowBounds = mainWindow.getBounds();
-    updatePanelBrowserViews(windowBounds.width, windowBounds.height);
+    nativeUIBridge.updateNativeUILayout(windowBounds.width, windowBounds.height);
   });
 }
