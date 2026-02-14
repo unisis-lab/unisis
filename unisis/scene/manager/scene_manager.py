@@ -80,15 +80,13 @@ class SceneManager:
 
         return self._scene
 
+    # Unisis-only fields, used for synchronization/Unity etc., not passed to underlying physics engine
+    _UNISIS_ONLY_CONFIG_KEYS = frozenset({"tags"})
+
     def _entity_to_config(self, entity: BaseEntity) -> Dict[str, Any]:
         """
-        Convert Entity object to backend configuration dictionary
-
-        Args:
-            entity: Entity object
-
-        Returns:
-            Backend configuration dictionary
+        Convert Entity object to backend configuration dictionary.
+        Unisis-only keys (e.g. tags) are excluded so the physics backend never sees them.
         """
         config = {
             "id": entity.id,
@@ -96,8 +94,10 @@ class SceneManager:
             "position": entity.position,
             "rotation": entity.rotation,
         }
-        # Merge other parameters from Entity's config (e.g., size, radius, height, etc.)
-        config.update(entity.config)
+        skip = self._UNISIS_ONLY_CONFIG_KEYS
+        config.update(
+            {k: v for k, v in entity.config.items() if k not in skip}
+        )
         return config
 
     def build_scene(self, **kwargs) -> None:

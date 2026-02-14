@@ -41,18 +41,33 @@ public class CameraController : MonoBehaviour
     void Start()
     {
         Cursor.visible = true;
-        // Initialize rotation angles
+        // Initialize rotation angles from current transform
         Vector3 euler = transform.eulerAngles;
-        currentPitch = euler.x;
+        currentPitch = euler.x > 180 ? euler.x - 360 : euler.x; // Convert to -180 to 180 range
         currentYaw = euler.y;
-
-        // Convert pitch angle to -180 to 180 range
-        if (currentPitch > 180.0f)
-            currentPitch -= 360.0f;
     }
 
     void Update()
     {
+        // Check if mesh is selected - if so, disable rotation completely
+        JointVisualizer jointVisualizer = FindObjectOfType<JointVisualizer>();
+        bool meshSelected = jointVisualizer != null && jointVisualizer.IsMeshSelected();
+
+        if (meshSelected)
+        {
+            // Force exit rotation mode if mesh is selected
+            if (isRotating)
+            {
+                isRotating = false;
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+                skipLookFrames = 0;
+            }
+            // Only allow movement, no rotation
+            HandleMovement();
+            return;
+        }
+
         HandleMovement();
         HandleRotation();
     }
@@ -113,7 +128,7 @@ public class CameraController : MonoBehaviour
         {
             isRotating = true;
             Cursor.lockState = cursorModeWhileRotating;
-            // Cursor always visible (do not hide while rotating)
+            Cursor.visible = true; // Always keep cursor visible
             lastMousePosition = Mouse.current.position.ReadValue();
             skipLookFrames = 1; // Safety: avoid any abnormal input generated at the moment of pressing
             return;
@@ -124,6 +139,7 @@ public class CameraController : MonoBehaviour
         {
             isRotating = false;
             Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
             skipLookFrames = 0;
             return;
         }
@@ -147,9 +163,14 @@ public class CameraController : MonoBehaviour
         float mouseX = delta.x * mouseSensitivity;
         float mouseY = delta.y * mouseSensitivity;
 
+        // Apply rotations: update angle accumulators
         currentYaw += mouseX;
         currentPitch -= mouseY;
         currentPitch = Mathf.Clamp(currentPitch, minPitch, maxPitch);
+
+        // Apply rotation using world rotation (FPS-style: rotate around camera's own position)
+        // Using rotation (not localRotation) ensures camera rotates around its own position
+        // regardless of parent transform hierarchy
         transform.rotation = Quaternion.Euler(currentPitch, currentYaw, 0);
 
         // Recenter when approaching edge: prevent inability to continue rotating after hitting edge in Confined mode

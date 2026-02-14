@@ -248,27 +248,7 @@ public class Sync : MonoBehaviour
     // Latest IK gizmos command (processed in main thread)
     private string latestIKGizmosCommand = null;
 
-    // Camera related: store two cameras for each entity (head camera and side camera)
-    [System.Serializable]
-    public class EntityCameras
-    {
-        public Camera headCamera;      // Robotic arm head camera
-        public Camera sideCamera;      // Side observation camera
-    }
-    private Dictionary<int, EntityCameras> entityCameras = new Dictionary<int, EntityCameras>();
-    
-    // Canvas and RawImage for displaying camera footage
-    private Canvas cameraCanvas = null;
-    private RawImage cameraRawImageHead = null;  // Head camera footage
-    private RawImage cameraRawImageSide = null;   // Side camera footage
-
-    [Header("Side Camera Settings")]
-    [Tooltip("Distance of side camera from robotic arm (Unity units)")]
-    public float sideCameraDistance = 1.0f;
-
-    [Header("Robot Camera Display")]
-    [Tooltip("When enabled, show two auxiliary cameras (head and side) in the top-right. Uncheck to hide them.")]
-    public bool showAuxiliaryCameras = true;
+    // Removed: Camera related code - no longer create automatic cameras
 
     // Scene state data (must be marked as Serializable to use JsonUtility)
     [System.Serializable]
@@ -1605,340 +1585,15 @@ public class Sync : MonoBehaviour
         
         entityRoot.SetActive(true);
         
-        AttachCameraToLastMesh(entityIdx, meshData);
+        // Removed: Head camera creation - no longer create automatic cameras
+        // AttachCameraToLastMesh(entityIdx, meshData);
     }
     
-    /// <summary>
-    /// Attach Camera to the last mesh
-    /// </summary>
-    void AttachCameraToLastMesh(int entityIdx, MeshDataMessage meshData)
-    {
-        if (meshData == null || meshData.links == null || meshData.links.Length == 0)
-        {
-            Debug.LogWarning("[Sync] Cannot bind Camera: mesh data is invalid");
-            return;
-        }
-        
-        // Find the last valid link
-        LinkMeshData lastLink = null;
-        for (int i = meshData.links.Length - 1; i >= 0; i--)
-        {
-            if (meshData.links[i] != null && 
-                meshData.links[i].geoms != null && 
-                meshData.links[i].geoms.Length > 0)
-            {
-                lastLink = meshData.links[i];
-                break;
-            }
-        }
-        
-        if (lastLink == null)
-        {
-            Debug.LogWarning("[Sync] Cannot bind Camera: no valid link found");
-            return;
-        }
-        
-        // Find the last valid geom
-        GeomMeshData lastGeom = null;
-        for (int i = lastLink.geoms.Length - 1; i >= 0; i--)
-        {
-            if (lastLink.geoms[i] != null && 
-                lastLink.geoms[i].vertices != null && 
-                lastLink.geoms[i].vertices.Length > 0)
-            {
-                lastGeom = lastLink.geoms[i];
-                break;
-            }
-        }
-        
-        if (lastGeom == null)
-        {
-            Debug.LogWarning("[Sync] Cannot bind Camera: no valid geom found");
-            return;
-        }
-        
-        if (!linkMap.ContainsKey(entityIdx) || !linkMap[entityIdx].ContainsKey(lastLink.link_idx_local))
-        {
-            Debug.LogWarning($"[Sync] Cannot bind Camera: link {lastLink.link_idx_local} GameObject not found");
-            return;
-        }
-        
-        GameObject linkGo = linkMap[entityIdx][lastLink.link_idx_local];
-        if (linkGo == null)
-        {
-            Debug.LogWarning("[Sync] Cannot bind Camera: link GameObject is null");
-            return;
-        }
-        
-        Transform geomTransform = linkGo.transform.Find($"Geom_{lastGeom.geom_idx}");
-        if (geomTransform == null)
-        {
-            Debug.LogWarning($"[Sync] Cannot bind Camera: Geom_{lastGeom.geom_idx} GameObject not found");
-            return;
-        }
-        
-        GameObject geomGo = geomTransform.gameObject;
-        
-        GameObject cameraGo = new GameObject("RobotHeadCamera");
-        cameraGo.transform.SetParent(geomGo.transform, false);
-        
-        MeshFilter meshFilter = geomGo.GetComponent<MeshFilter>();
-        if (meshFilter != null && meshFilter.mesh != null)
-        {
-            Bounds bounds = meshFilter.mesh.bounds;
-            Vector3 cameraOffset = new Vector3(0, bounds.center.y, bounds.max.z + 0.05f);
-            cameraGo.transform.localPosition = cameraOffset;
-        }
-        else
-        {
-            cameraGo.transform.localPosition = new Vector3(0, 0, 0.1f);
-        }
-        
-        cameraGo.transform.localRotation = Quaternion.identity;
-        
-        Camera robotCamera = cameraGo.AddComponent<Camera>();
-        robotCamera.fieldOfView = 60f;
-        robotCamera.nearClipPlane = 0.01f;
-        robotCamera.farClipPlane = 100f;
-        robotCamera.depth = 1;
-        robotCamera.clearFlags = CameraClearFlags.SolidColor;
-        robotCamera.backgroundColor = Color.red; 
-        
-        RenderTexture renderTexture = new RenderTexture(640, 480, 24);
-        renderTexture.name = $"RobotCameraRT_{entityIdx}";
-        robotCamera.targetTexture = renderTexture;
-        
-        GameObject entityRoot = GetOrCreateEntityRoot(entityIdx, meshData.entity_name);
-        Camera sideCamera = CreateSideCamera(entityIdx, entityRoot, meshData);
-        
-        EntityCameras cameras = new EntityCameras
-        {
-            headCamera = robotCamera,
-            sideCamera = sideCamera
-        };
-        
-        if (entityCameras.ContainsKey(entityIdx))
-        {
-            EntityCameras oldCameras = entityCameras[entityIdx];
-            if (oldCameras.headCamera != null)
-            {
-                if (oldCameras.headCamera.targetTexture != null)
-                {
-                    oldCameras.headCamera.targetTexture.Release();
-                }
-                Destroy(oldCameras.headCamera.gameObject);
-            }
-            if (oldCameras.sideCamera != null)
-            {
-                if (oldCameras.sideCamera.targetTexture != null)
-                {
-                    oldCameras.sideCamera.targetTexture.Release();
-                }
-                Destroy(oldCameras.sideCamera.gameObject);
-            }
-        }
-        entityCameras[entityIdx] = cameras;
-        
-        CreateOrGetCameraCanvas();
-        
-        if (cameraRawImageHead != null)
-        {
-            cameraRawImageHead.texture = renderTexture;
-        }
-        
-        if (sideCamera != null && sideCamera.targetTexture != null && cameraRawImageSide != null)
-        {
-            cameraRawImageSide.texture = sideCamera.targetTexture;
-        }
-    }
+    // Removed: AttachCameraToLastMesh method - no longer create automatic head camera
     
-    /// <summary>
-    /// Create side observation camera, based on the first link's first geom, always shoot from the side of the robot arm
-    /// </summary>
-    Camera CreateSideCamera(int entityIdx, GameObject entityRoot, MeshDataMessage meshData)
-    {
-        if (entityRoot == null)
-        {
-            return null;
-        }
-        
-        if (meshData == null || meshData.links == null || meshData.links.Length == 0)
-        {
-            return null;
-        }
-        
-        LinkMeshData firstLink = null;
-        for (int i = 0; i < meshData.links.Length; i++)
-        {
-            if (meshData.links[i] != null && 
-                meshData.links[i].geoms != null && 
-                meshData.links[i].geoms.Length > 0)
-            {
-                firstLink = meshData.links[i];
-                break;
-            }
-        }
-        
-        if (firstLink == null)
-        {
-            return null;
-        }
-        
-        GeomMeshData firstGeom = null;
-        for (int i = 0; i < firstLink.geoms.Length; i++)
-        {
-            if (firstLink.geoms[i] != null && 
-                firstLink.geoms[i].vertices != null && 
-                firstLink.geoms[i].vertices.Length > 0)
-            {
-                firstGeom = firstLink.geoms[i];
-                break;
-            }
-        }
-        
-        if (firstGeom == null)
-        {
-            return null;
-        }
-        
-        if (!linkMap.ContainsKey(entityIdx) || !linkMap[entityIdx].ContainsKey(firstLink.link_idx_local))
-        {
-            return null;
-        }
-        
-        GameObject linkGo = linkMap[entityIdx][firstLink.link_idx_local];
-        if (linkGo == null)
-        {
-            return null;
-        }
-        
-        Transform geomTransform = linkGo.transform.Find($"Geom_{firstGeom.geom_idx}");
-        if (geomTransform == null)
-        {
-            return null;
-        }
-        
-        GameObject geomGo = geomTransform.gameObject;
-        
-        GameObject sideCameraGo = new GameObject("RobotSideCamera");
-        sideCameraGo.transform.SetParent(geomGo.transform, false);
-        
-        MeshFilter meshFilter = geomGo.GetComponent<MeshFilter>();
-        if (meshFilter != null && meshFilter.mesh != null)
-        {
-            Bounds bounds = meshFilter.mesh.bounds;
-            Vector3 cameraOffset = new Vector3(
-                bounds.max.x + sideCameraDistance,  
-                bounds.max.y + bounds.size.y * 0.3f, 
-                bounds.center.z  
-            );
-            cameraOffset.y = 0.8f;
-            sideCameraGo.transform.localPosition = cameraOffset;
-            
-            Vector3 geomCenterLocal = bounds.center;
-            Vector3 directionToGeomCenter = geomCenterLocal - cameraOffset;
-            
-            sideCameraGo.transform.localRotation = Quaternion.Euler(0, -90, 0);
-        }
-        
-        Camera sideCamera = sideCameraGo.AddComponent<Camera>();
-        sideCamera.fieldOfView = 60f;
-        sideCamera.nearClipPlane = 0.01f; 
-        sideCamera.farClipPlane = 100f;
-        sideCamera.depth = 2; 
-        sideCamera.clearFlags = CameraClearFlags.SolidColor;
-        sideCamera.backgroundColor = Color.red;
-        
-        RenderTexture renderTexture = new RenderTexture(640, 480, 24);
-        renderTexture.name = $"RobotSideCameraRT_{entityIdx}";
-        sideCamera.targetTexture = renderTexture;
-        
-        
-        return sideCamera;
-    }
+    // Removed: CreateSideCamera method - no longer create automatic side camera
     
-    /// <summary>
-    /// Create or get Canvas for displaying Camera screen
-    /// </summary>
-    void CreateOrGetCameraCanvas()
-    {
-        if (cameraCanvas != null)
-        {
-            if (cameraRawImageHead == null || cameraRawImageSide == null)
-            {
-                CreateCameraRawImages(cameraCanvas);
-            }
-            cameraCanvas.gameObject.SetActive(showAuxiliaryCameras);
-            return;
-        }
-        
-        cameraCanvas = FindObjectOfType<Canvas>();
-        if (cameraCanvas != null && cameraCanvas.name == "RobotCameraCanvas")
-        {
-            CreateCameraRawImages(cameraCanvas);
-            cameraCanvas.gameObject.SetActive(showAuxiliaryCameras);
-            return;
-        }
-        
-        GameObject canvasObj = new GameObject("RobotCameraCanvas");
-        cameraCanvas = canvasObj.AddComponent<Canvas>();
-        cameraCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        cameraCanvas.sortingOrder = 100; 
-        
-        CanvasScaler scaler = canvasObj.AddComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920, 1080);
-        scaler.matchWidthOrHeight = 0.5f;
-        
-        canvasObj.AddComponent<GraphicRaycaster>();
-        
-        CreateCameraRawImages(cameraCanvas);
-        cameraCanvas.gameObject.SetActive(showAuxiliaryCameras);
-
-        Debug.Log("[Sync] ✓ Created RobotCameraCanvas for displaying robot camera screen");
-    }
-    
-    /// <summary>
-    /// Create two RawImage on Canvas for displaying Camera screen (head camera and side camera)
-    /// Head camera and side camera
-    /// </summary>
-    void CreateCameraRawImages(Canvas canvas)
-    {
-        if (cameraRawImageHead == null)
-        {
-            GameObject rawImageObjHead = new GameObject("RobotCameraRawImageHead");
-            rawImageObjHead.transform.SetParent(canvas.transform, false);
-            
-            RectTransform rectTransformHead = rawImageObjHead.AddComponent<RectTransform>();
-            
-            rectTransformHead.anchorMin = new Vector2(1, 1);
-            rectTransformHead.anchorMax = new Vector2(1, 1);
-            rectTransformHead.pivot = new Vector2(1, 1);
-            rectTransformHead.anchoredPosition = new Vector2(-20, -20); // 20 pixels from the top right corner
-            rectTransformHead.sizeDelta = new Vector2(320, 240); // Aspect ratio 4:3
-            
-            cameraRawImageHead = rawImageObjHead.AddComponent<RawImage>();
-            cameraRawImageHead.color = Color.white;
-        }
-        
-        if (cameraRawImageSide == null)
-        {
-            GameObject rawImageObjSide = new GameObject("RobotCameraRawImageSide");
-            rawImageObjSide.transform.SetParent(canvas.transform, false);
-            
-            RectTransform rectTransformSide = rawImageObjSide.AddComponent<RectTransform>();
-            
-            rectTransformSide.anchorMin = new Vector2(1, 1);
-            rectTransformSide.anchorMax = new Vector2(1, 1);
-            rectTransformSide.pivot = new Vector2(1, 1);
-            rectTransformSide.anchoredPosition = new Vector2(-20, -270); // 270 pixels from the top right corner
-            rectTransformSide.sizeDelta = new Vector2(320, 240);
-            
-            cameraRawImageSide = rawImageObjSide.AddComponent<RawImage>();
-            cameraRawImageSide.color = Color.white;
-            
-        }
-    }
+    // Removed: CreateOrGetCameraCanvas and CreateCameraRawImages methods - no longer create automatic cameras
     
 
     Texture2D LoadTextureFromPath(string texturePath)
@@ -2103,6 +1758,15 @@ public class Sync : MonoBehaviour
         
         int vertexCount = geomData.vertices.Length / 3;
         int faceCount = geomData.faces.Length / 3;
+        
+        // Always use UInt32 for complex meshes to avoid 16-bit index limit issues.
+        // Threshold set conservatively at 40000 to catch meshes approaching the 65535 limit.
+        if (vertexCount > 40000)
+        {
+            mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            if (showDebugLog)
+                Debug.Log($"[Sync] Geom {geomData.geom_idx} uses UInt32 index format (vertexCount={vertexCount}).");
+        }
 
         // Convert vertices (Genesis coordinate system to Unity coordinate system)
         Vector3[] vertices = new Vector3[vertexCount];
@@ -2542,31 +2206,7 @@ public class Sync : MonoBehaviour
 
     void OnDestroy()
     {
-        // Clean up Camera resources
-        foreach (var cameras in entityCameras.Values)
-        {
-            if (cameras != null)
-            {
-                if (cameras.headCamera != null)
-                {
-                    if (cameras.headCamera.targetTexture != null)
-                    {
-                        cameras.headCamera.targetTexture.Release();
-                    }
-                    Destroy(cameras.headCamera.gameObject);
-                }
-                if (cameras.sideCamera != null)
-                {
-                    if (cameras.sideCamera.targetTexture != null)
-                    {
-                        cameras.sideCamera.targetTexture.Release();
-                    }
-                    Destroy(cameras.sideCamera.gameObject);
-                }
-            }
-        }
-        entityCameras.Clear();
-        
+        // Removed: Camera cleanup - no longer create automatic cameras
         Disconnect();
     }
 
@@ -2623,31 +2263,7 @@ public class Sync : MonoBehaviour
 
     void OnApplicationQuit()
     {
-        // Clean up Camera resources
-        foreach (var cameras in entityCameras.Values)
-        {
-            if (cameras != null)
-            {
-                if (cameras.headCamera != null)
-                {
-                    if (cameras.headCamera.targetTexture != null)
-                    {
-                        cameras.headCamera.targetTexture.Release();
-                    }
-                    Destroy(cameras.headCamera.gameObject);
-                }
-                if (cameras.sideCamera != null)
-                {
-                    if (cameras.sideCamera.targetTexture != null)
-                    {
-                        cameras.sideCamera.targetTexture.Release();
-                    }
-                    Destroy(cameras.sideCamera.gameObject);
-                }
-            }
-        }
-        entityCameras.Clear();
-        
+        // Removed: Camera cleanup - no longer create automatic cameras
         Disconnect();
     }
 }

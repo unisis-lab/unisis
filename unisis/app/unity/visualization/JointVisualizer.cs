@@ -1,6 +1,9 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
 using UnityEngine.InputSystem;
+using UnityEngine.EventSystems;
 
 /// <summary>
 /// Genesis joint visualization script - Display robotic arm joints and support interaction
@@ -54,11 +57,39 @@ public class JointVisualizer : MonoBehaviour
 
     [Header("Debug")]
     public bool showDebugLog = true;
+
+    [Header("Picture-in-Picture Settings")]
+    [Tooltip("Whether to show picture-in-picture for selected mesh")]
+    public bool showPictureInPicture = true;
+
+    [Tooltip("Picture-in-picture size (pixels, relative to 640x480 reference resolution)")]
+    public Vector2 pictureInPictureSize = new Vector2(480, 360); // Relative to 640x480 reference, will display larger
+
+    [Tooltip("Picture-in-picture position anchor (0,0 = bottom-left, 1,1 = top-right)")]
+    public Vector2 pictureInPictureAnchor = new Vector2(1, 0); // Bottom-right corner
+
+    [Tooltip("Picture-in-picture position offset from anchor (pixels)")]
+    public Vector2 pictureInPictureOffset = new Vector2(-10, 10);
+
+    [Tooltip("Picture-in-picture background color")]
+    public Color pictureInPictureBackgroundColor = new Color(0.1f, 0.1f, 0.1f, 0.8f);
+
+    [Tooltip("Mesh transparency in picture-in-picture")]
+    public float pipMeshTransparency = 0.4f;
+
+    [Tooltip("Mesh wireframe color in picture-in-picture")]
+    public Color pipMeshWireframeColor = new Color(0.3f, 0.7f, 1.0f, 1.0f);
+
+    [Tooltip("Link cylinder color in picture-in-picture")]
+    public Color pipLinkCylinderColor = new Color(0.8f, 0.6f, 0.2f, 1.0f);
+
+    [Tooltip("Layer for picture-in-picture objects (must be different from main scene layers)")]
+    public int pictureInPictureLayer = 31; // Layer 31 is typically unused
     
     // Currently selected link information
     private int selectedEntityIdx = -1;
     private int selectedLinkIdxLocal = -1;
-    private GameObject selectedLinkGo = null;
+    private GameObject selectedLinkGo = null; // Store reference to original link GameObject for camera positioning
     
     // Currently displayed joint spheres
     private List<GameObject> jointSpheres = new List<GameObject>();
@@ -109,6 +140,59 @@ public class JointVisualizer : MonoBehaviour
     private ParticleSystem rotationRingParticles = null;
     private bool isDraggingAxis = false; // Whether currently dragging rotation axis
     private Vector3 lastMouseWorldPos; // Mouse world coordinates position from last frame
+
+    // Picture-in-picture related
+    private Canvas pictureInPictureCanvas = null;
+    private RawImage pictureInPictureRawImage = null;
+    private GameObject pictureInPictureSceneRoot = null;
+    private Camera pictureInPictureCamera = null;
+    private RenderTexture pictureInPictureRenderTexture = null;
+    private Light pictureInPictureLight = null; // Independent light for picture-in-picture scene
+    
+    // Picture-in-picture rotation (3D viewer style)
+    private bool isRotatingPictureInPicture = false;
+    private Vector2 lastPictureInPictureMousePos;
+    private Vector2 pictureInPictureMouseStartPos; // Initial mouse position when button was pressed
+    private float pictureInPictureRotationX = 0f; // Horizontal rotation (yaw)
+    private float pictureInPictureRotationY = 0f; // Vertical rotation (pitch)
+    private Vector3 pictureInPictureRotationCenter = Vector3.zero; // Center point for rotation
+    private float pictureInPictureCameraDistance = 2f; // Distance from center
+    private float pictureInPictureRotationSensitivity = 2f; // Rotation sensitivity
+    [Tooltip("Zoom sensitivity for picture-in-picture (distance change per scroll unit)")]
+    public float pictureInPictureZoomSensitivity = 0.5f;
+    [Tooltip("Minimum camera distance for picture-in-picture zoom")]
+    public float pictureInPictureMinDistance = 0.5f;
+    [Tooltip("Maximum camera distance for picture-in-picture zoom")]
+    public float pictureInPictureMaxDistance = 10f;
+    
+    // Picture-in-picture click markers
+    private List<GameObject> pictureInPictureClickMarkers = new List<GameObject>();
+    [Tooltip("Size of click marker sphere in picture-in-picture")]
+    public float pictureInPictureMarkerSize = 0.02f; // 2cm radius
+    
+    // Store main camera's original culling mask to restore later
+    private Camera mainCamera = null;
+    private int mainCameraOriginalCullingMask = -1;
+    
+    // Dynamic cameras created from click markers
+    private class ClickCameraInfo
+    {
+        public GameObject marker;
+        public Camera camera;
+        public RenderTexture renderTexture;
+        public RawImage rawImage;
+        public Vector3 localPosition; // Position relative to original mesh
+        public Quaternion localRotation; // Rotation relative to original mesh
+        public GameObject originalLinkGo; // Reference to original link GameObject
+    }
+    private List<ClickCameraInfo> clickCameras = new List<ClickCameraInfo>();
+    private Canvas leftSideCameraCanvas = null;
+    [Tooltip("Size of each camera view on left side (pixels, relative to 640x480 reference resolution)")]
+    public Vector2 leftCameraViewSize = new Vector2(160, 120); // Reduced by half (was 320x240)
+    [Tooltip("Spacing between camera views on left side (pixels)")]
+    public float leftCameraViewSpacing = 10f;
+    [Tooltip("Offset from top-left corner (pixels)")]
+    public Vector2 leftCameraViewOffset = new Vector2(20, -20);
     
     [Header("Rotation Ring Settings")]
     [Tooltip("Rotation ring radius (relative to joint sphere, unit: meters)")]
@@ -160,10 +244,22 @@ public class JointVisualizer : MonoBehaviour
         }
         
         HandleMouseHover();
+        HandlePictureInPictureRotation();
+        HandlePictureInPictureZoom();
     }
     
     void HandleMouseClick()
     {
+        Vector2 mousePos = Mouse.current.position.ReadValue();
+        
+        // Check if click is within picture-in-picture area
+        // Note: Click handling for picture-in-picture is done in HandlePictureInPictureRotation
+        // to distinguish between clicks and drags. Here we just prevent main scene processing.
+        if (IsMouseOverPictureInPicture(mousePos))
+        {
+            return; // Don't process main scene clicks or clear selection
+        }
+        
         Camera mainCamera = Camera.main;
         if (mainCamera == null)
         {
@@ -175,7 +271,6 @@ public class JointVisualizer : MonoBehaviour
             return;
         }
         
-        Vector2 mousePos = Mouse.current.position.ReadValue();
         Ray ray = mainCamera.ScreenPointToRay(mousePos);
         RaycastHit hit;
         
@@ -211,6 +306,491 @@ public class JointVisualizer : MonoBehaviour
         }
         
         ClearSelection();
+    }
+    
+    /// <summary>
+    /// Check if mouse position is over picture-in-picture area
+    /// </summary>
+    bool IsMouseOverPictureInPicture(Vector2 mousePos)
+    {
+        if (pictureInPictureCanvas == null || pictureInPictureRawImage == null)
+        {
+            return false;
+        }
+        
+        // Use EventSystem to check if UI element is under mouse
+        EventSystem eventSystem = EventSystem.current;
+        if (eventSystem != null)
+        {
+            PointerEventData pointerData = new PointerEventData(eventSystem);
+            pointerData.position = mousePos;
+            
+            var results = new List<RaycastResult>();
+            GraphicRaycaster raycaster = pictureInPictureCanvas.GetComponent<GraphicRaycaster>();
+            if (raycaster != null)
+            {
+                raycaster.Raycast(pointerData, results);
+                foreach (var result in results)
+                {
+                    if (result.gameObject == pictureInPictureRawImage.gameObject || 
+                        result.gameObject.transform.IsChildOf(pictureInPictureCanvas.transform))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        
+        // Fallback: check using RectTransform
+        RectTransform rawImageRect = pictureInPictureRawImage.GetComponent<RectTransform>();
+        if (rawImageRect == null)
+        {
+            return false;
+        }
+        
+        // Convert screen position to local position in canvas
+        Vector2 localPoint;
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(
+            rawImageRect, 
+            mousePos, 
+            pictureInPictureCanvas.worldCamera, 
+            out localPoint);
+        
+        // Check if point is within the raw image bounds
+        Rect rect = rawImageRect.rect;
+        return rect.Contains(localPoint);
+    }
+    
+    /// <summary>
+    /// Handle click in picture-in-picture area
+    /// </summary>
+    void HandlePictureInPictureClick(Vector2 mousePos)
+    {
+        if (pictureInPictureCamera == null || pictureInPictureSceneRoot == null)
+        {
+            return;
+        }
+        
+        // Convert screen position to viewport position for picture-in-picture camera
+        RectTransform rawImageRect = pictureInPictureRawImage.GetComponent<RectTransform>();
+        if (rawImageRect == null)
+        {
+            return;
+        }
+        
+        Vector2 localPoint;
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(
+            rawImageRect,
+            mousePos,
+            pictureInPictureCanvas.worldCamera,
+            out localPoint);
+        
+        Rect rect = rawImageRect.rect;
+        // Normalize to 0-1 range
+        Vector2 viewportPos = new Vector2(
+            (localPoint.x - rect.x) / rect.width,
+            (localPoint.y - rect.y) / rect.height
+        );
+        
+        // Create ray from picture-in-picture camera
+        Ray ray = pictureInPictureCamera.ViewportPointToRay(viewportPos);
+        RaycastHit hit;
+        
+        // Only raycast against picture-in-picture layer
+        int layerMask = 1 << pictureInPictureLayer;
+        
+        if (Physics.Raycast(ray, out hit, Mathf.Infinity, layerMask))
+        {
+            GameObject hitObject = hit.collider.gameObject;
+            
+            // Check if clicked on mesh (not cylinder/link)
+            if (hitObject.name.StartsWith("MeshPreview"))
+            {
+                // Create click marker and camera at hit point
+                CreateClickMarkerAndCamera(hit.point, hit.normal, hitObject);
+                
+                if (showDebugLog)
+                {
+                    Debug.Log($"[JointVisualizer] Clicked on picture-in-picture mesh at {hit.point}, normal: {hit.normal}");
+                }
+            }
+            else if (showDebugLog)
+            {
+                Debug.Log($"[JointVisualizer] Clicked on picture-in-picture object: {hitObject.name}");
+            }
+        }
+    }
+    
+    /// <summary>
+    /// Create a red marker sphere at the clicked position
+    /// </summary>
+    void CreateClickMarker(Vector3 position)
+    {
+        CreateClickMarkerAndCamera(position, Vector3.up, null);
+    }
+    
+    /// <summary>
+    /// Create a red marker sphere and camera at the clicked position
+    /// </summary>
+    void CreateClickMarkerAndCamera(Vector3 worldPosition, Vector3 surfaceNormal, GameObject hitObject)
+    {
+        if (pictureInPictureSceneRoot == null || selectedLinkGo == null)
+        {
+            return;
+        }
+        
+        // Create sphere marker
+        GameObject marker = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        marker.name = $"ClickMarker_{clickCameras.Count}";
+        marker.transform.SetParent(pictureInPictureSceneRoot.transform, false);
+        marker.transform.position = worldPosition;
+        marker.transform.localScale = Vector3.one * pictureInPictureMarkerSize;
+        marker.layer = pictureInPictureLayer;
+        
+        // Set color to red
+        Renderer renderer = marker.GetComponent<Renderer>();
+        if (renderer != null)
+        {
+            Material markerMaterial = new Material(Shader.Find("Standard"));
+            markerMaterial.color = Color.red;
+            renderer.material = markerMaterial;
+        }
+        
+        // Remove collider to avoid interfering with future clicks
+        Collider collider = marker.GetComponent<Collider>();
+        if (collider != null)
+        {
+            Destroy(collider);
+        }
+        
+        // Store marker reference
+        pictureInPictureClickMarkers.Add(marker);
+        
+        // Calculate local position relative to original mesh
+        Vector3 localPosition = selectedLinkGo.transform.InverseTransformPoint(worldPosition);
+        
+        // Calculate rotation: camera looks along surface normal (perpendicular to triangle face, pointing outward)
+        // Surface normal points outward from the mesh surface
+        Quaternion localRotation = Quaternion.LookRotation(surfaceNormal);
+        // Convert to local rotation relative to original mesh
+        Quaternion worldRotation = Quaternion.LookRotation(surfaceNormal);
+        Quaternion localRotationRelative = Quaternion.Inverse(selectedLinkGo.transform.rotation) * worldRotation;
+        
+        // Create radar pulse effect at marker position
+        CreateRadarPulseEffect(marker.transform, surfaceNormal);
+        
+        // Create camera at this position
+        CreateCameraAtPosition(worldPosition, surfaceNormal, localPosition, localRotationRelative, marker);
+        
+        if (showDebugLog)
+        {
+            Debug.Log($"[JointVisualizer] Created click marker and camera at {worldPosition}, local: {localPosition}, normal: {surfaceNormal}");
+        }
+    }
+    
+    /// <summary>
+    /// Create camera at specified position with specified orientation
+    /// </summary>
+    void CreateCameraAtPosition(Vector3 worldPosition, Vector3 lookDirection, Vector3 localPosition, Quaternion localRotation, GameObject marker)
+    {
+        // Ensure left side canvas exists
+        CreateOrGetLeftSideCameraCanvas();
+        
+        // Create camera GameObject
+        GameObject cameraObj = new GameObject($"ClickCamera_{clickCameras.Count}");
+        cameraObj.transform.SetParent(selectedLinkGo.transform, false); // Parent to original link for relative positioning
+        cameraObj.transform.localPosition = localPosition; // Use local position relative to mesh
+        cameraObj.transform.localRotation = localRotation; // Use local rotation relative to mesh
+        
+        // Create camera component
+        Camera camera = cameraObj.AddComponent<Camera>();
+        camera.fieldOfView = 60f;
+        camera.nearClipPlane = 0.01f;
+        camera.farClipPlane = 100f;
+        camera.depth = 1; // Render after main camera but before picture-in-picture
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = new Color(0.05f, 0.05f, 0.05f, 1f);
+        
+        // Camera should render main scene layers (not picture-in-picture layer)
+        // Exclude picture-in-picture layer from camera culling mask
+        int cullingMask = ~(1 << pictureInPictureLayer);
+        camera.cullingMask = cullingMask;
+        
+        // Create render texture
+        RenderTexture renderTexture = new RenderTexture(640, 480, 24);
+        renderTexture.name = $"ClickCameraRT_{clickCameras.Count}";
+        camera.targetTexture = renderTexture;
+        
+        // Create RawImage on left side canvas
+        RawImage rawImage = CreateLeftSideCameraRawImage(clickCameras.Count);
+        rawImage.texture = renderTexture;
+        
+        // Store camera info
+        ClickCameraInfo cameraInfo = new ClickCameraInfo
+        {
+            marker = marker,
+            camera = camera,
+            renderTexture = renderTexture,
+            rawImage = rawImage,
+            localPosition = localPosition,
+            localRotation = localRotation,
+            originalLinkGo = selectedLinkGo
+        };
+        clickCameras.Add(cameraInfo);
+        
+        if (showDebugLog)
+        {
+            Debug.Log($"[JointVisualizer] Created camera {clickCameras.Count} at world position {worldPosition}, local position {localPosition}");
+        }
+    }
+    
+    /// <summary>
+    /// Create or get canvas for left side camera views
+    /// </summary>
+    void CreateOrGetLeftSideCameraCanvas()
+    {
+        if (leftSideCameraCanvas != null)
+        {
+            return;
+        }
+        
+        GameObject canvasObj = new GameObject("LeftSideCameraCanvas");
+        canvasObj.transform.SetParent(transform, false);
+        
+        leftSideCameraCanvas = canvasObj.AddComponent<Canvas>();
+        leftSideCameraCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        leftSideCameraCanvas.sortingOrder = 60; // Above picture-in-picture but below main UI
+        
+        CanvasScaler scaler = canvasObj.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920, 1080); // Same as right side cameras for consistent scaling
+        scaler.matchWidthOrHeight = 0.5f;
+        
+        canvasObj.AddComponent<GraphicRaycaster>();
+        
+        if (showDebugLog)
+        {
+            Debug.Log("[JointVisualizer] Created left side camera canvas");
+        }
+    }
+    
+    /// <summary>
+    /// Create RawImage for camera view on left side
+    /// </summary>
+    RawImage CreateLeftSideCameraRawImage(int cameraIndex)
+    {
+        if (leftSideCameraCanvas == null)
+        {
+            CreateOrGetLeftSideCameraCanvas();
+        }
+        
+        GameObject rawImageObj = new GameObject($"LeftCameraView_{cameraIndex}");
+        rawImageObj.transform.SetParent(leftSideCameraCanvas.transform, false);
+        
+        RawImage rawImage = rawImageObj.AddComponent<RawImage>();
+        rawImage.color = Color.white;
+        
+        RectTransform rectTransform = rawImageObj.GetComponent<RectTransform>();
+        rectTransform.anchorMin = new Vector2(0, 1); // Top-left anchor
+        rectTransform.anchorMax = new Vector2(0, 1);
+        rectTransform.pivot = new Vector2(0, 1); // Top-left pivot
+        rectTransform.sizeDelta = leftCameraViewSize;
+        
+        // Position: top-left corner, offset by specified amount, then down by (index * (height + spacing))
+        float yOffset = leftCameraViewOffset.y - (cameraIndex * (leftCameraViewSize.y + leftCameraViewSpacing));
+        rectTransform.anchoredPosition = new Vector2(leftCameraViewOffset.x, yOffset);
+        
+        if (showDebugLog)
+        {
+            Debug.Log($"[JointVisualizer] Created left side camera view {cameraIndex} at position {rectTransform.anchoredPosition}");
+        }
+        
+        return rawImage;
+    }
+    
+    /// <summary>
+    /// Create click marker at screen position (raycast to find hit point)
+    /// </summary>
+    void CreateClickMarkerAtScreenPosition(Vector2 screenPos)
+    {
+        if (pictureInPictureCamera == null || pictureInPictureSceneRoot == null)
+        {
+            return;
+        }
+        
+        // Convert screen position to viewport position for picture-in-picture camera
+        RectTransform rawImageRect = pictureInPictureRawImage.GetComponent<RectTransform>();
+        if (rawImageRect == null)
+        {
+            return;
+        }
+        
+        Vector2 localPoint;
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(
+            rawImageRect,
+            screenPos,
+            pictureInPictureCanvas.worldCamera,
+            out localPoint);
+        
+        Rect rect = rawImageRect.rect;
+        // Normalize to 0-1 range
+        Vector2 viewportPos = new Vector2(
+            (localPoint.x - rect.x) / rect.width,
+            (localPoint.y - rect.y) / rect.height
+        );
+        
+        // Create ray from picture-in-picture camera
+        Ray ray = pictureInPictureCamera.ViewportPointToRay(viewportPos);
+        RaycastHit hit;
+        
+        // Only raycast against picture-in-picture layer
+        int layerMask = 1 << pictureInPictureLayer;
+        
+        if (Physics.Raycast(ray, out hit, Mathf.Infinity, layerMask))
+        {
+            // Check if clicked on mesh (not cylinder/link)
+            if (hit.collider.gameObject.name.StartsWith("MeshPreview"))
+            {
+                // Create marker and camera at hit point
+                CreateClickMarkerAndCamera(hit.point, hit.normal, hit.collider.gameObject);
+            }
+        }
+    }
+    
+    /// <summary>
+    /// Handle picture-in-picture 3D rotation (like OBJ viewer)
+    /// </summary>
+    void HandlePictureInPictureRotation()
+    {
+        if (pictureInPictureCamera == null || pictureInPictureSceneRoot == null)
+        {
+            return;
+        }
+        
+        // Check if mouse is over picture-in-picture area
+        Vector2 mousePos = Mouse.current.position.ReadValue();
+        bool mouseOverPiP = IsMouseOverPictureInPicture(mousePos);
+        
+        // Start rotation (only if mouse moved significantly, to distinguish from click)
+        if (mouseOverPiP && Mouse.current.leftButton.wasPressedThisFrame)
+        {
+            isRotatingPictureInPicture = true;
+            pictureInPictureMouseStartPos = mousePos; // Save initial position
+            lastPictureInPictureMousePos = mousePos;
+        }
+        
+        // Continue rotation
+        if (isRotatingPictureInPicture && Mouse.current.leftButton.isPressed)
+        {
+            Vector2 delta = mousePos - lastPictureInPictureMousePos;
+            
+            // Only rotate if mouse moved significantly (more than 3 pixels) to distinguish from click
+            if (delta.magnitude > 3f)
+            {
+                // Apply rotation
+                pictureInPictureRotationX += delta.x * pictureInPictureRotationSensitivity;
+                pictureInPictureRotationY -= delta.y * pictureInPictureRotationSensitivity;
+                
+                // Clamp vertical rotation to prevent flipping
+                pictureInPictureRotationY = Mathf.Clamp(pictureInPictureRotationY, -89f, 89f);
+                
+                // Update camera position (orbit around center)
+                UpdatePictureInPictureCameraPosition();
+            }
+            
+            lastPictureInPictureMousePos = mousePos;
+        }
+        
+        // Stop rotation
+        if (isRotatingPictureInPicture && Mouse.current.leftButton.wasReleasedThisFrame)
+        {
+            // Check if it was a click (minimal movement) or drag
+            Vector2 totalDelta = mousePos - pictureInPictureMouseStartPos;
+            
+            if (totalDelta.magnitude <= 3f)
+            {
+                // It was a click, create marker at click position
+                CreateClickMarkerAtScreenPosition(mousePos);
+            }
+            
+            isRotatingPictureInPicture = false;
+        }
+        
+        // Also stop if mouse leaves picture-in-picture area
+        if (isRotatingPictureInPicture && !mouseOverPiP)
+        {
+            isRotatingPictureInPicture = false;
+        }
+    }
+    
+    /// <summary>
+    /// Handle mouse wheel zoom for picture-in-picture
+    /// </summary>
+    void HandlePictureInPictureZoom()
+    {
+        if (pictureInPictureCamera == null || pictureInPictureSceneRoot == null)
+        {
+            return;
+        }
+        
+        // Check if mouse is over picture-in-picture area
+        Vector2 mousePos = Mouse.current.position.ReadValue();
+        bool mouseOverPiP = IsMouseOverPictureInPicture(mousePos);
+        
+        if (!mouseOverPiP)
+        {
+            return;
+        }
+        
+        // Get mouse scroll delta
+        Vector2 scrollDelta = Mouse.current.scroll.ReadValue();
+        if (scrollDelta.y != 0)
+        {
+            // Adjust camera distance based on scroll
+            float zoomDelta = -scrollDelta.y * pictureInPictureZoomSensitivity * 0.01f; // Negative for natural zoom direction
+            pictureInPictureCameraDistance += zoomDelta;
+            
+            // Clamp distance to min/max
+            pictureInPictureCameraDistance = Mathf.Clamp(
+                pictureInPictureCameraDistance, 
+                pictureInPictureMinDistance, 
+                pictureInPictureMaxDistance
+            );
+            
+            // Update camera position
+            UpdatePictureInPictureCameraPosition();
+            
+            if (showDebugLog)
+            {
+                Debug.Log($"[JointVisualizer] Picture-in-picture zoom: distance = {pictureInPictureCameraDistance}");
+            }
+        }
+    }
+    
+    /// <summary>
+    /// Update picture-in-picture camera position for orbit rotation
+    /// </summary>
+    void UpdatePictureInPictureCameraPosition()
+    {
+        if (pictureInPictureCamera == null)
+        {
+            return;
+        }
+        
+        // Calculate camera position using spherical coordinates
+        float radX = pictureInPictureRotationX * Mathf.Deg2Rad;
+        float radY = pictureInPictureRotationY * Mathf.Deg2Rad;
+        
+        // Spherical to Cartesian conversion
+        float x = pictureInPictureCameraDistance * Mathf.Cos(radY) * Mathf.Sin(radX);
+        float y = pictureInPictureCameraDistance * Mathf.Sin(radY);
+        float z = pictureInPictureCameraDistance * Mathf.Cos(radY) * Mathf.Cos(radX);
+        
+        // Set camera position relative to rotation center
+        pictureInPictureCamera.transform.position = pictureInPictureRotationCenter + new Vector3(x, y, z);
+        
+        // Make camera look at the center
+        pictureInPictureCamera.transform.LookAt(pictureInPictureRotationCenter);
     }
     
     void HandleMouseHover()
@@ -422,8 +1002,10 @@ public class JointVisualizer : MonoBehaviour
         HideLinkMesh(linkGo);
         
         CreateJointSpheres(entityIdx, linkIdxLocal, linkGo);
-        
+
         CreateSkeletonLine();
+
+        CreatePictureInPicture(entityIdx, linkIdxLocal, linkGo);
     }
     
     void RequestJointInfo(int entityIdx, int linkIdxLocal, bool isParentJoint)
@@ -1018,18 +1600,27 @@ public class JointVisualizer : MonoBehaviour
         {
             Debug.Log("[JointVisualizer] Clear selection");
         }
-        
+
         RestoreLinkVisibility();
-        
+
         selectedEntityIdx = -1;
         selectedLinkIdxLocal = -1;
         selectedLinkGo = null;
         selectedJointSphere = null;
         hoveredJointSphere = null;
-        
+
         ClearJointSpheres();
         ClearSkeletonLine();
         ClearRotationAxis();
+        ClearPictureInPicture();
+    }
+
+    /// <summary>
+    /// Check if a mesh is currently selected
+    /// </summary>
+    public bool IsMeshSelected()
+    {
+        return selectedEntityIdx >= 0 && selectedLinkIdxLocal >= 0;
     }
     
     void CreateJointSpheres(int entityIdx, int linkIdxLocal, GameObject linkGo)
@@ -1555,11 +2146,1008 @@ public class JointVisualizer : MonoBehaviour
         }
     }
     
+    /// <summary>
+    /// Create picture-in-picture display for selected mesh
+    /// </summary>
+    void CreatePictureInPicture(int entityIdx, int linkIdxLocal, GameObject linkGo)
+    {
+        if (!showPictureInPicture || linkGo == null)
+        {
+            return;
+        }
+
+        if (showDebugLog)
+        {
+            Debug.Log($"[JointVisualizer] Creating picture-in-picture for link: entity={entityIdx}, link={linkIdxLocal}");
+        }
+
+        // Clear existing picture-in-picture
+        ClearPictureInPicture();
+
+        // Ensure main camera doesn't render picture-in-picture layer
+        ExcludePictureInPictureLayerFromMainCamera();
+
+        // Create canvas
+        CreatePictureInPictureCanvas();
+
+        // Create independent 3D scene
+        CreatePictureInPicture3DScene(entityIdx, linkIdxLocal, linkGo);
+
+        // Create camera
+        CreatePictureInPictureCamera();
+
+        // Setup render texture
+        SetupPictureInPictureRenderTexture();
+    }
+    
+    /// <summary>
+    /// Exclude picture-in-picture layer from main camera's culling mask
+    /// </summary>
+    void ExcludePictureInPictureLayerFromMainCamera()
+    {
+        // Find main camera
+        mainCamera = Camera.main;
+        if (mainCamera == null)
+        {
+            mainCamera = FindObjectOfType<Camera>();
+        }
+        
+        if (mainCamera != null)
+        {
+            // Store original culling mask
+            mainCameraOriginalCullingMask = mainCamera.cullingMask;
+            
+            // Exclude picture-in-picture layer from main camera
+            int layerMask = mainCamera.cullingMask;
+            layerMask &= ~(1 << pictureInPictureLayer); // Remove picture-in-picture layer
+            mainCamera.cullingMask = layerMask;
+            
+            if (showDebugLog)
+            {
+                Debug.Log($"[JointVisualizer] Excluded layer {pictureInPictureLayer} from main camera culling mask");
+            }
+        }
+    }
+    
+    /// <summary>
+    /// Restore main camera's original culling mask
+    /// </summary>
+    void RestoreMainCameraCullingMask()
+    {
+        if (mainCamera != null && mainCameraOriginalCullingMask >= 0)
+        {
+            mainCamera.cullingMask = mainCameraOriginalCullingMask;
+            mainCameraOriginalCullingMask = -1;
+            
+            if (showDebugLog)
+            {
+                Debug.Log("[JointVisualizer] Restored main camera culling mask");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Create picture-in-picture canvas
+    /// </summary>
+    void CreatePictureInPictureCanvas()
+    {
+        // Create canvas game object
+        GameObject canvasObj = new GameObject("PictureInPictureCanvas");
+        canvasObj.transform.SetParent(transform, false);
+
+        pictureInPictureCanvas = canvasObj.AddComponent<Canvas>();
+        pictureInPictureCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        pictureInPictureCanvas.sortingOrder = 50; // Below main UI but above most 3D content
+
+        // Add required components - use ScaleWithScreenSize like other camera windows
+        // Use smaller referenceResolution to make UI larger, but keep RenderTexture high-res for quality
+        CanvasScaler scaler = canvasObj.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(640, 480); // Smaller reference = larger UI display
+        scaler.matchWidthOrHeight = 0.5f;
+        canvasObj.AddComponent<GraphicRaycaster>();
+
+        // Create background panel
+        GameObject panelObj = new GameObject("BackgroundPanel");
+        panelObj.transform.SetParent(canvasObj.transform, false);
+
+        Image backgroundImage = panelObj.AddComponent<Image>();
+        backgroundImage.color = pictureInPictureBackgroundColor;
+
+        RectTransform panelRect = panelObj.GetComponent<RectTransform>();
+        panelRect.anchorMin = pictureInPictureAnchor;
+        panelRect.anchorMax = pictureInPictureAnchor;
+        panelRect.pivot = new Vector2(1, 0); // Bottom-right pivot
+        panelRect.anchoredPosition = pictureInPictureOffset;
+        panelRect.sizeDelta = pictureInPictureSize;
+        
+        if (showDebugLog)
+        {
+            Debug.Log($"[JointVisualizer] Picture-in-picture size set to: {pictureInPictureSize}, actual sizeDelta: {panelRect.sizeDelta}");
+        }
+
+        // Create raw image for render texture
+        GameObject rawImageObj = new GameObject("PictureInPictureImage");
+        rawImageObj.transform.SetParent(panelObj.transform, false);
+
+        pictureInPictureRawImage = rawImageObj.AddComponent<RawImage>();
+        pictureInPictureRawImage.color = Color.white;
+        pictureInPictureRawImage.raycastTarget = true; // Enable raycast to intercept clicks
+
+        RectTransform rawImageRect = rawImageObj.GetComponent<RectTransform>();
+        rawImageRect.anchorMin = Vector2.zero;
+        rawImageRect.anchorMax = Vector2.one;
+        rawImageRect.offsetMin = new Vector2(5, 5); // Small margin
+        rawImageRect.offsetMax = new Vector2(-5, -5);
+    }
+
+    /// <summary>
+    /// Create independent 3D scene for picture-in-picture
+    /// </summary>
+    void CreatePictureInPicture3DScene(int entityIdx, int linkIdxLocal, GameObject linkGo)
+    {
+        // Create scene root in a separate layer (completely isolated from main scene)
+        pictureInPictureSceneRoot = new GameObject("PictureInPictureScene");
+        pictureInPictureSceneRoot.layer = pictureInPictureLayer;
+
+        // Create mesh preview in isolated 3D scene
+        CreateMeshPreviewInPictureInPicture(linkGo);
+
+        // Create link preview (cylinders for bones) in isolated 3D scene
+        CreateLinkPreviewInPictureInPicture(entityIdx, linkIdxLocal, linkGo);
+        
+        // Create independent lighting for picture-in-picture scene to enhance shadows and contrast
+        // DISABLED: Commented out to test if lighting causes glow issue
+        // CreatePictureInPictureLighting();
+    }
+    
+    /// <summary>
+    /// Create independent lighting for picture-in-picture scene to enhance shadows and contrast
+    /// </summary>
+    void CreatePictureInPictureLighting()
+    {
+        if (pictureInPictureSceneRoot == null)
+        {
+            return;
+        }
+        
+        // Create main directional light
+        GameObject lightObj = new GameObject("PictureInPictureDirectionalLight");
+        lightObj.transform.SetParent(pictureInPictureSceneRoot.transform, false);
+        lightObj.layer = pictureInPictureLayer;
+        
+        // Position light above and to the side for better shadow definition
+        // Calculate bounds to position light relative to scene
+        Bounds sceneBounds = CalculateSceneBounds(pictureInPictureSceneRoot);
+        Vector3 sceneCenter = sceneBounds.center;
+        float sceneSize = sceneBounds.extents.magnitude;
+        
+        // Position light at a sharper angle for better shadow contrast (more dramatic lighting)
+        // Use a steeper angle to create more pronounced shadows
+        lightObj.transform.position = sceneCenter + new Vector3(sceneSize * 2f, sceneSize * 3f, -sceneSize * 2f);
+        Vector3 lightDirection = (sceneCenter - lightObj.transform.position).normalized;
+        lightObj.transform.rotation = Quaternion.LookRotation(lightDirection);
+        
+        pictureInPictureLight = lightObj.AddComponent<Light>();
+        pictureInPictureLight.type = LightType.Directional;
+        pictureInPictureLight.color = Color.white;
+        pictureInPictureLight.intensity = 1.0f; // Normal intensity - just for shadows, NOT for making things glow
+        pictureInPictureLight.shadows = LightShadows.Soft; // Soft shadows for better quality
+        pictureInPictureLight.shadowStrength = 0.8f; // Good shadow strength
+        pictureInPictureLight.shadowBias = 0.05f;
+        pictureInPictureLight.shadowNormalBias = 0.4f;
+        pictureInPictureLight.shadowNearPlane = 0.1f;
+        pictureInPictureLight.cullingMask = 1 << pictureInPictureLayer; // Only affect picture-in-picture layer
+        
+        // Note: Shadow resolution is controlled by Quality Settings in Unity
+        // The high intensity and soft shadows should provide good quality
+        
+        // Create fill light for better illumination (weaker, opposite side)
+        GameObject fillLightObj = new GameObject("PictureInPictureFillLight");
+        fillLightObj.transform.SetParent(pictureInPictureSceneRoot.transform, false);
+        fillLightObj.layer = pictureInPictureLayer;
+        fillLightObj.transform.position = sceneCenter + new Vector3(-sceneSize * 1.5f, sceneSize * 1f, sceneSize * 1.5f);
+        fillLightObj.transform.rotation = Quaternion.LookRotation((sceneCenter - fillLightObj.transform.position).normalized);
+        
+        Light fillLight = fillLightObj.AddComponent<Light>();
+        fillLight.type = LightType.Directional;
+        fillLight.color = new Color(0.7f, 0.75f, 0.8f);
+        fillLight.intensity = 0.2f; // Very weak fill light - just to reduce harsh shadows, NOT to make things glow
+        fillLight.shadows = LightShadows.None; // No shadows from fill light
+        fillLight.cullingMask = 1 << pictureInPictureLayer;
+        
+        // Store original ambient settings to restore later
+        // Note: We'll use very strong directional light instead of modifying global ambient
+        // This ensures only picture-in-picture scene is affected
+        
+        if (showDebugLog)
+        {
+            Debug.Log("[JointVisualizer] Created independent lighting for picture-in-picture scene");
+        }
+    }
+
+    /// <summary>
+    /// Create mesh preview in picture-in-picture (using same 3D rendering as main scene)
+    /// </summary>
+    void CreateMeshPreviewInPictureInPicture(GameObject linkGo)
+    {
+        if (linkGo == null)
+        {
+            return;
+        }
+
+        // Find all renderers in the link
+        Renderer[] renderers = linkGo.GetComponentsInChildren<Renderer>();
+        foreach (Renderer renderer in renderers)
+        {
+            if (renderer is MeshRenderer meshRenderer)
+            {
+                // Create mesh preview with same 3D rendering as main scene
+                CreateMeshPreviewForPictureInPicture(meshRenderer);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Create mesh preview for picture-in-picture using same 3D rendering as main scene
+    /// </summary>
+    void CreateMeshPreviewForPictureInPicture(MeshRenderer originalRenderer)
+    {
+        GameObject meshPreviewObj = new GameObject("MeshPreview");
+        meshPreviewObj.transform.SetParent(pictureInPictureSceneRoot.transform, false);
+        meshPreviewObj.layer = pictureInPictureLayer; // Set to isolated layer
+        meshPreviewObj.transform.position = originalRenderer.transform.position;
+        meshPreviewObj.transform.rotation = originalRenderer.transform.rotation;
+        meshPreviewObj.transform.localScale = originalRenderer.transform.localScale;
+
+        MeshFilter meshFilter = originalRenderer.GetComponent<MeshFilter>();
+        if (meshFilter != null && meshFilter.sharedMesh != null)
+        {
+            // Use original mesh (same as main scene)
+            Mesh previewMesh = Object.Instantiate(meshFilter.sharedMesh);
+            previewMesh.name = "Preview_" + meshFilter.sharedMesh.name;
+
+            MeshFilter previewFilter = meshPreviewObj.AddComponent<MeshFilter>();
+            previewFilter.sharedMesh = previewMesh;
+
+            MeshRenderer previewRenderer = meshPreviewObj.AddComponent<MeshRenderer>();
+            
+            // Enable shadows for better 3D rendering quality
+            previewRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            previewRenderer.receiveShadows = true;
+
+            // Use same material as original renderer (same 3D rendering effect as main scene)
+            // Clone the material to avoid affecting the original
+            Material previewMaterial = null;
+            if (originalRenderer.material != null)
+            {
+                previewMaterial = new Material(originalRenderer.material);
+            }
+            else if (originalRenderer.sharedMaterial != null)
+            {
+                // Fallback to sharedMaterial if material is null
+                previewMaterial = new Material(originalRenderer.sharedMaterial);
+            }
+            else
+            {
+                // Final fallback: use standard lit shader (same as main scene)
+                Shader litShader = Shader.Find("Universal Render Pipeline/Lit");
+                if (litShader == null)
+                {
+                    litShader = Shader.Find("Standard");
+                }
+                if (litShader != null)
+                {
+                    previewMaterial = new Material(litShader);
+                }
+            }
+            
+            if (previewMaterial != null)
+            {
+                // FORCE DISABLE ALL EMISSION/GLOW - NO SELF-ILLUMINATION
+                // Disable emission keyword first
+                if (previewMaterial.IsKeywordEnabled("_EMISSION"))
+                {
+                    previewMaterial.DisableKeyword("_EMISSION");
+                }
+                
+                // Set all emission-related properties to zero/black
+                if (previewMaterial.HasProperty("_EmissionColor"))
+                {
+                    previewMaterial.SetColor("_EmissionColor", Color.black);
+                }
+                if (previewMaterial.HasProperty("_Emission"))
+                {
+                    previewMaterial.SetFloat("_Emission", 0f);
+                }
+                if (previewMaterial.HasProperty("_EmissionMap"))
+                {
+                    previewMaterial.SetTexture("_EmissionMap", null);
+                }
+                
+                // For URP/Built-in renderer, ensure emission is completely off
+                // Try different property names that might exist
+                string[] emissionProps = { "_EmissionColor", "_Emission", "_EmissionMap", "_EmissionScale", "_EmissionPower" };
+                foreach (string prop in emissionProps)
+                {
+                    if (previewMaterial.HasProperty(prop))
+                    {
+                        if (prop.Contains("Color"))
+                        {
+                            previewMaterial.SetColor(prop, Color.black);
+                        }
+                        else if (prop.Contains("Map"))
+                        {
+                            previewMaterial.SetTexture(prop, null);
+                        }
+                        else
+                        {
+                            previewMaterial.SetFloat(prop, 0f);
+                        }
+                    }
+                }
+                
+                previewRenderer.material = previewMaterial;
+            }
+
+            // Add collider for click detection in picture-in-picture
+            MeshCollider collider = meshPreviewObj.AddComponent<MeshCollider>();
+            collider.sharedMesh = previewMesh;
+            collider.convex = false; // Use non-convex for accurate mesh collision
+        }
+    }
+
+    /// <summary>
+    /// Create link preview in picture-in-picture (cylinders for bones)
+    /// </summary>
+    void CreateLinkPreviewInPictureInPicture(int entityIdx, int linkIdxLocal, GameObject linkGo)
+    {
+        if (linkGo == null)
+        {
+            return;
+        }
+
+        // Create cylinders between joint spheres
+        for (int i = 0; i < jointInfos.Count - 1; i++)
+        {
+            JointInfo startJoint = jointInfos[i];
+            JointInfo endJoint = jointInfos[i + 1];
+
+            CreateCylinderBetweenJoints(startJoint, endJoint);
+        }
+    }
+
+    /// <summary>
+    /// Create cylinder between two joints
+    /// </summary>
+    void CreateCylinderBetweenJoints(JointInfo startJoint, JointInfo endJoint)
+    {
+        if (startJoint == null || endJoint == null)
+        {
+            return;
+        }
+
+        Vector3 startPos = startJoint.anchorPosition;
+        Vector3 endPos = endJoint.anchorPosition;
+        Vector3 direction = endPos - startPos;
+        float length = direction.magnitude;
+
+        if (length < 0.001f)
+        {
+            return;
+        }
+
+        GameObject cylinderObj = new GameObject("LinkCylinder");
+        cylinderObj.transform.SetParent(pictureInPictureSceneRoot.transform, false);
+        cylinderObj.layer = pictureInPictureLayer; // Set to isolated layer
+
+        // Position at midpoint
+        cylinderObj.transform.position = (startPos + endPos) / 2;
+
+        // Rotate to align with direction
+        cylinderObj.transform.rotation = Quaternion.LookRotation(direction.normalized);
+
+        // Create cylinder mesh
+        Mesh cylinderMesh = CreateCylinderMesh(length, 0.02f); // 2cm radius
+
+        MeshFilter meshFilter = cylinderObj.AddComponent<MeshFilter>();
+        meshFilter.sharedMesh = cylinderMesh;
+
+        MeshRenderer meshRenderer = cylinderObj.AddComponent<MeshRenderer>();
+        Material cylinderMaterial = new Material(Shader.Find("Standard"));
+        cylinderMaterial.color = pipLinkCylinderColor;
+        meshRenderer.material = cylinderMaterial;
+
+        // Add collider for click detection in picture-in-picture
+        MeshCollider collider = cylinderObj.AddComponent<MeshCollider>();
+        collider.sharedMesh = cylinderMesh;
+        collider.convex = true; // Use convex for better performance with cylinders
+    }
+
+    /// <summary>
+    /// Create cylinder mesh
+    /// </summary>
+    Mesh CreateCylinderMesh(float height, float radius)
+    {
+        Mesh mesh = new Mesh();
+
+        int segments = 16;
+        Vector3[] vertices = new Vector3[segments * 2 + 2]; // +2 for top and bottom centers
+        Vector2[] uv = new Vector2[vertices.Length];
+        int[] triangles = new int[segments * 12]; // 12 triangles per segment (4 per side + 2 per end)
+
+        // Create vertices
+        float angleStep = 2 * Mathf.PI / segments;
+        for (int i = 0; i < segments; i++)
+        {
+            float angle = i * angleStep;
+            float x = Mathf.Cos(angle) * radius;
+            float z = Mathf.Sin(angle) * radius;
+
+            // Bottom vertices
+            vertices[i] = new Vector3(x, -height / 2, z);
+            // Top vertices
+            vertices[i + segments] = new Vector3(x, height / 2, z);
+        }
+
+        // Center vertices for caps
+        vertices[segments * 2] = new Vector3(0, -height / 2, 0); // Bottom center
+        vertices[segments * 2 + 1] = new Vector3(0, height / 2, 0); // Top center
+
+        // Create triangles
+        int triIndex = 0;
+
+        // Side faces
+        for (int i = 0; i < segments; i++)
+        {
+            int next = (i + 1) % segments;
+
+            // Bottom triangle
+            triangles[triIndex++] = i;
+            triangles[triIndex++] = next;
+            triangles[triIndex++] = i + segments;
+
+            // Top triangle
+            triangles[triIndex++] = next;
+            triangles[triIndex++] = next + segments;
+            triangles[triIndex++] = i + segments;
+        }
+
+        // Bottom cap
+        for (int i = 0; i < segments; i++)
+        {
+            int next = (i + 1) % segments;
+            triangles[triIndex++] = segments * 2; // Bottom center
+            triangles[triIndex++] = next;
+            triangles[triIndex++] = i;
+        }
+
+        // Top cap
+        for (int i = 0; i < segments; i++)
+        {
+            int next = (i + 1) % segments;
+            triangles[triIndex++] = segments * 2 + 1; // Top center
+            triangles[triIndex++] = i + segments;
+            triangles[triIndex++] = next + segments;
+        }
+
+        mesh.vertices = vertices;
+        mesh.triangles = triangles;
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+
+        return mesh;
+    }
+
+    /// <summary>
+    /// Create picture-in-picture camera
+    /// </summary>
+    void CreatePictureInPictureCamera()
+    {
+        GameObject cameraObj = new GameObject("PictureInPictureCamera");
+        // This camera is independent and only renders the picture-in-picture layer
+        cameraObj.transform.SetParent(transform, false);
+
+        pictureInPictureCamera = cameraObj.AddComponent<Camera>();
+        pictureInPictureCamera.clearFlags = CameraClearFlags.SolidColor;
+        pictureInPictureCamera.backgroundColor = new Color(0.05f, 0.05f, 0.05f, 1f); // Dark background
+        pictureInPictureCamera.fieldOfView = 60f;
+        pictureInPictureCamera.nearClipPlane = 0.01f;
+        pictureInPictureCamera.farClipPlane = 100f;
+        pictureInPictureCamera.depth = 0; // Render before main camera
+
+        // CRITICAL: Only render the picture-in-picture layer, nothing from main scene
+        pictureInPictureCamera.cullingMask = 1 << pictureInPictureLayer;
+        
+        // Enable shadows for better 3D rendering quality
+        pictureInPictureCamera.allowHDR = false; // Disable HDR for consistent rendering
+        // Shadows are automatically enabled if lights have shadows enabled
+
+        // Position camera to view the isolated 3D scene
+        if (pictureInPictureSceneRoot != null)
+        {
+            Bounds sceneBounds = CalculateSceneBounds(pictureInPictureSceneRoot);
+            
+            // Set rotation center to the center of the mesh bounds
+            pictureInPictureRotationCenter = sceneBounds.center;
+            
+            // Calculate initial camera distance based on bounds size
+            float radius = sceneBounds.extents.magnitude;
+            pictureInPictureCameraDistance = radius * 2f; // Start at 2x radius distance
+            
+            // Initialize rotation angles (start from front view)
+            pictureInPictureRotationX = 0f;
+            pictureInPictureRotationY = 20f; // Slight angle down for better view
+            
+            // Set initial camera position
+            UpdatePictureInPictureCameraPosition();
+        }
+    }
+
+    /// <summary>
+    /// Calculate bounds of the picture-in-picture scene
+    /// </summary>
+    Bounds CalculateSceneBounds(GameObject sceneRoot)
+    {
+        Bounds bounds = new Bounds();
+        bool first = true;
+
+        Renderer[] renderers = sceneRoot.GetComponentsInChildren<Renderer>();
+        foreach (Renderer renderer in renderers)
+        {
+            if (first)
+            {
+                bounds = renderer.bounds;
+                first = false;
+            }
+            else
+            {
+                bounds.Encapsulate(renderer.bounds);
+            }
+        }
+
+        return bounds;
+    }
+
+    /// <summary>
+    /// Position camera to properly view the scene
+    /// </summary>
+    void PositionCameraForScene(Camera camera, Bounds sceneBounds)
+    {
+        // Position camera to view the entire scene
+        Vector3 center = sceneBounds.center;
+        float radius = sceneBounds.extents.magnitude;
+
+        // Position camera at a distance that can see the entire scene
+        float distance = radius / Mathf.Sin(camera.fieldOfView * Mathf.Deg2Rad / 2);
+        camera.transform.position = center + Vector3.forward * distance;
+        camera.transform.LookAt(center);
+    }
+
+    /// <summary>
+    /// Setup render texture for picture-in-picture
+    /// </summary>
+    void SetupPictureInPictureRenderTexture()
+    {
+        if (pictureInPictureCamera == null || pictureInPictureRawImage == null)
+        {
+            return;
+        }
+
+        // Use high-resolution RenderTexture for quality
+        // Since referenceResolution is 640x480 (smaller = larger UI), we need high-res texture for quality
+        // Calculate based on desired display size: if UI shows 480x360, use 1920x1440 texture (4x) for crisp quality
+        int width = Mathf.RoundToInt(pictureInPictureSize.x * 4f); // 4x for high quality
+        int height = Mathf.RoundToInt(pictureInPictureSize.y * 4f);
+        
+        // Clamp to reasonable maximum (1920x1440 for good quality)
+        width = Mathf.Min(width, 1920);
+        height = Mathf.Min(height, 1440);
+
+        pictureInPictureRenderTexture = new RenderTexture(width, height, 24);
+        pictureInPictureRenderTexture.name = "PictureInPictureRT";
+
+        pictureInPictureCamera.targetTexture = pictureInPictureRenderTexture;
+        pictureInPictureRawImage.texture = pictureInPictureRenderTexture;
+        
+        if (showDebugLog)
+        {
+            Debug.Log($"[JointVisualizer] RenderTexture created: {width}x{height} (UI sizeDelta: {pictureInPictureSize})");
+        }
+    }
+
+    /// <summary>
+    /// Clear picture-in-picture display (but keep click cameras persistent)
+    /// </summary>
+    void ClearPictureInPicture()
+    {
+        // Restore main camera's original culling mask
+        RestoreMainCameraCullingMask();
+        
+        // Clear all click markers (but keep cameras persistent)
+        foreach (GameObject marker in pictureInPictureClickMarkers)
+        {
+            if (marker != null)
+            {
+                Destroy(marker);
+            }
+        }
+        pictureInPictureClickMarkers.Clear();
+        
+        // NOTE: Do NOT clear click cameras here - they should persist even when selection is cleared
+        // Click cameras and their views on the left side will remain visible
+        
+        // Reset rotation state
+        isRotatingPictureInPicture = false;
+        pictureInPictureRotationX = 0f;
+        pictureInPictureRotationY = 0f;
+        pictureInPictureRotationCenter = Vector3.zero;
+        
+        if (pictureInPictureCanvas != null)
+        {
+            Destroy(pictureInPictureCanvas.gameObject);
+            pictureInPictureCanvas = null;
+            pictureInPictureRawImage = null;
+        }
+
+        // Clear lighting (lights are children of scene root, so they'll be destroyed with it)
+        pictureInPictureLight = null;
+        
+        if (pictureInPictureSceneRoot != null)
+        {
+            Destroy(pictureInPictureSceneRoot);
+            pictureInPictureSceneRoot = null;
+        }
+
+        if (pictureInPictureCamera != null)
+        {
+            Destroy(pictureInPictureCamera.gameObject);
+            pictureInPictureCamera = null;
+        }
+
+        if (pictureInPictureRenderTexture != null)
+        {
+            pictureInPictureRenderTexture.Release();
+            pictureInPictureRenderTexture = null;
+        }
+    }
+    
+    /// <summary>
+    /// Clear all click cameras (call this when needed, e.g., on scene reset)
+    /// </summary>
+    void ClearAllClickCameras()
+    {
+        // Clear all click cameras
+        foreach (ClickCameraInfo cameraInfo in clickCameras)
+        {
+            if (cameraInfo.camera != null)
+            {
+                Destroy(cameraInfo.camera.gameObject);
+            }
+            if (cameraInfo.renderTexture != null)
+            {
+                cameraInfo.renderTexture.Release();
+            }
+            if (cameraInfo.rawImage != null)
+            {
+                Destroy(cameraInfo.rawImage.gameObject);
+            }
+        }
+        clickCameras.Clear();
+        
+        // Clear left side canvas if no cameras remain
+        if (leftSideCameraCanvas != null && clickCameras.Count == 0)
+        {
+            Destroy(leftSideCameraCanvas.gameObject);
+            leftSideCameraCanvas = null;
+        }
+    }
+
+    /// <summary>
+    /// Create radar pulse effect at marker position
+    /// </summary>
+    void CreateRadarPulseEffect(Transform markerTransform, Vector3 cameraDirection)
+    {
+        GameObject radarEffectObj = new GameObject("RadarPulseEffect");
+        radarEffectObj.transform.SetParent(markerTransform, false);
+        radarEffectObj.transform.localPosition = Vector3.zero;
+        // Rotate so that the torus rings are perpendicular to the camera direction
+        // Torus should expand outward along the camera direction
+        radarEffectObj.transform.localRotation = Quaternion.LookRotation(cameraDirection);
+        radarEffectObj.layer = pictureInPictureLayer;
+        
+        if (showDebugLog)
+        {
+            Debug.Log($"[JointVisualizer] Creating radar pulse effect at {markerTransform.position}, direction={cameraDirection}, layer={pictureInPictureLayer}");
+        }
+        
+        RadarPulseEffect radarEffect = radarEffectObj.AddComponent<RadarPulseEffect>();
+        radarEffect.Initialize(cameraDirection);
+    }
+    
     void OnDestroy()
     {
         RestoreLinkVisibility();
         ClearJointSpheres();
         ClearSkeletonLine();
+        ClearPictureInPicture();
+    }
+}
+
+/// <summary>
+/// Radar pulse effect component - creates expanding torus rings that fade out
+/// </summary>
+public class RadarPulseEffect : MonoBehaviour
+{
+    [Header("Radar Settings")]
+    [Tooltip("Number of ring layers")]
+    public int ringLayers = 5;
+    
+    [Tooltip("Initial ring radius")]
+    public float initialRadius = 0.08f; // Further increased for better visibility
+    
+    [Tooltip("Maximum ring radius")]
+    public float maxRadius = 1.0f; // Further increased
+    
+    [Tooltip("Maximum forward movement along camera direction (as multiple of radius expansion)")]
+    public float forwardMovementMultiplier = 1.5f; // Move forward 1.5x the radius expansion
+    
+    [Tooltip("Ring thickness")]
+    public float ringThickness = 0.015f; // Further increased for better visibility
+    
+    [Tooltip("Animation duration for one cycle (seconds)")]
+    public float animationDuration = 2.0f;
+    
+    [Tooltip("Ring color")]
+    public Color ringColor = new Color(1f, 0.4f, 0.4f, 1f); // Bright red, fully opaque initially
+    
+    [Tooltip("Ring segment count (more = smoother)")]
+    public int ringSegments = 64;
+    
+    private List<GameObject> ringObjects = new List<GameObject>();
+    private List<Material> ringMaterials = new List<Material>();
+    private Vector3 cameraDirection;
+    
+    public void Initialize(Vector3 direction)
+    {
+        cameraDirection = direction.normalized;
+        
+        Debug.Log($"[RadarPulseEffect] Initializing radar effect with {ringLayers} rings, initialRadius={initialRadius}, maxRadius={maxRadius}, thickness={ringThickness}");
+        
+        // Create ring objects
+        for (int i = 0; i < ringLayers; i++)
+        {
+            CreateRing(i);
+        }
+        
+        Debug.Log($"[RadarPulseEffect] Created {ringObjects.Count} ring objects");
+        
+        // Start animation coroutine
+        StartCoroutine(AnimateRings());
+    }
+    
+    void CreateRing(int layerIndex)
+    {
+        GameObject ringObj = new GameObject($"RadarRing_{layerIndex}");
+        ringObj.transform.SetParent(transform, false);
+        ringObj.transform.localPosition = Vector3.zero;
+        ringObj.transform.localRotation = Quaternion.identity;
+        
+        // Create torus mesh
+        Mesh torusMesh = CreateTorusMesh(initialRadius, ringThickness, ringSegments);
+        
+        MeshFilter meshFilter = ringObj.AddComponent<MeshFilter>();
+        meshFilter.mesh = torusMesh;
+        
+        // Create material for this ring - use Unlit shader for better visibility
+        Material ringMat = new Material(Shader.Find("Unlit/Transparent"));
+        ringMat.color = ringColor;
+        
+        // Fallback to Standard shader if Unlit/Transparent is not available
+        if (ringMat.shader.name == "Hidden/InternalErrorShader")
+        {
+            ringMat = new Material(Shader.Find("Standard"));
+            ringMat.SetFloat("_Mode", 3); // Transparent mode
+            ringMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            ringMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            ringMat.SetInt("_ZWrite", 0);
+            ringMat.DisableKeyword("_ALPHATEST_ON");
+            ringMat.EnableKeyword("_ALPHABLEND_ON");
+            ringMat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            ringMat.renderQueue = 3000;
+            ringMat.color = ringColor;
+        }
+        
+        MeshRenderer meshRenderer = ringObj.AddComponent<MeshRenderer>();
+        meshRenderer.material = ringMat;
+        meshRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        meshRenderer.receiveShadows = false;
+        
+        // Set layer to match parent
+        ringObj.layer = gameObject.layer;
+        
+        ringObjects.Add(ringObj);
+        ringMaterials.Add(ringMat);
+        
+        // Ensure renderer is enabled
+        meshRenderer.enabled = true;
+        
+        Debug.Log($"[RadarPulseEffect] Created ring {layerIndex}, vertices={torusMesh.vertexCount}, triangles={torusMesh.triangles.Length / 3}, radius={initialRadius}, thickness={ringThickness}, layer={ringObj.layer}");
+    }
+    
+    Mesh CreateTorusMesh(float radius, float thickness, int segments)
+    {
+        Mesh mesh = new Mesh();
+        mesh.name = "Torus";
+        
+        // Create a torus in XY plane (perpendicular to Z axis)
+        // This will be rotated by the parent transform to align with camera direction
+        int tubeSegments = Mathf.Max(12, segments / 3); // More tube segments for better visibility
+        List<Vector3> vertices = new List<Vector3>();
+        List<int> triangles = new List<int>();
+        List<Vector3> normals = new List<Vector3>();
+        List<Vector2> uvs = new List<Vector2>();
+        
+        // Generate vertices for torus
+        // Torus is created in XY plane, centered at origin
+        for (int i = 0; i <= segments; i++)
+        {
+            float majorAngle = 2f * Mathf.PI * i / segments;
+            float cosMajor = Mathf.Cos(majorAngle);
+            float sinMajor = Mathf.Sin(majorAngle);
+            
+            // Center point of the torus tube at this angle
+            Vector3 tubeCenter = new Vector3(cosMajor * radius, sinMajor * radius, 0f);
+            
+            // Perpendicular direction in XY plane (tangent to the circle)
+            Vector3 tangentDir = new Vector3(-sinMajor, cosMajor, 0f);
+            // Up direction (Z axis)
+            Vector3 upDir = Vector3.forward;
+            
+            for (int j = 0; j <= tubeSegments; j++)
+            {
+                float minorAngle = 2f * Mathf.PI * j / tubeSegments;
+                float cosMinor = Mathf.Cos(minorAngle);
+                float sinMinor = Mathf.Sin(minorAngle);
+                
+                // Offset from tube center in the tube's cross-section plane
+                // The cross-section is a circle in the plane perpendicular to the tangent
+                Vector3 offset = tangentDir * (cosMinor * thickness) + upDir * (sinMinor * thickness);
+                Vector3 vertex = tubeCenter + offset;
+                
+                vertices.Add(vertex);
+                
+                // Normal points from tube center to vertex
+                Vector3 normal = offset.normalized;
+                normals.Add(normal);
+                
+                uvs.Add(new Vector2((float)i / segments, (float)j / tubeSegments));
+            }
+        }
+        
+        // Generate triangles
+        for (int i = 0; i < segments; i++)
+        {
+            for (int j = 0; j < tubeSegments; j++)
+            {
+                int current = i * (tubeSegments + 1) + j;
+                int next = current + tubeSegments + 1;
+                
+                // First triangle (winding order: counter-clockwise when viewed from outside)
+                triangles.Add(current);
+                triangles.Add(next);
+                triangles.Add(current + 1);
+                
+                // Second triangle
+                triangles.Add(next);
+                triangles.Add(next + 1);
+                triangles.Add(current + 1);
+            }
+        }
+        
+        mesh.vertices = vertices.ToArray();
+        mesh.triangles = triangles.ToArray();
+        mesh.normals = normals.ToArray();
+        mesh.uv = uvs.ToArray();
+        mesh.RecalculateBounds();
+        mesh.RecalculateTangents();
+        
+        return mesh;
+    }
+    
+    IEnumerator AnimateRings()
+    {
+        float[] ringPhases = new float[ringLayers];
+        for (int i = 0; i < ringLayers; i++)
+        {
+            ringPhases[i] = (float)i / ringLayers; // Stagger the phases
+            // Initialize ring at its starting phase
+            UpdateRing(i, ringPhases[i]);
+        }
+        
+        Debug.Log($"[RadarPulseEffect] Started animation coroutine with {ringLayers} rings");
+        
+        while (true)
+        {
+            float deltaTime = Time.deltaTime;
+            float timeStep = deltaTime / animationDuration;
+            
+            // Update each ring independently
+            for (int layer = 0; layer < ringObjects.Count; layer++)
+            {
+                ringPhases[layer] += timeStep;
+                if (ringPhases[layer] >= 1f)
+                {
+                    ringPhases[layer] = 0f; // Reset to start
+                }
+                
+                UpdateRing(layer, ringPhases[layer]);
+            }
+            
+            yield return null;
+        }
+    }
+    
+    void UpdateRing(int layerIndex, float normalizedTime)
+    {
+        if (layerIndex >= ringObjects.Count || ringObjects[layerIndex] == null)
+        {
+            return;
+        }
+        
+        GameObject ringObj = ringObjects[layerIndex];
+        
+        // Calculate scale (radius expansion)
+        float currentRadius = Mathf.Lerp(initialRadius, maxRadius, normalizedTime);
+        float scale = currentRadius / initialRadius;
+        ringObj.transform.localScale = Vector3.one * scale;
+        
+        // Move forward along camera direction (Z axis) as it expands
+        // The forward movement should be proportional to the radius expansion
+        // This creates the radar scanning effect - rings expand outward from the center point
+        float radiusExpansion = currentRadius - initialRadius;
+        float forwardOffset = radiusExpansion * forwardMovementMultiplier;
+        ringObj.transform.localPosition = new Vector3(0f, 0f, forwardOffset);
+        
+        // Calculate alpha (fade out)
+        float alpha = 1f - normalizedTime;
+        alpha = Mathf.Clamp01(alpha);
+        
+        // Update material color
+        if (layerIndex < ringMaterials.Count && ringMaterials[layerIndex] != null)
+        {
+            Color color = ringColor;
+            color.a = alpha * ringColor.a; // Preserve base alpha from ringColor
+            ringMaterials[layerIndex].color = color;
+            
+            // Enable rendering
+            Renderer renderer = ringObj.GetComponent<Renderer>();
+            if (renderer != null)
+            {
+                renderer.enabled = true;
+            }
+        }
+    }
+    
+    void OnDestroy()
+    {
+        foreach (Material mat in ringMaterials)
+        {
+            if (mat != null)
+            {
+                Destroy(mat);
+            }
+        }
+        ringMaterials.Clear();
+        
+        foreach (GameObject ringObj in ringObjects)
+        {
+            if (ringObj != null)
+            {
+                Destroy(ringObj);
+            }
+        }
+        ringObjects.Clear();
     }
 }
 

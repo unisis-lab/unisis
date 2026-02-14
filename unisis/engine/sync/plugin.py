@@ -180,6 +180,12 @@ class UnitySyncPlugin:
         if idx is not None:
             self.server.register_entity_tags(idx, list(tags))
 
+    def register_link_color(self, entity, link_name: str, color):
+        """Override color per link, takes effect when sending mesh data. Color should be [r,g,b,a] or (r,g,b,a), values 0-1."""
+        idx = self._entity_backend_idx(entity)
+        if idx is not None:
+            self.server.register_link_color(idx, link_name, list(color))
+
     def register_entity_name(self, entity, name: str):
         """Set display name for an entity; sent to Unity as EntityState.name. Entity: Unisis or backend."""
         idx = self._entity_backend_idx(entity)

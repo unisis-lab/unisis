@@ -39,6 +39,7 @@ class BaseEntity(ABC):
         self._velocity = velocity if velocity is not None else [0.0, 0.0, 0.0]
         self._config = config if config is not None else {}
         self._backend_entity = backend_entity
+        self._tags: Optional[List[str]] = None  # Unisis tags, used for synchronization/filtering etc.; when not set, read config["tags"]
 
         # Link and joint dynamic state storage
         # _links: {index_local: {position, rotation, velocity, force, torque}}
@@ -91,48 +92,57 @@ class BaseEntity(ABC):
         return self._config.copy()
 
     @property
+    def tags(self) -> List[str]:
+        """Unisis tag list; when not explicitly set, read from config['tags']."""
+        if self._tags is not None:
+            return list(self._tags)
+        raw = self._config.get("tags")
+        if not raw:
+            return []
+        return list(raw) if isinstance(raw, (list, tuple)) else [raw]
+
+    def set_tags(self, tags: List[str]) -> None:
+        """Set Unisis tags (will sync with state to Unity etc.)."""
+        self._tags = list(tags)
+
+    @property
     def backend_entity(self) -> Optional[Any]:
         """Get underlying backend entity object"""
         return self._backend_entity
 
     def set_position(self, position: List[float]) -> None:
         """
-        Set entity position
-
-        Args:
-            position: Position [x, y, z]
+        Set entity position (and sync to backend when bound).
+        Application layer only needs to call this; no need to call sync_to_backend().
         """
         if len(position) != 3:
             raise ValueError(
                 f"Position must be a 3D vector [x, y, z], got {len(position)} elements"
             )
         self._position = list(position)
+        self._sync_position_to_backend(self._position)
 
     def set_rotation(self, rotation: List[float]) -> None:
         """
-        Set entity rotation (quaternion)
-
-        Args:
-            rotation: Rotation (quaternion) [w, x, y, z]
+        Set entity rotation (quaternion) (and sync to backend when bound).
         """
         if len(rotation) != 4:
             raise ValueError(
                 f"Rotation must be a quaternion [w, x, y, z], got {len(rotation)} elements"
             )
         self._rotation = list(rotation)
+        self._sync_rotation_to_backend(self._rotation)
 
     def set_velocity(self, velocity: List[float]) -> None:
         """
-        Set entity velocity
-
-        Args:
-            velocity: Velocity [vx, vy, vz]
+        Set entity velocity (and sync to backend when bound).
         """
         if len(velocity) != 3:
             raise ValueError(
                 f"Velocity must be a 3D vector [vx, vy, vz], got {len(velocity)} elements"
             )
         self._velocity = list(velocity)
+        self._sync_velocity_to_backend(self._velocity)
 
     def sync_to_backend(self):
         """Sync entity state to backend (position, rotation, velocity, links, joints)"""
@@ -350,7 +360,7 @@ class BaseEntity(ABC):
         joint_indices: Optional[List[int]] = None,
         joint_names: Optional[List[str]] = None,
     ) -> None:
-        """直接设置关节位置（写入仿真状态，如 MuJoCo 的 qpos/qvel）。子类实现；默认 no-op。"""
+        """Directly set joint positions (write to simulation state, such as MuJoCo's qpos/qvel). Implemented by subclasses; default no-op."""
         pass
 
     # Abstract methods for subclasses to implement
@@ -402,6 +412,10 @@ class BaseEntity(ABC):
     def get_joint_count(self) -> int:
         """Number of DOFs/joints. Override in robot entity; default 0."""
         return 0
+
+    def get_joint_names(self) -> List[str]:
+        """Joint names in entity order (from get_joints()). Default: names from _get_joints_impl."""
+        return [j["name"] for j in self.get_joints() if j.get("name")]
 
     def get_joint_indices(self, joint_names: Optional[List[str]] = None) -> List[int]:
         """DOF indices for given joint names, or all arm DOFs if None. Override in robot entity."""

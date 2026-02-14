@@ -47,7 +47,7 @@ class URDFMaterialResolver:
             numpy array (RGBA) 或 None
         """
         try:
-            # 获取 URDF 文件路径
+            # Get URDF file path
             if not hasattr(morph, "file") or morph.file is None:
                 return None
 
@@ -57,7 +57,7 @@ class URDFMaterialResolver:
 
             urdf_path = urdf_file
 
-            # 如果路径是相对路径，尝试解析
+            # If path is relative, try to resolve
             if not os.path.isabs(urdf_path):
                 possible_paths = [
                     os.path.join(
@@ -76,7 +76,7 @@ class URDFMaterialResolver:
             if not os.path.exists(urdf_path):
                 return None
 
-            # 解析 URDF XML
+            # Parse URDF XML
             tree = ET.parse(urdf_path)
             root = tree.getroot()
 

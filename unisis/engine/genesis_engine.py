@@ -121,6 +121,8 @@ class GenesisEngine(BaseEngine):
             "file",
             "gravity_compensation",
             "surface_color",
+            "density",
+            "rho",
         }
         gravity_compensation = entity_config.get("gravity_compensation")
         surface_color = entity_config.get("surface_color")
@@ -204,7 +206,10 @@ class GenesisEngine(BaseEngine):
         if entity_type == "box" and (
             gravity_compensation is not None or surface_color is not None
         ):
-            material_kw = {"rho": 300}
+            # Support custom density (rho), default 300, can be set via density or rho parameters
+            default_rho = 300
+            custom_rho = entity_config.get("density") or entity_config.get("rho")
+            material_kw = {"rho": custom_rho if custom_rho is not None else default_rho}
             if gravity_compensation is not None:
                 material_kw["gravity_compensation"] = float(gravity_compensation)
             material = gs.materials.Rigid(**material_kw)
@@ -296,7 +301,7 @@ class GenesisEngine(BaseEngine):
                 rigid_kw["max_collision_pairs"] = rigid_options.max_collision_pairs
             out["rigid_options"] = gs.options.RigidOptions(**rigid_kw)
         out["show_viewer"] = show_viewer
-        # 关闭 Genesis 底层 FPS 刷屏日志（Running at X.XX FPS）
+        # Disable Genesis underlying FPS flooding logs (Running at X.XX FPS)
         out["profiling_options"] = gs.options.ProfilingOptions(show_FPS=False)
         return out
 

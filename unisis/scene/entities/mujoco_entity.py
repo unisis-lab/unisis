@@ -240,7 +240,7 @@ class MuJoCoEntity(BaseEntity):
         nq, nv, njnt = model.nq, model.nv, model.njnt
         written = 0
         if joint_names:
-            # 官方方式：按关节名查 qpos 地址（mj_name2id + jnt_qposadr）
+            # Official method: query qpos address by joint name (mj_name2id + jnt_qposadr)
             for i, jname in enumerate(joint_names):
                 if i >= len(q):
                     break
@@ -274,7 +274,7 @@ class MuJoCoEntity(BaseEntity):
                         "[MuJoCo] 未匹配到任何关节名，请检查 XML 中 joint name 是否与 JOINTS_NAME 一致（或带 panda_ 前缀）"
                     )
         else:
-            # 无 joint_names 时按布局猜测
+            # Guess by layout when no joint_names
             n_j = min(len(q), 9)
             if nq <= 9 and nv <= 9:
                 for i in range(min(n_j, nq)):
@@ -316,7 +316,7 @@ class MuJoCoEntity(BaseEntity):
             if i >= len(q) or act_id < 0 or act_id >= nu:
                 continue
             target = float(q[i])
-            # 多数 Franka MJCF 使用 position 型 actuator：ctrl = 目标位置(rad)，模型内部做 PD。先按 position 处理。
+            # Most Franka MJCF use position type actuator: ctrl = target position(rad), model does PD internally. Handle as position first.
             use_position_ctrl = True
             try:
                 act = model.actuator(act_id)
@@ -328,7 +328,7 @@ class MuJoCoEntity(BaseEntity):
                     and len(fr) >= 2
                     and (float(fr[1]) - float(fr[0])) > 1e-6
                 ):
-                    use_position_ctrl = False  # 明确有力范围，按 motor 用 PD 出力
+                    use_position_ctrl = False  # Clear force range, use motor with PD output
             except Exception:
                 pass
             if use_position_ctrl:

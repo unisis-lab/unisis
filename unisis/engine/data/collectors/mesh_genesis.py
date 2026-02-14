@@ -4,8 +4,9 @@ Mesh collector: Genesis implementation of IMeshCollector.
 
 import json
 import os
+import tempfile
 import xml.etree.ElementTree as ET
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
@@ -15,6 +16,7 @@ from unisis.engine.data.resolvers.texture import TextureResolver
 from unisis.engine.data.resolvers.urdf_material import URDFMaterialResolver
 from unisis.engine.entities.type import TypeRecognizer
 from unisis.engine.exceptions import FileOperationError, MeshExportError
+from unisis.engine.data.collectors.mesh_chunker import MeshChunker
 
 
 class GenesisMeshCollector(IMeshCollector):
@@ -24,7 +26,8 @@ class GenesisMeshCollector(IMeshCollector):
     """
 
     def __init__(
-        self, type_recognizer: TypeRecognizer, project_root: Optional[str] = None
+        self, type_recognizer: TypeRecognizer, project_root: Optional[str] = None,
+        enable_mesh_chunking: bool = True, max_vertices_per_chunk: int = 60000
     ):
         """
         Initialize Mesh Data Collector
@@ -32,6 +35,8 @@ class GenesisMeshCollector(IMeshCollector):
         Args:
             type_recognizer: Entity type recognizer
             project_root: Project root directory (optional, auto-detected if not provided)
+            enable_mesh_chunking: Whether to automatically chunk large meshes (default True)
+            max_vertices_per_chunk: Max vertices per chunk when chunking is enabled
         """
         self.type_recognizer = type_recognizer
         # Auto-detect project root directory (this file is in data/collectors/)
@@ -43,6 +48,8 @@ class GenesisMeshCollector(IMeshCollector):
         self._project_root = project_root
         self.texture_resolver = TextureResolver(project_root)
         self.urdf_material_resolver = URDFMaterialResolver(project_root)
+        self.enable_mesh_chunking = enable_mesh_chunking
+        self.mesh_chunker = MeshChunker(max_vertices_per_chunk) if enable_mesh_chunking else None
 
     @property
     def project_root(self) -> str:
@@ -53,12 +60,18 @@ class GenesisMeshCollector(IMeshCollector):
         """Check if entity is mesh type"""
         return self.type_recognizer.is_mesh_entity(entity)
 
-    def collect_mesh_data(self, entity) -> Dict[str, Any]:
+    def collect_mesh_data(
+        self,
+        entity,
+        link_color_overrides: Optional[Dict[tuple, List[float]]] = None,
+    ) -> Dict[str, Any]:
         """
-        Collect entity mesh data
+        Collect entity mesh data.
 
         Args:
             entity: Genesis entity object
+            link_color_overrides: Optional (entity_idx, link_name) -> [r,g,b,a],
+                overrides geom color for matching links.
 
         Returns:
             dict: Mesh data dictionary, containing links, geoms, etc.
@@ -74,6 +87,7 @@ class GenesisMeshCollector(IMeshCollector):
                 "entity_name": f"Entity_{entity.idx}",
                 "links": [],
             }
+            overrides = link_color_overrides or {}
 
             # Iterate through all links
             for link in entity.links:
@@ -89,9 +103,16 @@ class GenesisMeshCollector(IMeshCollector):
                 # Get visual mesh (vgeoms)
                 for vis_geom in link.vgeoms:
                     try:
-                        geom_data = self._collect_geom_data(vis_geom, entity, link)
+                        geom_data = self._collect_geom_data(
+                            vis_geom, entity, link, overrides
+                        )
                         if geom_data:
-                            link_mesh_data["geoms"].append(geom_data)
+                            # Auto-chunk large meshes if enabled
+                            if self.enable_mesh_chunking:
+                                geom_chunks = self._chunk_geom_if_needed(geom_data)
+                                link_mesh_data["geoms"].extend(geom_chunks)
+                            else:
+                                link_mesh_data["geoms"].append(geom_data)
                     except Exception as e:
                         print(
                             f"[MeshDataCollector] Failed to get mesh data for vis_geom {vis_geom.idx}: {e}"
@@ -114,7 +135,13 @@ class GenesisMeshCollector(IMeshCollector):
                 f"Failed to collect mesh data: {e}", entity_idx=entity.idx
             ) from e
 
-    def _collect_geom_data(self, vis_geom, entity, link) -> Optional[Dict[str, Any]]:
+    def _collect_geom_data(
+        self,
+        vis_geom,
+        entity,
+        link,
+        link_color_overrides: Optional[Dict[tuple, List[float]]] = None,
+    ) -> Optional[Dict[str, Any]]:
         """Collect data for a single geometry.
 
         Convention: vertices are in geom-local frame; init_pos/init_quat describe the
@@ -159,21 +186,37 @@ class GenesisMeshCollector(IMeshCollector):
         # Get initial position and rotation (geom in link frame; no centroid correction to avoid wrong offset)
         init_pos, init_quat = self._get_init_transform(vis_geom)
 
-        # Face indices must be 0-based and in [0, n_vertices-1]. Out-of-range causes stitching/disappearing in Unity.
+        # Face indices must be 0-based and in [0, n_vertices-1].
+        # Do not clamp invalid values because it silently corrupts topology.
         n_verts = len(vertices)
-        if faces.max() >= n_verts or faces.min() < 0:
-            print(
-                f"[MeshDataCollector] Warning: geom {vis_geom.idx} has face indices out of [0,{n_verts - 1}] (min={faces.min()}, max={faces.max()}). Check 0-based vs 1-based."
-            )
-            faces = np.clip(faces, 0, n_verts - 1)
+        face_min = int(faces.min())
+        face_max = int(faces.max())
+        if face_min < 0 or face_max >= n_verts:
+            # Common migration case: 1-based indices.
+            if face_min >= 1 and face_max <= n_verts:
+                print(
+                    f"[MeshDataCollector] Info: geom {vis_geom.idx} detected 1-based face indices, converting to 0-based."
+                )
+                faces = faces - 1
+            else:
+                raise MeshExportError(
+                    (
+                        f"Invalid face indices for geom {vis_geom.idx}: "
+                        f"min={face_min}, max={face_max}, vertex_count={n_verts}. "
+                        "Refusing to clamp invalid topology."
+                    ),
+                    entity_idx=entity.idx,
+                )
 
         # Convert to flat arrays (Unity JsonUtility requires)
         # Ensure all values are finite to avoid NaN/Infinity issues in Unity JsonUtility
         vertices_flat = self._ensure_finite_values(vertices.flatten().tolist())
         faces_flat = self._ensure_finite_values(faces.flatten().tolist())
 
-        # Get color information
-        color = self._get_geom_color(vis_geom, entity, link)
+        # Get color information (override from link_color_overrides if set)
+        color = self._get_geom_color(
+            vis_geom, entity, link, link_color_overrides=link_color_overrides
+        )
 
         geom_data = {
             "geom_idx": vis_geom.idx,
@@ -200,6 +243,72 @@ class GenesisMeshCollector(IMeshCollector):
             geom_data["uvs"] = self._ensure_finite_values(uvs.flatten().tolist())
 
         return geom_data
+
+    def _chunk_geom_if_needed(self, geom_data: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """
+        Check if geom needs chunking and split if necessary.
+        
+        Returns:
+            List of geom_data dicts (length 1 if no chunking needed)
+        """
+        vertex_count = len(geom_data["vertices"]) // 3
+        
+        if not self.mesh_chunker.should_chunk(vertex_count):
+            return [geom_data]
+        
+        print(
+            f"[MeshDataCollector] Auto-chunking geom {geom_data['geom_idx']} "
+            f"(vertices={vertex_count} > {self.mesh_chunker.max_vertices})"
+        )
+        
+        # Prepare data for chunker
+        vertices = np.array(geom_data["vertices"], dtype=np.float32).reshape(-1, 3)
+        faces = np.array(geom_data["faces"], dtype=np.int32).reshape(-1, 3)
+        
+        normals = None
+        if "normals" in geom_data and geom_data["normals"]:
+            normals = np.array(geom_data["normals"], dtype=np.float32).reshape(-1, 3)
+        
+        uvs = None
+        if "uvs" in geom_data and geom_data["uvs"]:
+            uvs = np.array(geom_data["uvs"], dtype=np.float32).reshape(-1, 2)
+        
+        # Chunk
+        chunks = self.mesh_chunker.chunk_mesh(vertices, faces, normals, uvs)
+        
+        # Build geom_data list
+        result = []
+        original_idx = geom_data["geom_idx"]
+        
+        for i, chunk in enumerate(chunks):
+            new_geom = geom_data.copy()
+            new_geom["vertices"] = self._ensure_finite_values(chunk["vertices"].flatten().tolist())
+            new_geom["faces"] = self._ensure_finite_values(chunk["faces"].flatten().tolist())
+            
+            if chunk["normals"] is not None:
+                new_geom["normals"] = self._ensure_finite_values(chunk["normals"].flatten().tolist())
+            else:
+                new_geom.pop("normals", None)
+            
+            if chunk["uvs"] is not None:
+                new_geom["uvs"] = self._ensure_finite_values(chunk["uvs"].flatten().tolist())
+            else:
+                new_geom.pop("uvs", None)
+            
+            # Modify geom_idx to distinguish chunks
+            if len(chunks) > 1:
+                new_geom["geom_idx"] = original_idx * 1000 + i  # e.g., 2 -> 2000, 2001, 2002...
+            
+            vcount = len(new_geom["vertices"]) // 3
+            fcount = len(new_geom["faces"]) // 3
+            print(
+                f"[MeshDataCollector]   Chunk {i}/{len(chunks)}: "
+                f"geom_idx={new_geom['geom_idx']}, vertices={vcount}, faces={fcount}"
+            )
+            
+            result.append(new_geom)
+        
+        return result
 
     def _ensure_finite_values(self, values: list) -> list:
         """
@@ -235,12 +344,25 @@ class GenesisMeshCollector(IMeshCollector):
             self._ensure_finite_values(init_quat.tolist() if hasattr(init_quat, "tolist") else list(init_quat)),
         )
 
-    def _get_geom_color(self, vis_geom, entity, link) -> list:
+    def _get_geom_color(
+        self,
+        vis_geom,
+        entity,
+        link,
+        link_color_overrides: Optional[Dict[tuple, List[float]]] = None,
+    ) -> list:
         """
-        Get geometry color (RGBA)
+        Get geometry color (RGBA).
 
-        Priority: 1. vertex_colors 2. trimesh material 3. URDF file 4. vgeom._color
+        Priority: 0. link_color_overrides 1. vertex_colors 2. trimesh material 3. URDF 4. vgeom._color
         """
+        overrides = link_color_overrides or {}
+        link_name = link.name if hasattr(link, "name") else f"Link_{link.idx}"
+        key = (entity.idx, link_name)
+        if key in overrides:
+            c = list(overrides[key])
+            return self._ensure_finite_values((c + [1.0] * 4)[:4])
+
         color = None
 
         # Method 1: Get from vertex_colors
@@ -350,15 +472,21 @@ class GenesisMeshCollector(IMeshCollector):
             entity_uid = mesh_data["entity_uid"]
             mesh_filename = f"entity_{entity_idx}_{entity_uid}.json"
             mesh_filepath = os.path.join(output_dir, mesh_filename)
-            if os.path.isfile(mesh_filepath):
-                try:
-                    os.remove(mesh_filepath)
-                except OSError:
-                    pass
 
-            # Save to file
-            with open(mesh_filepath, "w", encoding="utf-8") as f:
+            # Atomic write to avoid Unity reading a partially-written file.
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=output_dir,
+                prefix=f".{mesh_filename}.",
+                suffix=".tmp",
+                delete=False,
+            ) as f:
                 json.dump(mesh_data, f, ensure_ascii=False, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+                tmp_path = f.name
+            os.replace(tmp_path, mesh_filepath)
 
             # Calculate relative path
             relative_path = os.path.relpath(mesh_filepath, self.project_root)

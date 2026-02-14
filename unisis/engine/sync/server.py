@@ -123,6 +123,9 @@ class UnitySyncServer:
         self.mesh_sent_map = (
             {}
         )  # Track whether mesh data has been sent per backend entity index
+        self.mesh_sending_map = (
+            {}
+        )  # Track whether mesh data is being sent per backend entity index
         self.entities_for_mesh = []  # Store entity references that need mesh data sent
         self.mesh_send_lock = threading.Lock()  # Lock for mesh sending
         self.entity_tags = (
@@ -131,7 +134,10 @@ class UnitySyncServer:
         self.entity_names = (
             {}
         )  # entity_idx -> display name string, sent to Unity as EntityState.name
-        self._scene = None  # 保存 scene 引用，用于 mesh collector 获取 model
+        self.link_color_overrides = (
+            {}
+        )  # (entity_idx, link_name) -> [r,g,b,a] RGBA 0-1, override link colors when sending mesh
+        self._scene = None  # Save scene reference for mesh collector to get model
 
         # Create command router and register default handlers
         self.command_router = Router()
@@ -212,6 +218,7 @@ class UnitySyncServer:
         """
         print(f"[UnitySync] Unity connected")
         self.mesh_sent_map.clear()  # Reset flags, prepare to send mesh
+        self.mesh_sending_map.clear()  # Reset in-flight flags on reconnect
 
         # After Unity connects, immediately send mesh data for all registered entities
         if len(self.entities_for_mesh) > 0:
@@ -304,6 +311,13 @@ class UnitySyncServer:
         """
         self.entity_tags[entity_idx] = list(tags)
 
+    def register_link_color(self, entity_idx: int, link_name: str, color: List[float]):
+        """Override color by link, takes effect when sending mesh. color is [r,g,b,a], range 0-1."""
+        c = list(color)
+        if len(c) < 4:
+            c = (c + [1.0, 1.0, 1.0, 1.0])[:4]
+        self.link_color_overrides[(entity_idx, link_name)] = c[:4]
+
     def register_entity_name(self, entity_idx: int, name: str):
         """
         Set display name for an entity; sent to Unity as EntityState.name (used in GameObject name etc.).
@@ -328,7 +342,7 @@ class UnitySyncServer:
         if not self.transport.is_connected():
             return False
 
-        # 保存 scene 引用，用于 mesh collector 获取 model
+        # Save scene reference for mesh collector to get model
         self._scene = scene
 
         try:
@@ -425,26 +439,33 @@ class UnitySyncServer:
         with self.mesh_send_lock:
             if idx in self.mesh_sent_map and self.mesh_sent_map[idx]:
                 return False
+            if idx in self.mesh_sending_map and self.mesh_sending_map[idx]:
+                return False
             if not self.transport.is_connected():
                 raise ConnectionError(
                     "Transport layer not connected, cannot send mesh data"
                 )
+            self.mesh_sending_map[idx] = True
 
-        # 对于 mjcf/urdf 类型，强制发送 mesh，移除所有判断
-        et = (
-            getattr(be, "type", None) or getattr(be, "entity_type", None) or ""
-        ).lower()
-        if et in ("mjcf", "urdf", "robot"):
-            return self._send_mesh_data_via_file(entity, be, idx)
+        try:
+            # For mjcf/urdf types, force sending mesh, remove all checks
+            et = (
+                getattr(be, "type", None) or getattr(be, "entity_type", None) or ""
+            ).lower()
+            if et in ("mjcf", "urdf", "robot"):
+                return self._send_mesh_data_via_file(entity, be, idx)
 
-        # 其他类型按原逻辑
-        is_mesh_entity = self._is_mesh_entity(be)
-        if is_mesh_entity:
-            return self._send_mesh_data_via_file(entity, be, idx)
-        else:
+            # Other types follow original logic
+            is_mesh_entity = self._is_mesh_entity(be)
+            if is_mesh_entity:
+                return self._send_mesh_data_via_file(entity, be, idx)
+
             with self.mesh_send_lock:
                 self.mesh_sent_map[idx] = True
             return True
+        finally:
+            with self.mesh_send_lock:
+                self.mesh_sending_map[idx] = False
 
     def _send_mesh_data_via_file(self, entity, backend_entity, entity_idx: int):
         """
@@ -452,32 +473,36 @@ class UnitySyncServer:
         """
         print(f"[UnitySync] ===== Sending mesh data via file =====")
 
-        # 强制从 scene 获取 model（MuJoCo entity 可能没有 _model）
+        # Force getting model from scene (MuJoCo entity may not have _model)
         scene = self._scene
         if scene is None:
             scene = getattr(backend_entity, "_scene", None)
         if scene is None:
             scene = getattr(entity, "_scene", None)
 
-        # 如果 scene 有 model，强制设置到 backend_entity 上
+        # If scene has model, force set it to backend_entity
         if scene is not None and hasattr(scene, "model"):
             backend_entity._model = scene.model
             backend_entity._data = getattr(scene, "data", None)
 
-        mesh_data = self.mesh_data_collector.collect_mesh_data(backend_entity)
+        mesh_data = self.mesh_data_collector.collect_mesh_data(
+            backend_entity, link_color_overrides=self.link_color_overrides
+        )
         if (
             not mesh_data
             or not isinstance(mesh_data, dict)
             or "type" not in mesh_data
             or not mesh_data.get("links")
         ):
-            self.mesh_sent_map[entity_idx] = True
+            with self.mesh_send_lock:
+                self.mesh_sent_map[entity_idx] = True
             print(f"[UnitySync] No mesh data for entity {entity_idx}, skip file send")
             return True
 
         file_path, relative_path = self.mesh_data_collector.save_to_file(mesh_data)
         if not file_path:
-            self.mesh_sent_map[entity_idx] = True
+            with self.mesh_send_lock:
+                self.mesh_sent_map[entity_idx] = True
             return True
 
         file_size_mb = os.path.getsize(file_path) / (1024 * 1024)
@@ -509,7 +534,8 @@ class UnitySyncServer:
                 reason=reason,
             )
 
-        self.mesh_sent_map[entity_idx] = True
+        with self.mesh_send_lock:
+            self.mesh_sent_map[entity_idx] = True
         total_geoms = sum(len(link_data["geoms"]) for link_data in mesh_data["links"])
         print(
             f"[UnitySync] ✓✓✓ Mesh file path sent for entity {entity_idx}: {file_path}"

@@ -173,13 +173,13 @@ class MuJoCoMeshCollector(IMeshCollector):
 
     def collect_mesh_data(self, entity: Any) -> Dict[str, Any]:
         """Build links/geoms from MjModel; same structure as Genesis for Unity."""
-        # entity 可能是 Unisis BaseEntity 或 backend entity（MuJoCoEntity）
-        # 如果是 BaseEntity，获取它的 _backend_entity；否则直接使用 entity
+        # entity could be Unisis BaseEntity or backend entity (MuJoCoEntity)
+        # If BaseEntity, get its _backend_entity; otherwise use entity directly
         be = entity
         if hasattr(entity, "_backend_entity") and entity._backend_entity is not None:
             be = entity._backend_entity
         model = getattr(be, "_model", None)
-        # 如果 _model 是 None，尝试从 scene 获取（MuJoCo entity_refs 里的 entity 可能没有 _model）
+        # If _model is None, try to get from scene (MuJoCo entity_refs entities may not have _model)
         if model is None:
             scene = getattr(be, "_scene", None)
             if scene is None:
@@ -203,7 +203,7 @@ class MuJoCoMeshCollector(IMeshCollector):
 
         ngeom = getattr(model, "ngeom", 0)
         nmesh = getattr(model, "nmesh", 0)
-        # 即使 ngeom == 0 也继续处理，可能 model 刚 build 完，geom 还没准备好
+        # Continue processing even if ngeom == 0, model may have just been built and geom not ready yet
         # if ngeom == 0:
         #     return mesh_data
 
@@ -222,7 +222,7 @@ class MuJoCoMeshCollector(IMeshCollector):
         body_geoms: Dict[int, List[Dict[str, Any]]] = {}
         for g in range(ngeom):
             body_id = int(geom_bodyid[g])
-            # MuJoCo: body_id=0 是 worldbody，body_id>=1 才是实际的 body
+            # MuJoCo: body_id=0 is worldbody, body_id>=1 are actual bodies
             if body_id < 1:
                 continue
             init_pos = (

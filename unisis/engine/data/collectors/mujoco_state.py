@@ -105,7 +105,7 @@ class MuJoCoStateCollector(IStateCollector):
         elif qpos_slice is not None and model is not None:
             s, e = qpos_slice
             nq = getattr(model, "nq", 0)
-            # 固定基 (nq<=9)：qpos 全是关节角，base 用 [0,0,0] 和 [1,0,0,0]
+            # Fixed base (nq<=9): qpos are all joint angles, base uses [0,0,0] and [1,0,0,0]
             if nq <= 9:
                 pos = [0.0, 0.0, 0.0]
                 quat = [1.0, 0.0, 0.0, 0.0]

@@ -125,7 +125,7 @@ class Unisis:
                 f"[Unity] Sync service started, listening on {self._service.host}:{self._service.port}. Start this process first, then run Unity."
             )
         except Exception as e:
-            print(f"[WARNING] Sync 连接失败: {e}")
+            print(f"[WARNING] Sync connection failed: {e}")
             self._service = None
             self._unity_plugin = None
             self._unity_started = False
@@ -145,9 +145,17 @@ class Unisis:
             self._unity_plugin.register_entity_for_mesh(entity)
 
     def register_entity_tags(self, entity: BaseEntity, tags: List[str]) -> None:
-        """Set entity tags; sent to Unity with state."""
+        """Set entity's Unisis tags and sync to Unity with state."""
+        entity.set_tags(tags)
         if self._unity_plugin is not None and entity.get_backend_index() is not None:
             self._unity_plugin.register_entity_tags(entity, tags)
+
+    def set_link_color(
+        self, entity: BaseEntity, link_name: str, color: List[float]
+    ) -> None:
+        """Override color by link, takes effect next time mesh is sent. color is [r,g,b,a], 0~1. Must be called after build_scene and before mesh is sent."""
+        if self._unity_plugin is not None and entity.get_backend_index() is not None:
+            self._unity_plugin.register_link_color(entity, link_name, color)
 
     def register_entity_name(self, entity: BaseEntity, name: str) -> None:
         """Set entity display name; sent to Unity with state."""
@@ -293,6 +301,14 @@ class Unisis:
                                 be_idx = None
                         if be_idx is not None and be_idx >= 0:
                             entity._set_idx(be_idx)
+        # Write config["tags"] from add_entity to entity and sync to Unity
+        for entity in self._entity_manager.get_all_entities():
+            t = entity.get_config_value("tags")
+            if t:
+                tag_list = list(t) if isinstance(t, (list, tuple)) else [t]
+                entity.set_tags(tag_list)
+                if self._unity_plugin is not None and entity.get_backend_index() is not None:
+                    self._unity_plugin.register_entity_tags(entity, tag_list)
         # Register mjcf/urdf for mesh sync (same as Genesis)
         if self._unity_plugin is not None:
             all_entities = self._entity_manager.get_all_entities()

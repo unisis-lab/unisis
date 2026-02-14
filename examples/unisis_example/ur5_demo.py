@@ -1,0 +1,189 @@
+"""
+Universal Robots UR5 demo: load ros-industrial UR5 model, moving cube + end-effector IK tracking.
+
+Usage: python -m examples.unisis_example.ur5_demo -v --cpu [--no-ik disable IK tracking]
+"""
+
+import argparse
+import math
+import time
+
+import numpy as np
+
+from unisis import Unisis
+from unisis.engine.config import (
+    CameraConfig,
+    Device,
+    RigidOptionsConfig,
+    SimOptionsConfig,
+    load_default,
+)
+from unisis.utils import get_example_root, resolve_asset_path_preset
+
+_root = get_example_root(__file__)
+
+# ---------- Config ----------
+SIM_DT = 0.002
+TARGET_DISTANCE_X = 0.45
+TARGET_AMP_Y = 0.15
+TARGET_OMEGA = 2.0 * math.pi * 0.2
+TARGET_Z_LOW = 0.2
+TARGET_Z_HIGH = 0.5
+
+UR5_EE_LINK_CANDIDATES = ("tool0", "flange", "wrist_3_link")
+UR5_JOINT_NAMES = (
+    "shoulder_pan_joint",
+    "shoulder_lift_joint",
+    "elbow_joint",
+    "wrist_1_joint",
+    "wrist_2_joint",
+    "wrist_3_joint",
+)
+POSE_FALLBACK = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+
+def _resolve_ee_link(entity):
+    for name in UR5_EE_LINK_CANDIDATES:
+        try:
+            entity.get_link(name)
+            return name
+        except Exception:
+            continue
+    return None
+
+
+def main():
+    parser = argparse.ArgumentParser(description="UR5 Unisis example")
+    parser.add_argument("-v", "--vis", action="store_true", help="Show viewer")
+    parser.add_argument("-c", "--cpu", action="store_true", help="Use CPU")
+    parser.add_argument("--no-client", dest="client", action="store_false", default=True, help="Disable Unity sync")
+    parser.add_argument("--no-ik", dest="ik", action="store_false", default=True, help="Disable IK tracking")
+    args = parser.parse_args()
+
+    cfg = load_default()
+    sim = Unisis(
+        backend="genesis",
+        service=cfg["service"] if args.client else None,
+        device=Device.CPU if args.cpu else Device.GPU,
+    )
+    sim.initialize()
+    sim.start_sync()
+
+    sim.add_entity({"type": "plane", "position": [0, 0, 0]})
+    entity = sim.add_entity({
+        "type": "urdf",
+        "file": resolve_asset_path_preset("ur5", project_root=_root),
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [1.0, 0.0, 0.0, 0.0],
+        "prioritize_urdf_material": True,
+        "fixed": True,
+    })
+
+    target_entity = None
+    if args.ik:
+        target_entity = sim.add_entity({
+            "type": "box",
+            "size": [0.05, 0.05, 0.05],
+            "position": [TARGET_DISTANCE_X, 0.0, (TARGET_Z_LOW + TARGET_Z_HIGH) * 0.5],
+            "gravity_compensation": 1.0,
+            "surface_color": [0.9, 0.2, 0.2],
+            "collision": False,
+        })
+
+    sim.create_scene(
+        auto_build=False,
+        camera=CameraConfig(camera_pos=(1.5, -1.5, 1.0), camera_lookat=(0.2, 0.0, 0.35), camera_fov=50, max_FPS=60),
+        sim_options=SimOptionsConfig(dt=SIM_DT, gravity=(0.0, 0.0, -9.81)),
+        rigid_options=RigidOptionsConfig(
+            iterations=100, ls_iterations=100, noslip_iterations=5,
+            constraint_timeconst=0.01, tolerance=1e-6,
+        ),
+        show_viewer=args.vis,
+        enable_unity_sync=args.client,
+    )
+    sim.build_scene(sync_entity_pose=True)
+
+    if entity.get_joint_count() == 0:
+        print("[ERROR] UR5 has no joints")
+        return
+
+    motors_dof_idx = entity.get_joint_indices(UR5_JOINT_NAMES)
+    if not motors_dof_idx or len(motors_dof_idx) < 6:
+        print("[ERROR] UR5 arm joints not found")
+        return
+
+    n = len(motors_dof_idx)
+    pose = (POSE_FALLBACK + [0.0] * 6)[:n]
+
+    try:
+        entity.set_joint_gains([2000.0] * n, [200.0] * n, motors_dof_idx)
+    except Exception:
+        pass
+    entity.set_dofs_position(pose, motors_dof_idx)
+
+    use_ik = args.ik and target_entity is not None and n == 6
+    ur5_ee_link = _resolve_ee_link(entity) if use_ik else None
+    if use_ik and ur5_ee_link is None:
+        use_ik = False
+        print("[WARNING] No EE link found, IK disabled.")
+
+    if use_ik:
+        print(f"[INFO] UR5 IK on (EE={ur5_ee_link}). Ctrl+C to exit.")
+    else:
+        print("[INFO] UR5 loaded (IK off). Ctrl+C to exit.")
+
+    step_count = 0
+    try:
+        while True:
+            if use_ik and target_entity is not None:
+                t = step_count * SIM_DT
+                z_frac = 0.5 + 0.5 * math.sin(TARGET_OMEGA * t - math.pi / 2)
+                target_z = TARGET_Z_LOW + (TARGET_Z_HIGH - TARGET_Z_LOW) * z_frac
+                target_pos = [TARGET_DISTANCE_X, TARGET_AMP_Y * math.sin(TARGET_OMEGA * t), target_z]
+                target_entity.set_position(target_pos)
+                target_entity.set_velocity([0.0, 0.0, 0.0])
+                target_entity.sync_to_backend()
+
+                try:
+                    current_full = entity.get_dof_positions(None)
+                    current_full = np.asarray(current_full).flatten() if current_full is not None else np.zeros(entity.get_joint_count())
+                    n_total = len(current_full)
+                    init_q = current_full.reshape(1, n_total).astype(np.float64)
+
+                    result = entity.inverse_kinematics(
+                        target_pos, ur5_ee_link,
+                        dofs_idx_local=list(motors_dof_idx),
+                        init_qpos=init_q,
+                    )
+                    q_full = np.asarray(result[0] if isinstance(result, (tuple, list)) and len(result) >= 1 else result).flatten()
+
+                    if len(q_full) >= n_total:
+                        q_arm = [q_full[i] for i in motors_dof_idx]
+                    elif len(q_full) >= n:
+                        q_arm = q_full[:n].tolist()
+                    else:
+                        q_arm = pose
+                    if len(q_arm) >= n:
+                        entity.control_joint_positions(q_arm[:n], motors_dof_idx)
+                    else:
+                        entity.control_joint_positions(pose, motors_dof_idx)
+                except Exception as e:
+                    if step_count % 500 == 0:
+                        print(f"[WARNING] IK failed: {e}")
+                    entity.control_joint_positions(pose, motors_dof_idx)
+            else:
+                entity.control_joint_positions(pose, motors_dof_idx)
+
+            sim.step()
+            step_count += 1
+            time.sleep(SIM_DT)
+    except KeyboardInterrupt:
+        print("Interrupted")
+    finally:
+        sim.stop_sync()
+        sim.close_scene()
+        print("Done.")
+
+
+if __name__ == "__main__":
+    main()

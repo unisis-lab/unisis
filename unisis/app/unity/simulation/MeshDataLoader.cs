@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -9,6 +10,19 @@ using UnityEngine.Networking;
 /// </summary>
 public static class MeshDataLoader
 {
+    /// <summary>
+    /// Unity JsonUtility cannot parse NaN/Infinity. Replace them with 0.0 before parsing.
+    /// </summary>
+    private static string SanitizeJsonForUnity(string json)
+    {
+        if (string.IsNullOrEmpty(json)) return json;
+        string s = json;
+        // Match numbers that are exactly NaN, Infinity, -Infinity (not part of a longer token)
+        s = Regex.Replace(s, @"\bNaN\b", "0.0");
+        s = Regex.Replace(s, @"\b-Infinity\b", "0.0");
+        s = Regex.Replace(s, @"\bInfinity\b", "0.0");
+        return s;
+    }
     /// <summary>
     /// Load mesh data from a local file path. Logs load progress (0%, 100%).
     /// </summary>
@@ -28,6 +42,7 @@ public static class MeshDataLoader
         try
         {
             string jsonContent = System.IO.File.ReadAllText(path);
+            jsonContent = SanitizeJsonForUnity(jsonContent);
             meshData = JsonUtility.FromJson<Sync.MeshDataMessage>(jsonContent);
             if (meshData == null)
             {
@@ -107,6 +122,7 @@ public static class MeshDataLoader
 
             Debug.Log("[MeshDataLoader] Parse start.");
             LogLoadProgress(0f);
+            jsonContent = SanitizeJsonForUnity(jsonContent);
             Sync.MeshDataMessage meshData = null;
             try
             {

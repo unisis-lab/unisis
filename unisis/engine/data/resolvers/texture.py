@@ -48,16 +48,16 @@ class TextureResolver:
             str: 纹理路径（相对路径）或 None
         """
         try:
-            # 方法1：从 trimesh visual material 获取纹理路径
+            # Method 1: Get texture path from trimesh visual material
             if hasattr(vis_geom, "vmesh") and hasattr(vis_geom.vmesh, "trimesh"):
                 trimesh = vis_geom.vmesh.trimesh
                 if hasattr(trimesh, "visual") and trimesh.visual.defined:
                     visual = trimesh.visual
                     if hasattr(visual, "material") and visual.material is not None:
                         material = visual.material
-                        # 检查是否有纹理图片
+                        # Check if there is texture image
                         if hasattr(material, "image") and material.image is not None:
-                            # 尝试从image对象获取路径
+                            # Try to get path from image object
                             if hasattr(material.image, "filename"):
                                 image_path = material.image.filename
                                 if image_path:
