@@ -11,14 +11,26 @@
       box-sizing: border-box;
     }
     
+    html {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+    }
+    
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       background: #1e1e1e;
       color: #d4d4d4;
       overflow: hidden;
       height: 100%;
+      width: 100%;
       display: flex;
       flex-direction: column;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
     }
     
     .tab-container {
@@ -26,6 +38,7 @@
       flex-direction: column;
       height: 100%;
       width: 100%;
+      min-height: 0; /* Critical for flex children to respect parent height */
     }
     
     .tab-header {
@@ -176,7 +189,7 @@
   <div class="tab-container">
     <div class="tab-header">
       <div class="tab-button" data-tab="assets">Assets</div>
-      <div class="tab-button active" data-tab="scene">Scene1</div>
+      <div class="tab-button active" data-tab="scene">Scene</div>
       <div class="tab-button" data-tab="learning">Learning</div>
       <div class="tab-button" data-tab="validation">Validation</div>
     </div>
@@ -321,7 +334,14 @@
     function loadAssetsTree() {
       var container = document.getElementById('assets-grid-container');
       if (!window.electronAPI || !window.electronAPI.getAssetsTree) {
-        container.innerHTML = '<span class="assets-error">API not available.</span>';
+        // Retry after a short delay if API not ready yet
+        setTimeout(function() {
+          if (!window.electronAPI || !window.electronAPI.getAssetsTree) {
+            container.innerHTML = '<span class="assets-error">API not available.</span>';
+          } else {
+            loadAssetsTree();
+          }
+        }, 100);
         return;
       }
       window.electronAPI.getAssetsTree().then(function(res) {
@@ -340,7 +360,14 @@
       });
     }
 
-    loadAssetsTree();
+    // Wait for DOM and electronAPI to be ready
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', function() {
+        setTimeout(loadAssetsTree, 50);
+      });
+    } else {
+      setTimeout(loadAssetsTree, 50);
+    }
   </script>
 </body>
 </html>

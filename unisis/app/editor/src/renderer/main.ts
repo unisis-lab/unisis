@@ -68,6 +68,7 @@ document.addEventListener('DOMContentLoaded', () => {
   updateStatusBar();
 });
 
+
 /**
  * Initialize texture display in Unity view area
  */
@@ -519,6 +520,97 @@ function setupUnityControls() {
       });
     }
   });
+}
+
+
+
+
+/**
+ * Setup input event listeners for Unity camera control
+ */
+function setupInputListeners() {
+  const unityView = document.getElementById('unity-view');
+  if (!unityView) {
+    console.error('Unity view not found for input listeners');
+    return;
+  }
+
+  console.log('Setting up input listeners for unity-view');
+
+  // Keyboard events - listen on document for global capture
+  document.addEventListener('keydown', (e) => {
+    console.log('JS: Keydown detected:', e.key);
+    sendInputEvent('keydown', {
+      key: e.key,
+      code: e.code,
+      ctrlKey: e.ctrlKey,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey
+    });
+  });
+
+  document.addEventListener('keyup', (e) => {
+    console.log('JS: Keyup detected:', e.key);
+    sendInputEvent('keyup', {
+      key: e.key,
+      code: e.code,
+      ctrlKey: e.ctrlKey,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey
+    });
+  });
+
+  // Mouse events - listen on unity view
+  unityView.addEventListener('mousedown', (e) => {
+    console.log('JS: Mouse down detected:', e.button);
+    sendInputEvent('mousedown', {
+      button: e.button,
+      x: e.clientX,
+      y: e.clientY
+    });
+  });
+
+  unityView.addEventListener('mouseup', (e) => {
+    console.log('JS: Mouse up detected:', e.button);
+    sendInputEvent('mouseup', {
+      button: e.button,
+      x: e.clientX,
+      y: e.clientY
+    });
+  });
+
+  unityView.addEventListener('mousemove', (e) => {
+    // Only send when mouse is down
+    if (e.buttons & 2) { // Right mouse button
+      sendInputEvent('mousemove', {
+        x: e.clientX,
+        y: e.clientY,
+        deltaX: e.movementX,
+        deltaY: e.movementY,
+        buttons: e.buttons
+      });
+    }
+  });
+
+  console.log('Input listeners registered');
+}
+
+/**
+ * Send input event to main process
+ */
+function sendInputEvent(type: string, data: any) {
+  try {
+    const { ipcRenderer } = require('electron');
+    const eventData = {
+      type: type,
+      ...data,
+      timestamp: Date.now()
+    };
+    console.log('JS: Sending input event to main process:', type);
+    ipcRenderer.send('input-event', eventData);
+  } catch (error) {
+    console.error('Failed to send input event:', error);
+  }
 }
 
 /**

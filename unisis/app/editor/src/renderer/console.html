@@ -11,14 +11,26 @@
       box-sizing: border-box;
     }
     
+    html {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+    }
+    
     body {
       font-family: 'Monaco', 'Menlo', 'Courier New', monospace;
       background: #1e1e1e;
       color: #d4d4d4;
       overflow: hidden;
       height: 100%;
+      width: 100%;
       display: flex;
       flex-direction: column;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
     }
     
     .console-container {
@@ -26,6 +38,7 @@
       flex-direction: column;
       height: 100%;
       width: 100%;
+      min-height: 0; /* Critical for flex children to respect parent height */
     }
     
     .console-header {
@@ -34,6 +47,7 @@
       padding: 8px 12px;
       background: rgba(0, 0, 0, 0.3);
       border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      flex-shrink: 0; /* Prevent header from shrinking */
     }
     
     .console-button {
@@ -53,12 +67,54 @@
     }
     
     .console-output {
-      flex: 1;
-      overflow-y: auto;
-      overflow-x: hidden;
+      flex: 1; /* Take remaining space */
+      min-height: 0; /* Critical: allows flex child to shrink below content size */
+      overflow-y: scroll !important;
+      overflow-x: hidden !important;
       padding: 12px;
+      padding-right: 28px; /* Extra padding for scrollbar */
       font-size: 12px;
       line-height: 1.6;
+      position: relative;
+      /* Force scrollbar to always be visible */
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.5) rgba(0, 0, 0, 0.3);
+      /* Ensure scrollbar is always shown when content overflows */
+      -webkit-overflow-scrolling: touch;
+    }
+    
+    /* WebKit scrollbar - MUST be visible */
+    .console-output::-webkit-scrollbar {
+      -webkit-appearance: none;
+      width: 16px !important;
+      display: block !important;
+      visibility: visible !important;
+    }
+    
+    .console-output::-webkit-scrollbar-track {
+      background: rgba(0, 0, 0, 0.4) !important;
+      border-left: 1px solid rgba(255, 255, 255, 0.1);
+      -webkit-box-shadow: inset 0 0 6px rgba(0, 0, 0, 0.3);
+    }
+    
+    .console-output::-webkit-scrollbar-thumb {
+      background-color: rgba(255, 255, 255, 0.5) !important;
+      border-radius: 8px;
+      border: 2px solid rgba(0, 0, 0, 0.3);
+      min-height: 40px;
+    }
+    
+    .console-output::-webkit-scrollbar-thumb:hover {
+      background-color: rgba(255, 255, 255, 0.7) !important;
+    }
+    
+    .console-output::-webkit-scrollbar-thumb:active {
+      background-color: rgba(255, 255, 255, 0.9) !important;
+    }
+    
+    /* Force scrollbar corner */
+    .console-output::-webkit-scrollbar-corner {
+      background: rgba(0, 0, 0, 0.4);
     }
     
     .console-line {
@@ -105,9 +161,15 @@
   </div>
   
   <script>
+    let autoScrollEnabled = true; // Track if auto-scroll should be enabled
+    let userScrollTimeout = null;
+    let isScrollingProgrammatically = false; // Track if we're scrolling programmatically
+
     function clearConsole() {
       const output = document.getElementById('consoleOutput');
       output.innerHTML = '';
+      autoScrollEnabled = true; // Reset auto-scroll after clear
+      output.scrollTop = 0;
     }
     
     function copyConsole() {
@@ -120,25 +182,272 @@
       });
     }
     
-    // Example: Add some sample log entries
-    function addLogEntry(message, type = 'log') {
-      const output = document.getElementById('consoleOutput');
-      const line = document.createElement('div');
-      line.className = `console-line ${type}`;
-      
-      const timestamp = new Date().toLocaleTimeString();
-      line.innerHTML = `<span class="console-timestamp">[${timestamp}]</span>${message}`;
-      
-      output.appendChild(line);
-      output.scrollTop = output.scrollHeight;
+    // Check if user is at the bottom of the scroll area
+    function isAtBottom(element) {
+      const threshold = 10; // 10px threshold for "at bottom"
+      const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
+      return distance <= threshold;
     }
     
-    // Add some sample entries on load
-    setTimeout(() => {
-      addLogEntry('Application started', 'info');
-      addLogEntry('Unity bridge initialized', 'info');
-      addLogEntry('Native UI loaded', 'info');
-    }, 500);
+    // Scroll to bottom programmatically
+    function scrollToBottom() {
+      const output = document.getElementById('consoleOutput');
+      if (!output) return;
+      
+      isScrollingProgrammatically = true;
+      
+      // Force scroll to bottom using multiple methods
+      const scrollHeight = output.scrollHeight;
+      const clientHeight = output.clientHeight;
+      
+      // Method 1: Direct assignment
+      output.scrollTop = scrollHeight;
+      
+      // Method 2: Use scrollTo
+      output.scrollTo({
+        top: scrollHeight,
+        behavior: 'auto'
+      });
+      
+      // Method 3: Scroll last element into view
+      const lastChild = output.lastElementChild;
+      if (lastChild) {
+        lastChild.scrollIntoView({ behavior: 'auto', block: 'end', inline: 'nearest' });
+      }
+      
+      // Verify we're at bottom
+      setTimeout(() => {
+        const currentScrollTop = output.scrollTop;
+        const currentScrollHeight = output.scrollHeight;
+        if (currentScrollTop < currentScrollHeight - clientHeight - 5) {
+          // Not at bottom, force again
+          output.scrollTop = currentScrollHeight;
+        }
+        isScrollingProgrammatically = false;
+      }, 50);
+    }
+    
+    // Add log entry with auto-scroll support
+    function addLogEntry(message, type = 'log') {
+      const output = document.getElementById('consoleOutput');
+      if (!output) return;
+      
+      const line = document.createElement('div');
+      line.className = `console-line ${type}`;
+
+      const timestamp = new Date().toLocaleTimeString();
+      line.innerHTML = `<span class="console-timestamp">[${timestamp}]</span>${message}`;
+
+      output.appendChild(line);
+      
+      // Force scrollbar to be visible after adding content
+      output.style.overflowY = 'scroll';
+      
+      // Auto-scroll if enabled
+      if (autoScrollEnabled) {
+        // Use setTimeout with 0 delay to ensure DOM is updated
+        setTimeout(() => {
+          scrollToBottom();
+          // Double-check after a short delay
+          setTimeout(() => {
+            if (autoScrollEnabled && !isAtBottom(output)) {
+              scrollToBottom();
+            }
+          }, 10);
+        }, 0);
+      }
+    }
+    
+    // Setup scroll event listener to detect user scrolling
+    (function() {
+      const output = document.getElementById('consoleOutput');
+      
+      // Listen for scroll events to detect user interaction
+      output.addEventListener('scroll', () => {
+        // Ignore programmatic scrolling
+        if (isScrollingProgrammatically) {
+          return;
+        }
+        
+        // Clear any pending timeout
+        if (userScrollTimeout) {
+          clearTimeout(userScrollTimeout);
+        }
+        
+        // Check if user is at bottom
+        const atBottom = isAtBottom(output);
+        
+        if (atBottom) {
+          // User scrolled to bottom, enable auto-scroll immediately
+          autoScrollEnabled = true;
+        } else {
+          // User scrolled away from bottom, disable auto-scroll
+          autoScrollEnabled = false;
+          
+          // Re-check after user stops scrolling for 500ms
+          userScrollTimeout = setTimeout(() => {
+            if (isAtBottom(output)) {
+              autoScrollEnabled = true;
+            }
+          }, 500);
+        }
+      });
+      
+      // Also listen for wheel events to catch mouse wheel scrolling
+      output.addEventListener('wheel', () => {
+        if (isScrollingProgrammatically) {
+          return;
+        }
+        // Same logic as scroll event
+        const atBottom = isAtBottom(output);
+        if (atBottom) {
+          autoScrollEnabled = true;
+        } else {
+          autoScrollEnabled = false;
+          if (userScrollTimeout) {
+            clearTimeout(userScrollTimeout);
+          }
+          userScrollTimeout = setTimeout(() => {
+            if (isAtBottom(output)) {
+              autoScrollEnabled = true;
+            }
+          }, 500);
+        }
+      });
+    })();
+
+    // Function to handle logs from main process
+    function handleMainProcessLog(event, data) {
+      const { message, level } = data;
+      let type = 'log';
+
+      // Map Electron log levels to console types
+      if (level === 'error') {
+        type = 'error';
+      } else if (level === 'warn') {
+        type = 'warn';
+      } else if (level === 'info') {
+        type = 'info';
+      }
+
+      addLogEntry(message, type);
+    }
+
+    // Listen for logs from main process
+    if (window.electronAPI) {
+      // For main renderer process
+      window.electronAPI.onConsoleLog(handleMainProcessLog);
+    } else {
+      // For console BrowserView - listen to custom events from executeJavaScript
+      window.addEventListener('console-log', (event) => {
+        handleMainProcessLog(null, event.detail);
+      });
+    }
+    
+    // Initial setup - ensure scrollbar is visible and scroll to bottom
+    (function init() {
+      const output = document.getElementById('consoleOutput');
+      const container = document.querySelector('.console-container');
+      
+      // Ensure body and container take full height
+      document.documentElement.style.height = '100%';
+      document.body.style.height = '100%';
+      if (container) {
+        container.style.height = '100%';
+      }
+      
+      // Force scrollbar to always show via inline style
+      output.style.overflowY = 'scroll';
+      output.style.overflowX = 'hidden';
+      // Use flex instead of fixed height
+      output.style.flex = '1';
+      output.style.minHeight = '0';
+      
+      // Add initial message
+      addLogEntry('Console initialized - waiting for application logs...', 'info');
+      
+      // Function to ensure scrollbar is visible
+      function ensureScrollbarVisible() {
+        // Force scroll style
+        output.style.overflowY = 'scroll';
+        output.style.overflowX = 'hidden';
+        output.style.flex = '1';
+        output.style.minHeight = '0';
+      }
+      
+      // Function to update height when window resizes (for splitter dragging)
+      function updateHeight() {
+        const containerHeight = container ? container.clientHeight : window.innerHeight;
+        const header = document.querySelector('.console-header');
+        const headerHeight = header ? header.clientHeight : 0;
+        const availableHeight = containerHeight - headerHeight;
+        
+        // Ensure output doesn't exceed available height
+        if (availableHeight > 0) {
+          output.style.maxHeight = availableHeight + 'px';
+        }
+        ensureScrollbarVisible();
+      }
+      
+      // Ensure scrollbar visibility immediately and after DOM updates
+      ensureScrollbarVisible();
+      updateHeight();
+      
+      setTimeout(() => {
+        ensureScrollbarVisible();
+        updateHeight();
+        // Ensure auto-scroll is enabled initially
+        autoScrollEnabled = true;
+        // Scroll to bottom after DOM is ready
+        setTimeout(() => {
+          scrollToBottom();
+          // Double-check
+          setTimeout(() => {
+            if (!isAtBottom(output)) {
+              scrollToBottom();
+            }
+          }, 10);
+        }, 0);
+      }, 100);
+      
+      // Monitor window resize (for splitter dragging)
+      window.addEventListener('resize', () => {
+        updateHeight();
+      });
+      
+      // Monitor content changes and ensure scrollbar visibility
+      const observer = new MutationObserver((mutations) => {
+        ensureScrollbarVisible();
+        updateHeight();
+        
+        // Check if new nodes were added
+        const hasNewNodes = mutations.some(mutation => mutation.addedNodes.length > 0);
+        
+        if (hasNewNodes && autoScrollEnabled) {
+          // Use setTimeout to ensure DOM is fully updated
+          setTimeout(() => {
+            scrollToBottom();
+            // Double-check after a short delay
+            setTimeout(() => {
+              if (autoScrollEnabled && !isAtBottom(output)) {
+                scrollToBottom();
+              }
+            }, 10);
+          }, 0);
+        }
+      });
+      
+      observer.observe(output, {
+        childList: true,
+        subtree: true
+      });
+      
+      // Also check periodically to ensure scrollbar is visible
+      setInterval(() => {
+        ensureScrollbarVisible();
+        updateHeight();
+      }, 500);
+    })();
   </script>
 </body>
 </html>

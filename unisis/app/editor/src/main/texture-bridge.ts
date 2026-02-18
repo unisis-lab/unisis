@@ -291,7 +291,12 @@ interface NativeUINative {
   setPanelContentURLs(leftPath: string, rightPath: string, resourcesPath: string, consolePath: string): void;
   setIOSurfaceLayerPtr(layerPtr: number | object | null): void;  // object = Napi::External
   setLayoutChangeCallback(cb: ((left: number, right: number, bottom: number) => void) | null): void;
+  setInputEventCallback(cb: ((jsonMessage: string) => void) | null): void;
+  setWebViewMessageCallback(cb: ((jsonMessage: string) => void) | null): void;
   getBottomTabIndex(): number;
+  executeJavaScriptInConsole(script: string): void;
+  executeJavaScriptInResources(script: string): void;
+  openFileWithSystemDefaultApp(filePath: string): void;
 }
 
 /**
@@ -461,6 +466,75 @@ export class NativeUIBridge {
     } catch (error) {
       console.error('Error getting bottom tab index:', error);
       return 0;
+    }
+  }
+
+  /**
+   * Register callback for input events from native code
+   */
+  setInputEventCallback(cb: ((jsonMessage: string) => void) | null): void {
+    if (!this.nativeUI) return;
+    try {
+      this.nativeUI.setInputEventCallback(cb);
+    } catch (error) {
+      console.error('Error setting input event callback:', error);
+    }
+  }
+
+  setWebViewMessageCallback(cb: ((jsonMessage: string) => void) | null): void {
+    if (!this.nativeUI) return;
+    try {
+      this.nativeUI.setWebViewMessageCallback(cb);
+    } catch (error) {
+      console.error('Error setting WebView message callback:', error);
+    }
+  }
+
+  /**
+   * Execute JavaScript in console WebView
+   */
+  executeJavaScriptInConsole(script: string): void {
+    if (!this.nativeUI) return;
+    try {
+      // Check if method exists before calling (native module might not be recompiled)
+      if (typeof (this.nativeUI as any).executeJavaScriptInConsole === 'function') {
+        this.nativeUI.executeJavaScriptInConsole(script);
+      }
+      // Silently fail if method doesn't exist
+    } catch (error) {
+      // Silently fail - don't log to avoid infinite recursion
+    }
+  }
+
+  /**
+   * Execute JavaScript in Resources WebView
+   */
+  executeJavaScriptInResources(script: string): void {
+    if (!this.nativeUI) return;
+    try {
+      // Check if method exists before calling (native module might not be recompiled)
+      if (typeof (this.nativeUI as any).executeJavaScriptInResources === 'function') {
+        this.nativeUI.executeJavaScriptInResources(script);
+      }
+      // Silently fail if method doesn't exist
+    } catch (error) {
+      // Silently fail - don't log to avoid infinite recursion
+    }
+  }
+
+  /**
+   * Open file with system default application
+   */
+  openFileWithSystemDefaultApp(filePath: string): void {
+    if (!this.nativeUI) return;
+    try {
+      // Check if method exists before calling (native module might not be recompiled)
+      if (typeof (this.nativeUI as any).openFileWithSystemDefaultApp === 'function') {
+        this.nativeUI.openFileWithSystemDefaultApp(filePath);
+      }
+      // Silently fail if method doesn't exist
+    } catch (error) {
+      console.error('Error opening file with system default app:', error);
     }
   }
 }

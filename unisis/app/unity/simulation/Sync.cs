@@ -427,9 +427,78 @@ public class Sync : MonoBehaviour
 
     void Start()
     {
+        // Ensure ElectronEventManager exists (auto-attach if not present)
+        EnsureElectronEventManager();
+
+        // Register Unity log callback to send logs to Electron console
+        Application.logMessageReceived += HandleUnityLog;
+
         if (autoConnect)
         {
             ConnectToGenesis();
+        }
+    }
+
+    /// <summary>
+    /// Ensure ElectronEventManager exists in the scene. If not found, create a GameObject and attach the script.
+    /// </summary>
+    private void EnsureElectronEventManager()
+    {
+        // Check if ElectronEventManager already exists
+        ElectronEventManager existingManager = FindObjectOfType<ElectronEventManager>();
+        if (existingManager != null)
+        {
+            if (showDebugLog)
+            {
+                Debug.Log("[Sync] ElectronEventManager already exists in scene");
+            }
+            return;
+        }
+
+        // Create a new GameObject and attach ElectronEventManager
+        GameObject eventManagerGO = new GameObject("ElectronEventManager");
+        eventManagerGO.AddComponent<ElectronEventManager>();
+        
+        if (showDebugLog)
+        {
+            Debug.Log("[Sync] Created and attached ElectronEventManager to scene");
+        }
+    }
+
+    void HandleUnityLog(string logString, string stackTrace, LogType type)
+    {
+        // Send Unity logs to Electron main process via TCP
+        if (IsConnected() && stream != null)
+        {
+            try
+            {
+                string level = "log";
+                if (type == LogType.Error || type == LogType.Exception)
+                    level = "error";
+                else if (type == LogType.Warning)
+                    level = "warn";
+                else if (type == LogType.Log)
+                    level = "info";
+
+                // Format: LOG|level|timestamp|message
+                string timestamp = System.DateTime.Now.ToString("HH:mm:ss");
+                string logMessage = $"LOG|{level}|{timestamp}|{logString}";
+                if (!string.IsNullOrEmpty(stackTrace) && type != LogType.Log)
+                {
+                    logMessage += $"\nStackTrace: {stackTrace}";
+                }
+
+                byte[] data = System.Text.Encoding.UTF8.GetBytes(logMessage + "\n");
+                lock (streamLock)
+                {
+                    stream.Write(data, 0, data.Length);
+                }
+            }
+            catch (System.Exception e)
+            {
+                // Fallback to regular Unity logging if TCP fails
+                Debug.LogError($"Failed to send Unity log to Electron: {e.Message}");
+            }
         }
     }
 
@@ -1011,13 +1080,6 @@ public class Sync : MonoBehaviour
                                                         latestState = state;
                                                     }
 
-                                                    if (showDebugLog)
-                                                    {
-                                                        if (state.frame_id == 0 || state.frame_id % 60 == 0)
-                                                        {
-                                                            Debug.Log($"[Sync] ✓ Successfully parsed frame {state.frame_id}, entity count: {state.entities.Length}");
-                                                        }
-                                                    }
                                                 }
                                                 else
                                                 {
@@ -1102,10 +1164,6 @@ public class Sync : MonoBehaviour
             return;
         }
         
-        if (showDebugLog && state.frame_id % 60 == 0)
-        {
-            Debug.Log($"[Sync] Updating {state.entities.Length} entities (frame {state.frame_id})");
-        }
 
         // Remember shape_type per entity so ProcessMeshData can use robot material when building mesh
         foreach (EntityState entityState in state.entities)
@@ -1217,10 +1275,6 @@ public class Sync : MonoBehaviour
                     }
                 }
                 
-                if (showDebugLog && state.frame_id % 60 == 0)
-                {
-                    Debug.Log($"[Sync] Entity {entityState.idx} ({entityState.name}) position: {pos}");
-                }
             }
             else
             {

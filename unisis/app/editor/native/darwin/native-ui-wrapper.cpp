@@ -10,9 +10,14 @@ extern "C" {
     void setLayerHiddenFromNative(void* layerPtr, bool hidden);
     void getLayout(float* leftW, float* rightW, float* bottomH);
     int getBottomTabIndex();
+    void executeJavaScriptInConsole(const char* script);
+    void executeJavaScriptInResources(const char* script);
+    void openFileWithSystemDefaultApp(const char* filePath);
 }
 
 static std::unique_ptr<Napi::ThreadSafeFunction> gLayoutChangeTsfn;
+static std::unique_ptr<Napi::ThreadSafeFunction> gInputEventTsfn;
+static std::unique_ptr<Napi::ThreadSafeFunction> gWebViewMessageTsfn;
 static void* gLayerPtr = nullptr;
 
 static void updateCenterLayerFrameSync() {
@@ -22,7 +27,7 @@ static void updateCenterLayerFrameSync() {
     setLayerFrameFromNative(gLayerPtr, x, y, w, h);
 }
 
-// Called by native-ui.mm when splitter is dragged
+// 供 native-ui.mm 在 splitter 拖拽时调用
 void NativeUIDragStarted(void) {
     if (gLayerPtr) setLayerHiddenFromNative(gLayerPtr, true);
 }
@@ -41,6 +46,42 @@ void NativeUINotifyLayoutChanged(void) {
         gLayoutChangeTsfn->NonBlockingCall([l, r, b](Napi::Env env, Napi::Function jsCallback) {
             jsCallback.Call({ Napi::Number::New(env, l), Napi::Number::New(env, r), Napi::Number::New(env, b) });
         });
+    }
+}
+
+// 供 native-ui.mm 调用，通知 Electron 主进程发送输入事件到 Unity
+extern "C" void NativeUINotifyInputEvent(const char* jsonMessage) {
+    if (gInputEventTsfn && jsonMessage) {
+        std::string message(jsonMessage);
+        gInputEventTsfn->NonBlockingCall([message](Napi::Env env, Napi::Function jsCallback) {
+            jsCallback.Call({ Napi::String::New(env, message) });
+        });
+    } else {
+        // Log error if callback not set
+        if (!gInputEventTsfn) {
+            fprintf(stderr, "ERROR: NativeUINotifyInputEvent called but gInputEventTsfn is NULL!\n");
+        }
+        if (!jsonMessage) {
+            fprintf(stderr, "ERROR: NativeUINotifyInputEvent called with NULL jsonMessage!\n");
+        }
+    }
+}
+
+// 供 native-ui.mm 调用，通知 Electron 主进程处理来自 WebView 的 IPC 消息
+extern "C" void NativeUINotifyWebViewMessage(const char* jsonMessage) {
+    if (gWebViewMessageTsfn && jsonMessage) {
+        std::string message(jsonMessage);
+        gWebViewMessageTsfn->NonBlockingCall([message](Napi::Env env, Napi::Function jsCallback) {
+            jsCallback.Call({ Napi::String::New(env, message) });
+        });
+    } else {
+        // Log error if callback not set
+        if (!gWebViewMessageTsfn) {
+            fprintf(stderr, "ERROR: NativeUINotifyWebViewMessage called but gWebViewMessageTsfn is NULL!\n");
+        }
+        if (!jsonMessage) {
+            fprintf(stderr, "ERROR: NativeUINotifyWebViewMessage called with NULL jsonMessage!\n");
+        }
     }
 }
 
@@ -196,8 +237,8 @@ Napi::Value SetPanelContentURLs(const Napi::CallbackInfo& info) {
     return env.Undefined();
 }
 
-// Main process sets 3D layer pointer, directly setFrame on native side during drag, synchronous update without delay
-// createNativeIOSurfaceLayer returns Napi::External, not Number, must be compatible
+// 主进程设置 3D 层指针，拖拽时在原生侧直接 setFrame，同步更新无延迟
+// createNativeIOSurfaceLayer 返回 Napi::External，不是 Number，必须兼容
 Napi::Value SetIOSurfaceLayerPtr(const Napi::CallbackInfo& info) {
     Napi::Env env = info.Env();
     if (info.Length() < 1) return env.Undefined();
@@ -226,6 +267,66 @@ Napi::Value SetLayoutChangeCallback(const Napi::CallbackInfo& info) {
     return env.Undefined();
 }
 
+// Set callback for input events from native code
+Napi::Value SetInputEventCallback(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1 || !info[0].IsFunction()) {
+        if (gInputEventTsfn) gInputEventTsfn.reset();
+        return env.Undefined();
+    }
+    gInputEventTsfn = std::make_unique<Napi::ThreadSafeFunction>(
+        Napi::ThreadSafeFunction::New(env, info[0].As<Napi::Function>(), "InputEvent", 0, 1));
+    return env.Undefined();
+}
+
+// Set callback for WebView IPC messages
+Napi::Value SetWebViewMessageCallback(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1 || !info[0].IsFunction()) {
+        if (gWebViewMessageTsfn) gWebViewMessageTsfn.reset();
+        return env.Undefined();
+    }
+    gWebViewMessageTsfn = std::make_unique<Napi::ThreadSafeFunction>(
+        Napi::ThreadSafeFunction::New(env, info[0].As<Napi::Function>(), "WebViewMessage", 0, 1));
+    return env.Undefined();
+}
+
+Napi::Value ExecuteJavaScriptInConsole(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1 || !info[0].IsString()) {
+        Napi::TypeError::New(env, "Need 1 parameter: script (string)")
+            .ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    std::string script = info[0].As<Napi::String>().Utf8Value();
+    executeJavaScriptInConsole(script.c_str());
+    return env.Undefined();
+}
+
+Napi::Value ExecuteJavaScriptInResources(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1 || !info[0].IsString()) {
+        Napi::TypeError::New(env, "Need 1 parameter: script (string)")
+            .ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    std::string script = info[0].As<Napi::String>().Utf8Value();
+    executeJavaScriptInResources(script.c_str());
+    return env.Undefined();
+}
+
+Napi::Value OpenFileWithSystemDefaultApp(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1 || !info[0].IsString()) {
+        Napi::TypeError::New(env, "Need 1 parameter: filePath (string)")
+            .ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    std::string filePath = info[0].As<Napi::String>().Utf8Value();
+    openFileWithSystemDefaultApp(filePath.c_str());
+    return env.Undefined();
+}
+
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set(Napi::String::New(env, "createNativeUIWindow"),
                 Napi::Function::New(env, CreateNativeUIWindow));
@@ -237,8 +338,16 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set(Napi::String::New(env, "setPanelContentURLs"), Napi::Function::New(env, SetPanelContentURLs));
     exports.Set(Napi::String::New(env, "setIOSurfaceLayerPtr"), Napi::Function::New(env, SetIOSurfaceLayerPtr));
     exports.Set(Napi::String::New(env, "setLayoutChangeCallback"), Napi::Function::New(env, SetLayoutChangeCallback));
+    exports.Set(Napi::String::New(env, "setInputEventCallback"), Napi::Function::New(env, SetInputEventCallback));
+    exports.Set(Napi::String::New(env, "setWebViewMessageCallback"), Napi::Function::New(env, SetWebViewMessageCallback));
     exports.Set(Napi::String::New(env, "getBottomTabIndex"),
                 Napi::Function::New(env, GetBottomTabIndex));
+    exports.Set(Napi::String::New(env, "executeJavaScriptInConsole"),
+                Napi::Function::New(env, ExecuteJavaScriptInConsole));
+    exports.Set(Napi::String::New(env, "executeJavaScriptInResources"),
+                Napi::Function::New(env, ExecuteJavaScriptInResources));
+    exports.Set(Napi::String::New(env, "openFileWithSystemDefaultApp"),
+                Napi::Function::New(env, OpenFileWithSystemDefaultApp));
     return exports;
 }
 

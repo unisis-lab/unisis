@@ -145,6 +145,39 @@
           "-fobjc-arc"
         ]
       }
+    },
+    {
+      "target_name": "app_launcher",
+      "cflags!": [ "-fno-exceptions" ],
+      "cflags_cc!": [ "-fno-exceptions" ],
+      "sources": [
+        "app-launcher.mm",
+        "app-launcher-wrapper.cpp"
+      ],
+      "include_dirs": [
+        "<!@(node -p \"require('node-addon-api').include\")",
+        "<!@(node -p \"require('nan')\")"
+      ],
+      "libraries": [
+        "-framework Foundation",
+        "-framework AppKit"
+      ],
+      "xcode_settings": {
+        "GCC_ENABLE_CPP_EXCEPTIONS": "YES",
+        "CLANG_CXX_LIBRARY": "libc++",
+        "MACOSX_DEPLOYMENT_TARGET": "10.13",
+        "OTHER_CFLAGS": [
+          "-fobjc-arc",
+          "-std=c++17"
+        ],
+        "OTHER_CPLUSPLUSFLAGS": [
+          "-fobjc-arc",
+          "-std=c++17"
+        ],
+        "OTHER_LDFLAGS": [
+          "-fobjc-arc"
+        ]
+      }
     }
   ]
 }

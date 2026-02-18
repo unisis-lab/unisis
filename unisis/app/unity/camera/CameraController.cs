@@ -3,6 +3,7 @@ using UnityEngine.InputSystem;
 
 /// <summary>
 /// Camera Controller - Supports WASD movement and right mouse button rotation
+/// Receives input events from ElectronEventManager
 /// </summary>
 [RequireComponent(typeof(Camera))]
 public class CameraController : MonoBehaviour
@@ -38,6 +39,9 @@ public class CameraController : MonoBehaviour
     private Vector2 lastMousePosition;
     private int skipLookFrames = 0;
 
+    // Mouse rotation delta from Electron input
+    private Vector2 electronMouseDelta = Vector2.zero;
+
     void Start()
     {
         Cursor.visible = true;
@@ -45,6 +49,19 @@ public class CameraController : MonoBehaviour
         Vector3 euler = transform.eulerAngles;
         currentPitch = euler.x > 180 ? euler.x - 360 : euler.x; // Convert to -180 to 180 range
         currentYaw = euler.y;
+
+        // Subscribe to Electron input events
+        ElectronEventManager.OnRightMouseDown += HandleRightMouseDown;
+        ElectronEventManager.OnRightMouseUp += HandleRightMouseUp;
+        ElectronEventManager.OnMouseMove += HandleMouseMove;
+    }
+
+    void OnDestroy()
+    {
+        // Unsubscribe from events
+        ElectronEventManager.OnRightMouseDown -= HandleRightMouseDown;
+        ElectronEventManager.OnRightMouseUp -= HandleRightMouseUp;
+        ElectronEventManager.OnMouseMove -= HandleMouseMove;
     }
 
     void Update()
@@ -78,30 +95,42 @@ public class CameraController : MonoBehaviour
     void HandleMovement()
     {
         // Check if keyboard is available
-        if (Keyboard.current == null)
+        if (Keyboard.current == null && ElectronEventManager.Instance == null)
             return;
 
         // Determine movement speed (use fast movement when holding Shift)
-        float speed = Keyboard.current.leftShiftKey.isPressed ? fastMoveSpeed : moveSpeed;
+        bool shiftPressed = (ElectronEventManager.Instance != null && 
+                            (ElectronEventManager.Instance.IsKeyPressed("ShiftLeft") || 
+                             ElectronEventManager.Instance.IsKeyPressed("ShiftRight"))) ||
+                           (Keyboard.current != null && Keyboard.current.leftShiftKey.isPressed);
+        float speed = shiftPressed ? fastMoveSpeed : moveSpeed;
         float deltaTime = Time.deltaTime;
 
         // Calculate movement direction (based on camera's local coordinate system)
         Vector3 moveDirection = Vector3.zero;
 
         // W - Move forward
-        if (Keyboard.current.wKey.isPressed)
+        bool wPressed = (ElectronEventManager.Instance != null && ElectronEventManager.Instance.IsKeyPressed("KeyW")) ||
+                       (Keyboard.current != null && Keyboard.current.wKey.isPressed);
+        if (wPressed)
             moveDirection += transform.forward;
 
         // S - Move backward
-        if (Keyboard.current.sKey.isPressed)
+        bool sPressed = (ElectronEventManager.Instance != null && ElectronEventManager.Instance.IsKeyPressed("KeyS")) ||
+                       (Keyboard.current != null && Keyboard.current.sKey.isPressed);
+        if (sPressed)
             moveDirection -= transform.forward;
 
         // A - Move left
-        if (Keyboard.current.aKey.isPressed)
+        bool aPressed = (ElectronEventManager.Instance != null && ElectronEventManager.Instance.IsKeyPressed("KeyA")) ||
+                       (Keyboard.current != null && Keyboard.current.aKey.isPressed);
+        if (aPressed)
             moveDirection -= transform.right;
 
         // D - Move right
-        if (Keyboard.current.dKey.isPressed)
+        bool dPressed = (ElectronEventManager.Instance != null && ElectronEventManager.Instance.IsKeyPressed("KeyD")) ||
+                       (Keyboard.current != null && Keyboard.current.dKey.isPressed);
+        if (dPressed)
             moveDirection += transform.right;
 
         // Apply movement
@@ -117,19 +146,24 @@ public class CameraController : MonoBehaviour
     /// </summary>
     void HandleRotation()
     {
-        // Check if mouse is available
-        if (Mouse.current == null)
-            return;
+        // Check for right mouse button (from Electron or Unity Input System)
+        bool electronRightPressed = ElectronEventManager.Instance != null && 
+                                    ElectronEventManager.Instance.IsRightMouseButtonDown();
+        bool unityRightPressed = Mouse.current != null && Mouse.current.rightButton.isPressed;
+        bool pressed = electronRightPressed || unityRightPressed;
 
-        bool pressed = Mouse.current.rightButton.isPressed;
-
-        // Enter rotation mode: record current position as starting point (no 'locking-caused delta' reading)
+        // Enter rotation mode
         if (pressed && !isRotating)
         {
             isRotating = true;
-            Cursor.lockState = cursorModeWhileRotating;
+            // CRITICAL: NEVER set Cursor.lockState when using Electron input - it will interfere with Electron window mouse position
+            // Only set Cursor.lockState if NOT using Electron input
+            if (!electronRightPressed && Mouse.current != null)
+            {
+                Cursor.lockState = cursorModeWhileRotating;
+                lastMousePosition = Mouse.current.position.ReadValue();
+            }
             Cursor.visible = true; // Always keep cursor visible
-            lastMousePosition = Mouse.current.position.ReadValue();
             skipLookFrames = 1; // Safety: avoid any abnormal input generated at the moment of pressing
             return;
         }
@@ -138,60 +172,117 @@ public class CameraController : MonoBehaviour
         if (!pressed && isRotating)
         {
             isRotating = false;
-            Cursor.lockState = CursorLockMode.None;
+            // CRITICAL: Only reset Cursor.lockState if NOT using Electron input
+            if (!electronRightPressed && Mouse.current != null)
+            {
+                Cursor.lockState = CursorLockMode.None;
+            }
             Cursor.visible = true;
             skipLookFrames = 0;
+            electronMouseDelta = Vector2.zero; // Reset delta
             return;
         }
 
         if (!isRotating)
             return;
 
-        // Use position difference for view rotation (more stable than reading delta after Locked)
-        Vector2 currentPos = Mouse.current.position.ReadValue();
-
-        if (skipLookFrames > 0)
+        // Handle Electron input rotation
+        if (electronRightPressed && electronMouseDelta != Vector2.zero)
         {
-            lastMousePosition = currentPos;
-            skipLookFrames--;
+            Vector2 delta = electronMouseDelta;
+            electronMouseDelta = Vector2.zero; // Reset after use
+
+            // Apply rotations: update angle accumulators
+            float electronMouseX = delta.x * mouseSensitivity;
+            float electronMouseY = delta.y * mouseSensitivity;
+
+            currentYaw += electronMouseX;
+            currentPitch -= electronMouseY;
+            currentPitch = Mathf.Clamp(currentPitch, minPitch, maxPitch);
+
+            // Apply rotation using world rotation (FPS-style: rotate around camera's own position)
+            transform.rotation = Quaternion.Euler(currentPitch, currentYaw, 0);
             return;
         }
 
-        Vector2 delta = currentPos - lastMousePosition;
-        lastMousePosition = currentPos;
-
-        float mouseX = delta.x * mouseSensitivity;
-        float mouseY = delta.y * mouseSensitivity;
-
-        // Apply rotations: update angle accumulators
-        currentYaw += mouseX;
-        currentPitch -= mouseY;
-        currentPitch = Mathf.Clamp(currentPitch, minPitch, maxPitch);
-
-        // Apply rotation using world rotation (FPS-style: rotate around camera's own position)
-        // Using rotation (not localRotation) ensures camera rotates around its own position
-        // regardless of parent transform hierarchy
-        transform.rotation = Quaternion.Euler(currentPitch, currentYaw, 0);
-
-        // Recenter when approaching edge: prevent inability to continue rotating after hitting edge in Confined mode
-        // Warp brings a position jump, so skip one frame after recentering and reset lastMousePosition.
-        float t = Mathf.Max(0f, recenterEdgeThresholdPx);
-        if (t > 0f)
+        // Fallback: native Unity mouse input (only when NOT using Electron)
+        if (Mouse.current != null && !electronRightPressed)
         {
-            bool nearLeft = currentPos.x <= t;
-            bool nearRight = currentPos.x >= (Screen.width - t);
-            bool nearBottom = currentPos.y <= t;
-            bool nearTop = currentPos.y >= (Screen.height - t);
+            Vector2 currentPos = Mouse.current.position.ReadValue();
+            Vector2 delta = Vector2.zero;
 
-            if (nearLeft || nearRight || nearBottom || nearTop)
+            if (skipLookFrames > 0)
             {
-                Vector2 center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
-                Mouse.current.WarpCursorPosition(center);
-                lastMousePosition = center;
-                skipLookFrames = 1;
+                lastMousePosition = currentPos;
+                skipLookFrames--;
+                return;
+            }
+
+            delta = currentPos - lastMousePosition;
+            lastMousePosition = currentPos;
+
+            float mouseX = delta.x * mouseSensitivity;
+            float mouseY = delta.y * mouseSensitivity;
+
+            // Apply rotations: update angle accumulators
+            currentYaw += mouseX;
+            currentPitch -= mouseY;
+            currentPitch = Mathf.Clamp(currentPitch, minPitch, maxPitch);
+
+            // Apply rotation using world rotation (FPS-style: rotate around camera's own position)
+            transform.rotation = Quaternion.Euler(currentPitch, currentYaw, 0);
+
+            // Recenter when approaching edge: prevent inability to continue rotating after hitting edge in Confined mode
+            // NOTE: This ONLY applies to native Unity mouse input, NEVER for Electron input
+            float t = Mathf.Max(0f, recenterEdgeThresholdPx);
+            if (t > 0f)
+            {
+                bool nearLeft = currentPos.x <= t;
+                bool nearRight = currentPos.x >= (Screen.width - t);
+                bool nearBottom = currentPos.y <= t;
+                bool nearTop = currentPos.y >= (Screen.height - t);
+
+                if (nearLeft || nearRight || nearBottom || nearTop)
+                {
+                    Vector2 center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+                    Mouse.current.WarpCursorPosition(center);
+                    lastMousePosition = center;
+                    skipLookFrames = 1;
+                }
             }
         }
     }
+
+    /// <summary>
+    /// Handle right mouse button down event from ElectronEventManager
+    /// </summary>
+    private void HandleRightMouseDown(Vector2 position)
+    {
+        // Rotation mode will be entered in HandleRotation() based on isRotating flag
+        // This callback is mainly for future extensibility
+    }
+
+    /// <summary>
+    /// Handle right mouse button up event from ElectronEventManager
+    /// </summary>
+    private void HandleRightMouseUp(Vector2 position)
+    {
+        // Rotation mode will be exited in HandleRotation() based on isRotating flag
+        // This callback is mainly for future extensibility
+    }
+
+    /// <summary>
+    /// Handle mouse move event from ElectronEventManager
+    /// </summary>
+    private void HandleMouseMove(Vector2 position, Vector2 delta)
+    {
+        // Only accumulate delta if right mouse button is pressed (rotation mode)
+        if (ElectronEventManager.Instance != null && ElectronEventManager.Instance.IsRightMouseButtonDown())
+        {
+            electronMouseDelta += delta;
+        }
+    }
+
 
     private void OnDisable()
     {
@@ -201,6 +292,7 @@ public class CameraController : MonoBehaviour
         Cursor.visible = true;
         isRotating = false;
         skipLookFrames = 0;
+        electronMouseDelta = Vector2.zero;
     }
 }
 

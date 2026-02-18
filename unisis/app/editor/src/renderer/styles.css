@@ -136,6 +136,10 @@ body {
   background: #4d4d4d;
 }
 
+.test-btn:hover {
+  opacity: 0.8;
+}
+
 /* Unity 视图占位区 */
 .unity-view-placeholder {
   flex: 1;

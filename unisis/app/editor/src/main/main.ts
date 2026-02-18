@@ -1,6 +1,9 @@
-import { app, BrowserWindow, BrowserView, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow, BrowserView, ipcMain, Menu, dialog, shell } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
+import { spawn, exec } from 'child_process';
+import * as net from 'net';
+import Store from 'electron-store';
 import { UnityBridge } from './unity-bridge';
 import { TextureBridge, NativeUIBridge } from './texture-bridge';
 
@@ -13,9 +16,139 @@ let leftPanelBrowserView: BrowserView | null = null; // BrowserView for left pan
 let rightPanelBrowserView: BrowserView | null = null; // BrowserView for right panel (Inspector)
 let resourcesBrowserView: BrowserView | null = null; // BrowserView for Resources tab (contains Scene, Learning, Validation)
 let consoleBrowserView: BrowserView | null = null; // BrowserView for Console tab
+let isSendingLog = false; // Flag to prevent infinite recursion
+
+// Function to send log to console.html
+function sendLogToConsoleHTML(message: string, level: 'log' | 'info' | 'warn' | 'error' = 'log') {
+  // Prevent infinite recursion
+  if (isSendingLog) {
+    return;
+  }
+
+  if (nativeUIBridge) {
+    try {
+      // Check if the method exists (native module might not be recompiled yet)
+      if (typeof (nativeUIBridge as any).executeJavaScriptInConsole !== 'function') {
+        return; // Silently return if method doesn't exist
+      }
+
+      isSendingLog = true;
+      
+      // Escape message for JavaScript string
+      const escapedMessage = message
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/"/g, '\\"')
+        .replace(/\n/g, '\\n')
+        .replace(/\r/g, '\\r');
+      
+      const script = `
+        (function() {
+          try {
+            const event = new CustomEvent('console-log', {
+              detail: { message: "${escapedMessage}", level: "${level}" }
+            });
+            window.dispatchEvent(event);
+          } catch(e) {
+            // Silently fail if console.html is not ready
+          }
+        })();
+      `;
+      
+      nativeUIBridge.executeJavaScriptInConsole(script);
+      isSendingLog = false;
+    } catch (error) {
+      isSendingLog = false;
+      // Silently fail if sending fails - don't log to avoid recursion
+    }
+  }
+}
+
+// Save original console methods
+const originalConsole = {
+  log: console.log.bind(console),
+  info: console.info.bind(console),
+  warn: console.warn.bind(console),
+  error: console.error.bind(console)
+};
+
+// Override console methods to also send to console.html
+console.log = (...args: any[]) => {
+  originalConsole.log(...args);
+  const message = args.map(arg => {
+    if (typeof arg === 'object') {
+      try {
+        return JSON.stringify(arg);
+      } catch {
+        return String(arg);
+      }
+    }
+    return String(arg);
+  }).join(' ');
+  sendLogToConsoleHTML(message, 'log');
+};
+
+console.info = (...args: any[]) => {
+  originalConsole.info(...args);
+  const message = args.map(arg => {
+    if (typeof arg === 'object') {
+      try {
+        return JSON.stringify(arg);
+      } catch {
+        return String(arg);
+      }
+    }
+    return String(arg);
+  }).join(' ');
+  sendLogToConsoleHTML(message, 'info');
+};
+
+console.warn = (...args: any[]) => {
+  originalConsole.warn(...args);
+  const message = args.map(arg => {
+    if (typeof arg === 'object') {
+      try {
+        return JSON.stringify(arg);
+      } catch {
+        return String(arg);
+      }
+    }
+    return String(arg);
+  }).join(' ');
+  sendLogToConsoleHTML(message, 'warn');
+};
+
+console.error = (...args: any[]) => {
+  originalConsole.error(...args);
+  const message = args.map(arg => {
+    if (typeof arg === 'object') {
+      try {
+        return JSON.stringify(arg);
+      } catch {
+        return String(arg);
+      }
+    }
+    return String(arg);
+  }).join(' ');
+  sendLogToConsoleHTML(message, 'error');
+};
+
+// Custom console logging function (kept for backward compatibility)
+function consoleLog(message: string, level: 'log' | 'info' | 'warn' | 'error' = 'log') {
+  const logMethod = level === 'error' ? console.error :
+                   level === 'warn' ? console.warn :
+                   level === 'info' ? console.info : console.log;
+  logMethod(message);
+}
 let textureUpdateInterval: NodeJS.Timeout | null = null; // Store texture update interval timer
 let unityPollInterval: NodeJS.Timeout | null = null; // Store Unity polling interval timer
 let resizeTimeout: NodeJS.Timeout | null = null; // Store resize debounce timer
+
+// Configuration store
+const store = new Store();
+
+// Network communication for manually launched Unity
+let unitySocket: net.Socket | null = null;
 
 const DEFAULT_LEFT_PANEL_WIDTH = 250;
 const DEFAULT_RIGHT_PANEL_WIDTH = 300;
@@ -24,6 +157,157 @@ const PANEL_HEADER_HEIGHT = 30;
 const SPLITTER_WIDTH = 5;
 
 type Layout = { leftPanelWidth: number; rightPanelWidth: number; bottomPanelHeight: number };
+
+// Unity configuration dialog
+async function showUnitySettingsDialog() {
+  if (!mainWindow) return;
+
+  // Create settings window
+  const settingsWindow = new BrowserWindow({
+    parent: mainWindow,
+    modal: true,
+    width: 550,
+    height: 550,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    title: 'Unity 设置',
+    webPreferences: {
+      nodeIntegration: true,
+      contextIsolation: false
+    },
+    show: false
+  });
+
+  // Load the settings HTML
+  const settingsPath = path.join(__dirname, '../renderer/unity-settings.html');
+  settingsWindow.loadFile(settingsPath);
+
+  // Show window when ready
+  settingsWindow.once('ready-to-show', () => {
+    settingsWindow.show();
+  });
+
+  // Clean up when closed
+  settingsWindow.on('closed', () => {
+    // Window is automatically cleaned up
+  });
+}
+
+// Kill Unity application by process name (native implementation)
+async function killUnityApp(): Promise<void> {
+  try {
+    const possiblePaths = [
+      path.join(__dirname, '../../native/darwin/build/Release/app_launcher.node'),
+      path.join(__dirname, '../../../native/darwin/build/Release/app_launcher.node'),
+      path.join(process.cwd(), 'native/darwin/build/Release/app_launcher.node'),
+      path.join(process.cwd(), 'unisis/app/editor/native/darwin/build/Release/app_launcher.node'),
+    ];
+
+    let launcherPath = '';
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        launcherPath = p;
+        break;
+      }
+    }
+
+    if (launcherPath) {
+      const appLauncher = require(launcherPath) as {
+        killApplicationByName: (processName: string) => number;
+      };
+
+      consoleLog('🛑 Killing existing Unity APP processes (unisis_app)...');
+      const result = appLauncher.killApplicationByName('unisis_app');
+      if (result === 0 || result === 1) {
+        // 0 = killed successfully, 1 = no processes found (OK)
+        consoleLog('✅ Unity APP cleanup complete');
+      } else {
+        consoleLog('⚠️  Unity APP kill returned code: ' + result, 'warn');
+      }
+      // Wait a bit for processes to fully terminate
+      await new Promise(resolve => setTimeout(resolve, 500));
+    } else {
+      console.warn('⚠️  Native launcher module not found, cannot kill Unity APP');
+    }
+  } catch (error) {
+    console.error('❌ Error killing Unity APP:', error);
+  }
+}
+
+// Launch Unity APP in background using NSWorkspace (native macOS API)
+async function launchUnityApp(): Promise<boolean> {
+  const unityPath = store.get('unityPath', '') as string;
+
+  if (!unityPath || !unityPath.trim()) {
+    console.log('No Unity path configured, skipping Unity launch');
+    return false;
+  }
+
+  // CRITICAL: Kill any existing Unity APP processes first to avoid conflicts
+  await killUnityApp();
+
+  // Verify the path exists
+  try {
+    await fs.promises.access(unityPath);
+  } catch (error) {
+    console.error('Unity path does not exist:', unityPath);
+    return false;
+  }
+
+    consoleLog('🚀 Launching Unity APP: ' + unityPath);
+
+  // Use native macOS NSWorkspace API through native binding
+  try {
+    const possiblePaths = [
+      path.join(__dirname, '../../native/darwin/build/Release/app_launcher.node'),
+      path.join(__dirname, '../../../native/darwin/build/Release/app_launcher.node'),
+      path.join(process.cwd(), 'native/darwin/build/Release/app_launcher.node'),
+      path.join(process.cwd(), 'unisis/app/editor/native/darwin/build/Release/app_launcher.node'),
+    ];
+
+    let launcherPath = '';
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        launcherPath = p;
+        break;
+      }
+    }
+
+    if (!launcherPath) {
+      console.error('❌ Native launcher module not found. Searched paths:');
+      possiblePaths.forEach(p => {
+        console.error(`   - ${p} ${fs.existsSync(p) ? '(EXISTS)' : '(NOT FOUND)'}`);
+      });
+      return false;
+    }
+
+    console.log('✅ Using native app launcher module:', launcherPath);
+    const appLauncher = require(launcherPath) as {
+      launchApplication: (appPath: string, args: string[]) => number;
+      killApplicationByName: (processName: string) => number;
+    };
+
+    consoleLog('📞 Calling native launchApplication with path: ' + unityPath);
+    const result = appLauncher.launchApplication(unityPath, ['-logFile', '-']);
+    consoleLog('📞 Native launcher returned code: ' + result);
+
+    if (result === 0) {
+      consoleLog('✅ Unity APP launched successfully with native NSWorkspace API');
+      return true;
+    } else {
+      consoleLog('❌ Native launcher failed with code: ' + result, 'error');
+      return false;
+    }
+  } catch (error) {
+    console.error('❌ Native launcher error:', error);
+    if (error instanceof Error) {
+      console.error('   - Error message:', error.message);
+      console.error('   - Stack:', error.stack);
+    }
+    return false;
+  }
+}
 
 function getLayoutFromNative(): Layout {
   if (nativeUIBridge) {
@@ -248,6 +532,11 @@ function createNativeMenu() {
         },
         { type: 'separator' },
         {
+          label: 'Unity Settings...',
+          click: () => { showUnitySettingsDialog(); }
+        },
+        { type: 'separator' },
+        {
           label: 'Build Project...',
           click: () => { mainWindow?.webContents.send('menu-action', 'build'); }
         },
@@ -341,12 +630,12 @@ function createWindow() {
       const windowId = windowHandle.readUInt32LE(0); // This might not work for 64-bit pointers
       const windowBounds = mainWindow!.getBounds();
       
-      console.log('Creating native UI - Window handle:', windowHandle, 'Window ID:', windowId, 'Bounds:', windowBounds);
-      
+      consoleLog('Creating native UI - Window handle: ' + windowHandle + ', Window ID: ' + windowId + ', Bounds: ' + JSON.stringify(windowBounds));
+
       if (nativeUIBridge) {
         const centerView = nativeUIBridge.createNativeUIWindow(windowId, windowBounds.width, windowBounds.height);
         if (centerView) {
-          console.log('Native UI layout created successfully');
+          consoleLog('Native UI layout created successfully');
           
           createPanelBrowserViews(windowBounds.width, windowBounds.height);
           // 拖拽 splitter 时只用来同步 3D 层 frame（中心区大小由 updateNativeUILayout 已算好）
@@ -364,6 +653,105 @@ function createWindow() {
             }
           });
 
+          // Set input event callback from native code
+          // Set callback for WebView IPC messages (Resources panel)
+          nativeUIBridge.setWebViewMessageCallback(async (jsonMessage: string) => {
+            try {
+              const message = JSON.parse(jsonMessage);
+              const { id, channel, args } = message;
+              
+              let result: any = null;
+              let error: string | null = null;
+              
+              try {
+                if (channel === 'get-assets-tree') {
+                  try {
+                    const assetsDir = path.resolve(path.join(__dirname, '../../../../..', 'assets'));
+                    const stat = await fs.promises.stat(assetsDir);
+                    if (!stat.isDirectory()) {
+                      result = { success: false, tree: null, error: 'assets is not a directory' };
+                    } else {
+                      const children = await readDirRecursive(assetsDir, assetsDir);
+                      const tree: AssetNode = { name: 'assets', path: 'assets', isDirectory: true, children };
+                      result = { success: true, tree };
+                    }
+                  } catch (err: any) {
+                    result = { success: false, tree: null, error: err?.message || String(err) };
+                  }
+                } else if (channel === 'unity:get-config') {
+                  result = {
+                    unityPath: store.get('unityPath', '') as string,
+                    autoLaunch: store.get('unityAutoLaunch', false) as boolean
+                  };
+                } else if (channel === 'open-asset-path') {
+                  const assetPath = args?.[0];
+                  if (assetPath) {
+                    try {
+                      // Convert relative path to absolute path
+                      const assetsDir = path.resolve(path.join(__dirname, '../../../../..', 'assets'));
+                      const fullPath = path.resolve(assetsDir, assetPath);
+                      
+                      // Open file with system default application
+                      if (nativeUIBridge) {
+                        nativeUIBridge.openFileWithSystemDefaultApp(fullPath);
+                        result = { success: true };
+                      } else {
+                        error = 'Native UI bridge not available';
+                      }
+                    } catch (err: any) {
+                      error = err?.message || String(err);
+                    }
+                  } else {
+                    error = 'No file path provided';
+                  }
+                } else {
+                  error = `Unknown channel: ${channel}`;
+                }
+              } catch (err: any) {
+                error = err?.message || String(err);
+              }
+              
+              // Send response back to WebView
+              if (id !== undefined && nativeUIBridge) {
+                const responseScript = `window.electronAPI._handleResponse(${id}, ${error === null}, ${JSON.stringify(error || result)});`;
+                nativeUIBridge.executeJavaScriptInResources(responseScript);
+              }
+            } catch (err: any) {
+              console.error('Error handling WebView message:', err);
+            }
+          });
+
+          nativeUIBridge.setInputEventCallback((jsonMessage: string) => {
+            console.log('📥 Electron main process received input event from native:', jsonMessage);
+            try {
+              const inputData = JSON.parse(jsonMessage);
+              // Log appropriate fields based on event type
+              if (inputData.type === 'mousemove') {
+                // mousemove events don't have button field
+                console.log('📥 Parsed input event:', inputData.type, `x:${inputData.x}`, `y:${inputData.y}`, `deltaX:${inputData.deltaX}`, `deltaY:${inputData.deltaY}`);
+              } else if (inputData.type === 'mousedown' || inputData.type === 'mouseup') {
+                console.log('📥 Parsed input event:', inputData.type, `button:${inputData.button}`, `x:${inputData.x}`, `y:${inputData.y}`);
+              } else {
+                console.log('📥 Parsed input event:', inputData.type, inputData.code || inputData.button);
+              }
+              // Forward to Unity via TCP socket - EXACTLY same as right mouse and keyboard
+              if (unitySocket && unitySocket.writable && !unitySocket.destroyed) {
+                const message = jsonMessage + '\n';
+                unitySocket.write(message);
+                console.log('📤 Sent input event to Unity via TCP:', inputData.type, `button:${inputData.button || 'N/A'}`);
+              } else {
+                console.warn('⚠️  Unity TCP socket not available, cannot send input event');
+                console.warn('   - unitySocket:', unitySocket ? 'exists' : 'null');
+                console.warn('   - writable:', unitySocket ? unitySocket.writable : 'N/A');
+                console.warn('   - destroyed:', unitySocket ? unitySocket.destroyed : 'N/A');
+              }
+            } catch (error) {
+              console.error('❌ Failed to parse input event JSON:', error);
+              console.error('   - Raw message:', jsonMessage);
+            }
+          });
+          console.log('✅ Input event callback set successfully');
+
           // Get center view bounds for Unity layer
           const centerBounds = nativeUIBridge.getCenterViewBounds();
           if (centerBounds) {
@@ -377,13 +765,40 @@ function createWindow() {
               // Try to read Unity's IOSurface ID and Mach Port from temp file
               const unityInfo = await textureBridge!.readUnityIOSurfaceID();
               if (unityInfo.surfaceID > 0) {
-                console.log('Unity IOSurface found - ID:', unityInfo.surfaceID, 'Mach Port:', unityInfo.machPort);
+                consoleLog('Unity IOSurface found - ID: ' + unityInfo.surfaceID + ', Mach Port: ' + unityInfo.machPort);
                 // Use Unity's IOSurface instead of test renderer
+                // Send event to renderer AND directly initialize display (in case Unity started first)
                 mainWindow!.webContents.send('texture:ready', { 
                   surfaceID: unityInfo.surfaceID, 
                   machPort: unityInfo.machPort,
                   fromUnity: true 
                 });
+                // Also directly initialize display in case renderer hasn't set up listener yet
+                setTimeout(async () => {
+                  try {
+                    const result = await textureBridge!.initIOSurfaceDisplay(unityInfo.surfaceID, unityInfo.machPort, width, height);
+                    if (result && nativeUIBridge) {
+                      const windowId = mainWindow!.getNativeWindowHandle().readUInt32LE(0);
+                      const centerBounds = nativeUIBridge.getCenterViewBounds();
+                      if (centerBounds) {
+                        const layerPtr = textureBridge!.createNativeIOSurfaceLayer(
+                          windowId,
+                          Math.round(centerBounds.x),
+                          Math.round(centerBounds.y),
+                          Math.round(centerBounds.width),
+                          Math.round(centerBounds.height)
+                        );
+                        if (layerPtr) {
+                          nativeLayerPtr = layerPtr;
+                          nativeUIBridge.setIOSurfaceLayerPtr(layerPtr);
+                          console.log('Directly initialized Unity IOSurface display (Unity started first)');
+                        }
+                      }
+                    }
+                  } catch (error) {
+                    console.error('Failed to directly initialize Unity display:', error);
+                  }
+                }, 100); // Small delay to let renderer setup first
               } else {
                 // Use test renderer
                 const surfaceID = textureBridge!.getIOSurfaceID();
@@ -392,30 +807,31 @@ function createWindow() {
               }
             }
             
-            // Poll for Unity IOSurface ID (in case Unity starts later) - but only for limited time
+            // Poll for Unity IOSurface ID (Unity APP should be starting now)
             let pollCount = 0;
-            const maxPolls = 50; // Poll for max 10 seconds (50 * 200ms)
+            const maxPolls = 120; // Poll for max 60 seconds (120 * 500ms) since Unity is launched at startup
             const pollInterval = setInterval(async () => {
               pollCount++;
               if (pollCount > maxPolls) {
                 clearInterval(pollInterval);
+                console.log('Unity IOSurface polling timed out after', maxPolls * 0.5, 'seconds');
                 return;
               }
-              
+
               if (textureBridge && mainWindow) {
                 const unityInfo = await textureBridge.readUnityIOSurfaceID();
                 if (unityInfo.surfaceID > 0) {
-                  console.log('Found Unity IOSurface - ID:', unityInfo.surfaceID, 'Mach Port:', unityInfo.machPort);
-                  mainWindow.webContents.send('texture:ready', { 
-                    surfaceID: unityInfo.surfaceID, 
+                  console.log('Found Unity IOSurface - ID:', unityInfo.surfaceID, 'Mach Port:', unityInfo.machPort, 'after', pollCount * 0.5, 'seconds');
+                  mainWindow.webContents.send('texture:ready', {
+                    surfaceID: unityInfo.surfaceID,
                     machPort: unityInfo.machPort,
-                    fromUnity: true 
+                    fromUnity: true
                   });
                   // Stop polling once found
                   clearInterval(pollInterval);
                 }
               }
-            }, 500); // Check every 500ms (less frequent)
+            }, 500); // Check every 500ms
           } else {
             console.warn('Failed to get center view bounds from native UI');
           }
@@ -517,6 +933,14 @@ function createWindow() {
       nativeUIBridge.setLayoutChangeCallback(null);
     }
     
+    // Kill Unity APP when Electron closes
+    if (store.get('unityAutoLaunch', false)) {
+      console.log('🛑 Killing Unity APP before Electron closes...');
+      killUnityApp().catch(err => {
+        console.error('Error killing Unity APP on close:', err);
+      });
+    }
+    
     // IMPORTANT: Don't call event.preventDefault() - allow window to close
     console.log('Cleanup complete, allowing window to close');
   });
@@ -548,6 +972,113 @@ ipcMain.handle('unity:init', async () => {
   }
   return { success: false, message: 'Unity 桥接未就绪' };
 });
+
+// Unity configuration IPC handlers
+ipcMain.handle('unity:get-config', async () => {
+  return {
+    unityPath: store.get('unityPath', ''),
+    autoLaunch: store.get('unityAutoLaunch', true)
+  };
+});
+
+ipcMain.handle('unity:set-config', async (event, config: { unityPath?: string }) => {
+  if (config.unityPath !== undefined) {
+    if (config.unityPath.trim()) {
+      try {
+        await fs.promises.access(config.unityPath);
+        store.set('unityPath', config.unityPath);
+        return { success: true, message: 'Unity 路径已保存' };
+      } catch (error) {
+        return { success: false, message: '指定的路径不存在或无法访问' };
+      }
+    } else {
+      store.delete('unityPath');
+      return { success: true, message: 'Unity 路径已清除' };
+    }
+  }
+  return { success: false, message: '无效的配置参数' };
+});
+
+// Handle file selection dialog from settings window
+ipcMain.handle('dialog:select-unity-path', async (event, currentPath: string) => {
+  const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender)!, {
+    title: '选择 Unity 应用程序',
+    defaultPath: currentPath || '/Applications',
+    properties: ['openFile'],
+    filters: process.platform === 'darwin' ? [
+      { name: '应用程序', extensions: ['app'] }
+    ] : [
+      { name: '可执行文件', extensions: ['exe', 'app'] },
+      { name: '所有文件', extensions: ['*'] }
+    ]
+  });
+
+  if (!result.canceled && result.filePaths.length > 0) {
+    return { filePath: result.filePaths[0] };
+  }
+  return null;
+});
+
+// Handle full configuration save
+ipcMain.handle('unity:set-full-config', async (event, config: { unityPath: string; autoLaunch: boolean }) => {
+  // Validate and save Unity path
+  if (config.unityPath && config.unityPath.trim()) {
+    try {
+      await fs.promises.access(config.unityPath);
+      store.set('unityPath', config.unityPath);
+    } catch (error) {
+      throw new Error('Unity路径不存在或无法访问');
+    }
+  } else {
+    store.delete('unityPath');
+  }
+
+  // Save auto-launch setting
+  store.set('unityAutoLaunch', config.autoLaunch);
+
+  return { success: true };
+});
+
+// Handle configuration reset
+ipcMain.handle('unity:reset-config', async () => {
+  store.delete('unityPath');
+  store.delete('unityAutoLaunch');
+  return { success: true };
+});
+
+// Input event handler from renderer process
+ipcMain.on('input-event', (event, inputData) => {
+  console.log('📥 Main process received input event:', inputData.type, 'from renderer');
+
+  // Try Unity bridge first (for auto-launched Unity)
+  if (unityBridge && unityBridge.isReady()) {
+    try {
+      console.log('🔄 Sending via Unity bridge (auto-launched mode)...');
+      // Send to ElectronEventManager instead of CameraController
+      unityBridge.sendMessage('ElectronEventManager', 'OnElectronInput', JSON.stringify(inputData));
+      console.log('✅ Sent via Unity bridge successfully');
+      return;
+    } catch (error) {
+      console.error('❌ Unity bridge failed:', error);
+    }
+  }
+
+  // Fallback: Network communication for manually launched Unity
+  if (unitySocket && unitySocket.writable) {
+    try {
+      const message = JSON.stringify(inputData) + '\n';
+      unitySocket.write(message);
+      console.log('📤 Sent input event via TCP to Unity:', inputData.type);
+    } catch (error) {
+      console.error('❌ TCP communication failed:', error);
+    }
+  } else {
+    console.warn('⚠️  No Unity connection available');
+    console.log('   - Unity bridge ready:', unityBridge ? unityBridge.isReady() : 'null');
+    console.log('   - TCP socket connected:', unitySocket ? 'yes' : 'no');
+  }
+});
+
 
 ipcMain.handle('unity:send-message', async (event, data: { gameObject: string; method: string; args: any }) => {
   if (unityBridge) {
@@ -760,10 +1291,10 @@ function startUnityTextureUpdate(window: BrowserWindow, bridge: any) {
       }
       
       if (frameCount === 1 || frameCount % 60 === 0) {
-        console.log(`Unity texture update: frame ${frameCount}, size: ${pixelData.width}x${pixelData.height}, buffer length: ${buffer?.length || 0}, hasNonZeroData: ${hasNonZeroData}`);
+        consoleLog(`Unity texture update: frame ${frameCount}, size: ${pixelData.width}x${pixelData.height}, buffer length: ${buffer?.length || 0}, hasNonZeroData: ${hasNonZeroData}`);
         if (frameCount === 1 && buffer && buffer.length > 0) {
           // Log first few pixels
-          console.log(`First pixel sample: R=${buffer[2]}, G=${buffer[1]}, B=${buffer[0]}, A=${buffer[3]}`);
+          consoleLog(`First pixel sample: R=${buffer[2]}, G=${buffer[1]}, B=${buffer[0]}, A=${buffer[3]}`);
         }
       }
       
@@ -813,11 +1344,136 @@ if (process.platform === 'darwin') {
   }
 }
 
+// Connect to Unity TCP server as CLIENT
+// Unity is the SERVER, Electron is the CLIENT
+function connectToUnityServer() {
+  if (unitySocket && !unitySocket.destroyed) {
+    return; // Already connected
+  }
+
+  const client = net.createConnection({ host: '127.0.0.1', port: 7777 }, () => {
+    consoleLog('✅ Connected to Unity TCP server');
+    unitySocket = client;
+  });
+
+  client.on('error', (err: any) => {
+    // Silently handle connection errors - Unity might not be running yet
+    if (err.code === 'ECONNREFUSED') {
+      // Unity not ready yet, will retry later
+      unitySocket = null;
+    } else {
+      consoleLog('❌ TCP connection error: ' + err.message, 'error');
+      unitySocket = null;
+    }
+  });
+
+  client.on('close', () => {
+    consoleLog('❌ Disconnected from Unity TCP server');
+    unitySocket = null;
+    // Retry connection after a delay
+    setTimeout(() => {
+      if (!unitySocket || unitySocket.destroyed) {
+        connectToUnityServer();
+      }
+    }, 2000);
+  });
+
+  client.on('data', (data) => {
+    const dataStr = data.toString();
+
+    // Check if this is a log message from Unity
+    if (dataStr.startsWith('LOG|')) {
+      const parts = dataStr.trim().split('|');
+      if (parts.length >= 4) {
+        const level = parts[1];
+        const timestamp = parts[2];
+        const message = parts.slice(3).join('|');
+        consoleLog(`[Unity ${timestamp}] ${message}`, level as 'log' | 'info' | 'warn' | 'error');
+      }
+    } else {
+      consoleLog('📥 Received data from Unity: ' + dataStr);
+    }
+  });
+
+  // Test send immediately to verify connection
+  client.write('TEST_CONNECTION\n', (err) => {
+    if (err) {
+      consoleLog('❌ Failed to send test message: ' + err.message, 'error');
+    } else {
+      consoleLog('✅ Test message sent successfully');
+    }
+  });
+}
+
+// Try to connect to Unity server after app is ready
+// Unity might start before Electron, so we retry if connection fails
 app.whenReady().then(() => {
+  // Try connecting immediately
+  connectToUnityServer();
+  
+  // Also retry periodically if not connected
+  setInterval(() => {
+    if (!unitySocket || unitySocket.destroyed) {
+      connectToUnityServer();
+    }
+  }, 5000); // Retry every 5 seconds
+});
+
+app.whenReady().then(async () => {
+  // TCP connection to Unity is handled by connectToUnityServer()
+  // Unity is the server, Electron connects as client
+
+  // Test console logging to HTML
+  consoleLog('🚀 Unisis Editor started successfully', 'info');
+
+  // Test dynamic logging after a delay
+  setTimeout(() => {
+    consoleLog('📝 This is a test log message from main process', 'log');
+  }, 2000);
+
+  setTimeout(() => {
+    consoleLog('ℹ️ This is a test info message', 'info');
+  }, 4000);
+
+  setTimeout(() => {
+    consoleLog('⚠️ This is a test warning message', 'warn');
+  }, 6000);
+
+  setTimeout(() => {
+    consoleLog('❌ This is a test error message', 'error');
+  }, 8000);
+
   // Set name again after app is ready, just to be sure
   if (process.platform === 'darwin') {
     app.setName('Unisis');
   }
+
+  // Handle Unity initialization based on auto-launch setting
+  const autoLaunchEnabled = store.get('unityAutoLaunch', true) as boolean;
+  console.log('Unity auto-launch setting:', autoLaunchEnabled);
+  console.log('Unity path:', store.get('unityPath', ''));
+  
+  if (autoLaunchEnabled) {
+    consoleLog('✅ Auto-launch enabled, launching Unity APP before creating window...');
+    const unityLaunched = await launchUnityApp();
+    if (unityLaunched) {
+      consoleLog('✅ Unity APP launched successfully, waiting for it to initialize...');
+      // Wait for Unity to fully start up (adjust timing as needed)
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      consoleLog('Unity initialization wait complete, checking bridge status...');
+      consoleLog('Unity bridge ready: ' + (unityBridge ? unityBridge.isReady() : 'null'));
+    } else {
+      consoleLog('❌ Unity APP launch failed or not configured', 'error');
+      consoleLog('   - Check Unity path configuration in settings', 'error');
+      consoleLog('   - Check native launcher module is compiled', 'error');
+    }
+  } else {
+    console.log('Auto-launch disabled - Unity should be started manually');
+    console.log('Note: Input controls will work once Unity is running and connected');
+    // Still wait a bit in case user starts Unity manually
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+
   createWindow();
 
   app.on('activate', () => {
@@ -834,6 +1490,18 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  // Kill Unity APP when Electron quits
+  console.log('🛑 Killing Unity APP before Electron quits...');
+  killUnityApp().catch(err => {
+    console.error('Error killing Unity APP on quit:', err);
+  });
+  
+  // Close TCP connections
+  if (unitySocket) {
+    unitySocket.end();
+    unitySocket = null;
+  }
+
   if (unityBridge) {
     unityBridge.quit();
   }

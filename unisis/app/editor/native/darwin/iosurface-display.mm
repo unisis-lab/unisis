@@ -231,19 +231,43 @@ extern "C" {
             }
             
             // Try IOSurfaceLookup first (for global IOSurface, though deprecated)
-            gDisplaySurface = IOSurfaceLookup(surfaceID);
+            // Unity先启动时可能需要重试几次，因为IOSurface可能还没完全准备好
+            gDisplaySurface = nil;
+            for (int retry = 0; retry < 5 && gDisplaySurface == nil; retry++) {
+                if (retry > 0) {
+                    NSLog(@"Retrying IOSurfaceLookup (attempt %d/5) for ID: %u", retry + 1, surfaceID);
+                    usleep(200000); // 等待200ms后重试
+                }
+                gDisplaySurface = IOSurfaceLookup(surfaceID);
+                if (gDisplaySurface != nil) {
+                    NSLog(@"Successfully got IOSurface via IOSurfaceLookup (ID: %u) on attempt %d", surfaceID, retry + 1);
+                    break;
+                }
+            }
+            
             if (gDisplaySurface == nil && actualMachPort != MACH_PORT_NULL) {
                 // Use mach port received via mach_msg
-                NSLog(@"Using mach port received via mach_msg: %u", actualMachPort);
+                NSLog(@"IOSurfaceLookup failed, trying mach port received via mach_msg: %u", actualMachPort);
                 gDisplaySurface = IOSurfaceLookupFromMachPort(actualMachPort);
-            } else if (gDisplaySurface == nil && unityMachPort != MACH_PORT_NULL && unityMachPort != 0) {
+                if (gDisplaySurface != nil) {
+                    NSLog(@"Successfully got IOSurface via mach_msg mach port: %u", actualMachPort);
+                }
+            }
+            
+            if (gDisplaySurface == nil && unityMachPort != MACH_PORT_NULL && unityMachPort != 0) {
                 // Fallback: try direct mach port (usually won't work)
-                NSLog(@"Trying direct mach port: %u", unityMachPort);
+                NSLog(@"Trying direct mach port from file: %u", unityMachPort);
                 gDisplaySurface = IOSurfaceLookupFromMachPort(unityMachPort);
+                if (gDisplaySurface != nil) {
+                    NSLog(@"Successfully got IOSurface via direct mach port: %u", unityMachPort);
+                }
             }
             
             if (gDisplaySurface == nil) {
-                NSLog(@"Error: Failed to get IOSurface (ID: %u)", surfaceID);
+                NSLog(@"Error: Failed to get IOSurface (ID: %u) after all attempts. Unity may not have created a global IOSurface.", surfaceID);
+                NSLog(@"  - IOSurfaceLookup failed (surface may not be global)");
+                NSLog(@"  - Mach port from bootstrap: %s", actualMachPort != MACH_PORT_NULL ? "available" : "unavailable");
+                NSLog(@"  - Mach port from file: %s", (unityMachPort != MACH_PORT_NULL && unityMachPort != 0) ? "available" : "unavailable");
                 return 0;
             }
             
@@ -465,8 +489,8 @@ extern "C" {
             metalLayer.pixelFormat = MTLPixelFormatBGRA8Unorm;
             metalLayer.framebufferOnly = NO;
             
-            // Input (x,y) matches getCenterViewBounds(): contentView bottom-left origin, y=bottom edge (= bottom tab bar height 200).
-            // contentView.layer also has bottom-left origin, set frame directly without conversion.
+            // 传入的 (x,y) 与 getCenterViewBounds() 一致：contentView 左下角原点，y=底边（= 底部 Tab 栏高度 200）。
+            // contentView.layer 也是左下原点，直接设 frame，不换算。
             NSLog(@"createNativeIOSurfaceLayer: frame (x=%.0f, y=%.0f) size %.0fx%.0f (y=距底 200 即 Tab 栏高)", x, y, width, height);
             metalLayer.frame = CGRectMake(x, y, width, height);
             
@@ -611,15 +635,16 @@ extern "C" {
                     [cmdBuffer presentDrawable:drawable];
                     
                     // Check for errors (must be added BEFORE commit)
-                    if (frameCount == 1 || frameCount % 60 == 0) {
-                        [cmdBuffer addCompletedHandler:^(id<MTLCommandBuffer> buffer) {
-                            if (buffer.error != nil) {
-                                NSLog(@"createNativeIOSurfaceLayer: ERROR - Command buffer failed: %@ (frame %d)", buffer.error, frameCount);
-                            } else {
-                                NSLog(@"createNativeIOSurfaceLayer: Successfully copied and presented texture (frame %d)", frameCount);
-                            }
-                        }];
-                    }
+                    // Temporarily disabled verbose logging to reduce console spam
+                    // if (frameCount == 1 || frameCount % 60 == 0) {
+                    //     [cmdBuffer addCompletedHandler:^(id<MTLCommandBuffer> buffer) {
+                    //         if (buffer.error != nil) {
+                    //             NSLog(@"createNativeIOSurfaceLayer: ERROR - Command buffer failed: %@ (frame %d)", buffer.error, frameCount);
+                    //         } else {
+                    //             NSLog(@"createNativeIOSurfaceLayer: Successfully copied and presented texture (frame %d)", frameCount);
+                    //         }
+                    //     }];
+                    // }
                     
                     [cmdBuffer commit];
                 }
@@ -649,7 +674,7 @@ extern "C" {
         }
     }
     
-    // Input (x,y) uses bottom-left origin, y=bottom edge (bottom tab bar height), set frame directly.
+    // 传入的 (x,y) 为左下原点，y=底边（底部 Tab 栏高度），直接设 frame。
     void updateNativeIOSurfaceLayerFrame(void* layerPtr, float x, float y, float width, float height) {
         if (layerPtr == nil) return;
         @autoreleasepool {

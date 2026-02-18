@@ -140,6 +140,10 @@ public class JointVisualizer : MonoBehaviour
     private ParticleSystem rotationRingParticles = null;
     private bool isDraggingAxis = false; // Whether currently dragging rotation axis
     private Vector3 lastMouseWorldPos; // Mouse world coordinates position from last frame
+    
+    // Electron input state tracking
+    private bool electronLeftButtonDown = false;
+    private Vector2 electronMousePosition = Vector2.zero;
 
     // Picture-in-picture related
     private Canvas pictureInPictureCanvas = null;
@@ -211,22 +215,75 @@ public class JointVisualizer : MonoBehaviour
                 Debug.LogError("[JointVisualizer] Sync component not found!");
             }
         }
+        
+        // Subscribe to Electron input events from ElectronEventManager
+        ElectronEventManager.OnLeftMouseDown += HandleElectronLeftMouseDown;
+        ElectronEventManager.OnLeftMouseUp += HandleElectronLeftMouseUp;
+    }
+    
+    /// <summary>
+    /// Handle Electron left mouse button down event
+    /// </summary>
+    void HandleElectronLeftMouseDown(Vector2 unityPos)
+    {
+        electronLeftButtonDown = true;
+        electronMousePosition = unityPos;
+        
+        // Use Electron mouse position for click handling
+        HandleMouseClickWithPosition(unityPos);
+        
+        if (showDebugLog)
+        {
+            Debug.Log($"[JointVisualizer] Electron left mouse down at Unity coordinates: ({unityPos.x}, {unityPos.y})");
+        }
+    }
+    
+    /// <summary>
+    /// Handle Electron left mouse button up event
+    /// </summary>
+    void HandleElectronLeftMouseUp(Vector2 unityPos)
+    {
+        electronLeftButtonDown = false;
+        electronMousePosition = unityPos;
+        
+        // Stop dragging if was dragging
+        if (isDraggingAxis)
+        {
+            isDraggingAxis = false;
+        }
     }
     
     void Update()
     {
-        if (Mouse.current.leftButton.wasPressedThisFrame)
+        // Check Unity Input System (for manual Unity testing)
+        bool unityLeftPressed = Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
+        bool unityLeftHeld = Mouse.current != null && Mouse.current.leftButton.isPressed;
+        bool unityLeftReleased = Mouse.current != null && Mouse.current.leftButton.wasReleasedThisFrame;
+        
+        // Handle Unity Input System clicks (if not using Electron input)
+        if (unityLeftPressed && !electronLeftButtonDown)
         {
             HandleMouseClick();
         }
         
-        if (isDraggingAxis && Mouse.current.leftButton.isPressed)
+        // Handle dragging - check both Unity Input System and Electron input
+        if (isDraggingAxis)
         {
-            HandleAxisDrag();
-        }
-        else if (isDraggingAxis && Mouse.current.leftButton.wasReleasedThisFrame)
-        {
-            isDraggingAxis = false;
+            // Update Electron mouse position during drag
+            if (electronLeftButtonDown && ElectronEventManager.Instance != null && 
+                ElectronEventManager.LastMousePosition != Vector2.zero)
+            {
+                electronMousePosition = ElectronEventManager.LastMousePosition;
+            }
+            
+            if (unityLeftHeld || electronLeftButtonDown)
+            {
+                HandleAxisDrag();
+            }
+            else if (unityLeftReleased || !electronLeftButtonDown)
+            {
+                isDraggingAxis = false;
+            }
         }
         
         UpdateJointSpheres();
@@ -251,7 +308,14 @@ public class JointVisualizer : MonoBehaviour
     void HandleMouseClick()
     {
         Vector2 mousePos = Mouse.current.position.ReadValue();
-        
+        HandleMouseClickWithPosition(mousePos);
+    }
+    
+    /// <summary>
+    /// Handle mouse click with specified screen position (works for both Unity Input System and Electron input)
+    /// </summary>
+    void HandleMouseClickWithPosition(Vector2 mousePos)
+    {
         // Check if click is within picture-in-picture area
         // Note: Click handling for picture-in-picture is done in HandlePictureInPictureRotation
         // to distinguish between clicks and drags. Here we just prevent main scene processing.
@@ -1483,7 +1547,21 @@ public class JointVisualizer : MonoBehaviour
             return;
         }
         
-        Vector2 mousePos = Mouse.current.position.ReadValue();
+        // Use Electron mouse position if available, otherwise use Unity Input System
+        Vector2 mousePos;
+        if (electronLeftButtonDown)
+        {
+            mousePos = electronMousePosition;
+        }
+        else if (Mouse.current != null)
+        {
+            mousePos = Mouse.current.position.ReadValue();
+        }
+        else
+        {
+            return; // No mouse input available
+        }
+        
         Ray ray = mainCamera.ScreenPointToRay(mousePos);
         Vector3 spherePos = selectedJointSphere.transform.position;
         Vector3 axisDir = selectedJointInfo.anchorAxis.normalized;
@@ -2867,6 +2945,10 @@ public class JointVisualizer : MonoBehaviour
     
     void OnDestroy()
     {
+        // Unsubscribe from Electron input events
+        ElectronEventManager.OnLeftMouseDown -= HandleElectronLeftMouseDown;
+        ElectronEventManager.OnLeftMouseUp -= HandleElectronLeftMouseUp;
+        
         RestoreLinkVisibility();
         ClearJointSpheres();
         ClearSkeletonLine();

@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Unity Settings</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            margin: 0;
+            padding: 16px;
+            background: #1e1e1e;
+            color: #e0e0e0;
+        }
+
+        .container {
+            max-width: 500px;
+            margin: 0 auto;
+            background: #252526;
+            border: 1px solid #3d3d3d;
+            border-radius: 6px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+            padding: 20px;
+        }
+
+        h1 {
+            margin: 0 0 20px 0;
+            font-size: 18px;
+            font-weight: 600;
+            color: #e0e0e0;
+        }
+
+        .setting-group {
+            margin-bottom: 24px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid #3d3d3d;
+        }
+
+        .setting-group:last-child {
+            border-bottom: none;
+            margin-bottom: 32px;
+        }
+
+        .setting-label {
+            display: block;
+            font-weight: 500;
+            margin-bottom: 8px;
+            color: #e0e0e0;
+        }
+
+        .setting-description {
+            color: #999999;
+            font-size: 13px;
+            margin-bottom: 12px;
+            line-height: 1.4;
+        }
+
+        .radio-group {
+            display: flex;
+            gap: 16px;
+        }
+
+        .radio-option {
+            display: flex;
+            align-items: center;
+            cursor: pointer;
+            padding: 8px;
+            border-radius: 4px;
+            transition: background-color 0.2s;
+        }
+
+        .radio-option:hover {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .radio-option input[type="radio"] {
+            margin: 0 8px 0 0;
+            width: 16px;
+            height: 16px;
+        }
+
+        .radio-option label {
+            cursor: pointer;
+            font-weight: 500;
+            color: #cccccc;
+        }
+
+        .path-display {
+            background: #2d2d2d;
+            border: 1px solid #3d3d3d;
+            border-radius: 4px;
+            padding: 12px;
+            font-family: 'SF Mono', Monaco, 'Cascadia Code', monospace;
+            font-size: 13px;
+            word-break: break-all;
+            color: #cccccc;
+        }
+
+        .button-group {
+            display: flex;
+            justify-content: flex-end;
+            gap: 12px;
+            margin-top: 24px;
+        }
+
+        button {
+            padding: 8px 16px;
+            border: 1px solid #3d3d3d;
+            border-radius: 4px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-primary {
+            background: #0e70c0;
+            color: #ffffff;
+            border-color: #0e70c0;
+        }
+
+        .btn-primary:hover {
+            background: #0d5ea6;
+            border-color: #0d5ea6;
+        }
+
+        .btn-secondary {
+            background: #3d3d3d;
+            color: #cccccc;
+            border-color: #3d3d3d;
+        }
+
+        .btn-secondary:hover {
+            background: #4d4d4d;
+            color: #e0e0e0;
+            border-color: #4d4d4d;
+        }
+
+        .btn-danger {
+            background: #c42b1c;
+            color: #ffffff;
+            border-color: #c42b1c;
+        }
+
+        .btn-danger:hover {
+            background: #a0261b;
+            border-color: #a0261b;
+        }
+
+        .file-input-group {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .file-path {
+            flex: 1;
+            padding: 8px 12px;
+            border: 1px solid #3d3d3d;
+            border-radius: 4px;
+            font-size: 13px;
+            background: #2d2d2d;
+            color: #cccccc;
+        }
+
+        .file-path:focus {
+            outline: none;
+            border-color: #0e70c0;
+        }
+
+        .btn-file {
+            background: #0e8a16;
+            color: #ffffff;
+            border: 1px solid #0e8a16;
+            padding: 8px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+
+        .btn-file:hover {
+            background: #0a6b11;
+            border-color: #0a6b11;
+        }
+
+        .status-indicator {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            color: #999999;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #0e8a16;
+        }
+
+        .status-dot.inactive {
+            background: #6c757d;
+        }
+
+        /* Scrollbar styles */
+        ::-webkit-scrollbar {
+            width: 10px;
+            height: 10px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #1e1e1e;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #424242;
+            border-radius: 5px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #4e4e4e;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Unity Settings</h1>
+
+        <div class="setting-group">
+            <label class="setting-label">Unity Application Path</label>
+            <div class="setting-description">
+                Select the complete path to the Unity application for launching the 3D rendering engine.
+            </div>
+            <div class="file-input-group">
+                <input type="text" id="unityPath" class="file-path" readonly placeholder="Path not configured">
+                <button id="selectPathBtn" class="btn-file">Select File</button>
+            </div>
+        </div>
+
+        <div class="setting-group">
+            <label class="setting-label">Auto Launch Mode</label>
+            <div class="setting-description">
+                Control whether to automatically launch the Unity application source when Electron starts.
+            </div>
+            <div class="radio-group">
+                <div class="radio-option">
+                    <input type="radio" id="autoLaunchYes" name="autoLaunch" value="true">
+                    <label for="autoLaunchYes">
+                        <strong>From Executable</strong><br>
+                        <span style="font-weight: normal; font-size: 12px; color: #666;">
+                            Requires you to configure the Unity application path above
+                        </span>
+                    </label>
+                </div>
+                <div class="radio-option">
+                    <input type="radio" id="autoLaunchNo" name="autoLaunch" value="false">
+                    <label for="autoLaunchNo">
+                        <strong>From Unity Runtime</strong><br>
+                        <span style="font-weight: normal; font-size: 12px; color: #666;">
+                            Requires you to manually start the project in Unity IDE
+                        </span>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <div class="button-group">
+            <button id="resetBtn" class="btn-danger">Reset Configuration</button>
+            <button id="cancelBtn" class="btn-secondary">Cancel</button>
+            <button id="saveBtn" class="btn-primary">Save</button>
+        </div>
+    </div>
+
+    <script>
+        const { ipcRenderer } = require('electron');
+
+        let currentConfig = {
+            unityPath: '',
+            autoLaunch: true
+        };
+
+        // Load current configuration
+        async function loadConfig() {
+            try {
+                currentConfig = await ipcRenderer.invoke('unity:get-config');
+                updateUI();
+            } catch (error) {
+                console.error('Failed to load config:', error);
+            }
+        }
+
+        // Update UI with current configuration
+        function updateUI() {
+            document.getElementById('unityPath').value = currentConfig.unityPath || '';
+
+            const autoLaunchRadio = document.querySelector(`input[name="autoLaunch"][value="${currentConfig.autoLaunch}"]`);
+            if (autoLaunchRadio) {
+                autoLaunchRadio.checked = true;
+            }
+        }
+
+        // Select Unity path
+        document.getElementById('selectPathBtn').addEventListener('click', async () => {
+            try {
+                const result = await ipcRenderer.invoke('dialog:select-unity-path', currentConfig.unityPath);
+                if (result && result.filePath) {
+                    document.getElementById('unityPath').value = result.filePath;
+                }
+            } catch (error) {
+                console.error('Failed to select path:', error);
+            }
+        });
+
+        // Save configuration
+        document.getElementById('saveBtn').addEventListener('click', async () => {
+            const newConfig = {
+                unityPath: document.getElementById('unityPath').value.trim(),
+                autoLaunch: document.querySelector('input[name="autoLaunch"]:checked')?.value === 'true'
+            };
+
+            try {
+                await ipcRenderer.invoke('unity:set-full-config', newConfig);
+                window.close();
+            } catch (error) {
+                console.error('Failed to save config:', error);
+                alert('Failed to save configuration: ' + error.message);
+            }
+        });
+
+        // Reset configuration
+        document.getElementById('resetBtn').addEventListener('click', async () => {
+            if (confirm('Are you sure you want to reset all Unity configurations?')) {
+                try {
+                    await ipcRenderer.invoke('unity:reset-config');
+                    currentConfig = { unityPath: '', autoLaunch: true };
+                    updateUI();
+                } catch (error) {
+                    console.error('Failed to reset config:', error);
+                }
+            }
+        });
+
+        // Cancel
+        document.getElementById('cancelBtn').addEventListener('click', () => {
+            window.close();
+        });
+
+        // Load config on window load
+        window.addEventListener('DOMContentLoaded', loadConfig);
+    </script>
+</body>
+</html>

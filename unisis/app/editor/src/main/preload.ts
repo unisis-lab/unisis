@@ -30,6 +30,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Assets tree (for Resources panel)
   getAssetsTree: () => ipcRenderer.invoke('get-assets-tree'),
+
+  // Unity configuration
+  getUnityConfig: () => ipcRenderer.invoke('unity:get-config'),
+
+  // Console logging
+  onConsoleLog: (callback: (data: { message: string; level: string }) => void) => {
+    ipcRenderer.on('console:log', (event, data) => callback(data));
+  },
 });
 
 // TypeScript type definitions (for renderer process)
@@ -49,6 +57,8 @@ declare global {
       maximize: () => Promise<void>;
       close: () => Promise<void>;
       getAssetsTree: () => Promise<{ success: boolean; tree: { name: string; path: string; isDirectory: boolean; children?: any[] } | null; error?: string }>;
+      getUnityConfig: () => Promise<{ unityPath: string; autoLaunch: boolean }>;
+      onConsoleLog: (callback: (data: { message: string; level: string }) => void) => void;
     };
   }
 }
