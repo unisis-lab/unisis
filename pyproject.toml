@@ -10,10 +10,9 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "torch>=2.8",
-    "genesis-world>=0.3.13",
+    "numpy>=2.3,<2.4.0", # MJCF bug
+    "genesis-world>=0.4.0",
     "pyyaml>=6.0",
-    "rsl-rl-lib==2.2.4",
-    "onnxruntime>=1.24.1",
     "grpcio>=1.76.0",
 ]
 
@@ -26,7 +25,7 @@ default = true
 
 [project.optional-dependencies]
 dev = ["ruff>=0.14", "grpcio-tools>=1.76.0"]
-train = ["rsl-rl-lib==2.2.4", "tensorboard>=2.20.0"]
+train = ["rsl-rl-lib==2.2.4", "tensorboard>=2.20.0", "onnxruntime>=1.24.2", "lerobot[smolvla]>=0.3.2"]
 
 [tool.setuptools.packages.find]
 include = ["unisis"]

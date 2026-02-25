@@ -177,7 +177,7 @@ def main() -> int:
     parser.add_argument(
         "--device",
         default=None,
-        help="Device for policy (e.g. cuda, cuda:0, cuda:1, cpu). Default: cuda if available else cpu.",
+        help="Device for policy (e.g. cuda, cuda:0, mps, cpu). Default: cuda > mps (Mac) > cpu.",
     )
     args = parser.parse_args()
 
@@ -190,23 +190,38 @@ def main() -> int:
         raise SystemExit(1) from e
 
     # Resolve device before loading so we can pass device_map and avoid split across GPUs.
+    # Prefer: cuda > mps (Apple Silicon) > cpu.
     if args.device is not None:
         device = torch.device(args.device)
     else:
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        if torch.cuda.is_available():
+            device = torch.device("cuda")
+        elif (
+            getattr(torch.backends, "mps", None) is not None
+            and torch.backends.mps.is_available()
+        ):
+            device = torch.device("mps")
+        else:
+            device = torch.device("cpu")
     # device_map: force entire model (including inner VLM) onto one device at load time.
-    # Without this, HuggingFace/accelerate may put parts on cuda:0 and cuda:1, causing layer_norm device mismatch.
-    device_map = (
-        device.type
-        if device.type == "cpu"
-        else (f"{device.type}:{device.index}" if device.index is not None else f"{device.type}:0")
-    )
+    # HuggingFace/accelerate do not support device_map="mps"; for MPS we load with device_map="cpu"
+    # and move to MPS in the block below (parameters/buffers + policy.to(device)).
+    if device.type == "cpu":
+        device_map = "cpu"
+    elif device.type == "mps":
+        device_map = "mps"
+    else:
+        device_map = (
+            f"{device.type}:{device.index}"
+            if device.index is not None
+            else f"{device.type}:0"
+        )
     logger.info("Loading policy: %s (device_map=%s)", args.model, device_map)
     try:
         policy = SmolVLAPolicy.from_pretrained(args.model, device_map=device_map)
     except TypeError:
         policy = SmolVLAPolicy.from_pretrained(args.model)
-    # Ensure every parameter and buffer is on device (unify in case of multi-GPU split).
+    # Move entire model to target device (for MPS this is the actual move from CPU; for cuda unifies multi-GPU).
     for p in policy.parameters():
         p.data = p.data.to(device)
     for b in policy.buffers():
