@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from unisis import Unisis
+from unisis.engine.config import load_default
 from unisis.engine.data.exporters import LerobotExporter
 from unisis.engine.data.recorder import DataRecorder
 
@@ -150,6 +151,14 @@ Examples:
         default=False,
         help="Run without GUI viewer (default: False, show viewer)",
     )
+    parser.add_argument(
+        "--unity",
+        dest="unity",
+        action="store_true",
+        default=False,
+        help="Run with Unity sync (default: False)",
+    )
+
     # Recording options
     parser.add_argument(
         "--record",
@@ -197,6 +206,7 @@ Examples:
         default=1,
         help="Number of episodes to run (default: 1)",
     )
+
     parser.add_argument(
         "--remote-policy",
         type=str,
@@ -367,14 +377,21 @@ def cmd_eval(args: argparse.Namespace) -> int:
         )
         print(f"[Unisis] Recording enabled (language: {language_instruction})")
 
+    cfg = load_default()
+    service = cfg["service"] if args.unity else None
+
     try:
         # Create simulator
-        sim = Unisis(backend="genesis")
+        sim = Unisis(
+            backend="genesis",  # TODO: configurable later
+            service=service,
+        )
         print("[Unisis] Created simulator with genesis backend")
 
         # Initialize
         try:
             sim.initialize()
+            sim.start_sync()
         except RuntimeError as e:
             print(f"[Unisis] Error: {e}")
             print("[Unisis] Try installing genesis: pip install unisis[genesis]")
