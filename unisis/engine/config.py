@@ -58,6 +58,22 @@ class SimOptionsConfig:
 
 
 @dataclass
+class EntitySensorConfig:
+    """
+    Config for a sensor attached to an entity link (e.g. camera on robot mesh).
+    Used by add_entity_sensor(entity, config). link is the link name on the entity.
+    """
+
+    type: str = "camera"
+    link: str = ""
+    pos: Tuple[float, float, float] = (0.05, 0.0, 0.02)
+    lookat: Tuple[float, float, float] = (0.2, 0.0, 0.0)
+    res: Tuple[int, int] = (320, 240)
+    fov: float = 60.0
+    output: Tuple[str, ...] = ("rgb",)  # ("rgb",) or ("rgb", "depth")
+
+
+@dataclass
 class RigidOptionsConfig:
     """Rigid/constraint solver options (e.g. Genesis RigidOptions). Optional, engine-specific."""
 

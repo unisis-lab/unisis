@@ -102,6 +102,31 @@ def main():
         show_viewer=args.vis,
         enable_unity_sync=args.client,
     )
+    # Attach camera sensor to a link; print links so you can choose where to place camera
+    links = g1_entity.get_links()
+    print("[G1] links:", links)
+    link_name = "head"
+    if links:
+        names = [ln.get("name") for ln in links if ln.get("name")]
+        if "head" in names:
+            link_name = "head"
+        elif "pelvis" in names:
+            link_name = "pelvis"
+        else:
+            link_name = names[0] if names else "pelvis"
+    sensor_handle = sim.add_entity_sensor(
+        g1_entity,
+        {
+            "type": "camera",
+            "link": link_name,
+            "pos": (0.05, 0.0, 0.02),
+            "lookat": (0.2, 0.0, 0.0),
+            "res": (320, 240),
+            "fov": 60,
+            "output": ("rgb", "depth"),
+        },
+    )
+    print(f"[G1] Entity camera attached to link: {link_name}")
     sim.build_scene(sync_entity_pose=True)
 
     if g1_entity.get_joint_count() == 0:
@@ -128,6 +153,7 @@ def main():
     print(f"[INFO] Policy loaded: {onnx_path}")
     print("[G1] Policy control started (Ctrl+C to exit)")
 
+    step_count = 0
     try:
         while True:
             try:
@@ -139,6 +165,27 @@ def main():
             except Exception as e:
                 print(f"[WARNING] step failed: {e}")
             sim.step()
+            # Get attached camera frame (optional: save first frame for verification)
+            try:
+                frame = sim.get_sensor_output(sensor_handle)
+                if step_count == 1:
+                    rgb = frame.get("rgb")
+                    if rgb is not None:
+                        out_dir = os.path.join(_root, "..", "..", "outputs")
+                        os.makedirs(out_dir, exist_ok=True)
+                        out_path = os.path.join(out_dir, "g1_entity_camera_rgb.png")
+                        try:
+                            import cv2
+                            cv2.imwrite(out_path, rgb[..., ::-1])
+                        except ImportError:
+                            import numpy as np
+                            np.save(os.path.join(out_dir, "g1_entity_camera_rgb.npy"), rgb)
+                            out_path = out_path.replace(".png", ".npy")
+                        print(f"[G1] Saved first RGB frame to {out_path} (link={link_name})")
+            except Exception as e:
+                if step_count % 100 == 0:
+                    print(f"[WARNING] get_sensor_output failed: {e}")
+            step_count += 1
             time.sleep(SIM_DT)
     except KeyboardInterrupt:
         print("Interrupted")

@@ -114,6 +114,28 @@ def main():
         show_viewer=args.vis,
         enable_unity_sync=args.client,
     )
+    # Attach camera sensor to a link (prefer "hand", else first link name)
+    links = franka_entity.get_links()
+    print(f"links: {links}")
+    link_name = FRANKA_EE_LINK
+    if links:
+        names = [ln.get("name") for ln in links if ln.get("name")]
+        if FRANKA_EE_LINK in names:
+            link_name = FRANKA_EE_LINK
+        else:
+            link_name = names[0] if names else FRANKA_EE_LINK
+    sensor_handle = sim.add_entity_sensor(
+        franka_entity,
+        {
+            "type": "camera",
+            "link": link_name,
+            "pos": (0.05, 0.0, 0.02),
+            "lookat": (0.2, 0.0, 0.0),
+            "res": (320, 240),
+            "fov": 60,
+            "output": ("rgb", "depth"),
+        },
+    )
     sim.build_scene(sync_entity_pose=True)
 
     if franka_entity.get_joint_count() == 0:
@@ -185,6 +207,34 @@ def main():
                 )
             step_count += 1
             sim.step()
+            # Get attached camera frame (for VLA/verification)
+            try:
+                frame = sim.get_sensor_output(sensor_handle)
+                if step_count == 1:
+                    # Save first frame for verification
+                    try:
+                        import os
+                        rgb = frame.get("rgb")
+                        if rgb is not None:
+                            out_dir = os.path.join(_root, "..", "..", "outputs")
+                            os.makedirs(out_dir, exist_ok=True)
+                            out_path = os.path.join(out_dir, "franka_entity_camera_rgb.png")
+                            try:
+                                import cv2
+                                cv2.imwrite(out_path, rgb[..., ::-1])
+                            except ImportError:
+                                np.save(os.path.join(out_dir, "franka_entity_camera_rgb.npy"), rgb)
+                                out_path = out_path.replace(".png", ".npy")
+                            print(f"[Sensor] Saved first RGB frame to {out_path} (link={link_name})")
+                        depth = frame.get("depth")
+                        if depth is not None:
+                            np.save(os.path.join(out_dir, "franka_entity_camera_depth.npy"), depth)
+                            print(f"[Sensor] Saved first depth to outputs/franka_entity_camera_depth.npy")
+                    except Exception as e:
+                        print(f"[Sensor] Save frame for verification failed: {e}")
+            except Exception as e:
+                if step_count % 500 == 0:
+                    print(f"[WARNING] get_sensor_output failed: {e}")
             time.sleep(SIM_DT)
     except KeyboardInterrupt:
         print("Interrupted")

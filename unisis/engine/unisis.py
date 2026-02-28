@@ -66,6 +66,8 @@ class Unisis:
         self._ee_tracking_config: Optional[
             tuple
         ] = None  # (robot_entity, target_entity, ee_link_name, motors_dof_idx)
+        self._sensor_handles: Dict[str, tuple] = {}  # handle_id -> (backend_sensor, config)
+        self._sensor_counter = 0
 
     def initialize(self, **kwargs) -> None:
         """Initialize the engine. Device is set at construction; pass other engine kwargs here."""
@@ -433,6 +435,42 @@ class Unisis:
         """Set state sync to Unity every N steps."""
         self._unity_sync_interval = max(1, interval)
 
+    def add_entity_sensor(
+        self, entity: BaseEntity, config: Dict[str, Any]
+    ) -> str:
+        """
+        Add a sensor (e.g. camera) attached to an entity link. Must be called after create_scene and before build_scene.
+        config: type="camera", link=<link_name>, pos, lookat, res, fov, output=("rgb",) or ("rgb", "depth").
+        Returns handle_id (str) for get_sensor_output(handle_id).
+        """
+        if not self._scene_manager.is_open():
+            raise RuntimeError("add_entity_sensor requires an open scene; call create_scene first")
+        if self._scene_manager.is_built():
+            raise RuntimeError("add_entity_sensor must be called before build_scene")
+        scene = self._scene_manager.get_scene()
+        if scene is None:
+            raise RuntimeError("Scene is not available")
+        cfg = dict(config)
+        if not cfg.get("link"):
+            raise ValueError("config['link'] (link name on entity) is required")
+        backend_sensor = self._backend.add_entity_sensor(scene, entity, cfg)
+        self._sensor_counter += 1
+        handle_id = f"sensor_{self._sensor_counter}"
+        self._sensor_handles[handle_id] = (backend_sensor, cfg)
+        return handle_id
+
+    def get_sensor_output(self, handle_id: str) -> Dict[str, Any]:
+        """
+        Get current frame from an entity sensor. Returns dict with "rgb" (H,W,3) and optionally "depth" (H,W).
+        """
+        if handle_id not in self._sensor_handles:
+            raise KeyError(f"Unknown sensor handle: {handle_id}")
+        scene = self._scene_manager.get_scene()
+        if scene is None:
+            raise RuntimeError("Scene is not open")
+        backend_sensor, config = self._sensor_handles[handle_id]
+        return self._backend.get_sensor_output(scene, backend_sensor, config)
+
     def add_entity(self, entity_config: Dict[str, Any]) -> BaseEntity:
         """Add entity to EntityManager (does not affect scene until next create_scene)."""
         return self._entity_manager.add_entity(entity_config)
@@ -452,6 +490,7 @@ class Unisis:
         if sync_state:
             self.sync_entities_from_scene()
         self._scene_manager.close_scene()
+        self._sensor_handles.clear()
         for entity in self._entity_manager.get_all_entities():
             entity.set_backend_entity(None)
 

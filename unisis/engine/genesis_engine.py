@@ -318,3 +318,67 @@ class GenesisEngine(BaseEngine):
         from unisis.engine.entities.type import TypeRecognizer
 
         return GenesisMeshCollector(TypeRecognizer(), project_root=project_root)
+
+    def add_entity_sensor(
+        self, scene: Any, entity: Any, config: Dict[str, Any]
+    ) -> Any:
+        """Add camera sensor attached to entity link. entity is Unisis BaseEntity with backend_entity set."""
+        gs = self._get_genesis_module()
+        be = getattr(entity, "backend_entity", None) or getattr(entity, "_backend_entity", None)
+        if be is None:
+            raise ValueError("Entity has no backend_entity; add_entity_sensor must be called after create_scene")
+        entity_idx = getattr(be, "idx", None)
+        if entity_idx is None:
+            raise ValueError("Backend entity has no idx")
+        link_name = config.get("link", "")
+        if not link_name:
+            raise ValueError("config['link'] (link name) is required")
+        link_info = entity.get_link(link_name) if hasattr(entity, "get_link") else None
+        if link_info is None:
+            raise ValueError(f"Link '{link_name}' not found on entity (use entity.get_links() for names)")
+        link_idx_local = (
+            link_info.get("index_local")
+            if isinstance(link_info, dict)
+            else getattr(link_info, "idx_local", None)
+        )
+        if link_idx_local is None:
+            raise ValueError(f"Link '{link_name}' has no index_local")
+        pos = tuple(config.get("pos", (0.05, 0.0, 0.02)))[:3]
+        lookat = tuple(config.get("lookat", (0.2, 0.0, 0.0)))[:3]
+        res = config.get("res", (320, 240))
+        if isinstance(res, (list, tuple)) and len(res) >= 2:
+            res = (int(res[0]), int(res[1]))
+        else:
+            res = (320, 240)
+        fov = float(config.get("fov", 60.0))
+        opts = gs.sensors.RasterizerCameraOptions(
+            res=res,
+            pos=pos,
+            lookat=lookat,
+            fov=fov,
+            entity_idx=entity_idx,
+            link_idx_local=int(link_idx_local),
+        )
+        sensor = scene.add_sensor(opts)
+        return sensor
+
+    def get_sensor_output(
+        self, scene: Any, backend_sensor: Any, config: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Return current frame: rgb (H,W,3) and optionally depth (H,W)."""
+        data = backend_sensor.read()
+        rgb = data.rgb if hasattr(data, "rgb") else None
+        if rgb is not None:
+            if hasattr(rgb, "cpu"):
+                rgb = rgb.cpu()
+            if hasattr(rgb, "numpy"):
+                rgb = rgb.numpy()
+        out = {"rgb": rgb, "depth": None}
+        depth = getattr(data, "depth", None)
+        if depth is not None:
+            if hasattr(depth, "cpu"):
+                depth = depth.cpu()
+            if hasattr(depth, "numpy"):
+                depth = depth.numpy()
+            out["depth"] = depth
+        return out
