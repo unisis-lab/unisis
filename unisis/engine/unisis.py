@@ -66,7 +66,7 @@ class Unisis:
         self._ee_tracking_config: Optional[
             tuple
         ] = None  # (robot_entity, target_entity, ee_link_name, motors_dof_idx)
-        self._sensor_handles: Dict[str, tuple] = {}  # handle_id -> (backend_sensor, config)
+        self._sensor_handles: Dict[str, tuple] = {}  # handle_id -> (backend_obj, config, kind)
         self._sensor_counter = 0
 
     def initialize(self, **kwargs) -> None:
@@ -391,6 +391,17 @@ class Unisis:
                         motors_dof_idx=dofs,
                     )
                 )
+        # Send camera sensor definitions to Unity for left-side camera views
+        if self._unity_plugin is not None and self._sensor_handles:
+            sensors_list = self._get_camera_sensors_for_sync()
+            if sensors_list:
+                self._unity_plugin.send_camera_sensors(sensors_list)
+            # Re-send camera_sensors after each mesh send so Unity gets it even when it connects after build_scene
+            self._unity_plugin.set_on_mesh_sent(
+                lambda: self._unity_plugin.send_camera_sensors(self._get_camera_sensors_for_sync())
+                if self._sensor_handles
+                else None
+            )
 
     def register_step_callback(
         self,
@@ -441,6 +452,8 @@ class Unisis:
         """
         Add a sensor (e.g. camera) attached to an entity link. Must be called after create_scene and before build_scene.
         config: type="camera", link=<link_name>, pos, lookat, res, fov, output=("rgb",) or ("rgb", "depth").
+        pos/lookat: 3 values are simulation (Genesis) x, y, z in link-local frame. Not Unity coordinates; Unity converts internally.
+        When Unity sync is enabled, this sensor is shown as a sub-view on the left in Unity.
         Returns handle_id (str) for get_sensor_output(handle_id).
         """
         if not self._scene_manager.is_open():
@@ -453,23 +466,108 @@ class Unisis:
         cfg = dict(config)
         if not cfg.get("link"):
             raise ValueError("config['link'] (link name on entity) is required")
+        entity_idx = entity.get_backend_index() if hasattr(entity, "get_backend_index") else getattr(entity, "idx", None)
+        link_info = entity.get_link(cfg["link"]) if hasattr(entity, "get_link") else None
+        link_idx_local = None
+        if link_info is not None:
+            link_idx_local = (
+                link_info.get("index_local")
+                if isinstance(link_info, dict)
+                else getattr(link_info, "idx_local", None)
+            )
         backend_sensor = self._backend.add_entity_sensor(scene, entity, cfg)
         self._sensor_counter += 1
         handle_id = f"sensor_{self._sensor_counter}"
-        self._sensor_handles[handle_id] = (backend_sensor, cfg)
+        self._sensor_handles[handle_id] = (backend_sensor, cfg, "entity_sensor", entity_idx, link_idx_local)
+        return handle_id
+
+    def add_scene_camera(self, config: Dict[str, Any]) -> str:
+        """
+        Add a scene-level camera (headless, for real-time rendering). Must be called after create_scene and before build_scene.
+        config: pos, lookat, res, fov, output=("rgb",) or ("rgb", "depth"), GUI=False.
+        pos/lookat: 3 values are simulation (Genesis) world frame (x, y, z). Not Unity coordinates; Unity converts internally.
+        When Unity sync is enabled, this camera is also shown as a sub-view on the left in Unity.
+        Returns handle_id for get_sensor_output(handle_id).
+        """
+        if not self._scene_manager.is_open():
+            raise RuntimeError("add_scene_camera requires an open scene; call create_scene first")
+        if self._scene_manager.is_built():
+            raise RuntimeError("add_scene_camera must be called before build_scene (backend adds camera at build time)")
+        scene = self._scene_manager.get_scene()
+        if scene is None:
+            raise RuntimeError("Scene is not available")
+        cfg = dict(config)
+        backend_camera = self._backend.add_scene_camera(scene, cfg)
+        self._sensor_counter += 1
+        handle_id = f"scene_cam_{self._sensor_counter}"
+        self._sensor_handles[handle_id] = (backend_camera, cfg, "scene_camera")
+        if self._unity_plugin is not None:
+            sensors_list = self._get_camera_sensors_for_sync()
+            if sensors_list:
+                self._unity_plugin.send_camera_sensors(sensors_list)
         return handle_id
 
     def get_sensor_output(self, handle_id: str) -> Dict[str, Any]:
         """
-        Get current frame from an entity sensor. Returns dict with "rgb" (H,W,3) and optionally "depth" (H,W).
+        Get current frame from an entity sensor or scene camera. Returns dict with "rgb" (H,W,3) and optionally "depth" (H,W).
         """
         if handle_id not in self._sensor_handles:
             raise KeyError(f"Unknown sensor handle: {handle_id}")
         scene = self._scene_manager.get_scene()
         if scene is None:
             raise RuntimeError("Scene is not open")
-        backend_sensor, config = self._sensor_handles[handle_id]
-        return self._backend.get_sensor_output(scene, backend_sensor, config)
+        stored = self._sensor_handles[handle_id]
+        backend_obj, config = stored[0], stored[1]
+        kind = stored[2] if len(stored) > 2 else "entity_sensor"
+        if kind == "scene_camera":
+            return self._backend.get_scene_camera_output(scene, backend_obj, config)
+        return self._backend.get_sensor_output(scene, backend_obj, config)
+
+    def _get_camera_sensors_for_sync(self) -> List[Dict[str, Any]]:
+        """
+        Build list of camera sensor descriptors for Unity sync (entity_sensor and scene_camera).
+        Each entry: kind, entity_idx (optional), link_name (optional), link_idx_local (optional),
+        pos [3], lookat [3], res [w,h], fov. Used to display camera views on the left in Unity.
+        """
+        out = []
+        for handle_id, stored in self._sensor_handles.items():
+            backend_obj, config = stored[0], stored[1]
+            kind = stored[2] if len(stored) > 2 else "entity_sensor"
+            pos = list(config.get("pos", (0.05, 0.0, 0.02)))[:3]
+            lookat = list(config.get("lookat", (0.2, 0.0, 0.0)))[:3]
+            res = config.get("res", (320, 240))
+            if isinstance(res, (list, tuple)) and len(res) >= 2:
+                res = [int(res[0]), int(res[1])]
+            else:
+                res = [320, 240]
+            fov = float(config.get("fov", 60.0))
+            if kind == "scene_camera":
+                out.append({
+                    "kind": "scene_camera",
+                    "handle_id": handle_id,
+                    "entity_idx": -1,
+                    "link_idx_local": -1,
+                    "pos": pos,
+                    "lookat": lookat,
+                    "res": res,
+                    "fov": fov,
+                })
+            else:
+                entity_idx = stored[3] if len(stored) > 3 else None
+                link_idx_local = stored[4] if len(stored) > 4 else None
+                link_name = config.get("link", "")
+                out.append({
+                    "kind": "entity_sensor",
+                    "handle_id": handle_id,
+                    "entity_idx": entity_idx if entity_idx is not None else -1,
+                    "link_name": link_name,
+                    "link_idx_local": int(link_idx_local) if link_idx_local is not None else -1,
+                    "pos": pos,
+                    "lookat": lookat,
+                    "res": res,
+                    "fov": fov,
+                })
+        return out
 
     def add_entity(self, entity_config: Dict[str, Any]) -> BaseEntity:
         """Add entity to EntityManager (does not affect scene until next create_scene)."""

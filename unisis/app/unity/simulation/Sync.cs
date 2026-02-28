@@ -422,8 +422,32 @@ public class Sync : MonoBehaviour
         public string message;
     }
     
+    [System.Serializable]
+    public class CameraSensorEntry
+    {
+        public string kind;           // "entity_sensor" or "scene_camera"
+        public string handle_id;
+        public int entity_idx;        // -1 for scene_camera
+        public string link_name;
+        public int link_idx_local;    // -1 if N/A
+        public float[] pos;
+        public float[] lookat;
+        public int[] res;
+        public float fov;
+    }
+    
+    [System.Serializable]
+    public class CameraSensorsMessage
+    {
+        public string type;   // "camera_sensors"
+        public CameraSensorEntry[] sensors;
+    }
+    
     private EntityCreatedMessage latestEntityCreated = null;
     private CreateEntityLimitMessage latestCreateLimit = null;
+    private CameraSensorsMessage latestCameraSensors = null;
+    // Keep last camera_sensors so we can re-apply after mesh load (links may not exist when message first arrives)
+    private CameraSensorsMessage storedCameraSensorsForReapply = null;
 
     void Start()
     {
@@ -588,6 +612,26 @@ public class Sync : MonoBehaviour
             {
                 // Process IK gizmos command in main thread
                 ProcessIKGizmosCommand(ikGizmosCommand);
+            }
+            
+            // Process camera sensors (built-in cameras from Unisis → left-side views)
+            CameraSensorsMessage cameraSensorsMsg = null;
+            lock (stateLock)
+            {
+                if (latestCameraSensors != null)
+                {
+                    cameraSensorsMsg = latestCameraSensors;
+                    latestCameraSensors = null;
+                }
+            }
+            if (cameraSensorsMsg != null)
+            {
+                storedCameraSensorsForReapply = cameraSensorsMsg; // re-apply after mesh load so link GameObjects exist
+                JointVisualizer jv = FindObjectOfType<JointVisualizer>();
+                if (jv != null)
+                    jv.OnCameraSensorsReceived(cameraSensorsMsg);
+                else if (showDebugLog)
+                    Debug.LogWarning("[Sync] JointVisualizer not found, cannot display camera sensors");
             }
         }
     }
@@ -1035,6 +1079,19 @@ public class Sync : MonoBehaviour
                                             latestIKGizmosCommand = msg;
                                         }
                                     }
+                                    else if (msg.Contains("\"type\":\"camera_sensors\"") || msg.Contains("\"type\": \"camera_sensors\""))
+                                    {
+                                        CameraSensorsMessage camMsg = JsonUtility.FromJson<CameraSensorsMessage>(msg);
+                                        if (camMsg != null && camMsg.sensors != null)
+                                        {
+                                            lock (stateLock)
+                                            {
+                                                latestCameraSensors = camMsg;
+                                            }
+                                            if (showDebugLog)
+                                                Debug.Log($"[Sync] Received camera_sensors: {camMsg.sensors.Length} sensor(s)");
+                                        }
+                                    }
                                     else
                                     {
                                         // Check if it's entity creation related message
@@ -1414,12 +1471,10 @@ public class Sync : MonoBehaviour
                 continue;
             }
             
-            if (linkData.geoms == null || linkData.geoms.Length == 0)
-            {
-                Debug.LogWarning($"[Sync] Link {linkData.link_idx_local} has no geoms");
-                continue;
-            }
-            
+            // Always create link node (even with no geoms) so sensors can attach to any link (e.g. right_finger)
+            bool hasNoGeoms = (linkData.geoms == null || linkData.geoms.Length == 0);
+            if (hasNoGeoms && showDebugLog)
+                Debug.LogWarning($"[Sync] Link {linkData.link_idx_local} ({linkData.link_name}) has no geoms, creating empty link node");
             
             if (linkData.link_idx_local == 0)
             {
@@ -1434,6 +1489,12 @@ public class Sync : MonoBehaviour
             if (linkData.link_idx_local == 0)
             {
                 linkGo.SetActive(true); 
+            }
+            
+            if (hasNoGeoms)
+            {
+                linkMap[entityIdx][linkData.link_idx_local] = linkGo;
+                continue;
             }
             
             foreach (GeomMeshData geomData in linkData.geoms)
@@ -1639,8 +1700,17 @@ public class Sync : MonoBehaviour
         
         entityRoot.SetActive(true);
         
-        // Removed: Head camera creation - no longer create automatic cameras
-        // AttachCameraToLastMesh(entityIdx, meshData);
+        // Re-apply camera sensors now that linkMap is populated (so entity_sensor cameras can attach to links like right_finger)
+        if (storedCameraSensorsForReapply != null)
+        {
+            JointVisualizer jv = FindObjectOfType<JointVisualizer>();
+            if (jv != null)
+            {
+                jv.OnCameraSensorsReceived(storedCameraSensorsForReapply);
+                if (showDebugLog)
+                    Debug.Log($"[Sync] Re-applied camera sensors after mesh load for entity {entityIdx}");
+            }
+        }
     }
     
     // Removed: AttachCameraToLastMesh method - no longer create automatic head camera
@@ -1954,6 +2024,16 @@ public class Sync : MonoBehaviour
             return found;
         }
         
+        return null;
+    }
+
+    /// <summary>
+    /// Get link GameObject for an entity by entity index and link index (for camera sensor placement).
+    /// </summary>
+    public GameObject GetLinkGameObject(int entityIdx, int linkIdxLocal)
+    {
+        if (linkMap.ContainsKey(entityIdx) && linkMap[entityIdx].ContainsKey(linkIdxLocal))
+            return linkMap[entityIdx][linkIdxLocal];
         return null;
     }
 

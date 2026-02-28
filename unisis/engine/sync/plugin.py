@@ -314,3 +314,20 @@ class UnitySyncPlugin:
             step_count = self._step_count
         if step_count % self._sync_interval == 0:
             self.server.send_state(scene)
+
+    def send_camera_sensors(self, sensors_list: list) -> bool:
+        """
+        Send camera sensor definitions to Unity (for left-side camera views).
+        sensors_list: from Unisis._get_camera_sensors_for_sync().
+        """
+        if not self.server:
+            return False
+        return self.server.send_camera_sensors(sensors_list)
+
+    def set_on_mesh_sent(self, callback):
+        """
+        Set callback to run after each successful mesh send (e.g. re-send camera_sensors so Unity gets it after mesh).
+        Callback should take no args. Set to None to disable.
+        """
+        if self.server:
+            self.server._on_mesh_sent_callback = callback

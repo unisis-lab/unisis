@@ -124,13 +124,15 @@ def main():
             link_name = FRANKA_EE_LINK
         else:
             link_name = names[0] if names else FRANKA_EE_LINK
+
+    print(f"---------link_name: {link_name}--------------------------------")
     sensor_handle = sim.add_entity_sensor(
         franka_entity,
         {
             "type": "camera",
             "link": link_name,
-            "pos": (0.05, 0.0, 0.02),
-            "lookat": (0.2, 0.0, 0.0),
+            "pos": (0.1, 0.0, 0.1),
+            "lookat": (0.2, 1.0, 0.0),
             "res": (320, 240),
             "fov": 60,
             "output": ("rgb", "depth"),

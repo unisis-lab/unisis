@@ -138,6 +138,7 @@ class UnitySyncServer:
             {}
         )  # (entity_idx, link_name) -> [r,g,b,a] RGBA 0-1, override link colors when sending mesh
         self._scene = None  # Save scene reference for mesh collector to get model
+        self._on_mesh_sent_callback = None  # Optional: call after mesh file sent (e.g. re-send camera_sensors)
 
         # Create command router and register default handlers
         self.command_router = Router()
@@ -412,6 +413,20 @@ class UnitySyncServer:
             except Exception:
                 pass
 
+    def send_camera_sensors(self, sensors_list: list) -> bool:
+        """
+        Send camera sensor definitions to Unity for left-side camera view display.
+        sensors_list: list of dicts from Unisis._get_camera_sensors_for_sync() (entity_sensor and scene_camera).
+        """
+        if not sensors_list or not self.transport.is_connected():
+            return False
+        msg = {"type": "camera_sensors", "sensors": sensors_list}
+        json_str = json.dumps(msg) + "\n"
+        if not self.transport.send(json_str):
+            return False
+        print(f"[UnitySync] Sent {len(sensors_list)} camera sensor(s) to Unity")
+        return True
+
     def _is_mesh_entity(self, entity):
         """Check if entity is mesh type (MJCF/URDF/Drone, etc.), not primitive geometry"""
         return self.mesh_data_collector.is_mesh_entity(entity)
@@ -543,6 +558,11 @@ class UnitySyncServer:
         print(
             f"[UnitySync] ✓✓✓ Contains {len(mesh_data['links'])} links, {total_geoms} geoms"
         )
+        if self._on_mesh_sent_callback:
+            try:
+                self._on_mesh_sent_callback()
+            except Exception as e:
+                print(f"[UnitySync] on_mesh_sent_callback error: {e}")
 
         return True
 

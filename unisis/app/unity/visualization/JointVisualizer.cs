@@ -190,6 +190,15 @@ public class JointVisualizer : MonoBehaviour
         public GameObject originalLinkGo; // Reference to original link GameObject
     }
     private List<ClickCameraInfo> clickCameras = new List<ClickCameraInfo>();
+    // Built-in camera sensors from Unisis (synced from Python), displayed on left side
+    private class BuiltInCameraInfo
+    {
+        public Camera camera;
+        public RenderTexture renderTexture;
+        public RawImage rawImage;
+        public GameObject cameraRoot; // For cleanup; may be child of link or scene
+    }
+    private List<BuiltInCameraInfo> builtInSensorCameras = new List<BuiltInCameraInfo>();
     private Canvas leftSideCameraCanvas = null;
     [Tooltip("Size of each camera view on left side (pixels, relative to 640x480 reference resolution)")]
     public Vector2 leftCameraViewSize = new Vector2(160, 120); // Reduced by half (was 320x240)
@@ -585,8 +594,8 @@ public class JointVisualizer : MonoBehaviour
         renderTexture.name = $"ClickCameraRT_{clickCameras.Count}";
         camera.targetTexture = renderTexture;
         
-        // Create RawImage on left side canvas
-        RawImage rawImage = CreateLeftSideCameraRawImage(clickCameras.Count);
+        // Create RawImage on left side canvas (after built-in sensor cameras)
+        RawImage rawImage = CreateLeftSideCameraRawImage(builtInSensorCameras.Count + clickCameras.Count);
         rawImage.texture = renderTexture;
         
         // Store camera info
@@ -620,10 +629,12 @@ public class JointVisualizer : MonoBehaviour
         
         GameObject canvasObj = new GameObject("LeftSideCameraCanvas");
         canvasObj.transform.SetParent(transform, false);
+        canvasObj.SetActive(true);
         
         leftSideCameraCanvas = canvasObj.AddComponent<Canvas>();
         leftSideCameraCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
         leftSideCameraCanvas.sortingOrder = 60; // Above picture-in-picture but below main UI
+        leftSideCameraCanvas.enabled = true;
         
         CanvasScaler scaler = canvasObj.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -670,6 +681,142 @@ public class JointVisualizer : MonoBehaviour
         }
         
         return rawImage;
+    }
+    
+    /// <summary>
+    /// Convert Genesis/Unisis position (x, y, z) to Unity world position (x, z, -y).
+    /// </summary>
+    static Vector3 GenesisToUnityPosition(float x, float y, float z)
+    {
+        return new Vector3(x, z, -y);
+    }
+    
+    /// <summary>
+    /// Called by Sync when camera_sensors message is received from Unisis.
+    /// Creates left-side camera views for each built-in sensor (entity_sensor and scene_camera).
+    /// Existing click-to-add camera logic is unchanged; built-in cameras are shown first on the left.
+    /// </summary>
+    public void OnCameraSensorsReceived(Sync.CameraSensorsMessage message)
+    {
+        if (message == null || message.sensors == null || message.sensors.Length == 0)
+            return;
+        if (genesisSync == null)
+            genesisSync = FindObjectOfType<Sync>();
+        if (genesisSync == null)
+        {
+            if (showDebugLog)
+                Debug.LogWarning("[JointVisualizer] OnCameraSensorsReceived: Sync not found");
+            return;
+        }
+        
+        // Clear existing built-in sensor cameras
+        foreach (var info in builtInSensorCameras)
+        {
+            if (info.rawImage != null && info.rawImage.gameObject != null)
+                Destroy(info.rawImage.gameObject);
+            if (info.renderTexture != null)
+                info.renderTexture.Release();
+            if (info.cameraRoot != null)
+                Destroy(info.cameraRoot);
+        }
+        builtInSensorCameras.Clear();
+        
+        CreateOrGetLeftSideCameraCanvas();
+        if (leftSideCameraCanvas != null)
+        {
+            leftSideCameraCanvas.gameObject.SetActive(true);
+            leftSideCameraCanvas.enabled = true;
+        }
+        
+        for (int i = 0; i < message.sensors.Length; i++)
+        {
+            var s = message.sensors[i];
+            if (s.pos == null || s.pos.Length < 3 || s.lookat == null || s.lookat.Length < 3)
+                continue;
+            
+            Vector3 posUnity = GenesisToUnityPosition(s.pos[0], s.pos[1], s.pos[2]);
+            Vector3 lookatUnity = GenesisToUnityPosition(s.lookat[0], s.lookat[1], s.lookat[2]);
+            Vector3 forward = (lookatUnity - posUnity).normalized;
+            if (forward.sqrMagnitude < 0.0001f)
+                forward = Vector3.forward;
+            
+            int resW = (s.res != null && s.res.Length >= 2) ? Mathf.Max(64, s.res[0]) : 320;
+            int resH = (s.res != null && s.res.Length >= 2) ? Mathf.Max(64, s.res[1]) : 240;
+            float fov = s.fov > 0 ? s.fov : 60f;
+            
+            GameObject camRoot = new GameObject($"BuiltInCamera_{s.handle_id ?? i.ToString()}");
+            Camera cam = camRoot.AddComponent<Camera>();
+            cam.fieldOfView = fov;
+            cam.nearClipPlane = 0.01f;
+            cam.farClipPlane = 100f;
+            cam.depth = 1;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.05f, 0.05f, 0.05f, 1f);
+            cam.cullingMask = ~(1 << pictureInPictureLayer);
+            
+            RenderTexture rt = new RenderTexture(resW, resH, 24);
+            rt.name = $"BuiltInCameraRT_{i}";
+            cam.targetTexture = rt;
+            
+            RawImage rawImage = CreateLeftSideCameraRawImage(builtInSensorCameras.Count);
+            rawImage.texture = rt;
+            
+            if (s.kind == "entity_sensor" && s.entity_idx >= 0 && s.link_idx_local >= 0)
+            {
+                GameObject linkGo = genesisSync.GetLinkGameObject(s.entity_idx, s.link_idx_local);
+                if (linkGo != null)
+                {
+                    camRoot.transform.SetParent(linkGo.transform, false);
+                    camRoot.transform.localPosition = posUnity;
+                    Vector3 localForward = linkGo.transform.InverseTransformDirection(forward);
+                    camRoot.transform.localRotation = Quaternion.LookRotation(localForward);
+                    if (showDebugLog)
+                        Debug.Log($"[JointVisualizer] Built-in camera attached to link entity={s.entity_idx} link={s.link_idx_local} ({s.link_name})");
+                }
+                else
+                {
+                    camRoot.transform.SetParent(transform, false);
+                    camRoot.transform.position = posUnity;
+                    camRoot.transform.rotation = Quaternion.LookRotation(forward);
+                    if (showDebugLog)
+                        Debug.Log($"[JointVisualizer] Link entity={s.entity_idx} link={s.link_idx_local} ({s.link_name}) not found yet (mesh may not be loaded); camera will re-apply after mesh load");
+                }
+            }
+            else
+            {
+                // scene_camera or fallback: world-space position
+                Transform unisisScene = genesisSync.GetEntityGameObject(0)?.transform?.parent;
+                if (unisisScene != null)
+                    camRoot.transform.SetParent(unisisScene, false);
+                else
+                    camRoot.transform.SetParent(transform, false);
+                camRoot.transform.position = posUnity;
+                camRoot.transform.rotation = Quaternion.LookRotation(forward);
+            }
+            
+            builtInSensorCameras.Add(new BuiltInCameraInfo
+            {
+                camera = cam,
+                renderTexture = rt,
+                rawImage = rawImage,
+                cameraRoot = camRoot
+            });
+        }
+        
+        // Reposition click-camera RawImages so they appear below built-in cameras
+        for (int k = 0; k < clickCameras.Count; k++)
+        {
+            var rawImage = clickCameras[k].rawImage;
+            if (rawImage != null && rawImage.GetComponent<RectTransform>() is RectTransform rt)
+            {
+                int index = builtInSensorCameras.Count + k;
+                float yOffset = leftCameraViewOffset.y - (index * (leftCameraViewSize.y + leftCameraViewSpacing));
+                rt.anchoredPosition = new Vector2(leftCameraViewOffset.x, yOffset);
+            }
+        }
+        
+        if (showDebugLog)
+            Debug.Log($"[JointVisualizer] Created {builtInSensorCameras.Count} built-in camera view(s) on left");
     }
     
     /// <summary>

@@ -258,12 +258,15 @@ class TCP(Transport):
                         break
                     buffer += data
 
-                    # Process complete JSON messages (separated by newline)
+                    # Process complete messages (separated by newline)
                     while b"\n" in buffer:
                         line, buffer = buffer.split(b"\n", 1)
                         if line:
                             try:
-                                line_str = line.decode("utf-8")
+                                line_str = line.decode("utf-8").strip()
+                                # Unity Sync sends log lines (and stack traces) on the same socket; only JSON commands start with { or [
+                                if line_str.startswith("LOG|") or (line_str and line_str[0] not in ("{", "[")):
+                                    continue  # skip log lines and non-JSON (e.g. stack trace continuation)
                                 cmd = json.loads(line_str)
 
                                 # Call receive callback
@@ -271,9 +274,9 @@ class TCP(Transport):
                                     self.receive_callback(cmd)
 
                             except json.JSONDecodeError as e:
-                                # Not valid JSON, print debug info
+                                # Only log parse failure for lines that looked like JSON
                                 print(
-                                    f"[TCP] JSON parse failed: {e}, data: {line.decode('utf-8', errors='ignore')[:100]}"
+                                    f"[TCP] JSON parse failed: {e}, data: {line_str[:120]}"
                                 )
                             except Exception as e:
                                 print(f"[TCP] Failed to process command: {e}")

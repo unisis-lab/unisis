@@ -382,3 +382,47 @@ class GenesisEngine(BaseEngine):
                 depth = depth.numpy()
             out["depth"] = depth
         return out
+
+    def add_scene_camera(self, scene: Any, config: Dict[str, Any]) -> Any:
+        """Add scene-level camera (headless). Must be called before scene is built."""
+        pos = tuple(config.get("pos", (0.0, -2.0, 1.0)))[:3]
+        lookat = tuple(config.get("lookat", (0.0, 0.0, 0.5)))[:3]
+        res = config.get("res", (320, 240))
+        if isinstance(res, (list, tuple)) and len(res) >= 2:
+            res = (int(res[0]), int(res[1]))
+        else:
+            res = (320, 240)
+        fov = float(config.get("fov", 60.0))
+        gui = config.get("GUI", False)
+        cam = scene.add_camera(
+            pos=pos,
+            lookat=lookat,
+            res=res,
+            fov=fov,
+            GUI=gui,
+        )
+        return cam
+
+    def get_scene_camera_output(
+        self, scene: Any, backend_camera: Any, config: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Get frame from scene camera via render()."""
+        want_depth = "depth" in (config.get("output") or ("rgb",))
+        result = backend_camera.render(rgb=True, depth=want_depth)
+        if isinstance(result, (tuple, list)):
+            rgb = result[0] if len(result) > 0 else None
+            depth = result[1] if want_depth and len(result) > 1 else None
+        else:
+            rgb = result
+            depth = None
+        if rgb is not None:
+            if hasattr(rgb, "cpu"):
+                rgb = rgb.cpu()
+            if hasattr(rgb, "numpy"):
+                rgb = rgb.numpy()
+        if depth is not None:
+            if hasattr(depth, "cpu"):
+                depth = depth.cpu()
+            if hasattr(depth, "numpy"):
+                depth = depth.numpy()
+        return {"rgb": rgb, "depth": depth}

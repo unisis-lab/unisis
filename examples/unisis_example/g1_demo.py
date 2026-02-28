@@ -107,26 +107,39 @@ def main():
     print("[G1] links:", links)
     link_name = "head"
     if links:
-        names = [ln.get("name") for ln in links if ln.get("name")]
-        if "head" in names:
-            link_name = "head"
-        elif "pelvis" in names:
-            link_name = "pelvis"
-        else:
-            link_name = names[0] if names else "pelvis"
+        # names = [ln.get("name") for ln in links if ln.get("name")]
+        # if "head" in names:
+        #     link_name = "head"
+        # elif "pelvis" in names:
+        #     link_name = "pelvis"
+        # else:
+        #     link_name = names[0] if names else "pelvis"
+        link_name = 'torso_link'
+    # Entity camera: attached to a link (e.g. torso); pos/lookat are in link-local frame (Genesis x,y,z).
+    # When Unity sync is enabled, this camera is shown as a sub-view on the left.
     sensor_handle = sim.add_entity_sensor(
         g1_entity,
         {
             "type": "camera",
             "link": link_name,
-            "pos": (0.05, 0.0, 0.02),
-            "lookat": (0.2, 0.0, 0.0),
+            "pos": (0.05, 0.3, 0.4),
+            "lookat": (0.2, 0.3, 0.4),
             "res": (320, 240),
             "fov": 60,
             "output": ("rgb", "depth"),
         },
     )
     print(f"[G1] Entity camera attached to link: {link_name}")
+
+    # Scene-level camera: fixed in world frame (Genesis x,y,z). Must be added before build_scene. Also shown as sub-view in Unity.
+    scene_cam_handle = sim.add_scene_camera({
+        "pos": (1.0, -2.5, 0.8),
+        "lookat": (0.0, 0.0, 0.8),
+        "res": (320, 240),
+        "fov": 30,
+    })
+    print("[G1] Scene camera added (third-person view); also shown as sub-view in Unity")
+
     sim.build_scene(sync_entity_pose=True)
 
     if g1_entity.get_joint_count() == 0:

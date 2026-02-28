@@ -119,8 +119,8 @@ class GenesisMeshCollector(IMeshCollector):
                         )
                         continue
 
-                if len(link_mesh_data["geoms"]) > 0:
-                    mesh_data["links"].append(link_mesh_data)
+                # Always append link (even with no geoms) so Unity can create all link nodes for sensor/camera attachment (e.g. right_finger, left_finger)
+                mesh_data["links"].append(link_mesh_data)
 
             # Check if there's any data
             if len(mesh_data["links"]) == 0:

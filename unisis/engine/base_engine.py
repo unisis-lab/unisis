@@ -101,3 +101,16 @@ class BaseEngine(ABC):
         Get current frame from sensor. Returns dict with "rgb" (H,W,3) and optionally "depth" (H,W).
         """
         raise NotImplementedError("get_sensor_output not implemented for this backend")
+
+    def add_scene_camera(self, scene: Any, config: Dict[str, Any]) -> Any:
+        """
+        Add a scene-level camera (headless, for rendering). Call after build_scene.
+        Returns backend camera object. Use get_scene_camera_output to get frames.
+        """
+        raise NotImplementedError("add_scene_camera not implemented for this backend")
+
+    def get_scene_camera_output(
+        self, scene: Any, backend_camera: Any, config: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Get current frame from scene camera. Returns dict with rgb and optionally depth."""
+        raise NotImplementedError("get_scene_camera_output not implemented for this backend")
