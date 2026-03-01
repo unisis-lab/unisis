@@ -1184,7 +1184,32 @@ extern "C" {
                 NSString* path = [NSString stringWithUTF8String:leftPath];
                 NSURL* url = [NSURL fileURLWithPath:path];
                 if (url != nil) {
-                    gLeftWebView = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, gLeftPanelWidth, leftContentHeight) configuration:config];
+                    WKWebViewConfiguration* leftConfig = [[WKWebViewConfiguration alloc] init];
+                    leftConfig.processPool = config.processPool;
+                    WKUserContentController* leftUserContent = [[WKUserContentController alloc] init];
+                    if (gWebViewMessageHandler == nil) {
+                        gWebViewMessageHandler = [[WebViewMessageHandler alloc] init];
+                    }
+                    [leftUserContent addScriptMessageHandler:gWebViewMessageHandler name:@"electronIPC"];
+                    NSString* leftAPIScript = @"(function(){"
+                        @"var messageId=0;var pendingCallbacks={};"
+                        @"window.electronAPI={"
+                        @"getExamplesTree:function(){return new Promise(function(resolve,reject){"
+                        @"var id=++messageId;pendingCallbacks[id]={resolve:resolve,reject:reject};"
+                        @"window.webkit.messageHandlers.electronIPC.postMessage({source:'left',id:id,channel:'get-examples-tree',args:[]});"
+                        @"});},"
+                        @"requestReloadWithExample:function(pyFileName){"
+                        @"window.webkit.messageHandlers.electronIPC.postMessage({source:'left',channel:'run-example-reload',args:[pyFileName]});"
+                        @"},"
+                        @"_handleResponse:function(id,success,result){"
+                        @"if(pendingCallbacks[id]){"
+                        @"if(success)pendingCallbacks[id].resolve(result);else pendingCallbacks[id].reject(new Error(result));"
+                        @"delete pendingCallbacks[id];}}};"
+                        @"})();";
+                    WKUserScript* leftAPIScriptObj = [[WKUserScript alloc] initWithSource:leftAPIScript injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
+                    [leftUserContent addUserScript:leftAPIScriptObj];
+                    leftConfig.userContentController = leftUserContent;
+                    gLeftWebView = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, gLeftPanelWidth, leftContentHeight) configuration:leftConfig];
                     gLeftWebView.wantsLayer = YES;
                     [gLeftWebView loadFileURL:url allowingReadAccessToURL:url.URLByDeletingLastPathComponent];
                     [gLeftPanel addSubview:gLeftWebView positioned:NSWindowAbove relativeTo:gLeftScrollView];
@@ -1359,6 +1384,23 @@ extern "C" {
                         [gBottomResourcesWebView evaluateJavaScript:scriptStr completionHandler:^(id result, NSError* error) {
                             if (error != nil) {
                                 NSLog(@"Error executing JavaScript in resources: %@", error);
+                            }
+                        }];
+                    });
+                }
+            }
+        }
+    }
+
+    void executeJavaScriptInLeft(const char* script) {
+        @autoreleasepool {
+            if (gLeftWebView != nil && script != nil) {
+                NSString* scriptStr = [NSString stringWithUTF8String:script];
+                if (scriptStr != nil) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        [gLeftWebView evaluateJavaScript:scriptStr completionHandler:^(id result, NSError* error) {
+                            if (error != nil) {
+                                NSLog(@"Error executing JavaScript in left panel: %@", error);
                             }
                         }];
                     });

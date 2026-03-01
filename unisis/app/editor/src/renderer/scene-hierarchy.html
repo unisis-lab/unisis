@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -10,19 +10,20 @@
       padding: 0;
       box-sizing: border-box;
     }
-    
+
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       background: #1e1e1e;
       color: #d4d4d4;
       overflow: hidden;
       height: 100vh;
+      text-align: left;
     }
-    
+
     .scene-tree {
       padding: 8px;
     }
-    
+
     .scene-item {
       padding: 4px 8px;
       margin: 2px 0;
@@ -33,34 +34,36 @@
       transition: background 0.2s;
       user-select: none;
     }
-    
+
     .scene-item:hover {
       background: rgba(255, 255, 255, 0.1);
     }
-    
+
     .scene-item.selected {
       background: rgba(0, 122, 255, 0.3);
     }
-    
+
     .scene-item-icon {
       width: 16px;
       height: 16px;
       margin-right: 6px;
       display: inline-block;
       opacity: 0.7;
+      text-align: center;
+      line-height: 16px;
     }
-    
+
     .scene-item-name {
       flex: 1;
       font-size: 13px;
     }
-    
+
     .scene-item-children {
       margin-left: 20px;
       border-left: 1px solid rgba(255, 255, 255, 0.1);
       padding-left: 8px;
     }
-    
+
     .expand-icon {
       width: 12px;
       height: 12px;
@@ -68,80 +71,188 @@
       display: inline-block;
       opacity: 0.5;
       transition: transform 0.2s;
+      flex-shrink: 0;
     }
-    
+
     .expand-icon.expanded {
       transform: rotate(90deg);
+    }
+
+    .scene-item.no-children .expand-icon {
+      visibility: hidden;
+      width: 12px;
+    }
+
+    .loading, .error {
+      padding: 12px;
+      font-size: 13px;
+      color: #888;
+    }
+
+    .error {
+      color: #e06c75;
+    }
+
+    .context-menu {
+      position: fixed;
+      background: #2d2d2d;
+      border: 1px solid #454545;
+      border-radius: 6px;
+      padding: 4px 0;
+      min-width: 140px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+      z-index: 10000;
+      display: none;
+    }
+    .context-menu.show { display: block; }
+    .context-menu-item {
+      padding: 6px 14px;
+      font-size: 13px;
+      cursor: pointer;
+      color: #d4d4d4;
+    }
+    .context-menu-item:hover {
+      background: rgba(255,255,255,0.1);
     }
   </style>
 </head>
 <body>
-  <div class="scene-tree">
-    <div class="scene-item selected">
-      <span class="expand-icon expanded">▶</span>
-      <span class="scene-item-icon">📁</span>
-      <span class="scene-item-name">Scene Root</span>
-    </div>
-    <div class="scene-item-children">
-      <div class="scene-item">
-        <span class="scene-item-icon">📷</span>
-        <span class="scene-item-name">Main Camera</span>
-      </div>
-      <div class="scene-item">
-        <span class="scene-item-icon">💡</span>
-        <span class="scene-item-name">Directional Light</span>
-      </div>
-      <div class="scene-item">
-        <span class="expand-icon">▶</span>
-        <span class="scene-item-icon">🎮</span>
-        <span class="scene-item-name">GameObject 1</span>
-      </div>
-      <div class="scene-item">
-        <span class="expand-icon expanded">▶</span>
-        <span class="scene-item-icon">🎮</span>
-        <span class="scene-item-name">GameObject 2</span>
-      </div>
-      <div class="scene-item-children">
-        <div class="scene-item">
-          <span class="scene-item-icon">🔲</span>
-          <span class="scene-item-name">Mesh Renderer</span>
-        </div>
-        <div class="scene-item">
-          <span class="scene-item-icon">📦</span>
-          <span class="scene-item-name">Box Collider</span>
-        </div>
-      </div>
-      <div class="scene-item">
-        <span class="scene-item-icon">🎮</span>
-        <span class="scene-item-name">Player</span>
-      </div>
-    </div>
+  <div class="context-menu" id="context-menu">
+    <div class="context-menu-item" data-action="reload">Reload</div>
   </div>
-  
+  <div class="scene-tree" id="scene-tree">
+    <div class="loading" id="loading">Loading examples...</div>
+  </div>
+
   <script>
-    document.querySelectorAll('.scene-item').forEach(item => {
-      item.addEventListener('click', (e) => {
-        e.stopPropagation();
-        document.querySelectorAll('.scene-item').forEach(i => i.classList.remove('selected'));
-        item.classList.add('selected');
-      });
-      
-      const expandIcon = item.querySelector('.expand-icon');
-      if (expandIcon && item.nextElementSibling && item.nextElementSibling.classList.contains('scene-item-children')) {
-        expandIcon.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const children = item.nextElementSibling;
-          const isExpanded = expandIcon.classList.contains('expanded');
-          if (isExpanded) {
-            expandIcon.classList.remove('expanded');
-            children.style.display = 'none';
-          } else {
-            expandIcon.classList.add('expanded');
-            children.style.display = 'block';
+    (function() {
+      var ICONS = {
+        folder: '&#128193;',
+        py: '&#128196;',
+        camera: '&#128247;',
+        object: '&#128230;',
+        robot: '&#129302;'
+      };
+
+      function iconFor(name) {
+        if (name === 'Camera') return ICONS.camera;
+        if (name === 'Object') return ICONS.object;
+        if (name === 'Robot') return ICONS.robot;
+        if (name && name.endsWith && name.endsWith('.py')) return ICONS.py;
+        return ICONS.folder;
+      }
+
+      function renderNode(node, depth) {
+        var children = node.children;
+        var hasChildren = children && children.length > 0;
+        var expandClass = hasChildren ? 'expand-icon' : 'expand-icon no-children';
+        var expandedClass = depth === 0 ? ' expanded' : '';
+        var icon = iconFor(node.name);
+        var nameEscaped = (node.name || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        var html = '<div class="scene-item" data-name="' + nameEscaped.replace(/"/g, '&quot;') + '">';
+        html += '<span class="' + expandClass + expandedClass + '">&#9654;</span>';
+        html += '<span class="scene-item-icon">' + icon + '</span>';
+        html += '<span class="scene-item-name">' + nameEscaped + '</span>';
+        html += '</div>';
+        if (hasChildren) {
+          html += '<div class="scene-item-children"' + (depth === 0 ? '' : ' style="display:none"') + '>';
+          for (var i = 0; i < children.length; i++) {
+            html += renderNode(children[i], depth + 1);
+          }
+          html += '</div>';
+        }
+        return html;
+      }
+
+      function getSelectedPyFileName() {
+        var sel = document.querySelector('.scene-item.selected');
+        if (!sel) return null;
+        var name = (sel.getAttribute('data-name') || sel.querySelector('.scene-item-name') && sel.querySelector('.scene-item-name').textContent || '').trim();
+        return name && name.indexOf('.py') === name.length - 3 ? name : null;
+      }
+
+      function bindTree(el) {
+        var items = el.querySelectorAll('.scene-item');
+        var ctxMenu = document.getElementById('context-menu');
+        items.forEach(function(item) {
+          item.addEventListener('click', function(e) {
+            e.stopPropagation();
+            el.querySelectorAll('.scene-item').forEach(function(i) { i.classList.remove('selected'); });
+            item.classList.add('selected');
+          });
+          item.addEventListener('contextmenu', function(e) {
+            e.preventDefault();
+            el.querySelectorAll('.scene-item').forEach(function(i) { i.classList.remove('selected'); });
+            item.classList.add('selected');
+            var name = (item.getAttribute('data-name') || (item.querySelector('.scene-item-name') && item.querySelector('.scene-item-name').textContent) || '').trim();
+            if (!name || name.indexOf('.py') !== name.length - 3) return;
+            ctxMenu.style.left = e.clientX + 'px';
+            ctxMenu.style.top = e.clientY + 'px';
+            ctxMenu.classList.add('show');
+          });
+          var expandIcon = item.querySelector('.expand-icon');
+          var next = item.nextElementSibling;
+          if (expandIcon && next && next.classList.contains('scene-item-children')) {
+            expandIcon.addEventListener('click', function(e) {
+              e.stopPropagation();
+              var isExpanded = expandIcon.classList.contains('expanded');
+              if (isExpanded) {
+                expandIcon.classList.remove('expanded');
+                next.style.display = 'none';
+              } else {
+                expandIcon.classList.add('expanded');
+                next.style.display = 'block';
+              }
+            });
           }
         });
+        document.addEventListener('click', function() {
+          if (ctxMenu) ctxMenu.classList.remove('show');
+        });
+        if (ctxMenu) {
+          ctxMenu.querySelector('[data-action="reload"]').addEventListener('click', function(e) {
+            e.stopPropagation();
+            ctxMenu.classList.remove('show');
+            var pyName = getSelectedPyFileName();
+            if (pyName && window.electronAPI && typeof window.electronAPI.requestReloadWithExample === 'function') {
+              window.electronAPI.requestReloadWithExample(pyName);
+            }
+          });
+        }
       }
-    });
+
+      function loadTree() {
+        var container = document.getElementById('scene-tree');
+        var loading = document.getElementById('loading');
+        if (!window.electronAPI || typeof window.electronAPI.getExamplesTree !== 'function') {
+          if (loading) loading.remove();
+          container.innerHTML = '<div class="error">electronAPI.getExamplesTree not available</div>';
+          return;
+        }
+        window.electronAPI.getExamplesTree()
+          .then(function(res) {
+            if (loading) loading.remove();
+            if (!res || !res.success || !res.tree) {
+              container.innerHTML = '<div class="error">' + (res && res.error ? String(res.error).replace(/</g, '&lt;') : 'Failed to load examples') + '</div>';
+              return;
+            }
+            var root = res.tree;
+            var html = renderNode(root, 0);
+            container.innerHTML = html;
+            bindTree(container);
+          })
+          .catch(function(err) {
+            if (loading) loading.remove();
+            container.innerHTML = '<div class="error">' + (err && err.message ? String(err.message).replace(/</g, '&lt;') : 'Failed to load examples') + '</div>';
+          });
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', loadTree);
+      } else {
+        loadTree();
+      }
+    })();
   </script>
 </body>
 </html>

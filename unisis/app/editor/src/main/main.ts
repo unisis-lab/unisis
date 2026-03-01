@@ -1,7 +1,7 @@
 import { app, BrowserWindow, BrowserView, ipcMain, Menu, dialog, shell } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
-import { spawn, exec } from 'child_process';
+import { spawn, exec, execSync, ChildProcess } from 'child_process';
 import * as net from 'net';
 import Store from 'electron-store';
 import { UnityBridge } from './unity-bridge';
@@ -149,6 +149,9 @@ const store = new Store();
 
 // Network communication for manually launched Unity
 let unitySocket: net.Socket | null = null;
+
+// Current Python process spawned by Reload (lifecycle tied to this app; killed on reload or quit)
+let currentPythonChild: ChildProcess | null = null;
 
 const DEFAULT_LEFT_PANEL_WIDTH = 250;
 const DEFAULT_RIGHT_PANEL_WIDTH = 300;
@@ -654,17 +657,29 @@ function createWindow() {
           });
 
           // Set input event callback from native code
-          // Set callback for WebView IPC messages (Resources panel)
+          // Set callback for WebView IPC messages (Resources panel + left panel Scene Hierarchy)
           nativeUIBridge.setWebViewMessageCallback(async (jsonMessage: string) => {
             try {
               const message = JSON.parse(jsonMessage);
-              const { id, channel, args } = message;
-              
+              const { source, id, channel, args } = message;
+              const isLeftPanel = source === 'left';
+
               let result: any = null;
               let error: string | null = null;
-              
+
               try {
-                if (channel === 'get-assets-tree') {
+                if (isLeftPanel && channel === 'run-example-reload') {
+                  const pyFileName = args && args[0];
+                  if (pyFileName && typeof pyFileName === 'string' && pyFileName.endsWith('.py')) {
+                    runExampleAndReloadUnity(pyFileName).catch(() => {});
+                  }
+                  return;
+                }
+                if (isLeftPanel && channel === 'get-examples-tree') {
+                  const res = await getExamplesTreeData();
+                  result = res;
+                  error = res.success ? null : (res.error || 'Failed to load examples');
+                } else if (!isLeftPanel && channel === 'get-assets-tree') {
                   try {
                     const assetsDir = path.resolve(path.join(__dirname, '../../../../..', 'assets'));
                     const stat = await fs.promises.stat(assetsDir);
@@ -678,20 +693,17 @@ function createWindow() {
                   } catch (err: any) {
                     result = { success: false, tree: null, error: err?.message || String(err) };
                   }
-                } else if (channel === 'unity:get-config') {
+                } else if (!isLeftPanel && channel === 'unity:get-config') {
                   result = {
                     unityPath: store.get('unityPath', '') as string,
                     autoLaunch: store.get('unityAutoLaunch', false) as boolean
                   };
-                } else if (channel === 'open-asset-path') {
+                } else if (!isLeftPanel && channel === 'open-asset-path') {
                   const assetPath = args?.[0];
                   if (assetPath) {
                     try {
-                      // Convert relative path to absolute path
                       const assetsDir = path.resolve(path.join(__dirname, '../../../../..', 'assets'));
                       const fullPath = path.resolve(assetsDir, assetPath);
-                      
-                      // Open file with system default application
                       if (nativeUIBridge) {
                         nativeUIBridge.openFileWithSystemDefaultApp(fullPath);
                         result = { success: true };
@@ -704,16 +716,18 @@ function createWindow() {
                   } else {
                     error = 'No file path provided';
                   }
-                } else {
+                } else if (!isLeftPanel) {
                   error = `Unknown channel: ${channel}`;
                 }
               } catch (err: any) {
                 error = err?.message || String(err);
               }
-              
-              // Send response back to WebView
-              if (id !== undefined && nativeUIBridge) {
-                const responseScript = `window.electronAPI._handleResponse(${id}, ${error === null}, ${JSON.stringify(error || result)});`;
+
+              if (id === undefined || !nativeUIBridge) return;
+              const responseScript = `window.electronAPI._handleResponse(${id}, ${error === null}, ${JSON.stringify(error || result)});`;
+              if (isLeftPanel) {
+                (nativeUIBridge as any).executeJavaScriptInLeft(responseScript);
+              } else {
                 nativeUIBridge.executeJavaScriptInResources(responseScript);
               }
             } catch (err: any) {
@@ -1245,6 +1259,193 @@ ipcMain.handle('get-assets-tree', async () => {
   }
 });
 
+// Examples tree for left panel (Scene Hierarchy): list .py files under examples/unisis_example
+export interface ExamplesTreeNode {
+  name: string;
+  path?: string;
+  icon?: string;
+  children?: ExamplesTreeNode[];
+}
+async function getExamplesTreeData(): Promise<{ success: boolean; tree: ExamplesTreeNode | null; error?: string }> {
+  try {
+    const examplesDir = path.resolve(path.join(__dirname, '../../../../..', 'examples/unisis_example'));
+    const stat = await fs.promises.stat(examplesDir);
+    if (!stat.isDirectory()) {
+      return { success: false, tree: null, error: 'examples/unisis_example is not a directory' };
+    }
+    const entries = await fs.promises.readdir(examplesDir, { withFileTypes: true });
+    const pyFiles = entries
+      .filter(e => e.isFile() && e.name.endsWith('.py') && e.name !== '__init__.py')
+      .map(e => ({
+        name: e.name,
+        path: path.join(examplesDir, e.name),
+        icon: 'py',
+        children: [
+          { name: 'Camera', icon: 'camera' },
+          { name: 'Object', icon: 'object' },
+          { name: 'Robot', icon: 'robot' },
+        ] as ExamplesTreeNode[],
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const tree: ExamplesTreeNode = {
+      name: 'unisis_example',
+      children: pyFiles,
+    };
+    return { success: true, tree };
+  } catch (err: any) {
+    return { success: false, tree: null, error: err?.message || String(err) };
+  }
+}
+ipcMain.handle('get-examples-tree', async () => getExamplesTreeData());
+
+// Project root (repo root): 5 levels up from dist/main
+function getProjectRoot(): string {
+  return path.resolve(path.join(__dirname, '../../../../..'));
+}
+
+// Poll for Unity IOSurface and attach to display (used after (re)launching Unity)
+function pollAndAttachUnityIOSurface(): void {
+  if (!mainWindow || !textureBridge || !nativeUIBridge || mainWindow.isDestroyed()) return;
+  if (unityPollInterval) {
+    clearInterval(unityPollInterval);
+    unityPollInterval = null;
+  }
+  let pollCount = 0;
+  const maxPolls = 120;
+  unityPollInterval = setInterval(async () => {
+    pollCount++;
+    if (pollCount > maxPolls) {
+      if (unityPollInterval) clearInterval(unityPollInterval);
+      unityPollInterval = null;
+      consoleLog('Unity IOSurface polling timed out after ' + maxPolls * 0.5 + ' seconds', 'warn');
+      return;
+    }
+    if (!textureBridge || !mainWindow || mainWindow.isDestroyed()) return;
+    const unityInfo = await textureBridge.readUnityIOSurfaceID();
+    if (unityInfo.surfaceID > 0) {
+      if (unityPollInterval) clearInterval(unityPollInterval);
+      unityPollInterval = null;
+      consoleLog('Found Unity IOSurface - ID: ' + unityInfo.surfaceID + ' (after ' + pollCount * 0.5 + 's)');
+      mainWindow.webContents.send('texture:ready', {
+        surfaceID: unityInfo.surfaceID,
+        machPort: unityInfo.machPort,
+        fromUnity: true
+      });
+      if (!nativeUIBridge) return;
+      const centerBounds = nativeUIBridge.getCenterViewBounds();
+      if (centerBounds) {
+        const width = Math.round(centerBounds.width);
+        const height = Math.round(centerBounds.height);
+        try {
+          // Re-load IOSurface: clear old display so native can bind to the new surface
+          textureBridge.cleanupIOSurfaceDisplayOnly();
+          const result = await textureBridge.initIOSurfaceDisplay(unityInfo.surfaceID, unityInfo.machPort, width, height);
+          if (result && nativeUIBridge) {
+            const windowId = mainWindow.getNativeWindowHandle().readUInt32LE(0);
+            const bounds = nativeUIBridge.getCenterViewBounds();
+            if (bounds) {
+              const layerPtr = textureBridge.createNativeIOSurfaceLayer(
+                windowId,
+                Math.round(bounds.x),
+                Math.round(bounds.y),
+                Math.round(bounds.width),
+                Math.round(bounds.height)
+              );
+              if (layerPtr) {
+                nativeLayerPtr = layerPtr;
+                nativeUIBridge.setIOSurfaceLayerPtr(layerPtr);
+                nativeUIBridge.setLayerHidden(false);
+                consoleLog('Unity IOSurface display reattached (reload)');
+              }
+            }
+          }
+        } catch (err: any) {
+          console.error('Failed to reattach Unity IOSurface display:', err);
+        }
+      }
+    }
+  }, 500);
+}
+
+// Kill the Python process spawned by Reload (if any); lifecycle tied to this app.
+// Uses SIGKILL and kills the whole process tree (uv -> python -> ...) so nothing is left behind.
+function killCurrentPythonProcess(): void {
+  if (!currentPythonChild) return;
+  const pid = currentPythonChild.pid;
+  try {
+    if (pid && process.platform === 'darwin') {
+      // Kill entire process tree: first all descendants (uv -> python -> ...), then the main process (SIGKILL)
+      try {
+        execSync(`pkill -9 -P ${pid} 2>/dev/null || true`, { timeout: 2000 });
+      } catch (_) {}
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch (_) {}
+    }
+    if (currentPythonChild.kill) {
+      currentPythonChild.kill('SIGKILL');
+    }
+  } catch (e) {
+    // ignore
+  }
+  currentPythonChild = null;
+  if (pid) sendLogToConsoleHTML('[Reload] Stopped previous Python process (SIGKILL)', 'info');
+}
+
+// Run example Python script in background, then kill + relaunch Unity and reattach IOSurface
+async function runExampleAndReloadUnity(pyFileName: string): Promise<void> {
+  const projectRoot = getProjectRoot();
+  const scriptPath = 'examples/unisis_example/' + pyFileName;
+  const cmd = 'uv run python ' + scriptPath + ' --cpu';
+  consoleLog('Running: ' + cmd);
+  sendLogToConsoleHTML('[Reload] ' + cmd, 'info');
+
+  // 0. Kill any existing Python from a previous Reload (and Unity)
+  killCurrentPythonProcess();
+  await new Promise(r => setTimeout(r, 800)); // give OS time to release PIDs/ports
+  consoleLog('Stopping current Unity app...');
+  await killUnityApp();
+  if (nativeUIBridge) nativeUIBridge.setLayerHidden(true);
+
+  // 1. Run Python as child process (detached: false so it stays tied to this app; no extra dock icon)
+  const child = spawn('uv', ['run', 'python', scriptPath, '--cpu'], {
+    cwd: projectRoot,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: false,
+    env: { ...process.env, PYTHONUNBUFFERED: '1' }
+  });
+  currentPythonChild = child;
+  child.stdout?.on('data', (data: Buffer) => {
+    sendLogToConsoleHTML(data.toString().trim(), 'log');
+  });
+  child.stderr?.on('data', (data: Buffer) => {
+    sendLogToConsoleHTML(data.toString().trim(), 'error');
+  });
+  child.on('error', (err) => {
+    sendLogToConsoleHTML('Failed to start process: ' + err.message, 'error');
+    currentPythonChild = null;
+  });
+  child.on('exit', (code, signal) => {
+    currentPythonChild = null;
+    if (code != null) sendLogToConsoleHTML('[Python exit] code=' + code, code === 0 ? 'log' : 'error');
+    if (signal) sendLogToConsoleHTML('[Python exit] signal=' + signal, 'warn');
+  });
+
+  // 3. Wait ~5 seconds for Python to start, then relaunch Unity (same as initial init)
+  await new Promise(resolve => setTimeout(resolve, 5000));
+  consoleLog('Launching Unity app...');
+  const launched = await launchUnityApp();
+  if (!launched) {
+    sendLogToConsoleHTML('Unity launch failed. Check Unity path in settings.', 'error');
+    if (nativeUIBridge) nativeUIBridge.setLayerHidden(false);
+    return;
+  }
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  // Reconnect TCP to new Unity so mouse/keyboard events are forwarded again
+  connectToUnityServer();
+  pollAndAttachUnityIOSurface();
+}
+
 // Function to update Unity texture display periodically
 function startUnityTextureUpdate(window: BrowserWindow, bridge: any) {
   console.log('Starting Unity texture update loop...');
@@ -1490,12 +1691,14 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  // Kill Python process spawned by Reload (lifecycle tied to this app)
+  killCurrentPythonProcess();
   // Kill Unity APP when Electron quits
   console.log('🛑 Killing Unity APP before Electron quits...');
   killUnityApp().catch(err => {
     console.error('Error killing Unity APP on quit:', err);
   });
-  
+
   // Close TCP connections
   if (unitySocket) {
     unitySocket.end();

@@ -132,6 +132,21 @@ export class TextureBridge {
   }
 
   /**
+   * Cleanup only IOSurface display (so it can be re-initialized with a new surface after Unity reload).
+   * Does not touch the texture renderer.
+   */
+  cleanupIOSurfaceDisplayOnly(): void {
+    if (this.iosurfaceDisplay && typeof this.iosurfaceDisplay.cleanupIOSurfaceDisplay === 'function') {
+      try {
+        this.iosurfaceDisplay.cleanupIOSurfaceDisplay();
+        console.log('IOSurface display cleaned up (for reload)');
+      } catch (error) {
+        console.error('Error cleaning up IOSurface display:', error);
+      }
+    }
+  }
+
+  /**
    * Cleanup texture renderer
    */
   cleanup(): void {
@@ -144,7 +159,7 @@ export class TextureBridge {
         console.error('Error cleaning up IOSurface display:', error);
       }
     }
-    
+
     // Then cleanup texture renderer
     if (this.initialized && this.nativeRenderer) {
       this.nativeRenderer.cleanupTextureRenderer();
@@ -290,12 +305,14 @@ interface NativeUINative {
   getLayout(): { leftPanelWidth: number; rightPanelWidth: number; bottomPanelHeight: number };
   setPanelContentURLs(leftPath: string, rightPath: string, resourcesPath: string, consolePath: string): void;
   setIOSurfaceLayerPtr(layerPtr: number | object | null): void;  // object = Napi::External
+  setLayerHidden(hidden: boolean): void;
   setLayoutChangeCallback(cb: ((left: number, right: number, bottom: number) => void) | null): void;
   setInputEventCallback(cb: ((jsonMessage: string) => void) | null): void;
   setWebViewMessageCallback(cb: ((jsonMessage: string) => void) | null): void;
   getBottomTabIndex(): number;
   executeJavaScriptInConsole(script: string): void;
   executeJavaScriptInResources(script: string): void;
+  executeJavaScriptInLeft(script: string): void;
   openFileWithSystemDefaultApp(filePath: string): void;
 }
 
@@ -448,6 +465,20 @@ export class NativeUIBridge {
   }
 
   /**
+   * Hide or show the 3D layer (e.g. during reload to avoid showing stale frame)
+   */
+  setLayerHidden(hidden: boolean): void {
+    if (!this.nativeUI) return;
+    try {
+      if (typeof (this.nativeUI as any).setLayerHidden === 'function') {
+        (this.nativeUI as any).setLayerHidden(hidden);
+      }
+    } catch (error) {
+      // Silently fail
+    }
+  }
+
+  /**
    * Register callback when user drags a splitter (left, right, bottomPanelHeight)
    */
   setLayoutChangeCallback(cb: ((left: number, right: number, bottom: number) => void) | null): void {
@@ -519,6 +550,20 @@ export class NativeUIBridge {
       // Silently fail if method doesn't exist
     } catch (error) {
       // Silently fail - don't log to avoid infinite recursion
+    }
+  }
+
+  /**
+   * Execute JavaScript in left panel (Scene Hierarchy) WebView
+   */
+  executeJavaScriptInLeft(script: string): void {
+    if (!this.nativeUI) return;
+    try {
+      if (typeof (this.nativeUI as any).executeJavaScriptInLeft === 'function') {
+        this.nativeUI.executeJavaScriptInLeft(script);
+      }
+    } catch (error) {
+      // Silently fail
     }
   }
 

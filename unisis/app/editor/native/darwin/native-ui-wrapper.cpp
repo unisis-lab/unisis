@@ -12,6 +12,7 @@ extern "C" {
     int getBottomTabIndex();
     void executeJavaScriptInConsole(const char* script);
     void executeJavaScriptInResources(const char* script);
+    void executeJavaScriptInLeft(const char* script);
     void openFileWithSystemDefaultApp(const char* filePath);
 }
 
@@ -255,6 +256,14 @@ Napi::Value SetIOSurfaceLayerPtr(const Napi::CallbackInfo& info) {
     return env.Undefined();
 }
 
+Napi::Value SetLayerHidden(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1 || !info[0].IsBoolean()) return env.Undefined();
+    bool hidden = info[0].As<Napi::Boolean>().Value();
+    if (gLayerPtr) setLayerHiddenFromNative(gLayerPtr, hidden);
+    return env.Undefined();
+}
+
 // Set callback when user drags a splitter (leftPanelWidth, rightPanelWidth, bottomPanelHeight)
 Napi::Value SetLayoutChangeCallback(const Napi::CallbackInfo& info) {
     Napi::Env env = info.Env();
@@ -315,6 +324,18 @@ Napi::Value ExecuteJavaScriptInResources(const Napi::CallbackInfo& info) {
     return env.Undefined();
 }
 
+Napi::Value ExecuteJavaScriptInLeft(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1 || !info[0].IsString()) {
+        Napi::TypeError::New(env, "Need 1 parameter: script (string)")
+            .ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    std::string script = info[0].As<Napi::String>().Utf8Value();
+    executeJavaScriptInLeft(script.c_str());
+    return env.Undefined();
+}
+
 Napi::Value OpenFileWithSystemDefaultApp(const Napi::CallbackInfo& info) {
     Napi::Env env = info.Env();
     if (info.Length() < 1 || !info[0].IsString()) {
@@ -337,6 +358,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set(Napi::String::New(env, "getLayout"), Napi::Function::New(env, GetLayout));
     exports.Set(Napi::String::New(env, "setPanelContentURLs"), Napi::Function::New(env, SetPanelContentURLs));
     exports.Set(Napi::String::New(env, "setIOSurfaceLayerPtr"), Napi::Function::New(env, SetIOSurfaceLayerPtr));
+    exports.Set(Napi::String::New(env, "setLayerHidden"), Napi::Function::New(env, SetLayerHidden));
     exports.Set(Napi::String::New(env, "setLayoutChangeCallback"), Napi::Function::New(env, SetLayoutChangeCallback));
     exports.Set(Napi::String::New(env, "setInputEventCallback"), Napi::Function::New(env, SetInputEventCallback));
     exports.Set(Napi::String::New(env, "setWebViewMessageCallback"), Napi::Function::New(env, SetWebViewMessageCallback));
@@ -346,6 +368,8 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
                 Napi::Function::New(env, ExecuteJavaScriptInConsole));
     exports.Set(Napi::String::New(env, "executeJavaScriptInResources"),
                 Napi::Function::New(env, ExecuteJavaScriptInResources));
+    exports.Set(Napi::String::New(env, "executeJavaScriptInLeft"),
+                Napi::Function::New(env, ExecuteJavaScriptInLeft));
     exports.Set(Napi::String::New(env, "openFileWithSystemDefaultApp"),
                 Napi::Function::New(env, OpenFileWithSystemDefaultApp));
     return exports;

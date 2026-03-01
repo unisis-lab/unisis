@@ -5,7 +5,8 @@
   "main": "index.js",
   "gypfile": true,
   "scripts": {
-    "install": "node-gyp rebuild"
+    "install": "node-gyp rebuild",
+    "build": "node-gyp rebuild"
   },
   "dependencies": {
     "node-addon-api": "^7.0.0",
