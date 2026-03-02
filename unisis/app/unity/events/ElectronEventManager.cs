@@ -67,6 +67,7 @@ public class ElectronEventManager : MonoBehaviour
 
     // Current mouse position (updated on every mouse move)
     public static Vector2 LastMousePosition { get; private set; }
+    public static bool HasReceivedElectronMouseInput { get; private set; }
 
     // Network communication - Unity is the TCP SERVER, waiting for Electron to connect
     private TcpListener tcpListener;
@@ -448,9 +449,12 @@ public class ElectronEventManager : MonoBehaviour
     /// </summary>
     private void HandleMouseDown(InputEventData inputEvent)
     {
-        // Electron sends: 0=left, 1=right, 2=middle
-        Vector2 unityPos = new Vector2(inputEvent.x, Screen.height - inputEvent.y);
+        // Electron/native sends Unity screen space: x in [0, width], y in [0, height] with y=0 at BOTTOM, y=height at TOP
+        Vector2 unityPos = new Vector2(inputEvent.x, inputEvent.y);
         LastMousePosition = unityPos;
+        HasReceivedElectronMouseInput = true;
+
+        Debug.Log($"[ElectronEventManager] MouseDown: x={inputEvent.x:F2} y={inputEvent.y:F2} | Screen={Screen.width}x{Screen.height} (y=0 bottom, y=height top)");
 
         if (inputEvent.button == 0) // Left mouse button
         {
@@ -471,8 +475,11 @@ public class ElectronEventManager : MonoBehaviour
     /// </summary>
     private void HandleMouseUp(InputEventData inputEvent)
     {
-        Vector2 unityPos = new Vector2(inputEvent.x, Screen.height - inputEvent.y);
+        Vector2 unityPos = new Vector2(inputEvent.x, inputEvent.y);
         LastMousePosition = unityPos;
+        HasReceivedElectronMouseInput = true;
+
+        Debug.Log($"[ElectronEventManager] MouseUp: x={inputEvent.x:F2} y={inputEvent.y:F2} | Screen={Screen.width}x{Screen.height} (y=0 bottom, y=height top)");
 
         if (inputEvent.button == 0) // Left mouse button
         {
@@ -493,9 +500,10 @@ public class ElectronEventManager : MonoBehaviour
     /// </summary>
     private void HandleMouseMove(InputEventData inputEvent)
     {
-        Vector2 unityPos = new Vector2(inputEvent.x, Screen.height - inputEvent.y);
-        Vector2 delta = new Vector2(inputEvent.deltaX, -inputEvent.deltaY); // Flip Y axis
+        Vector2 unityPos = new Vector2(inputEvent.x, inputEvent.y);
+        Vector2 delta = new Vector2(inputEvent.deltaX, inputEvent.deltaY);
         LastMousePosition = unityPos;
+        HasReceivedElectronMouseInput = true;
 
         OnMouseMove?.Invoke(unityPos, delta);
     }

@@ -106,17 +106,34 @@ export class TextureBridge {
       ];
       
       let checked = 0;
+      let resolved = false;
       for (const tempPath of possiblePaths) {
         fs.readFile(tempPath, 'utf8', (err, data) => {
+          if (resolved) return;
           checked++;
           if (!err && data) {
             const trimmed = data.trim();
-            // Format: "ID:MachPort" or just "ID"
+            // Format: "ID:MachPort:ProcessID" (preferred), "ID:MachPort", or just "ID"
             const parts = trimmed.split(':');
             const surfaceID = parseInt(parts[0], 10);
             const machPort = parts.length > 1 ? parseInt(parts[1], 10) : 0;
-            
+            const unityPid = parts.length > 2 ? parseInt(parts[2], 10) : 0;
+
             if (!isNaN(surfaceID) && surfaceID > 0) {
+              // If file carries PID, ignore stale records from dead Unity processes.
+              if (!isNaN(unityPid) && unityPid > 0) {
+                try {
+                  process.kill(unityPid, 0);
+                } catch {
+                  // Stale iosurface_id record; keep checking other paths.
+                  if (checked >= possiblePaths.length) {
+                    resolved = true;
+                    resolve({ surfaceID: 0, machPort: 0 });
+                  }
+                  return;
+                }
+              }
+              resolved = true;
               resolve({ surfaceID, machPort });
               return;
             }
@@ -124,6 +141,7 @@ export class TextureBridge {
           
           // If all paths checked and none found
           if (checked >= possiblePaths.length) {
+            resolved = true;
             resolve({ surfaceID: 0, machPort: 0 });
           }
         });
@@ -314,6 +332,7 @@ interface NativeUINative {
   executeJavaScriptInResources(script: string): void;
   executeJavaScriptInLeft(script: string): void;
   openFileWithSystemDefaultApp(filePath: string): void;
+  setUnityGameResolution(width: number, height: number): void;
 }
 
 /**
@@ -580,6 +599,21 @@ export class NativeUIBridge {
       // Silently fail if method doesn't exist
     } catch (error) {
       console.error('Error opening file with system default app:', error);
+    }
+  }
+
+  /**
+   * Set Unity game resolution for mouse coordinate conversion (e.g. 1920x1080).
+   * Call after Unity IOSurface is connected so clicks map to [0,width] x [0,height].
+   */
+  setUnityGameResolution(width: number, height: number): void {
+    if (!this.nativeUI) return;
+    try {
+      if (typeof (this.nativeUI as any).setUnityGameResolution === 'function') {
+        (this.nativeUI as any).setUnityGameResolution(width, height);
+      }
+    } catch (error) {
+      console.error('Error setting Unity game resolution:', error);
     }
   }
 }

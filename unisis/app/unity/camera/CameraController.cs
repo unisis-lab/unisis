@@ -197,7 +197,9 @@ public class CameraController : MonoBehaviour
             float electronMouseY = delta.y * mouseSensitivity;
 
             currentYaw += electronMouseX;
-            currentPitch -= electronMouseY;
+            // Electron delta Y direction is opposite to Unity's native mouse look in current pipeline.
+            // Use opposite sign here so dragging up/down matches Unity standalone behavior.
+            currentPitch += electronMouseY;
             currentPitch = Mathf.Clamp(currentPitch, minPitch, maxPitch);
 
             // Apply rotation using world rotation (FPS-style: rotate around camera's own position)

@@ -21,6 +21,7 @@ static id<MTLDevice> gMetalDevice = nil;
 static id<MTLCommandQueue> gCommandQueue = nil;
 static id<MTLTexture> gDisplayTexture = nil;
 static CALayer* gDisplayLayer = nil;
+static NSView* gDisplayContainerView = nil;
 static dispatch_source_t gDisplayTimer = nil;
 static id<MTLComputePipelineState> gSwapRBComputePipeline = nil;
 
@@ -37,8 +38,12 @@ kernel void swapRBChannels(
     if (gid.x >= destTexture.get_width() || gid.y >= destTexture.get_height()) {
         return;
     }
-    
-    float4 color = sourceTexture.read(gid);
+
+    // 1:1 sampling (no manual scale) + vertical flip.
+    // Display scaling is handled by layer frame/contentsGravity for smoother output.
+    uint srcH = sourceTexture.get_height();
+    uint srcY = (srcH - 1u) - gid.y;
+    float4 color = sourceTexture.read(uint2(gid.x, srcY));
     // Swap R and B: (B, G, R, A)
     float4 swapped = float4(color.b, color.g, color.r, color.a);
     destTexture.write(swapped, gid);
@@ -83,10 +88,18 @@ extern "C" {
                 return 0;
             }
             
-            // Create Metal texture from IOSurface
+            // Create Metal texture from IOSurface.
+            // CRITICAL: Always use IOSurface's REAL size, not the display-view size passed from Electron.
+            // Using view size here causes top-left cropping when source is larger (e.g. 1920x1080 -> 1240x770).
+            size_t surfaceWidth = IOSurfaceGetWidth(gDisplaySurface);
+            size_t surfaceHeight = IOSurfaceGetHeight(gDisplaySurface);
+            if (surfaceWidth == 0 || surfaceHeight == 0) {
+                surfaceWidth = width;
+                surfaceHeight = height;
+            }
             MTLTextureDescriptor* textureDesc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
-                                                                                                     width:width
-                                                                                                    height:height
+                                                                                                     width:(NSUInteger)surfaceWidth
+                                                                                                    height:(NSUInteger)surfaceHeight
                                                                                                  mipmapped:NO];
             textureDesc.usage = MTLTextureUsageShaderRead;
             textureDesc.storageMode = MTLStorageModeShared;
@@ -98,6 +111,7 @@ extern "C" {
                 gDisplaySurface = nil;
                 return 0;
             }
+            NSLog(@"IOSurface source size: %zux%zu (requested init size: %ux%u)", surfaceWidth, surfaceHeight, width, height);
             
             // Create compute shader pipeline for swapping R and B channels
             NSError* shaderError = nil;
@@ -291,10 +305,17 @@ extern "C" {
                 return 0;
             }
             
-            // Create Metal texture from IOSurface
+            // Create Metal texture from IOSurface.
+            // CRITICAL: Always use IOSurface's REAL size, not the display-view size passed from Electron.
+            size_t surfaceWidth = IOSurfaceGetWidth(gDisplaySurface);
+            size_t surfaceHeight = IOSurfaceGetHeight(gDisplaySurface);
+            if (surfaceWidth == 0 || surfaceHeight == 0) {
+                surfaceWidth = width;
+                surfaceHeight = height;
+            }
             MTLTextureDescriptor* textureDesc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
-                                                                                                     width:width
-                                                                                                    height:height
+                                                                                                     width:(NSUInteger)surfaceWidth
+                                                                                                    height:(NSUInteger)surfaceHeight
                                                                                                  mipmapped:NO];
             textureDesc.usage = MTLTextureUsageShaderRead;
             textureDesc.storageMode = MTLStorageModeShared;
@@ -306,6 +327,7 @@ extern "C" {
                 gDisplaySurface = nil;
                 return 0;
             }
+            NSLog(@"IOSurface source size: %zux%zu (requested init size: %ux%u)", surfaceWidth, surfaceHeight, width, height);
             
             // Create compute shader pipeline for swapping R and B channels (if not already created)
             if (gSwapRBComputePipeline == nil) {
@@ -492,7 +514,7 @@ extern "C" {
             // 传入的 (x,y) 与 getCenterViewBounds() 一致：contentView 左下角原点，y=底边（= 底部 Tab 栏高度 200）。
             // contentView.layer 也是左下原点，直接设 frame，不换算。
             NSLog(@"createNativeIOSurfaceLayer: frame (x=%.0f, y=%.0f) size %.0fx%.0f (y=距底 200 即 Tab 栏高)", x, y, width, height);
-            metalLayer.frame = CGRectMake(x, y, width, height);
+            metalLayer.frame = CGRectMake(0, 0, width, height);
             
             NSLog(@"createNativeIOSurfaceLayer: Metal layer frame (using coordinates directly): (%.0f, %.0f) size %.0fx%.0f", 
                   metalLayer.frame.origin.x, metalLayer.frame.origin.y, metalLayer.frame.size.width, metalLayer.frame.size.height);
@@ -502,14 +524,21 @@ extern "C" {
             metalLayer.hidden = NO; // Ensure layer is visible
             metalLayer.allowsEdgeAntialiasing = YES; // Better rendering quality
             
-            // Set drawable size to match IOSurface size exactly (no scaling)
-            // This ensures 1:1 pixel mapping
-            metalLayer.drawableSize = CGSizeMake(width, height);
+            // Use source texture resolution for drawable (1:1 render),
+            // let CoreAnimation scale to view frame for display.
+            CGFloat sourceWidth = (CGFloat)[gDisplayTexture width];
+            CGFloat sourceHeight = (CGFloat)[gDisplayTexture height];
+            if (sourceWidth <= 0 || sourceHeight <= 0) {
+                sourceWidth = width;
+                sourceHeight = height;
+            }
+            metalLayer.drawableSize = CGSizeMake(sourceWidth, sourceHeight);
+            metalLayer.contentsGravity = kCAGravityResizeAspect;
             
             // No transform - Y flip will be handled in blit operation
             metalLayer.transform = CATransform3DIdentity;
             
-            NSLog(@"createNativeIOSurfaceLayer: Metal layer configured - drawableSize: %.0fx%.0f, frame: %.0fx%.0f", 
+            NSLog(@"createNativeIOSurfaceLayer: Metal layer configured - drawableSize(source): %.0fx%.0f, frame(display): %.0fx%.0f",
                   metalLayer.drawableSize.width, metalLayer.drawableSize.height, width, height);
             
             NSLog(@"createNativeIOSurfaceLayer: Metal layer frame: (%.0f, %.0f) size %.0fx%.0f", 
@@ -550,71 +579,38 @@ extern "C" {
                         return;
                     }
                     
-                    id<MTLBlitCommandEncoder> blitEncoder = [cmdBuffer blitCommandEncoder];
-                    if (blitEncoder == nil) {
-                        if (frameCount % 60 == 0) {
-                            NSLog(@"createNativeIOSurfaceLayer: ERROR - Failed to create blit encoder (frame %d)", frameCount);
-                        }
-                        return;
-                    }
-                    
-                    // FLIP Y COORDINATE and SWAP R/B channels
-                    // Metal uses bottom-left origin, so to flip vertically:
-                    // - Read from source top (y = sourceHeight - row - 1)
-                    // - Write to destination bottom (y = row)
-                    // Unity uses ARGB32 format, but Metal expects BGRA8, so we need to swap R and B
                     NSUInteger sourceWidth = [gDisplayTexture width];
                     NSUInteger sourceHeight = [gDisplayTexture height];
                     NSUInteger destWidth = [drawable.texture width];
                     NSUInteger destHeight = [drawable.texture height];
-                    
-                    // Create intermediate texture for flipping Y and swapping R/B
-                    MTLTextureDescriptor* intermediateDesc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
-                                                                                                                 width:destWidth
-                                                                                                                height:destHeight
-                                                                                                             mipmapped:NO];
-                    intermediateDesc.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
-                    intermediateDesc.storageMode = MTLStorageModePrivate;
-                    id<MTLTexture> intermediateTexture = [gMetalDevice newTextureWithDescriptor:intermediateDesc];
-                    
-                    if (intermediateTexture != nil && gSwapRBComputePipeline != nil) {
-                        // Step 1: Copy row by row, flipping Y coordinate to intermediate texture
-                        for (NSUInteger row = 0; row < sourceHeight && row < destHeight; row++) {
-                            NSUInteger sourceY = sourceHeight - row - 1;  // Read from top (height-1) down to bottom (0)
-                            NSUInteger destY = row;  // Write from bottom (0) up to top (height-1)
-                            
-                            [blitEncoder copyFromTexture:gDisplayTexture
-                                             sourceSlice:0
-                                             sourceLevel:0
-                                            sourceOrigin:MTLOriginMake(0, sourceY, 0)
-                                              sourceSize:MTLSizeMake(sourceWidth, 1, 1)  // Copy one row
-                                               toTexture:intermediateTexture
-                                        destinationSlice:0
-                                        destinationLevel:0
-                                       destinationOrigin:MTLOriginMake(0, destY, 0)];
-                        }
-                        [blitEncoder endEncoding];
-                        
-                        // Step 2: Use compute shader to swap R and B channels from intermediate to drawable
+
+                    if (gSwapRBComputePipeline != nil) {
+                        // Single-pass: scale + Y-flip + channel swap into drawable.
                         id<MTLComputeCommandEncoder> computeEncoder = [cmdBuffer computeCommandEncoder];
                         if (computeEncoder != nil) {
                             [computeEncoder setComputePipelineState:gSwapRBComputePipeline];
-                            [computeEncoder setTexture:intermediateTexture atIndex:0];  // Source (read-only)
-                            [computeEncoder setTexture:drawable.texture atIndex:1];  // Destination (write-only)
-                            
-                            // Calculate thread group size
+                            [computeEncoder setTexture:gDisplayTexture atIndex:0];   // Source
+                            [computeEncoder setTexture:drawable.texture atIndex:1];  // Destination
+
                             MTLSize threadGroupSize = MTLSizeMake(16, 16, 1);
                             MTLSize threadGroups = MTLSizeMake(
                                 (destWidth + threadGroupSize.width - 1) / threadGroupSize.width,
                                 (destHeight + threadGroupSize.height - 1) / threadGroupSize.height,
                                 1
                             );
-                            
+
                             [computeEncoder dispatchThreadgroups:threadGroups threadsPerThreadgroup:threadGroupSize];
                             [computeEncoder endEncoding];
                         }
                     } else {
-                        // Fallback: just copy without R/B swap (if compute shader not available)
+                        // Fallback: keep old behavior (may crop when sizes mismatch).
+                        id<MTLBlitCommandEncoder> blitEncoder = [cmdBuffer blitCommandEncoder];
+                        if (blitEncoder == nil) {
+                            if (frameCount % 60 == 0) {
+                                NSLog(@"createNativeIOSurfaceLayer: ERROR - Failed to create blit encoder (frame %d)", frameCount);
+                            }
+                            return;
+                        }
                         for (NSUInteger row = 0; row < sourceHeight && row < destHeight; row++) {
                             NSUInteger sourceY = sourceHeight - row - 1;
                             NSUInteger destY = row;
@@ -622,7 +618,7 @@ extern "C" {
                                              sourceSlice:0
                                              sourceLevel:0
                                             sourceOrigin:MTLOriginMake(0, sourceY, 0)
-                                              sourceSize:MTLSizeMake(sourceWidth, 1, 1)
+                                              sourceSize:MTLSizeMake(MIN(sourceWidth, destWidth), 1, 1)
                                                toTexture:drawable.texture
                                         destinationSlice:0
                                         destinationLevel:0
@@ -652,16 +648,28 @@ extern "C" {
             dispatch_resume(gDisplayTimer);
             NSLog(@"createNativeIOSurfaceLayer: Display timer started (60fps)");
             
-            // Add layer to parent view's layer
-            if (parentView.layer != nil) {
-                // Remove any existing display layer first
-                if (gDisplayLayer != nil && gDisplayLayer.superlayer != nil) {
-                    [gDisplayLayer removeFromSuperlayer];
-                }
-                [parentView.layer addSublayer:metalLayer];
-                NSLog(@"createNativeIOSurfaceLayer: Added layer to parent view's layer at zPosition: %.0f", metalLayer.zPosition);
+            // Create a strict clipping container inside parent view.
+            // This guarantees the IOSurface content can NEVER overflow outside the 3D display rect.
+            if (gDisplayContainerView != nil) {
+                [gDisplayContainerView removeFromSuperview];
+                gDisplayContainerView = nil;
+            }
+            gDisplayContainerView = [[NSView alloc] initWithFrame:NSMakeRect(x, y, width, height)];
+            gDisplayContainerView.wantsLayer = YES;
+            if (gDisplayContainerView.layer != nil) {
+                gDisplayContainerView.layer.masksToBounds = YES;
+                gDisplayContainerView.layer.zPosition = metalLayer.zPosition;
+                gDisplayContainerView.layer.backgroundColor = [[NSColor clearColor] CGColor];
+            }
+            [parentView addSubview:gDisplayContainerView positioned:NSWindowAbove relativeTo:nil];
+
+            if (gDisplayContainerView.layer != nil) {
+                [gDisplayContainerView.layer addSublayer:metalLayer];
+                NSLog(@"createNativeIOSurfaceLayer: Added layer to CLIPPED container view, container frame: (%.0f, %.0f) %.0fx%.0f",
+                      gDisplayContainerView.frame.origin.x, gDisplayContainerView.frame.origin.y,
+                      gDisplayContainerView.frame.size.width, gDisplayContainerView.frame.size.height);
             } else {
-                NSLog(@"createNativeIOSurfaceLayer: ERROR - parentView.layer is nil even after setting wantsLayer!");
+                NSLog(@"createNativeIOSurfaceLayer: ERROR - container layer is nil");
                 return nil;
             }
             
@@ -679,7 +687,12 @@ extern "C" {
         if (layerPtr == nil) return;
         @autoreleasepool {
             CALayer* layer = (__bridge CALayer*)layerPtr;
-            layer.frame = CGRectMake(x, y, width, height);
+            if (gDisplayContainerView != nil) {
+                gDisplayContainerView.frame = NSMakeRect(x, y, width, height);
+                layer.frame = gDisplayContainerView.bounds;
+            } else {
+                layer.frame = CGRectMake(x, y, width, height);
+            }
         }
     }
     
@@ -711,6 +724,11 @@ extern "C" {
             if (gDisplayTimer != nil) {
                 dispatch_source_cancel(gDisplayTimer);
                 gDisplayTimer = nil;
+            }
+
+            if (gDisplayContainerView != nil) {
+                [gDisplayContainerView removeFromSuperview];
+                gDisplayContainerView = nil;
             }
             
             gDisplayLayer = nil;

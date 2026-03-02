@@ -239,7 +239,7 @@ public class JointVisualizer : MonoBehaviour
         electronMousePosition = unityPos;
         
         // Use Electron mouse position for click handling
-        HandleMouseClickWithPosition(unityPos);
+        HandleMouseClickWithPosition(unityPos, true);
         
         if (showDebugLog)
         {
@@ -268,9 +268,12 @@ public class JointVisualizer : MonoBehaviour
         bool unityLeftPressed = Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
         bool unityLeftHeld = Mouse.current != null && Mouse.current.leftButton.isPressed;
         bool unityLeftReleased = Mouse.current != null && Mouse.current.leftButton.wasReleasedThisFrame;
+        bool hasElectronMouseInput =
+            electronLeftButtonDown ||
+            (ElectronEventManager.Instance != null && ElectronEventManager.LastMousePosition != Vector2.zero);
         
         // Handle Unity Input System clicks (if not using Electron input)
-        if (unityLeftPressed && !electronLeftButtonDown)
+        if (unityLeftPressed && !electronLeftButtonDown && !hasElectronMouseInput)
         {
             HandleMouseClick();
         }
@@ -317,22 +320,14 @@ public class JointVisualizer : MonoBehaviour
     void HandleMouseClick()
     {
         Vector2 mousePos = Mouse.current.position.ReadValue();
-        HandleMouseClickWithPosition(mousePos);
+        HandleMouseClickWithPosition(mousePos, false);
     }
     
     /// <summary>
     /// Handle mouse click with specified screen position (works for both Unity Input System and Electron input)
     /// </summary>
-    void HandleMouseClickWithPosition(Vector2 mousePos)
+    void HandleMouseClickWithPosition(Vector2 mousePos, bool fromElectronInput)
     {
-        // Check if click is within picture-in-picture area
-        // Note: Click handling for picture-in-picture is done in HandlePictureInPictureRotation
-        // to distinguish between clicks and drags. Here we just prevent main scene processing.
-        if (IsMouseOverPictureInPicture(mousePos))
-        {
-            return; // Don't process main scene clicks or clear selection
-        }
-        
         Camera mainCamera = Camera.main;
         if (mainCamera == null)
         {
@@ -343,8 +338,21 @@ public class JointVisualizer : MonoBehaviour
         {
             return;
         }
+
+        Vector2 rayInputPos = ConvertElectronScreenPointToRayInput(mainCamera, mousePos, fromElectronInput);
+        Debug.Log(
+            $"[JointVisualizer] Click source={(fromElectronInput ? "Electron" : "Unity")} raw=({mousePos.x:F2},{mousePos.y:F2}) ray=({rayInputPos.x:F2},{rayInputPos.y:F2}) " +
+            $"| Screen={Screen.width}x{Screen.height} CameraPixelRect={mainCamera.pixelRect}");
         
-        Ray ray = mainCamera.ScreenPointToRay(mousePos);
+        // Check if click is within picture-in-picture area
+        // Note: Click handling for picture-in-picture is done in HandlePictureInPictureRotation
+        // to distinguish between clicks and drags. Here we just prevent main scene processing.
+        if (IsMouseOverPictureInPicture(rayInputPos))
+        {
+            return; // Don't process main scene clicks or clear selection
+        }
+        
+        Ray ray = mainCamera.ScreenPointToRay(rayInputPos);
         RaycastHit hit;
         
         if (Physics.Raycast(ray, out hit, Mathf.Infinity, hitLayer))
@@ -379,6 +387,40 @@ public class JointVisualizer : MonoBehaviour
         }
         
         ClearSelection();
+    }
+
+    /// <summary>
+    /// Convert Electron-provided full-screen coordinates into the camera's actual pixel rect.
+    /// This avoids center-position drift when the main camera does not render to a full-screen rect.
+    /// </summary>
+    Vector2 ConvertElectronScreenPointToRayInput(Camera camera, Vector2 inputPos, bool fromElectronInput)
+    {
+        if (!fromElectronInput || camera == null)
+        {
+            return inputPos;
+        }
+
+        Rect pixelRect = camera.pixelRect;
+        if (pixelRect.width <= 0f || pixelRect.height <= 0f || Screen.width <= 0 || Screen.height <= 0)
+        {
+            return inputPos;
+        }
+
+        // If camera already occupies the full game screen, keep input untouched.
+        if (Mathf.Approximately(pixelRect.xMin, 0f) &&
+            Mathf.Approximately(pixelRect.yMin, 0f) &&
+            Mathf.Approximately(pixelRect.width, Screen.width) &&
+            Mathf.Approximately(pixelRect.height, Screen.height))
+        {
+            return inputPos;
+        }
+
+        float normalizedX = Mathf.Clamp01(inputPos.x / Screen.width);
+        float normalizedY = Mathf.Clamp01(inputPos.y / Screen.height);
+        return new Vector2(
+            pixelRect.xMin + normalizedX * pixelRect.width,
+            pixelRect.yMin + normalizedY * pixelRect.height
+        );
     }
     
     /// <summary>
@@ -1696,9 +1738,11 @@ public class JointVisualizer : MonoBehaviour
         
         // Use Electron mouse position if available, otherwise use Unity Input System
         Vector2 mousePos;
+        bool fromElectronInput = false;
         if (electronLeftButtonDown)
         {
             mousePos = electronMousePosition;
+            fromElectronInput = true;
         }
         else if (Mouse.current != null)
         {
@@ -1708,8 +1752,9 @@ public class JointVisualizer : MonoBehaviour
         {
             return; // No mouse input available
         }
-        
-        Ray ray = mainCamera.ScreenPointToRay(mousePos);
+
+        Vector2 rayInputPos = ConvertElectronScreenPointToRayInput(mainCamera, mousePos, fromElectronInput);
+        Ray ray = mainCamera.ScreenPointToRay(rayInputPos);
         Vector3 spherePos = selectedJointSphere.transform.position;
         Vector3 axisDir = selectedJointInfo.anchorAxis.normalized;
         

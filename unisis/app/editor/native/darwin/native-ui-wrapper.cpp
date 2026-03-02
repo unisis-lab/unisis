@@ -14,6 +14,7 @@ extern "C" {
     void executeJavaScriptInResources(const char* script);
     void executeJavaScriptInLeft(const char* script);
     void openFileWithSystemDefaultApp(const char* filePath);
+    void setUnityGameResolution(uint32_t width, uint32_t height);
 }
 
 static std::unique_ptr<Napi::ThreadSafeFunction> gLayoutChangeTsfn;
@@ -22,10 +23,12 @@ static std::unique_ptr<Napi::ThreadSafeFunction> gWebViewMessageTsfn;
 static void* gLayerPtr = nullptr;
 
 static void updateCenterLayerFrameSync() {
-    if (!gLayerPtr) return;
-    float x = 0, y = 0, w = 0, h = 0;
-    getCenterViewBounds(&x, &y, &w, &h);
-    setLayerFrameFromNative(gLayerPtr, x, y, w, h);
+    // NOTE:
+    // Layer frame sync is now handled by iosurface-display's container path
+    // via textureBridge.updateNativeIOSurfaceLayerFrame(...).
+    // Doing direct setLayerFrameFromNative() here will conflict with container-relative framing
+    // and cause drift after splitter resize.
+    (void)0;
 }
 
 // 供 native-ui.mm 在 splitter 拖拽时调用
@@ -35,7 +38,6 @@ void NativeUIDragStarted(void) {
 void NativeUIDragEnded(void) {
     if (gLayerPtr) {
         setLayerHiddenFromNative(gLayerPtr, false);
-        updateCenterLayerFrameSync();
     }
 }
 
@@ -348,6 +350,19 @@ Napi::Value OpenFileWithSystemDefaultApp(const Napi::CallbackInfo& info) {
     return env.Undefined();
 }
 
+Napi::Value SetUnityGameResolution(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 2 || !info[0].IsNumber() || !info[1].IsNumber()) {
+        Napi::TypeError::New(env, "Need 2 parameters: width, height (numbers)")
+            .ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    uint32_t width = static_cast<uint32_t>(info[0].As<Napi::Number>().Uint32Value());
+    uint32_t height = static_cast<uint32_t>(info[1].As<Napi::Number>().Uint32Value());
+    setUnityGameResolution(width, height);
+    return env.Undefined();
+}
+
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set(Napi::String::New(env, "createNativeUIWindow"),
                 Napi::Function::New(env, CreateNativeUIWindow));
@@ -372,6 +387,8 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
                 Napi::Function::New(env, ExecuteJavaScriptInLeft));
     exports.Set(Napi::String::New(env, "openFileWithSystemDefaultApp"),
                 Napi::Function::New(env, OpenFileWithSystemDefaultApp));
+    exports.Set(Napi::String::New(env, "setUnityGameResolution"),
+                Napi::Function::New(env, SetUnityGameResolution));
     return exports;
 }
 

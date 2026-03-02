@@ -17,6 +17,8 @@ public class ElectronTextureSync : MonoBehaviour
     [SerializeField] private Camera targetCamera;
     [SerializeField] private int textureWidth = 1370;
     [SerializeField] private int textureHeight = 980;
+    [SerializeField] private bool forceFixedOutputResolution = true;
+    [SerializeField] private Vector2Int fixedOutputResolution = new Vector2Int(1920, 1080);
     
     [Header("Sync Settings")]
     [SerializeField] private bool syncOnUpdate = false; // Disabled by default - we sync in OnEndCameraRendering
@@ -75,9 +77,28 @@ public class ElectronTextureSync : MonoBehaviour
             return;
         }
         
+        int outputWidth = textureWidth;
+        int outputHeight = textureHeight;
+        if (forceFixedOutputResolution)
+        {
+            outputWidth = Mathf.Max(1, fixedOutputResolution.x);
+            outputHeight = Mathf.Max(1, fixedOutputResolution.y);
+        }
+        else
+        {
+            // Fallback to game screen size if serialized values are invalid
+            if (outputWidth <= 0 || outputHeight <= 0)
+            {
+                outputWidth = Mathf.Max(1, Screen.width);
+                outputHeight = Mathf.Max(1, Screen.height);
+            }
+        }
+
+        Debug.Log($"[ElectronTextureSync] Output resolution: {outputWidth}x{outputHeight} | Screen={Screen.width}x{Screen.height} | forceFixedOutputResolution={forceFixedOutputResolution}");
+
         // Create render texture (must match IOSurface format: BGRA8)
         // Use ARGB32 format which maps to BGRA8 in Metal
-        renderTexture = new RenderTexture(textureWidth, textureHeight, 24, RenderTextureFormat.ARGB32);
+        renderTexture = new RenderTexture(outputWidth, outputHeight, 24, RenderTextureFormat.ARGB32);
         renderTexture.name = "ElectronSyncRT";
         renderTexture.enableRandomWrite = false;
         renderTexture.autoGenerateMips = false;
@@ -88,7 +109,7 @@ public class ElectronTextureSync : MonoBehaviour
         if (renderTexture.IsCreated())
         {
             IntPtr nativePtr = renderTexture.GetNativeTexturePtr();
-            Debug.Log($"[ElectronTextureSync] RenderTexture created: {textureWidth}x{textureHeight}, NativePtr: {nativePtr}");
+            Debug.Log($"[ElectronTextureSync] RenderTexture created: {outputWidth}x{outputHeight}, NativePtr: {nativePtr}");
         }
         else
         {
@@ -137,7 +158,7 @@ public class ElectronTextureSync : MonoBehaviour
         syncInterval = 1f / targetFPS;
         
         // Initialize IOSurface
-        int result = InitIOSurface(textureWidth, textureHeight);
+        int result = InitIOSurface(outputWidth, outputHeight);
         if (result == 1)
         {
             iosurfaceID = GetIOSurfaceID();
@@ -156,7 +177,7 @@ public class ElectronTextureSync : MonoBehaviour
             }
             else
             {
-                Debug.Log($"[ElectronTextureSync] Success: {textureWidth}x{textureHeight}, IOSurface ID: {iosurfaceID}, Mach Port: {machPort}");
+                Debug.Log($"[ElectronTextureSync] Success: {outputWidth}x{outputHeight}, IOSurface ID: {iosurfaceID}, Mach Port: {machPort}");
                 Debug.Log($"[ElectronTextureSync] Unity PID: {processId}, Bootstrap service name: {serviceName}");
                 Debug.Log($"[ElectronTextureSync] Receive Port (for mach_msg): {receivePort}");
                 if (receivePort == 0)

@@ -290,6 +290,72 @@ static uint32_t gCapturedImageHeight = 0;
 static uint32_t gUnityRenderWidth = 0;
 static uint32_t gUnityRenderHeight = 0;
 static BOOL gUnityDimensionsKnown = NO;
+static BOOL g3DFullscreen = NO;  // Declared early for getVisibleUnityRectInWindowCoords
+
+// Shared struct for visible Unity content rect - single source of truth for coordinate conversion
+typedef struct {
+    NSRect visibleRect;   // Visible Unity content rect in window/contentView coordinates (letterboxed)
+    CGFloat scale;        // Display points per Unity pixel (for mapping click -> Unity coords)
+    NSPoint offset;       // Letterbox offset within container (left, bottom in Cocoa)
+    NSSize scaledSize;    // Visible content size in display points
+    BOOL valid;
+} VisibleUnityRectInfo;
+
+// Compute visible Unity rect in window coords - MUST match getCenterViewBounds / IOSurface layer placement exactly
+static VisibleUnityRectInfo getVisibleUnityRectInWindowCoords(void) {
+    VisibleUnityRectInfo info = { .valid = NO };
+    if (!gNativeWindow) return info;
+    NSView* contentView = gNativeWindow.contentView;
+    if (!contentView) return info;
+
+    // 3D fullscreen: same as getCenterViewBounds - full content area
+    if (g3DFullscreen) {
+        NSRect bounds = contentView.bounds;
+        info.visibleRect = bounds;
+        if (gUnityDimensionsKnown && gUnityRenderWidth > 0 && gUnityRenderHeight > 0) {
+            CGFloat scaleX = bounds.size.width / (CGFloat)gUnityRenderWidth;
+            CGFloat scaleY = bounds.size.height / (CGFloat)gUnityRenderHeight;
+            info.scale = MIN(scaleX, scaleY);
+            info.scaledSize = NSMakeSize((CGFloat)gUnityRenderWidth * info.scale, (CGFloat)gUnityRenderHeight * info.scale);
+            info.offset = NSMakePoint((bounds.size.width - info.scaledSize.width) / 2.0,
+                                     (bounds.size.height - info.scaledSize.height) / 2.0);
+            info.visibleRect = NSMakeRect(info.offset.x, info.offset.y, info.scaledSize.width, info.scaledSize.height);
+        } else {
+            info.scale = 1.0;
+            info.offset = NSMakePoint(0, 0);
+            info.scaledSize = bounds.size;
+        }
+        info.valid = YES;
+        return info;
+    }
+
+    if (!gUnityRenderingArea || !gCenterView) return info;
+
+    // Use frame (same as getCenterViewBounds) for consistency with layer placement
+    NSRect unityAreaFrame = gUnityRenderingArea.frame;
+    NSRect centerViewFrame = gCenterView.frame;
+    CGFloat absX = centerViewFrame.origin.x + unityAreaFrame.origin.x;
+    CGFloat absY = centerViewFrame.origin.y + unityAreaFrame.origin.y;
+    NSSize containerSize = unityAreaFrame.size;
+
+    if (gUnityDimensionsKnown && gUnityRenderWidth > 0 && gUnityRenderHeight > 0) {
+        CGFloat scaleX = containerSize.width / (CGFloat)gUnityRenderWidth;
+        CGFloat scaleY = containerSize.height / (CGFloat)gUnityRenderHeight;
+        info.scale = MIN(scaleX, scaleY);
+        info.scaledSize = NSMakeSize((CGFloat)gUnityRenderWidth * info.scale, (CGFloat)gUnityRenderHeight * info.scale);
+        info.offset = NSMakePoint((containerSize.width - info.scaledSize.width) / 2.0,
+                                  (containerSize.height - info.scaledSize.height) / 2.0);
+        info.visibleRect = NSMakeRect(absX + info.offset.x, absY + info.offset.y,
+                                      info.scaledSize.width, info.scaledSize.height);
+    } else {
+        info.scale = 1.0;
+        info.offset = NSMakePoint(0, 0);
+        info.scaledSize = containerSize;
+        info.visibleRect = NSMakeRect(absX, absY, containerSize.width, containerSize.height);
+    }
+    info.valid = YES;
+    return info;
+}
 
 // Bottom panel tab control
 static NSSegmentedControl* gBottomTabControl = nil;
@@ -357,11 +423,11 @@ extern "C" void updateNativeUILayout(float width, float height);
 extern "C" void getCenterViewBounds(float* x, float* y, float* width, float* height);
 extern "C" void setPanelContentURLs(const char* leftPath, const char* rightPath, const char* resourcesPath, const char* consolePath);
 extern "C" void setUnityRenderDimensions(uint32_t width, uint32_t height);
+extern "C" void setUnityGameResolution(uint32_t width, uint32_t height);
 extern "C" void* getIOSurfacePixelData(uint32_t* outWidth, uint32_t* outHeight, uint32_t* outBytesPerRow);
 extern "C" void unlockIOSurface(void);
 
 
-static BOOL g3DFullscreen = NO;
 static id gEscMonitor = nil;  // Global monitor
 static id gEscLocalMonitor = nil;  // Local monitor
 
@@ -462,9 +528,6 @@ typedef NS_ENUM(NSInteger, SplitterType) {
         NSView* contentView = self.window.contentView;
         NSPoint pointInContentView = [self convertPoint:point toView:contentView];
         NSRect unityFrame = [contentView convertRect:gUnityRenderingArea.bounds fromView:gUnityRenderingArea];
-        NSRect centerViewFrame = [contentView convertRect:gCenterView.bounds fromView:gCenterView];
-        unityFrame.origin.x += centerViewFrame.origin.x;
-        unityFrame.origin.y += centerViewFrame.origin.y;
         
         if (NSPointInRect(pointInContentView, unityFrame)) {
             // Click is over Unity area - return nil to let event pass through
@@ -502,9 +565,6 @@ typedef NS_ENUM(NSInteger, SplitterType) {
     // CRITICAL: Check if click is over Unity rendering area - if so, let Unity handle it
     if (gUnityRenderingArea != nil && gCenterView != nil) {
         NSRect unityFrame = [contentView convertRect:gUnityRenderingArea.bounds fromView:gUnityRenderingArea];
-        NSRect centerViewFrame = [contentView convertRect:gCenterView.bounds fromView:gCenterView];
-        unityFrame.origin.x += centerViewFrame.origin.x;
-        unityFrame.origin.y += centerViewFrame.origin.y;
         
         if (NSPointInRect(inContent, unityFrame)) {
             // Click is over Unity area - forward to Unity view instead of handling splitter drag
@@ -964,12 +1024,20 @@ extern "C" {
     // Get center view bounds for Unity layer placement
     // Returns the bounds of gUnityRenderingArea (the actual Unity rendering area, excluding header)
     // CRITICAL: Coordinates are relative to contentView, using NSView coordinate system (bottom=0, top=max)
-    // Set Unity rendering dimensions (called when IOSurface is initialized)
+    // Set Unity rendering dimensions (called when IOSurface is initialized; may be Electron panel size)
     void setUnityRenderDimensions(uint32_t width, uint32_t height) {
         gUnityRenderWidth = width;
         gUnityRenderHeight = height;
         gUnityDimensionsKnown = YES;
-        NSLog(@"setUnityRenderDimensions: Unity render size set to %ux%u", width, height);
+        NSLog(@"setUnityRenderDimensions: %ux%u", width, height);
+    }
+
+    // Set Unity GAME resolution for mouse coordinate conversion (e.g. 1920x1080). Call from Electron after Unity connect.
+    void setUnityGameResolution(uint32_t width, uint32_t height) {
+        gUnityRenderWidth = width;
+        gUnityRenderHeight = height;
+        gUnityDimensionsKnown = YES;
+        NSLog(@"setUnityGameResolution: mouse coords will map to %ux%u", width, height);
     }
 
     void getCenterViewBounds(float* x, float* y, float* width, float* height) {
@@ -1619,91 +1687,32 @@ extern "C" {
 }
 
 // Convert window coordinates to Unity coordinates
+// CRITICAL: Uses getVisibleUnityRectInWindowCoords() - same rect as IOSurface layer placement (getCenterViewBounds)
+// Ensures click coordinates match exactly what Unity's ScreenPointToRay expects for JointVisualizer hit detection
 - (NSPoint)convertWindowPointToUnityCoordinates:(NSPoint)windowPoint {
-    NSLog(@"convertWindowPointToUnityCoordinates: windowPoint=(%.2f, %.2f)", windowPoint.x, windowPoint.y);
-    
-    if (!gUnityRenderingArea || !gNativeWindow) {
-        NSLog(@"ERROR: gUnityRenderingArea=%@, gNativeWindow=%@", gUnityRenderingArea, gNativeWindow);
+    VisibleUnityRectInfo info = getVisibleUnityRectInWindowCoords();
+    if (!info.valid) {
         return NSMakePoint(0, 0);
     }
-    
-    if (!gCenterView) {
-        NSLog(@"ERROR: gCenterView is nil");
-        return NSMakePoint(0, 0);
-    }
-    
-    // Get Unity rendering area bounds in window coordinates
-    NSView* contentView = gNativeWindow.contentView;
-    if (!contentView) {
-        NSLog(@"ERROR: contentView is nil");
-        return NSMakePoint(0, 0);
-    }
-    
-    NSRect unityAreaFrame = [contentView convertRect:gUnityRenderingArea.bounds fromView:gUnityRenderingArea];
-    NSRect centerViewFrame = [contentView convertRect:gCenterView.bounds fromView:gCenterView];
-    unityAreaFrame.origin.x += centerViewFrame.origin.x;
-    unityAreaFrame.origin.y += centerViewFrame.origin.y;
-    
-    NSLog(@"convertWindowPointToUnityCoordinates: unityAreaFrame=(%.2f, %.2f, %.2f, %.2f), centerViewFrame=(%.2f, %.2f, %.2f, %.2f)",
-          unityAreaFrame.origin.x, unityAreaFrame.origin.y, unityAreaFrame.size.width, unityAreaFrame.size.height,
-          centerViewFrame.origin.x, centerViewFrame.origin.y, centerViewFrame.size.width, centerViewFrame.size.height);
-    
-    // Check if Unity dimensions are known
+
+    // Position relative to visible Unity content rect (Cocoa: origin at bottom-left of visible rect)
+    CGFloat relX = windowPoint.x - info.visibleRect.origin.x;
+    CGFloat relY = windowPoint.y - info.visibleRect.origin.y;
+
+    CGFloat unityX, unityY;
     if (gUnityDimensionsKnown && gUnityRenderWidth > 0 && gUnityRenderHeight > 0) {
-        // Calculate scale to fit Unity aspect ratio
-        NSSize containerSize = unityAreaFrame.size;
-        CGFloat scaleX = containerSize.width / (CGFloat)gUnityRenderWidth;
-        CGFloat scaleY = containerSize.height / (CGFloat)gUnityRenderHeight;
-        CGFloat scale = MIN(scaleX, scaleY); // Keep aspect ratio
-        
-        NSSize scaledSize = NSMakeSize((CGFloat)gUnityRenderWidth * scale, (CGFloat)gUnityRenderHeight * scale);
-        NSPoint offset = NSMakePoint(
-            (containerSize.width - scaledSize.width) / 2.0,
-            (containerSize.height - scaledSize.height) / 2.0
-        );
-        
-        // Calculate position relative to Unity rendering area
-        NSPoint relativePoint = NSMakePoint(
-            windowPoint.x - unityAreaFrame.origin.x - offset.x,
-            windowPoint.y - unityAreaFrame.origin.y - offset.y
-        );
-        
-        // Convert to Unity coordinates (scale and flip Y)
-        CGFloat unityX = relativePoint.x / scale;
-        CGFloat unityY = ((CGFloat)gUnityRenderHeight - (relativePoint.y / scale));
-        
-        // Clamp to Unity bounds
+        // NOTE: Display pipeline is vertically flipped relative to Cocoa input in current renderer path.
+        // Convert click Y so visual top/bottom aligns with Unity hit testing.
+        unityX = relX / info.scale;
+        unityY = (CGFloat)gUnityRenderHeight - (relY / info.scale);
         unityX = MAX(0, MIN(unityX, (CGFloat)gUnityRenderWidth));
         unityY = MAX(0, MIN(unityY, (CGFloat)gUnityRenderHeight));
-        
-        NSLog(@"convertWindowPointToUnityCoordinates: Unity dimensions=%ux%u, scale=%.3f, offset=(%.2f, %.2f), relativePoint=(%.2f, %.2f), unityPoint=(%.2f, %.2f)",
-              gUnityRenderWidth, gUnityRenderHeight, scale, offset.x, offset.y, relativePoint.x, relativePoint.y, unityX, unityY);
-        
-        return NSMakePoint(unityX, unityY);
     } else {
-        // Fallback: use relative coordinates within Unity rendering area
-        // This happens when Unity dimensions are not yet known
-        NSLog(@"WARNING: Unity dimensions not known yet - using fallback mode");
-        NSLog(@"   - gUnityDimensionsKnown=%d, gUnityRenderWidth=%u, gUnityRenderHeight=%u", 
-              gUnityDimensionsKnown, gUnityRenderWidth, gUnityRenderHeight);
-        
-        NSPoint relativePoint = NSMakePoint(
-            windowPoint.x - unityAreaFrame.origin.x,
-            windowPoint.y - unityAreaFrame.origin.y
-        );
-        
-        // Flip Y coordinate (macOS uses bottom-left origin, Unity uses top-left)
-        CGFloat unityY = unityAreaFrame.size.height - relativePoint.y;
-        
-        // Clamp to Unity rendering area bounds
-        CGFloat unityX = MAX(0, MIN(relativePoint.x, unityAreaFrame.size.width));
-        unityY = MAX(0, MIN(unityY, unityAreaFrame.size.height));
-        
-        NSLog(@"convertWindowPointToUnityCoordinates: Fallback mode - relativePoint=(%.2f, %.2f), unityPoint=(%.2f, %.2f)",
-              relativePoint.x, relativePoint.y, unityX, unityY);
-        
-        return NSMakePoint(unityX, unityY);
+        // Fallback when Unity dimensions not yet known
+        unityX = MAX(0, MIN(relX, info.scaledSize.width));
+        unityY = MAX(0, MIN(info.scaledSize.height - relY, info.scaledSize.height));
     }
+    return NSMakePoint(unityX, unityY);
 }
 
 - (void)mouseDown:(NSEvent *)event {
@@ -1777,52 +1786,24 @@ extern "C" {
 }
 
 - (void)mouseDragged:(NSEvent *)event {
-    // Send mouse drag event to Unity via TCP
-    NSLog(@"UnityInputHandler: mouseDragged called - button:%ld", (long)[event buttonNumber]);
     NSPoint windowPoint = [event locationInWindow];
-    
-    // Calculate delta in window coordinates first (before coordinate conversion)
-    // This ensures we get accurate movement delta even if coordinates are clamped
-    CGFloat deltaX = 0;
-    CGFloat deltaY = 0;
+    CGFloat deltaX = 0, deltaY = 0;
     if (_hasLastWindowPoint) {
         deltaX = windowPoint.x - _lastWindowPoint.x;
         deltaY = windowPoint.y - _lastWindowPoint.y;
     }
     _lastWindowPoint = windowPoint;
     _hasLastWindowPoint = YES;
-    
-    // Convert to Unity coordinates for position
+
     NSPoint unityPoint = [self convertWindowPointToUnityCoordinates:windowPoint];
-    
-    // Convert delta to Unity coordinate space
-    // We need to account for the scale factor used in coordinate conversion
-    if (gUnityDimensionsKnown && gUnityRenderWidth > 0 && gUnityRenderHeight > 0) {
-        NSView* contentView = gNativeWindow.contentView;
-        NSRect unityAreaFrame = [contentView convertRect:gUnityRenderingArea.bounds fromView:gUnityRenderingArea];
-        NSRect centerViewFrame = [contentView convertRect:gCenterView.bounds fromView:gCenterView];
-        unityAreaFrame.origin.x += centerViewFrame.origin.x;
-        unityAreaFrame.origin.y += centerViewFrame.origin.y;
-        
-        NSSize containerSize = unityAreaFrame.size;
-        CGFloat scaleX = containerSize.width / (CGFloat)gUnityRenderWidth;
-        CGFloat scaleY = containerSize.height / (CGFloat)gUnityRenderHeight;
-        CGFloat scale = MIN(scaleX, scaleY);
-        
-        // Convert window delta to Unity delta
-        CGFloat unityDeltaX = deltaX / scale;
-        CGFloat unityDeltaY = -deltaY / scale; // Flip Y axis (macOS bottom-left to Unity top-left)
-        
-        NSString* jsonMessage = [NSString stringWithFormat:@"{\"type\":\"mousemove\",\"x\":%.2f,\"y\":%.2f,\"deltaX\":%.2f,\"deltaY\":%.2f,\"timestamp\":%llu}", unityPoint.x, unityPoint.y, unityDeltaX, unityDeltaY, (unsigned long long)([[NSDate date] timeIntervalSince1970] * 1000)];
-        NSLog(@"Native: mouseDragged event - window:(%.0f,%.0f) delta:(%.2f,%.2f) -> Unity:(%.2f,%.2f) delta:(%.2f,%.2f)", windowPoint.x, windowPoint.y, deltaX, deltaY, unityPoint.x, unityPoint.y, unityDeltaX, unityDeltaY);
-        [self sendToUnity:jsonMessage];
-    } else {
-        // Fallback: use window delta directly (will be less accurate)
-        CGFloat unityDeltaY = -deltaY; // Flip Y axis
-        NSString* jsonMessage = [NSString stringWithFormat:@"{\"type\":\"mousemove\",\"x\":%.2f,\"y\":%.2f,\"deltaX\":%.2f,\"deltaY\":%.2f,\"timestamp\":%llu}", unityPoint.x, unityPoint.y, deltaX, unityDeltaY, (unsigned long long)([[NSDate date] timeIntervalSince1970] * 1000)];
-        NSLog(@"Native: mouseDragged event (fallback) - window:(%.0f,%.0f) delta:(%.2f,%.2f) -> Unity:(%.2f,%.2f) delta:(%.2f,%.2f)", windowPoint.x, windowPoint.y, deltaX, deltaY, unityPoint.x, unityPoint.y, deltaX, unityDeltaY);
-        [self sendToUnity:jsonMessage];
+    VisibleUnityRectInfo info = getVisibleUnityRectInWindowCoords();
+    CGFloat unityDeltaX = deltaX, unityDeltaY = deltaY;
+    if (info.valid && info.scale > 0) {
+        unityDeltaX = deltaX / info.scale;
+        unityDeltaY = deltaY / info.scale;  // Cocoa and Unity both: +Y = up
     }
+    NSString* jsonMessage = [NSString stringWithFormat:@"{\"type\":\"mousemove\",\"x\":%.2f,\"y\":%.2f,\"deltaX\":%.2f,\"deltaY\":%.2f,\"timestamp\":%llu}", unityPoint.x, unityPoint.y, unityDeltaX, unityDeltaY, (unsigned long long)([[NSDate date] timeIntervalSince1970] * 1000)];
+    [self sendToUnity:jsonMessage];
 }
 
 - (void)mouseMoved:(NSEvent *)event {

@@ -745,6 +745,8 @@ function createWindow() {
                 console.log('📥 Parsed input event:', inputData.type, `x:${inputData.x}`, `y:${inputData.y}`, `deltaX:${inputData.deltaX}`, `deltaY:${inputData.deltaY}`);
               } else if (inputData.type === 'mousedown' || inputData.type === 'mouseup') {
                 console.log('📥 Parsed input event:', inputData.type, `button:${inputData.button}`, `x:${inputData.x}`, `y:${inputData.y}`);
+                // x,y are already Unity coords (top-left y=0) from native convertWindowPointToUnityCoordinates
+                console.log('   → Unity coords (native converted): x=' + inputData.x + ', y=' + inputData.y + ' (y=0 at top, for ScreenPointToRay Unity will use Screen.height-y)');
               } else {
                 console.log('📥 Parsed input event:', inputData.type, inputData.code || inputData.button);
               }
@@ -792,6 +794,7 @@ function createWindow() {
                   try {
                     const result = await textureBridge!.initIOSurfaceDisplay(unityInfo.surfaceID, unityInfo.machPort, width, height);
                     if (result && nativeUIBridge) {
+                      nativeUIBridge.setUnityGameResolution(1920, 1080);
                       const windowId = mainWindow!.getNativeWindowHandle().readUInt32LE(0);
                       const centerBounds = nativeUIBridge.getCenterViewBounds();
                       if (centerBounds) {
@@ -1142,6 +1145,7 @@ ipcMain.handle('texture:display-unity', async (event, data: { surfaceID: number;
       
       const success = await textureBridge.initIOSurfaceDisplay(data.surfaceID, data.machPort || 0, width, height);
       if (success) {
+        nativeUIBridge?.setUnityGameResolution(1920, 1080);
         // Use native rendering with native UI layout
         try {
           const windowId = mainWindow.getNativeWindowHandle().readUInt32LE(0);
@@ -1312,6 +1316,8 @@ function pollAndAttachUnityIOSurface(): void {
   }
   let pollCount = 0;
   const maxPolls = 120;
+  let lastFailedSurfaceID = 0;
+  let lastFailLogAt = 0;
   unityPollInterval = setInterval(async () => {
     pollCount++;
     if (pollCount > maxPolls) {
@@ -1323,9 +1329,9 @@ function pollAndAttachUnityIOSurface(): void {
     if (!textureBridge || !mainWindow || mainWindow.isDestroyed()) return;
     const unityInfo = await textureBridge.readUnityIOSurfaceID();
     if (unityInfo.surfaceID > 0) {
-      if (unityPollInterval) clearInterval(unityPollInterval);
-      unityPollInterval = null;
-      consoleLog('Found Unity IOSurface - ID: ' + unityInfo.surfaceID + ' (after ' + pollCount * 0.5 + 's)');
+      // IMPORTANT: Do NOT stop polling just because ID exists.
+      // Bootstrap service and IOSurface global visibility may lag behind file write.
+      consoleLog('Found Unity IOSurface candidate - ID: ' + unityInfo.surfaceID + ' (after ' + pollCount * 0.5 + 's)');
       mainWindow.webContents.send('texture:ready', {
         surfaceID: unityInfo.surfaceID,
         machPort: unityInfo.machPort,
@@ -1341,6 +1347,9 @@ function pollAndAttachUnityIOSurface(): void {
           textureBridge.cleanupIOSurfaceDisplayOnly();
           const result = await textureBridge.initIOSurfaceDisplay(unityInfo.surfaceID, unityInfo.machPort, width, height);
           if (result && nativeUIBridge) {
+            if (unityPollInterval) clearInterval(unityPollInterval);
+            unityPollInterval = null;
+            nativeUIBridge.setUnityGameResolution(1920, 1080);
             const windowId = mainWindow.getNativeWindowHandle().readUInt32LE(0);
             const bounds = nativeUIBridge.getCenterViewBounds();
             if (bounds) {
@@ -1358,9 +1367,22 @@ function pollAndAttachUnityIOSurface(): void {
                 consoleLog('Unity IOSurface display reattached (reload)');
               }
             }
+          } else {
+            const now = Date.now();
+            // throttle repetitive fail logs for the same surface id
+            if (unityInfo.surfaceID !== lastFailedSurfaceID || now - lastFailLogAt > 2000) {
+              lastFailedSurfaceID = unityInfo.surfaceID;
+              lastFailLogAt = now;
+              consoleLog('IOSurface attach not ready yet (will retry): ID=' + unityInfo.surfaceID, 'warn');
+            }
           }
         } catch (err: any) {
-          console.error('Failed to reattach Unity IOSurface display:', err);
+          const now = Date.now();
+          if (unityInfo.surfaceID !== lastFailedSurfaceID || now - lastFailLogAt > 2000) {
+            lastFailedSurfaceID = unityInfo.surfaceID;
+            lastFailLogAt = now;
+            console.error('Failed to reattach Unity IOSurface display (will retry):', err);
+          }
         }
       }
     }
