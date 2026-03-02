@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from unisis import Unisis
-from unisis.engine.config import load_default
+from unisis.engine.config import Device, load_default
 from unisis.engine.data.exporters import LerobotExporter
 from unisis.engine.data.recorder import DataRecorder
 
@@ -143,6 +143,13 @@ Examples:
         "script",
         type=str,
         help="Python script to run (file path or module name)",
+    )
+
+    parser.add_argument(
+        "--cpu",
+        action="store_true",
+        default=False,
+        help="Run on CPU forcefully (default: False, run on GPU if available)",
     )
 
     parser.add_argument(
@@ -378,15 +385,19 @@ def cmd_eval(args: argparse.Namespace) -> int:
         print(f"[Unisis] Recording enabled (language: {language_instruction})")
 
     cfg = load_default()
-    service = cfg["service"] if args.unity else None
+    service_config = cfg["service"] if args.unity else None
 
     try:
+        backend_device = Device.CPU if args.cpu else None
+
         # Create simulator
         sim = Unisis(
             backend="genesis",  # TODO: configurable later
-            service=service,
+            service=service_config,
+            device=backend_device,
         )
-        print("[Unisis] Created simulator with genesis backend")
+
+        print(f"[Unisis] Created simulator with {sim.get_backend().name} backend")
 
         # Initialize
         try:
