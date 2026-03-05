@@ -36,6 +36,8 @@ class EntityManager:
                 - id: Entity unique identifier (optional, auto-generated if not provided)
                 - type: Entity type ('plane', 'box', 'sphere', 'cylinder')
                 - size: Size [x, y, z] (only valid for box)
+                - euler: Initial rotation in Euler angles [rx, ry, rz] (degrees), optional;
+                         forwarded to backends that support it (e.g. Genesis morphs)
                 - radius: Radius (only valid for sphere/cylinder)
                 - height: Height (only valid for cylinder)
                 - position: Initial position [x, y, z], defaults to [0, 0, 0]

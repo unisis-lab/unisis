@@ -92,6 +92,40 @@ class BaseEntity(ABC):
         return self._config.copy()
 
     @property
+    def euler(self) -> Optional[List[float]]:
+        """
+        Get entity rotation in Euler angles [rx, ry, rz] (degrees) if configured.
+
+        This is a convenience accessor for the optional 'euler' field stored in
+        the entity configuration. It does not affect the primary quaternion
+        rotation stored in `rotation`.
+        """
+        raw = self._config.get("euler")
+        if raw is None:
+            return None
+        # Support list/tuple/array-like
+        if hasattr(raw, "tolist"):
+            raw = raw.tolist()
+        if isinstance(raw, (list, tuple)):
+            return [float(x) for x in raw]
+        # Fallback: single value
+        return [float(raw)]
+
+    def set_euler(self, euler: List[float]) -> None:
+        """
+        Set entity rotation in Euler angles [rx, ry, rz] (degrees).
+
+        This writes to the 'euler' field in the configuration dictionary.
+        Backends that support Euler rotation (e.g. Genesis morphs) can consume
+        this field via the forwarded config.
+        """
+        if len(euler) != 3:
+            raise ValueError(
+                f"Euler rotation must be a 3D vector [rx, ry, rz], got {len(euler)} elements"
+            )
+        self._config["euler"] = [float(x) for x in euler]
+
+    @property
     def tags(self) -> List[str]:
         """Unisis tag list; when not explicitly set, read from config['tags']."""
         if self._tags is not None:

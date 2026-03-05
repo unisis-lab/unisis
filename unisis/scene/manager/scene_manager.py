@@ -94,6 +94,9 @@ class SceneManager:
             "position": entity.position,
             "rotation": entity.rotation,
         }
+        # Optional Euler angles (forwarded when present; does not affect quaternion path)
+        if getattr(entity, "euler", None) is not None:
+            config["euler"] = entity.euler
         skip = self._UNISIS_ONLY_CONFIG_KEYS
         config.update(
             {k: v for k, v in entity.config.items() if k not in skip}
