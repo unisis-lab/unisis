@@ -7,7 +7,10 @@ LIBERO_ASSET_ROOT = "/Users/shiinarikka/PycharmProjects/TestGenesis/test/Resourc
 model_id = "lerobot/pi05_libero_finetuned"
 model_id = "HuggingFaceVLA/smolvla_libero"
 # Whether to test with dataset (replay frames and run policy per frame)
-test_with_dataset = False
+test_with_dataset = True
+
+# Environment selection: True for UnisisENV with Unity sync, False for pi05ENV (Genesis only)
+USE_UNISIS_ENV = True
 
 # Action scale when postprocess output does not match pi05ENV expected scale (see loop below)
 ACTION_SCALE = 0.01
@@ -18,7 +21,13 @@ from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.policies.factory import make_pre_post_processors
 from lerobot.envs.utils import preprocess_observation
 from lerobot.processor.pipeline import PolicyProcessorPipeline
-from pi05ENV import ENV
+# Dynamic environment import based on USE_UNISIS_ENV
+if USE_UNISIS_ENV:
+    from UnisisENV import UnisisENV as ENV
+    print("Using UnisisENV with Unity sync")
+else:
+    from pi05ENV import ENV
+    print("Using pi05ENV (Genesis only)")
 from lerobot.policies.pi05 import PI05Policy
 from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
 from genesis import GenesisException
@@ -100,12 +109,17 @@ print(f"Starting {model_id} simulation")
 print("=" * 50)
 
 # Init env
-env = ENV(
-    show_viewer=not torch.cuda.is_available(),
-    image_resolution=(256, 256),
-    dt=0.002,
-    LIBERO_ASSET_ROOT=LIBERO_ASSET_ROOT
-)
+env_kwargs = {
+    "show_viewer": not torch.cuda.is_available(),
+    "image_resolution": (256, 256),
+    "dt": 0.002,
+    "LIBERO_ASSET_ROOT": LIBERO_ASSET_ROOT
+}
+# Add Unisis-specific parameter if using UnisisENV
+if USE_UNISIS_ENV:
+    env_kwargs["enable_unity_sync"] = True
+
+env = ENV(**env_kwargs)
 print("Env initialized")
 
 # Reset env for initial observation
@@ -216,5 +230,9 @@ except Exception as e:
 env.main_camera.stop_recording(save_to_filename=f'./inference_{model_id.split("/")[1]}_main.mp4', fps=20)
 env.top_camera.stop_recording(save_to_filename=f'./inference_{model_id.split("/")[1]}_top.mp4', fps=20)
 env.arm_camera.stop_recording(save_to_filename=f'./inference_{model_id.split("/")[1]}_arm.mp4', fps=20)
+
+# Clean up resources if using UnisisENV
+if USE_UNISIS_ENV:
+    env.close()
 
 print("\nSimulation done.")
