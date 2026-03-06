@@ -21,12 +21,15 @@ from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.policies.factory import make_pre_post_processors
 from lerobot.envs.utils import preprocess_observation
 from lerobot.processor.pipeline import PolicyProcessorPipeline
+
 # Dynamic environment import based on USE_UNISIS_ENV
 if USE_UNISIS_ENV:
     from UnisisENV import UnisisENV as ENV
+
     print("Using UnisisENV with Unity sync")
 else:
     from pi05ENV import ENV
+
     print("Using pi05ENV (Genesis only)")
 from lerobot.policies.pi05 import PI05Policy
 from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
@@ -65,14 +68,17 @@ preprocess, postprocess = make_pre_post_processors(
 
 # Env-specific pre/post processors
 from lerobot.processor.env_processor import LiberoProcessorStep
+
 env_preprocessor = PolicyProcessorPipeline(steps=[LiberoProcessorStep()])
 env_postprocessor = PolicyProcessorPipeline(steps=[])
 
 # load a lerobotdataset
-dataset = LeRobotDataset("lerobot/libero")
+dataset = LeRobotDataset(
+    "lerobot/libero",
+    video_backend="pyav",
+)
 print(dataset)
 print("finish dataset")
-
 
 # pick an episode
 episode_index = 0
