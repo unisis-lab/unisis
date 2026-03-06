@@ -74,6 +74,8 @@ class EntitySensorConfig:
     lookat: Tuple[float, float, float] = (0.2, 0.0, 0.0)  # Genesis (x, y, z), link-local
     res: Tuple[int, int] = (320, 240)
     fov: float = 60.0
+    near: float = 0.05  # Near clipping plane (passed to Genesis)
+    far: float = 100.0  # Far clipping plane (passed to Genesis)
     output: Tuple[str, ...] = ("rgb",)  # ("rgb",) or ("rgb", "depth")
 
 

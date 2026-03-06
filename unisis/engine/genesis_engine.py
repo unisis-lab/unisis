@@ -346,11 +346,15 @@ class GenesisEngine(BaseEngine):
         else:
             res = (320, 240)
         fov = float(config.get("fov", 60.0))
+        near = float(config.get("near", 0.05))
+        far = float(config.get("far", 100.0))
         opts = gs.sensors.RasterizerCameraOptions(
             res=res,
             pos=pos,
             lookat=lookat,
             fov=fov,
+            near=near,
+            far=far,
             entity_idx=entity_idx,
             link_idx_local=int(link_idx_local),
         )
@@ -388,12 +392,16 @@ class GenesisEngine(BaseEngine):
         else:
             res = (320, 240)
         fov = float(config.get("fov", 60.0))
+        near = float(config.get("near", 0.05))
+        far = float(config.get("far", 100.0))
         gui = config.get("GUI", False)
         cam = scene.add_camera(
             pos=pos,
             lookat=lookat,
             res=res,
             fov=fov,
+            near=near,
+            far=far,
             GUI=gui,
         )
         return cam

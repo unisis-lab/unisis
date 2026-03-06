@@ -138,7 +138,7 @@ class ENV:
         )
 
         # 1. LIBERO camera params (MuJoCo quat order [w, x, y, z])
-        libero_pos = np.array([0.6065773716836134, 0.0, 0.96+self.z_shift])
+        libero_pos = np.array([0.6065773716836134, 0.0, 0.96 + self.z_shift])
         libero_quat = [
             0.6182166934013367,
             0.3432307541370392,
@@ -170,6 +170,7 @@ class ENV:
             lookat=(0.0, 0.0, 0.0),
             fov=75,
             GUI=show_viewer,
+            near=0.01
         )
 
         self.main_camera = self.scene.add_camera(
@@ -236,7 +237,7 @@ class ENV:
             gs.morphs.MJCF(
                 file=get_libero_mjcf_path_for_visual(f"{libero_asset_root}/white_yellow_mug/white_yellow_mug.xml"),
                 pos=(0.05, -0.125, table_z),
-                euler = (0, 0, 90)
+                euler=(0, 0, 90)
             ),
         )
 
@@ -552,4 +553,3 @@ if __name__ == '__main__':
 
     env.main_camera.stop_recording(save_to_filename='./envtest_main.mp4', fps=50)
     print("All actions done.")
-
