@@ -384,7 +384,7 @@ class UnisisENV:
         )
         if isinstance(target_qpos_ik, tuple):
             target_qpos_ik = target_qpos_ik[0]
-        target_qpos_ik = target_qpos_ik.cpu()
+        target_qpos_ik = (target_qpos_ik.cpu().numpy() if isinstance(target_qpos_ik, torch.Tensor) else np.asarray(target_qpos_ik)).flatten()
 
         if target_qpos_ik.shape[0] >= 7:
             target_qpos_arm = target_qpos_ik[:7]
@@ -395,15 +395,16 @@ class UnisisENV:
         if action.shape[1] >= 7:
             gripper_raw_action = action[:, 6].clamp(-1.0, 1.0)
             gripper_pos = 0.02 * (1.0 - torch.sign(gripper_raw_action))
-            gripper_pos = gripper_pos.item()
+            gripper_pos = float(gripper_pos.item())
 
-            current_qpos = self.franka.get_dof_positions()
-            target_qpos_full = current_qpos.clone()
+            current_qpos_raw = self.franka.get_dof_positions()
+            current_qpos = (current_qpos_raw.cpu().numpy() if isinstance(current_qpos_raw, torch.Tensor) else np.asarray(current_qpos_raw)).flatten()
+            target_qpos_full = current_qpos.copy()
             target_qpos_full[:7] = target_qpos_arm
             target_qpos_full[7:9] = gripper_pos
-            self.franka.control_joint_positions(target_qpos_full.cpu())
+            self.franka.control_joint_positions(target_qpos_full, joint_indices=None)
         else:
-            self.franka.control_joint_positions(target_qpos_arm.cpu(), joint_indices=self.arm_dof_idx)
+            self.franka.control_joint_positions(target_qpos_arm, joint_indices=self.arm_dof_idx)
 
         # Execute 25 substeps (matching pi05ENV)
         for _ in range(25):
@@ -439,26 +440,26 @@ class UnisisENV:
             'top': process_image(top_rgb)
         }
 
-        # Get robot state
+        # Get robot state (all numpy to match pi05ENV and avoid CPU/CUDA mix in obs)
         state = {
             "eef": {},
             "gripper": {},
             "joints": {},
         }
 
-        # Get joint positions and velocities
-        qpos = self.franka.get_dof_positions()
-        qvel = self.franka.get_dof_velocities()
+        # Get joint positions and velocities; ensure numpy and shape (1, 9) like pi05ENV
+        qpos_raw = self.franka.get_dof_positions()
+        qvel_raw = self.franka.get_dof_velocities()
+        qpos = (qpos_raw.cpu().numpy() if isinstance(qpos_raw, torch.Tensor) else np.asarray(qpos_raw)).reshape(1, -1)
+        qvel = (qvel_raw.cpu().numpy() if isinstance(qvel_raw, torch.Tensor) else np.asarray(qvel_raw)).reshape(1, -1)
 
         # Get end-effector pose from link
         if self.ee_link is not None and hasattr(self.ee_link, 'get_pos') and hasattr(self.ee_link, 'get_quat'):
             try:
-                pos = self.ee_link.get_pos().cpu()
-                quat = self.ee_link.get_quat().cpu()
-                if not isinstance(pos, np.ndarray):
-                    pos = np.asarray(pos)
-                if not isinstance(quat, np.ndarray):
-                    quat = np.asarray(quat)
+                pos_raw = self.ee_link.get_pos()
+                quat_raw = self.ee_link.get_quat()
+                pos = pos_raw.cpu().numpy() if isinstance(pos_raw, torch.Tensor) else np.asarray(pos_raw)
+                quat = quat_raw.cpu().numpy() if isinstance(quat_raw, torch.Tensor) else np.asarray(quat_raw)
                 ee_pos = pos.flatten().copy()
                 ee_quat_gs = quat.flatten().copy()
             except AttributeError:
@@ -469,29 +470,29 @@ class UnisisENV:
             ee_quat_gs = np.array([1.0, 0.0, 0.0, 0.0])
 
         # Genesis -> LIBERO: flip Y in pos and quat (w,x,y,z)->(w,x,-y,-z)
-        ee_pos[1] = -ee_pos[1]
+        ee_pos = ee_pos.reshape(-1, 3)  # (1, 3) for indexing like pi05ENV
+        ee_pos[..., 1] = -ee_pos[..., 1]
         ee_quat_gs = np.array([ee_quat_gs[0], ee_quat_gs[1], -ee_quat_gs[2], -ee_quat_gs[3]])
         ee_quat_scipy = np.array([ee_quat_gs[1], ee_quat_gs[2], ee_quat_gs[3], ee_quat_gs[0]])
         ee_quat_scipy = ee_quat_scipy[np.newaxis, :]
         ee_r = R.from_quat(ee_quat_scipy)
         ee_mat = ee_r.as_matrix().astype(np.float32)
         ee_mat = ee_mat[np.newaxis, :, :]
-
         state['eef'] = {
-            'pos': ee_pos[np.newaxis, :],
+            'pos': ee_pos,
             'quat': ee_quat_scipy,
             'mat': ee_mat,
         }
 
-        gripper_qpos = qpos[7:9].reshape(1, -1)
-        gripper_qvel = qvel[7:9].reshape(1, -1)
+        gripper_qpos = qpos[:, 7:9]
+        gripper_qvel = qvel[:, 7:9]
         state['gripper'] = {
             'qpos': gripper_qpos,
             'qvel': gripper_qvel,
         }
 
-        joint_qpos = qpos[:7].reshape(1, -1)
-        joint_qvel = qvel[:7].reshape(1, -1)
+        joint_qpos = qpos[:, :7]
+        joint_qvel = qvel[:, :7]
         state['joints'] = {
             'pos': joint_qpos,
             'vel': joint_qvel,
