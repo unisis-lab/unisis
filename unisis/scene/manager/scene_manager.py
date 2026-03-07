@@ -17,18 +17,14 @@ class SceneManager:
         self._backend: Optional[Any] = None  # Save backend reference
         self._is_open = False  # Whether Scene is open
         self._is_built = False  # Whether Scene is built
-        self._scene_config: Optional[
-            dict
-        ] = None  # Save scene creation config (for reuse in next create_scene)
-        self._build_config: Optional[
-            dict
-        ] = None  # Save build config (for reuse in next build_scene)
-        self._backend_entities_map: dict = (
-            {}
-        )  # Entity ID -> backend entity object mapping
-        self._entities_map: dict = (
-            {}
-        )  # Entity ID -> Entity object mapping (for setting pose after build)
+        self._scene_config: Optional[dict] = (
+            None  # Save scene creation config (for reuse in next create_scene)
+        )
+        self._build_config: Optional[dict] = (
+            None  # Save build config (for reuse in next build_scene)
+        )
+        self._backend_entities_map: dict = {}  # Entity ID -> backend entity object mapping
+        self._entities_map: dict = {}  # Entity ID -> Entity object mapping (for setting pose after build)
 
     def create_scene(self, backend: Any, entities: List[BaseEntity], **kwargs) -> Any:
         """
@@ -98,9 +94,7 @@ class SceneManager:
         if getattr(entity, "euler", None) is not None:
             config["euler"] = entity.euler
         skip = self._UNISIS_ONLY_CONFIG_KEYS
-        config.update(
-            {k: v for k, v in entity.config.items() if k not in skip}
-        )
+        config.update({k: v for k, v in entity.config.items() if k not in skip})
         return config
 
     def build_scene(self, **kwargs) -> None:

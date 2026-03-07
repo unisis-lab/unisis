@@ -7,17 +7,18 @@ Note: LiberoProcessorStep performs a 180° flip on images to match robosuite/LIB
 Genesis rendering in the view is already upright, and flipping would invert it. Therefore, for Genesis, after LiberoProcessorStep we flip back again,
 so that saved env images match dataset image orientation, and images fed to the policy during inference are consistent with the training set.
 """
+
 import os
+
 import numpy as np
 import torch
-
 
 os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
-from lerobot.policies.factory import make_pre_post_processors
 from lerobot.envs.utils import preprocess_observation
+from lerobot.policies.factory import make_pre_post_processors
 from lerobot.processor.env_processor import LiberoProcessorStep
 from lerobot.processor.pipeline import PolicyProcessorPipeline
 from pi05ENV import ENV
@@ -25,10 +26,12 @@ from pi05ENV import ENV
 output_root = "./verify_data"
 os.makedirs(output_root, exist_ok=True)
 
+
 def save_image_tensor(tensor, path):
     """(B,C,H,W) or (C,H,W) float [0,1] -> save as PNG for visual comparison"""
     try:
         import matplotlib
+
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
     except Exception:
@@ -47,6 +50,7 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "mps")
     model_id = "HuggingFaceVLA/smolvla_libero"
     from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
+
     policy = SmolVLAPolicy.from_pretrained(model_id).to(device).eval()
     preprocess, _ = make_pre_post_processors(
         policy.config,
@@ -65,12 +69,22 @@ def main():
     batch_dataset = preprocess(frame)
     # In the dataset, observation.images keys are image / image2 (if present)
     if "observation.images.image" in batch_dataset:
-        save_image_tensor(batch_dataset["observation.images.image"], os.path.join(output_root, "verify_dataset_image.png"))
-        with open(os.path.join(output_root, "verify_dataset_image_shape.txt"), "w") as f:
+        save_image_tensor(
+            batch_dataset["observation.images.image"],
+            os.path.join(output_root, "verify_dataset_image.png"),
+        )
+        with open(
+            os.path.join(output_root, "verify_dataset_image_shape.txt"), "w"
+        ) as f:
             f.write(str(batch_dataset["observation.images.image"].shape))
     if "observation.images.image2" in batch_dataset:
-        save_image_tensor(batch_dataset["observation.images.image2"], os.path.join(output_root, "verify_dataset_image2.png"))
-        with open(os.path.join(output_root, "verify_dataset_image2_shape.txt"), "w") as f:
+        save_image_tensor(
+            batch_dataset["observation.images.image2"],
+            os.path.join(output_root, "verify_dataset_image2.png"),
+        )
+        with open(
+            os.path.join(output_root, "verify_dataset_image2_shape.txt"), "w"
+        ) as f:
             f.write(str(batch_dataset["observation.images.image2"].shape))
     if "observation.state" in batch_dataset:
         with open(os.path.join(output_root, "verify_dataset_state.txt"), "w") as f:
@@ -111,11 +125,17 @@ def main():
     batch_env = preprocess(observation)
 
     if "observation.images.image" in batch_env:
-        save_image_tensor(batch_env["observation.images.image"], os.path.join(output_root, "verify_env_image.png"))
+        save_image_tensor(
+            batch_env["observation.images.image"],
+            os.path.join(output_root, "verify_env_image.png"),
+        )
         with open(os.path.join(output_root, "verify_env_image_shape.txt"), "w") as f:
             f.write(str(batch_env["observation.images.image"].shape))
     if "observation.images.image2" in batch_env:
-        save_image_tensor(batch_env["observation.images.image2"], os.path.join(output_root, "verify_env_image2.png"))
+        save_image_tensor(
+            batch_env["observation.images.image2"],
+            os.path.join(output_root, "verify_env_image2.png"),
+        )
         with open(os.path.join(output_root, "verify_env_image2_shape.txt"), "w") as f:
             f.write(str(batch_env["observation.images.image2"].shape))
     if "observation.state" in batch_env:
@@ -133,14 +153,24 @@ def main():
     observation_swap["task"] = observation["task"]
     batch_env_swap = preprocess(observation_swap)
     if "observation.images.image" in batch_env_swap:
-        save_image_tensor(batch_env_swap["observation.images.image"], os.path.join(output_root, "verify_env_swap_image.png"))
+        save_image_tensor(
+            batch_env_swap["observation.images.image"],
+            os.path.join(output_root, "verify_env_swap_image.png"),
+        )
     if "observation.images.image2" in batch_env_swap:
-        save_image_tensor(batch_env_swap["observation.images.image2"], os.path.join(output_root, "verify_env_swap_image2.png"))
+        save_image_tensor(
+            batch_env_swap["observation.images.image2"],
+            os.path.join(output_root, "verify_env_swap_image2.png"),
+        )
 
     print("Done. Check:")
     print("  verify_dataset_image.png / verify_dataset_image2.png  (dataset)")
-    print("  verify_env_image.png / verify_env_image2.png           (env: image=top, image2=arm)")
-    print("  verify_env_swap_image.png / verify_env_swap_image2.png (env: image=arm, image2=top)")
+    print(
+        "  verify_env_image.png / verify_env_image2.png           (env: image=top, image2=arm)"
+    )
+    print(
+        "  verify_env_swap_image.png / verify_env_swap_image2.png (env: image=arm, image2=top)"
+    )
     print("  verify_*_state.txt for state shapes and values.")
 
 

@@ -643,17 +643,17 @@ class GenesisEntity(BaseEntity):
                                 "position" in link_state
                                 and len(link_state["position"]) >= 3
                             ):
-                                current_qpos[
-                                    qpos_offset : qpos_offset + 3
-                                ] = link_state["position"][:3]
+                                current_qpos[qpos_offset : qpos_offset + 3] = (
+                                    link_state["position"][:3]
+                                )
                                 qpos_updated = True
                             if (
                                 "rotation" in link_state
                                 and len(link_state["rotation"]) >= 4
                             ):
-                                current_qpos[
-                                    qpos_offset + 3 : qpos_offset + 7
-                                ] = link_state["rotation"][:4]
+                                current_qpos[qpos_offset + 3 : qpos_offset + 7] = (
+                                    link_state["rotation"][:4]
+                                )
                                 qpos_updated = True
 
                     if qpos_updated:
@@ -685,9 +685,9 @@ class GenesisEntity(BaseEntity):
                             if qvel_offset >= 0 and qvel_offset + 3 <= len(
                                 current_qvel
                             ):
-                                current_qvel[
-                                    qvel_offset : qvel_offset + 3
-                                ] = link_state["velocity"][:3]
+                                current_qvel[qvel_offset : qvel_offset + 3] = (
+                                    link_state["velocity"][:3]
+                                )
                                 qvel_updated = True
 
                     if qvel_updated and hasattr(self._backend_entity, "set_qvel"):
@@ -1272,6 +1272,7 @@ class GenesisEntity(BaseEntity):
     def get_link_orientation_quat(self, link_name: str) -> Any:
         """Link orientation (w,x,y,z) as numpy float32."""
         import numpy as np
+
         link = self.get_link(link_name)
         if link is None or not hasattr(link, "get_quat"):
             return np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
@@ -1282,6 +1283,7 @@ class GenesisEntity(BaseEntity):
     def get_link_angular_velocity(self, link_name: str) -> Any:
         """Link angular velocity in world frame (3,) as numpy float32."""
         import numpy as np
+
         link = self.get_link(link_name)
         if link is None or not hasattr(link, "get_ang"):
             return np.zeros(3, dtype=np.float32)

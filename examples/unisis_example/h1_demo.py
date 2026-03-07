@@ -22,8 +22,16 @@ from unisis.utils import get_example_root, resolve_asset_path_preset
 # H1 default leg joint positions (10D, consistent with policy)
 DEFAULT_H1_LEG_10 = np.array(
     [
-        0.0, 0.0, -0.1, 0.3, -0.2,
-        0.0, 0.0, -0.1, 0.3, -0.2,
+        0.0,
+        0.0,
+        -0.1,
+        0.3,
+        -0.2,
+        0.0,
+        0.0,
+        -0.1,
+        0.3,
+        -0.2,
     ],
     dtype=np.float32,
 )
@@ -32,13 +40,16 @@ _root = get_example_root(__file__)
 
 # Consistent with G1 demo: 50Hz step frequency (SIM_DT=0.02), matches unitree_rl_gym control period
 SIM_DT = 0.02
+# Episode length: run this many seconds then reset_scene and loop
+EPISODE_SEC = 10.0
+STEPS_PER_EPISODE = int(EPISODE_SEC / SIM_DT)
 # unitree_rl_gym h1_config init_state.pos z=1.0
 H1_INITIAL_Z = 1.0
 # unitree_rl_gym h1_config control.stiffness/damping leg joint order: hip_yaw, hip_roll, hip_pitch, knee, ankle ×2
 H1_LEG_KP = [150, 150, 150, 200, 40, 150, 150, 150, 200, 40]
 H1_LEG_KV = [2, 2, 2, 4, 2, 2, 2, 2, 4, 2]
 # Velocity commands: 0=stand, 0.2~0.5=walk (too high may be unstable)
-POLICY_CMD_VX = 0.35 #0.35  # Default slow forward movement
+POLICY_CMD_VX = 0.35  # 0.35  # Default slow forward movement
 POLICY_CMD_VY = 0.0
 POLICY_CMD_YAW = 0.0
 
@@ -52,7 +63,9 @@ def _policy_path():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="H1 Unisis example (unitree_rl_gym .pt)")
+    parser = argparse.ArgumentParser(
+        description="H1 Unisis example (unitree_rl_gym .pt)"
+    )
     parser.add_argument("-v", "--vis", action="store_true", help="Show viewer")
     parser.add_argument("-c", "--cpu", action="store_true", help="Use CPU")
     parser.add_argument(
@@ -62,7 +75,13 @@ def main():
         default=True,
         help="Disable Unity sync",
     )
-    parser.add_argument("--no-policy", dest="policy", action="store_false", default=True, help="Run without policy (stand only)")
+    parser.add_argument(
+        "--no-policy",
+        dest="policy",
+        action="store_false",
+        default=True,
+        help="Run without policy (stand only)",
+    )
     args = parser.parse_args()
 
     h1_urdf = _h1_urdf(_root)
@@ -91,27 +110,33 @@ def main():
     sim.start_sync()
 
     sim.add_entity({"type": "plane", "position": [0, 0, 0]})
-    h1_entity = sim.add_entity({
-        "type": "urdf",
-        "file": h1_urdf,
-        "position": [0.0, 0.0, H1_INITIAL_Z],
-        "rotation": [1.0, 0.0, 0.0, 0.0],
-        "prioritize_urdf_material": True,
-    })
+    h1_entity = sim.add_entity(
+        {
+            "type": "urdf",
+            "file": h1_urdf,
+            "position": [0.0, 0.0, H1_INITIAL_Z],
+            "rotation": [1.0, 0.0, 0.0, 0.0],
+            "prioritize_urdf_material": True,
+        }
+    )
 
     # Place a lightweight box on the robot hand (create before build_scene, use estimated position)
     # Size: 0.4m long, 0.3m wide, 0.05m high (low rectangular box)
     box_size = [0.2, 0.8, 0.1]
     estimated_box_pos = [0.25, 0.0, H1_INITIAL_Z + 0.15]
-    box_entity = sim.add_entity({
-        "type": "box",
-        "size": box_size,
-        "position": estimated_box_pos,
-        "density": 100,  # Very small density for light weight (default 300)
-        "surface_color": [0.8, 0.8, 0.9],  # Light gray
-        "collision": True,  # Enable collision, so the robot can carry objects
-    })
-    print(f"[INFO] Created lightweight box (size: {box_size}, initial position: {estimated_box_pos})")
+    box_entity = sim.add_entity(
+        {
+            "type": "box",
+            "size": box_size,
+            "position": estimated_box_pos,
+            "density": 100,  # Very small density for light weight (default 300)
+            "surface_color": [0.8, 0.8, 0.9],  # Light gray
+            "collision": True,  # Enable collision, so the robot can carry objects
+        }
+    )
+    print(
+        f"[INFO] Created lightweight box (size: {box_size}, initial position: {estimated_box_pos})"
+    )
 
     # Consistent with G1 demo: RigidOptionsConfig, SimOptionsConfig, camera
     rigid = RigidOptionsConfig(
@@ -142,7 +167,7 @@ def main():
         hand_link_name = "R_hand_base_link"
         hand_link = h1_entity.get_link(hand_link_name)
         hand_pos = None
-        
+
         if hand_link is not None:
             # Try to get position from link information
             if isinstance(hand_link, dict) and "position" in hand_link:
@@ -163,15 +188,19 @@ def main():
                         hand_pos = pos[:3].tolist()
                 except Exception:
                     pass
-        
+
         # If hand position is successfully obtained, update box position
         if hand_pos is not None:
             box_pos = [hand_pos[0], hand_pos[1], hand_pos[2] + 0.1]
             box_entity.set_position(box_pos)
             box_entity.sync_to_backend()
-            print(f"[INFO] Updated box position to hand position: {box_pos} (hand position: {hand_pos})")
+            print(
+                f"[INFO] Updated box position to hand position: {box_pos} (hand position: {hand_pos})"
+            )
         else:
-            print(f"[INFO] Unable to get hand position, box remains at estimated position: {estimated_box_pos}")
+            print(
+                f"[INFO] Unable to get hand position, box remains at estimated position: {estimated_box_pos}"
+            )
     except Exception as e:
         print(f"[WARNING] Failed to update box position: {e}")
 
@@ -187,17 +216,23 @@ def main():
     if use_policy:
         try:
             from examples.unisis_example.h1_policy_runner import H1PolicyRunner
+
             runner = H1PolicyRunner(policy_path, default_height=H1_INITIAL_Z)
             motors_dof_idx = runner.setup_entity(h1_entity)[0]
             if len(motors_dof_idx) < 10:
-                print("[WARNING] Fewer than 10 policy joints mapped; policy may not work.")
-            print("[INFO] H1 policy loaded; standing (cmd=0). Set POLICY_CMD_VX in script to walk.")
+                print(
+                    "[WARNING] Fewer than 10 policy joints mapped; policy may not work."
+                )
+            print(
+                "[INFO] H1 policy loaded; standing (cmd=0). Set POLICY_CMD_VX in script to walk."
+            )
         except Exception as e:
             print(f"[WARNING] Policy load failed: {e}; running without policy.")
             runner = None
     if not motors_dof_idx:
         # No policy or load failed: still parse DOF in policy 10 leg joint order for standing pose and PD
         from examples.unisis_example.h1_policy_runner import get_policy_joint_order
+
         names = h1_entity.get_joint_names()
         po = get_policy_joint_order(names)
         policy_ordered_names = []
@@ -206,15 +241,36 @@ def main():
                 if int(po[g]) == p:
                     policy_ordered_names.append(name)
                     break
-        motors_dof_idx = h1_entity.get_joint_indices(policy_ordered_names) if policy_ordered_names else []
+        motors_dof_idx = (
+            h1_entity.get_joint_indices(policy_ordered_names)
+            if policy_ordered_names
+            else []
+        )
 
     # Initial standing pose + PD gains (consistent with unitree_rl_gym h1_config)
     if motors_dof_idx:
         h1_entity.set_dofs_position(DEFAULT_H1_LEG_10.tolist(), motors_dof_idx)
-        kp = H1_LEG_KP if isinstance(H1_LEG_KP, list) else [H1_LEG_KP] * len(motors_dof_idx)
-        kv = H1_LEG_KV if isinstance(H1_LEG_KV, list) else [H1_LEG_KV] * len(motors_dof_idx)
-        h1_entity.set_joint_gains(kp[: len(motors_dof_idx)], kv[: len(motors_dof_idx)], motors_dof_idx)
-        print(f"[INFO] Set standing pose and PD (kp/kv from h1_config) for {len(motors_dof_idx)} leg DOFs.")
+        kp = (
+            H1_LEG_KP
+            if isinstance(H1_LEG_KP, list)
+            else [H1_LEG_KP] * len(motors_dof_idx)
+        )
+        kv = (
+            H1_LEG_KV
+            if isinstance(H1_LEG_KV, list)
+            else [H1_LEG_KV] * len(motors_dof_idx)
+        )
+        h1_entity.set_joint_gains(
+            kp[: len(motors_dof_idx)], kv[: len(motors_dof_idx)], motors_dof_idx
+        )
+        print(
+            f"[INFO] Set standing pose and PD (kp/kv from h1_config) for {len(motors_dof_idx)} leg DOFs."
+        )
+
+    # Re-snapshot initial state so reset_scene restores standing pose + box at hand (not build-time state)
+    for entity in sim.get_entity_manager().get_all_entities():
+        entity.update_from_backend()
+        entity.save_initial_state()
 
     # Apply policy before step to ensure control takes effect right before physics step
     def _apply_policy_before_step(sim, step_index):
@@ -222,23 +278,29 @@ def main():
             return
         try:
             runner.run_step(
-                sim, h1_entity,
+                sim,
+                h1_entity,
                 cmd_vx=POLICY_CMD_VX,
                 cmd_vy=POLICY_CMD_VY,
                 cmd_yaw=POLICY_CMD_YAW,
             )
             if step_index == 0 and motors_dof_idx:
-                print(f"[H1] Step 0: motors_dof_idx={motors_dof_idx[:10]}, policy active.")
+                print(
+                    f"[H1] Step 0: motors_dof_idx={motors_dof_idx[:10]}, policy active."
+                )
         except Exception as e:
             print(f"[WARNING] policy step: {e}")
 
     sim.register_step_callback("before", _apply_policy_before_step)
-    print("[H1] Demo started (Ctrl+C to exit)")
+    print(f"[H1] Demo started: {EPISODE_SEC}s per episode, then reset (Ctrl+C to exit)")
 
     try:
         while True:
-            sim.step()
-            time.sleep(SIM_DT)
+            for _ in range(STEPS_PER_EPISODE):
+                sim.step()
+                time.sleep(SIM_DT)
+            sim.reset_scene()
+            print("[H1] Scene reset, restarting episode.")
     except KeyboardInterrupt:
         print("Interrupted")
     finally:

@@ -17,7 +17,7 @@ import genesis as gs
 import numpy as np
 
 from unisis import Unisis
-from unisis.engine.config import ServiceConfig, CameraConfig, SimOptionsConfig, Device
+from unisis.engine.config import CameraConfig, Device, ServiceConfig, SimOptionsConfig
 
 
 def main():
@@ -45,11 +45,13 @@ def main():
     ground = sim.add_entity({"type": "plane", "position": [0, 0, 0]})
     print("✓ Added ground entity")
 
-    box1 = sim.add_entity({
-        "type": "box",
-        "size": [0.1, 0.1, 0.1],
-        "position": [0, 0, 2.0],
-    })
+    box1 = sim.add_entity(
+        {
+            "type": "box",
+            "size": [0.1, 0.1, 0.1],
+            "position": [0, 0, 2.0],
+        }
+    )
     print("✓ Added box entity (primitive geometry - no mesh data needed)")
 
     # Add a complex model that would need mesh data
@@ -57,11 +59,13 @@ def main():
     add_complex_model = False
     if add_complex_model:
         try:
-            franka = sim.add_entity({
-                "type": "mjcf",
-                "file": "xml/franka_emika_panda/panda.xml",
-                "position": [0.5, 0, 1.0],
-            })
+            franka = sim.add_entity(
+                {
+                    "type": "mjcf",
+                    "file": "xml/franka_emika_panda/panda.xml",
+                    "position": [0.5, 0, 1.0],
+                }
+            )
             print("✓ Added Franka MJCF entity (needs mesh data for Unity)")
         except Exception as e:
             print(f"✗ Failed to add MJCF entity: {e}")
@@ -86,7 +90,6 @@ def main():
 
     sim.build_scene()
     print("✓ Scene built")
-
 
     # Check Unity sync status
     print(f"\n=== Unity Sync Status ===")

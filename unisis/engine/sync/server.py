@@ -120,25 +120,17 @@ class UnitySyncServer:
         self._mesh_http_thread = None
 
         # Business logic related state
-        self.mesh_sent_map = (
-            {}
-        )  # Track whether mesh data has been sent per backend entity index
-        self.mesh_sending_map = (
-            {}
-        )  # Track whether mesh data is being sent per backend entity index
+        self.mesh_sent_map = {}  # Track whether mesh data has been sent per backend entity index
+        self.mesh_sending_map = {}  # Track whether mesh data is being sent per backend entity index
         self.entities_for_mesh = []  # Store entity references that need mesh data sent
         self.mesh_send_lock = threading.Lock()  # Lock for mesh sending
-        self.entity_tags = (
-            {}
-        )  # entity_idx -> list of tag strings, sent to Unity as EntityState.tags
-        self.entity_names = (
-            {}
-        )  # entity_idx -> display name string, sent to Unity as EntityState.name
-        self.link_color_overrides = (
-            {}
-        )  # (entity_idx, link_name) -> [r,g,b,a] RGBA 0-1, override link colors when sending mesh
+        self.entity_tags = {}  # entity_idx -> list of tag strings, sent to Unity as EntityState.tags
+        self.entity_names = {}  # entity_idx -> display name string, sent to Unity as EntityState.name
+        self.link_color_overrides = {}  # (entity_idx, link_name) -> [r,g,b,a] RGBA 0-1, override link colors when sending mesh
         self._scene = None  # Save scene reference for mesh collector to get model
-        self._on_mesh_sent_callback = None  # Optional: call after mesh file sent (e.g. re-send camera_sensors)
+        self._on_mesh_sent_callback = (
+            None  # Optional: call after mesh file sent (e.g. re-send camera_sensors)
+        )
 
         # Create command router and register default handlers
         self.command_router = Router()
@@ -404,7 +396,9 @@ class UnitySyncServer:
         except SendDataError as e:
             _log_sync_error(f"[UnitySync] Failed to send state data: {e}")
         except Exception as e:
-            _log_sync_error(f"[UnitySync] Unknown error while processing state data: {e}")
+            _log_sync_error(
+                f"[UnitySync] Unknown error while processing state data: {e}"
+            )
             import traceback
 
             traceback.print_exc()

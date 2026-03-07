@@ -63,10 +63,12 @@ class Unisis:
         self._after_step_callbacks: List[Callable[["Unisis", int], None]] = []
         self._entities_for_mesh: List[BaseEntity] = []
         self._entity_creator: Optional[Any] = None
-        self._ee_tracking_config: Optional[
-            tuple
-        ] = None  # (robot_entity, target_entity, ee_link_name, motors_dof_idx)
-        self._sensor_handles: Dict[str, tuple] = {}  # handle_id -> (backend_obj, config, kind)
+        self._ee_tracking_config: Optional[tuple] = (
+            None  # (robot_entity, target_entity, ee_link_name, motors_dof_idx)
+        )
+        self._sensor_handles: Dict[
+            str, tuple
+        ] = {}  # handle_id -> (backend_obj, config, kind)
         self._sensor_counter = 0
 
     def initialize(self, **kwargs) -> None:
@@ -309,7 +311,10 @@ class Unisis:
             if t:
                 tag_list = list(t) if isinstance(t, (list, tuple)) else [t]
                 entity.set_tags(tag_list)
-                if self._unity_plugin is not None and entity.get_backend_index() is not None:
+                if (
+                    self._unity_plugin is not None
+                    and entity.get_backend_index() is not None
+                ):
                     self._unity_plugin.register_entity_tags(entity, tag_list)
         # Register mjcf/urdf for mesh sync (same as Genesis)
         if self._unity_plugin is not None:
@@ -398,10 +403,30 @@ class Unisis:
                 self._unity_plugin.send_camera_sensors(sensors_list)
             # Re-send camera_sensors after each mesh send so Unity gets it even when it connects after build_scene
             self._unity_plugin.set_on_mesh_sent(
-                lambda: self._unity_plugin.send_camera_sensors(self._get_camera_sensors_for_sync())
+                lambda: self._unity_plugin.send_camera_sensors(
+                    self._get_camera_sensors_for_sync()
+                )
                 if self._sensor_handles
                 else None
             )
+        # Snapshot initial state for reset_scene (after backend has joints/links from build)
+        for entity in self._entity_manager.get_all_entities():
+            entity.update_from_backend()
+            entity.save_initial_state()
+
+    def reset_scene(self, reset_step_count: bool = True) -> None:
+        """
+        Reset all entities to their initial state (as of the end of build_scene).
+        Does not restart the network or re-send mesh: state is restored in the backend
+        (e.g. Genesis) and the next step() will sync to Unity as usual, for a smooth reset.
+        """
+        if not self._scene_manager.is_open() or not self._scene_manager.is_built():
+            return
+        for entity in self._entity_manager.get_all_entities():
+            entity.restore_initial_state()
+            entity.sync_to_backend()
+        if reset_step_count:
+            self._step_count = 0
 
     def register_step_callback(
         self,
@@ -446,9 +471,7 @@ class Unisis:
         """Set state sync to Unity every N steps."""
         self._unity_sync_interval = max(1, interval)
 
-    def add_entity_sensor(
-        self, entity: BaseEntity, config: Dict[str, Any]
-    ) -> str:
+    def add_entity_sensor(self, entity: BaseEntity, config: Dict[str, Any]) -> str:
         """
         Add a sensor (e.g. camera) attached to an entity link. Must be called after create_scene and before build_scene.
         config: type="camera", link=<link_name>, pos, lookat, res, fov, output=("rgb",) or ("rgb", "depth").
@@ -457,7 +480,9 @@ class Unisis:
         Returns handle_id (str) for get_sensor_output(handle_id).
         """
         if not self._scene_manager.is_open():
-            raise RuntimeError("add_entity_sensor requires an open scene; call create_scene first")
+            raise RuntimeError(
+                "add_entity_sensor requires an open scene; call create_scene first"
+            )
         if self._scene_manager.is_built():
             raise RuntimeError("add_entity_sensor must be called before build_scene")
         scene = self._scene_manager.get_scene()
@@ -466,8 +491,14 @@ class Unisis:
         cfg = dict(config)
         if not cfg.get("link"):
             raise ValueError("config['link'] (link name on entity) is required")
-        entity_idx = entity.get_backend_index() if hasattr(entity, "get_backend_index") else getattr(entity, "idx", None)
-        link_info = entity.get_link(cfg["link"]) if hasattr(entity, "get_link") else None
+        entity_idx = (
+            entity.get_backend_index()
+            if hasattr(entity, "get_backend_index")
+            else getattr(entity, "idx", None)
+        )
+        link_info = (
+            entity.get_link(cfg["link"]) if hasattr(entity, "get_link") else None
+        )
         link_idx_local = None
         if link_info is not None:
             link_idx_local = (
@@ -478,7 +509,13 @@ class Unisis:
         backend_sensor = self._backend.add_entity_sensor(scene, entity, cfg)
         self._sensor_counter += 1
         handle_id = f"sensor_{self._sensor_counter}"
-        self._sensor_handles[handle_id] = (backend_sensor, cfg, "entity_sensor", entity_idx, link_idx_local)
+        self._sensor_handles[handle_id] = (
+            backend_sensor,
+            cfg,
+            "entity_sensor",
+            entity_idx,
+            link_idx_local,
+        )
         return handle_id
 
     def add_scene_camera(self, config: Dict[str, Any]) -> str:
@@ -490,9 +527,13 @@ class Unisis:
         Returns handle_id for get_sensor_output(handle_id).
         """
         if not self._scene_manager.is_open():
-            raise RuntimeError("add_scene_camera requires an open scene; call create_scene first")
+            raise RuntimeError(
+                "add_scene_camera requires an open scene; call create_scene first"
+            )
         if self._scene_manager.is_built():
-            raise RuntimeError("add_scene_camera must be called before build_scene (backend adds camera at build time)")
+            raise RuntimeError(
+                "add_scene_camera must be called before build_scene (backend adds camera at build time)"
+            )
         scene = self._scene_manager.get_scene()
         if scene is None:
             raise RuntimeError("Scene is not available")
@@ -542,31 +583,37 @@ class Unisis:
                 res = [320, 240]
             fov = float(config.get("fov", 60.0))
             if kind == "scene_camera":
-                out.append({
-                    "kind": "scene_camera",
-                    "handle_id": handle_id,
-                    "entity_idx": -1,
-                    "link_idx_local": -1,
-                    "pos": pos,
-                    "lookat": lookat,
-                    "res": res,
-                    "fov": fov,
-                })
+                out.append(
+                    {
+                        "kind": "scene_camera",
+                        "handle_id": handle_id,
+                        "entity_idx": -1,
+                        "link_idx_local": -1,
+                        "pos": pos,
+                        "lookat": lookat,
+                        "res": res,
+                        "fov": fov,
+                    }
+                )
             else:
                 entity_idx = stored[3] if len(stored) > 3 else None
                 link_idx_local = stored[4] if len(stored) > 4 else None
                 link_name = config.get("link", "")
-                out.append({
-                    "kind": "entity_sensor",
-                    "handle_id": handle_id,
-                    "entity_idx": entity_idx if entity_idx is not None else -1,
-                    "link_name": link_name,
-                    "link_idx_local": int(link_idx_local) if link_idx_local is not None else -1,
-                    "pos": pos,
-                    "lookat": lookat,
-                    "res": res,
-                    "fov": fov,
-                })
+                out.append(
+                    {
+                        "kind": "entity_sensor",
+                        "handle_id": handle_id,
+                        "entity_idx": entity_idx if entity_idx is not None else -1,
+                        "link_name": link_name,
+                        "link_idx_local": int(link_idx_local)
+                        if link_idx_local is not None
+                        else -1,
+                        "pos": pos,
+                        "lookat": lookat,
+                        "res": res,
+                        "fov": fov,
+                    }
+                )
         return out
 
     def add_entity(self, entity_config: Dict[str, Any]) -> BaseEntity:

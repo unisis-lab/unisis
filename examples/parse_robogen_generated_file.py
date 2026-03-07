@@ -16,12 +16,13 @@ Dependencies:
 Note: If RoboGen's manipulation.utils.parse_config cannot be imported, this example provides a simplified parsing function.
 """
 
-import re
-import yaml
-import numpy as np
 import os
+import re
 import sys
 from pathlib import Path
+
+import numpy as np
+import yaml
 
 try:
     from unisis import Unisis
@@ -97,7 +98,9 @@ def resolve_robogen_path(file_path, robogen_root=robogen_path):
         # Check if file exists
         if os.path.exists(resolved_path):
             if path != file_path:
-                print(f"  Path resolution: {file_path} -> {resolved_path} (using vhacd variant)")
+                print(
+                    f"  Path resolution: {file_path} -> {resolved_path} (using vhacd variant)"
+                )
             else:
                 print(f"  Path resolution: {file_path} -> {resolved_path} (exists)")
             return resolved_path
@@ -106,13 +109,19 @@ def resolve_robogen_path(file_path, robogen_root=robogen_path):
         # For example, could be relative to current working directory
         if os.path.exists(path):
             if path != file_path:
-                print(f"  Path resolution: {file_path} -> {path} (exists, relative path, using vhacd variant)")
+                print(
+                    f"  Path resolution: {file_path} -> {path} (exists, relative path, using vhacd variant)"
+                )
             else:
-                print(f"  Path resolution: {file_path} -> {path} (exists, relative path)")
+                print(
+                    f"  Path resolution: {file_path} -> {path} (exists, relative path)"
+                )
             return path
 
     # If none exist, return None
-    print(f"  Warning: File does not exist: {file_path} (attempted paths: {paths_to_try})")
+    print(
+        f"  Warning: File does not exist: {file_path} (attempted paths: {paths_to_try})"
+    )
     return None
 
 
@@ -190,56 +199,58 @@ def simplified_parse_config(config, obj_id=0):
             continue
 
         # Check if 'type' field exists
-        if 'type' not in obj:
+        if "type" not in obj:
             # May be config item
-            if 'use_table' in obj:
-                use_table = obj['use_table']
-            elif 'set_joint_angle_object_name' in obj:
-                articulated_joint_angles[obj['set_joint_angle_object_name']] = obj
-            elif 'spatial_relationships' in obj:
-                spatial_relationships = obj['spatial_relationships']
-            elif 'distractor_config_path' in obj:
-                distractor_config_path = obj['distractor_config_path']
-            elif 'solution_path' in obj:
+            if "use_table" in obj:
+                use_table = obj["use_table"]
+            elif "set_joint_angle_object_name" in obj:
+                articulated_joint_angles[obj["set_joint_angle_object_name"]] = obj
+            elif "spatial_relationships" in obj:
+                spatial_relationships = obj["spatial_relationships"]
+            elif "distractor_config_path" in obj:
+                distractor_config_path = obj["distractor_config_path"]
+            elif "solution_path" in obj:
                 pass  # Ignore solution_path
-            elif 'task_name' in obj or 'task_description' in obj:
+            elif "task_name" in obj or "task_description" in obj:
                 pass  # Ignore task info
             continue
 
         # Process object
-        obj_type = obj['type']
-        obj_name = obj.get('name', 'unknown')
-        obj_size = float(obj.get('size', 1.0))
-        obj_center = parse_center(obj.get('center', '(0, 0, 0)'))
-        on_table = obj.get('on_table', False)
-        movable = obj.get('movable', obj_type == 'mesh')  # mesh is movable by default
+        obj_type = obj["type"]
+        obj_name = obj.get("name", "unknown")
+        obj_size = float(obj.get("size", 1.0))
+        obj_center = parse_center(obj.get("center", "(0, 0, 0)"))
+        on_table = obj.get("on_table", False)
+        movable = obj.get("movable", obj_type == "mesh")  # mesh is movable by default
 
         # Process path
-        if obj_type == 'mesh':
+        if obj_type == "mesh":
             # mesh type: need to find .obj file
-            if 'uid' in obj:
+            if "uid" in obj:
                 # mesh from Objaverse download
-                uid = obj['uid'][obj_id] if isinstance(obj['uid'], list) else obj['uid']
+                uid = obj["uid"][obj_id] if isinstance(obj["uid"], list) else obj["uid"]
                 urdf_path = f"objaverse_utils/data/obj/{uid}/material.urdf"
-            elif 'path' in obj:
+            elif "path" in obj:
                 # Direct path
-                urdf_path = obj['path']
+                urdf_path = obj["path"]
                 # Ensure it's a .urdf file
-                if urdf_path.endswith('.obj'):
-                    urdf_path = urdf_path.replace('.obj', '.urdf')
+                if urdf_path.endswith(".obj"):
+                    urdf_path = urdf_path.replace(".obj", ".urdf")
             else:
                 print(f"Warning: mesh object {obj_name} has no uid or path field")
                 continue
 
-        elif obj_type == 'urdf':
+        elif obj_type == "urdf":
             # urdf type
-            if 'reward_asset_path' in obj:
-                asset_path = obj['reward_asset_path']
+            if "reward_asset_path" in obj:
+                asset_path = obj["reward_asset_path"]
                 urdf_path = f"data/dataset/{asset_path}/mobility.urdf"
-            elif 'path' in obj:
-                urdf_path = obj['path']
+            elif "path" in obj:
+                urdf_path = obj["path"]
             else:
-                print(f"Warning: urdf object {obj_name} has no path or reward_asset_path field")
+                print(
+                    f"Warning: urdf object {obj_name} has no path or reward_asset_path field"
+                )
                 continue
         else:
             print(f"Warning: unknown object type {obj_type}, skipping")
@@ -254,38 +265,68 @@ def simplified_parse_config(config, obj_id=0):
         urdf_on_tables.append(on_table)
         urdf_movables.append(movable)
 
-    return (urdf_paths, urdf_sizes, urdf_positions, urdf_names, urdf_types,
-            urdf_on_tables, use_table, articulated_joint_angles,
-            spatial_relationships, distractor_config_path, urdf_movables)
+    return (
+        urdf_paths,
+        urdf_sizes,
+        urdf_positions,
+        urdf_names,
+        urdf_types,
+        urdf_on_tables,
+        use_table,
+        articulated_joint_angles,
+        spatial_relationships,
+        distractor_config_path,
+        urdf_movables,
+    )
 
 
 def load_robogen_config(yaml_path, obj_id=0):
     """Load and parse RoboGen YAML config file"""
-    with open(yaml_path, 'r') as file:
+    with open(yaml_path, "r") as file:
         config = yaml.safe_load(file)
 
     if PARSE_CONFIG_AVAILABLE:
         # Use RoboGen's parse_config function
-        urdf_paths, urdf_sizes, urdf_positions, urdf_names, urdf_types, urdf_on_table, use_table, \
-            articulated_joint_angles, spatial_relationships, distractor_config_path, urdf_movables = \
-            parse_config(config, obj_id=obj_id)
+        (
+            urdf_paths,
+            urdf_sizes,
+            urdf_positions,
+            urdf_names,
+            urdf_types,
+            urdf_on_table,
+            use_table,
+            articulated_joint_angles,
+            spatial_relationships,
+            distractor_config_path,
+            urdf_movables,
+        ) = parse_config(config, obj_id=obj_id)
     else:
         # Use simplified parsing function
-        urdf_paths, urdf_sizes, urdf_positions, urdf_names, urdf_types, urdf_on_table, use_table, \
-            articulated_joint_angles, spatial_relationships, distractor_config_path, urdf_movables = \
-            simplified_parse_config(config, obj_id=obj_id)
+        (
+            urdf_paths,
+            urdf_sizes,
+            urdf_positions,
+            urdf_names,
+            urdf_types,
+            urdf_on_table,
+            use_table,
+            articulated_joint_angles,
+            spatial_relationships,
+            distractor_config_path,
+            urdf_movables,
+        ) = simplified_parse_config(config, obj_id=obj_id)
 
     # Organize object info
     objects = []
     for i in range(len(urdf_names)):
         obj_info = {
-            'name': urdf_names[i],
-            'type': urdf_types[i],
-            'size': urdf_sizes[i],
-            'position': urdf_positions[i],
-            'on_table': urdf_on_table[i],
-            'path': urdf_paths[i],  # Full path returned by parse_config
-            'movable': urdf_movables[i],
+            "name": urdf_names[i],
+            "type": urdf_types[i],
+            "size": urdf_sizes[i],
+            "position": urdf_positions[i],
+            "on_table": urdf_on_table[i],
+            "path": urdf_paths[i],  # Full path returned by parse_config
+            "movable": urdf_movables[i],
         }
         objects.append(obj_info)
 
@@ -295,60 +336,76 @@ def load_robogen_config(yaml_path, obj_id=0):
 def convert_to_unisis_entity(obj_info):
     """Convert RoboGen object info to unisis entity config (preserve original as much as possible)"""
     entity_config = {
-        'position': obj_info['position'].tolist() if hasattr(obj_info['position'], 'tolist') else obj_info['position'],
+        "position": obj_info["position"].tolist()
+        if hasattr(obj_info["position"], "tolist")
+        else obj_info["position"],
         # Add default orientation, RoboGen may use different coordinate system
-        'rotation': [1, 0, 0, 0],  # Unit quaternion
+        "rotation": [1, 0, 0, 0],  # Unit quaternion
     }
 
-    if obj_info['type'] == 'mesh':
+    if obj_info["type"] == "mesh":
         # mesh type: try to load original mesh file
-        mesh_path = obj_info['path']
+        mesh_path = obj_info["path"]
         resolved_path = resolve_robogen_path(mesh_path)
 
         if resolved_path:
             # Rewrite URDF mesh paths to be relative to URDF dir to avoid Genesis path duplication
             if resolved_path.lower().endswith(".urdf"):
                 resolved_path = rewrite_urdf_mesh_paths(resolved_path)
-            entity_config.update({
-                'type': 'urdf',
-                'file': resolved_path,
-                'scale': obj_info['size'],  # Scalar scale
-            })
+            entity_config.update(
+                {
+                    "type": "urdf",
+                    "file": resolved_path,
+                    "scale": obj_info["size"],  # Scalar scale
+                }
+            )
         else:
             # File does not exist, use basic geometry as fallback
-            print(f"  Note: mesh file does not exist, using box as fallback for {obj_info['name']}")
-            entity_config.update({
-                'type': 'box',
-                'size': [obj_info['size']] * 3,
-            })
+            print(
+                f"  Note: mesh file does not exist, using box as fallback for {obj_info['name']}"
+            )
+            entity_config.update(
+                {
+                    "type": "box",
+                    "size": [obj_info["size"]] * 3,
+                }
+            )
 
-    elif obj_info['type'] == 'urdf':
+    elif obj_info["type"] == "urdf":
         # urdf type: try to load URDF file
-        urdf_path = obj_info['path']
+        urdf_path = obj_info["path"]
         resolved_path = resolve_robogen_path(urdf_path)
 
         if resolved_path:
             # Rewrite URDF mesh paths to be relative to URDF dir to avoid Genesis path duplication
             if resolved_path.lower().endswith(".urdf"):
                 resolved_path = rewrite_urdf_mesh_paths(resolved_path)
-            entity_config.update({
-                'type': 'urdf',
-                'file': resolved_path,
-                'scale': 1.0,  # Use default scale
-            })
+            entity_config.update(
+                {
+                    "type": "urdf",
+                    "file": resolved_path,
+                    "scale": 1.0,  # Use default scale
+                }
+            )
         else:
             # File does not exist, use basic geometry as fallback
-            print(f"  Note: urdf file does not exist, using box as fallback for {obj_info['name']}")
-            entity_config.update({
-                'type': 'box',
-                'size': [obj_info['size'], obj_info['size'], obj_info['size']],
-            })
+            print(
+                f"  Note: urdf file does not exist, using box as fallback for {obj_info['name']}"
+            )
+            entity_config.update(
+                {
+                    "type": "box",
+                    "size": [obj_info["size"], obj_info["size"], obj_info["size"]],
+                }
+            )
     else:
         # Unknown type, use basic geometry
-        entity_config.update({
-            'type': 'box',
-            'size': [0.1, 0.1, 0.1],
-        })
+        entity_config.update(
+            {
+                "type": "box",
+                "size": [0.1, 0.1, 0.1],
+            }
+        )
 
     # Avoid floor collision: if height (z) is 0 or nearly 0, lift slightly
     # TODO: sometimes RoboGen objects are placed exactly on the ground (z=0), which can cause collision issues in Genesis. We can add a small lift to avoid this.
@@ -383,10 +440,13 @@ def main():
         robogen_objects = load_robogen_config(robogen_yaml_path)
         print(f"✓ Loaded {len(robogen_objects)} objects from RoboGen config")
         for obj in robogen_objects:
-            print(f"  - {obj['name']} ({obj['type']}): position {obj['position']}, size {obj['size']}")
+            print(
+                f"  - {obj['name']} ({obj['type']}): position {obj['position']}, size {obj['size']}"
+            )
     except Exception as e:
         print(f"Error: failed to load RoboGen config: {e}")
         import traceback
+
         traceback.print_exc()
         return
 
@@ -418,10 +478,12 @@ def main():
         try:
             print(obj)
             entity_config = convert_to_unisis_entity(obj)
-            print(f"  Convert {obj['name']} -> type: {entity_config['type']}, file: {entity_config.get('file', 'N/A')}")
+            print(
+                f"  Convert {obj['name']} -> type: {entity_config['type']}, file: {entity_config.get('file', 'N/A')}"
+            )
 
             entity = sim.add_entity(entity_config)
-            added_entities.append((obj['name'], entity))
+            added_entities.append((obj["name"], entity))
             print(f"  ✓ Added {obj['name']} successfully")
         except Exception as e:
             print(f"  ✗ Failed to add {obj['name']}: {e}")
@@ -447,13 +509,15 @@ def main():
         scene_created = True
     except Exception as e:
         print(f"Warning: failed to create scene: {e}")
-        print("Note: This may be due to URDF physics parameter issues (e.g. zero or missing mass), but the example still demonstrates RoboGen parsing and entity conversion")
+        print(
+            "Note: This may be due to URDF physics parameter issues (e.g. zero or missing mass), but the example still demonstrates RoboGen parsing and entity conversion"
+        )
         print("Suggestions: For problematic URDF files, try:")
         print("  1. Check <inertial> tag in URDF file, ensure mass value is not zero")
         print("  2. Use simplified geometry instead of complex URDF")
         print("  3. Adjust scale parameter to avoid numerical issues")
         scene_created = False
-        raise  e
+        raise e
 
     # 7. Run simulation steps (only when scene creation succeeded)
     if scene_created:

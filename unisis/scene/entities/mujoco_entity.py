@@ -328,7 +328,9 @@ class MuJoCoEntity(BaseEntity):
                     and len(fr) >= 2
                     and (float(fr[1]) - float(fr[0])) > 1e-6
                 ):
-                    use_position_ctrl = False  # Clear force range, use motor with PD output
+                    use_position_ctrl = (
+                        False  # Clear force range, use motor with PD output
+                    )
             except Exception:
                 pass
             if use_position_ctrl:

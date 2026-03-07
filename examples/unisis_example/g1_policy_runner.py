@@ -27,29 +27,95 @@ OBS_FRAMES = 6
 ACTION_SCALE = 0.25
 ANG_VEL_SCALE = 0.5
 DOF_VEL_SCALE = 0.05
-CMD_SCALE = np.array([2.0, 2.0, 0.25], dtype=np.float32)  # Consistent with LeRobot gr00t_locomotion.py
+CMD_SCALE = np.array(
+    [2.0, 2.0, 0.25], dtype=np.float32
+)  # Consistent with LeRobot gr00t_locomotion.py
 
 # 29 joint order agreed by policy (may differ from URDF, needs mapping)
 POLICY_JOINT_ORDER = [
-    "left_hip_pitch", "left_hip_roll", "left_hip_yaw", "left_knee", "left_ankle_pitch", "left_ankle_roll",
-    "right_hip_pitch", "right_hip_roll", "right_hip_yaw", "right_knee", "right_ankle_pitch", "right_ankle_roll",
-    "waist_yaw", "waist_roll", "waist_pitch",
-    "left_shoulder_pitch", "left_shoulder_roll", "left_shoulder_yaw", "left_elbow",
-    "left_wrist_roll", "left_wrist_pitch", "left_wrist_yaw",
-    "right_shoulder_pitch", "right_shoulder_roll", "right_shoulder_yaw", "right_elbow",
-    "right_wrist_roll", "right_wrist_pitch", "right_wrist_yaw",
+    "left_hip_pitch",
+    "left_hip_roll",
+    "left_hip_yaw",
+    "left_knee",
+    "left_ankle_pitch",
+    "left_ankle_roll",
+    "right_hip_pitch",
+    "right_hip_roll",
+    "right_hip_yaw",
+    "right_knee",
+    "right_ankle_pitch",
+    "right_ankle_roll",
+    "waist_yaw",
+    "waist_roll",
+    "waist_pitch",
+    "left_shoulder_pitch",
+    "left_shoulder_roll",
+    "left_shoulder_yaw",
+    "left_elbow",
+    "left_wrist_roll",
+    "left_wrist_pitch",
+    "left_wrist_yaw",
+    "right_shoulder_pitch",
+    "right_shoulder_roll",
+    "right_shoulder_yaw",
+    "right_elbow",
+    "right_wrist_roll",
+    "right_wrist_pitch",
+    "right_wrist_yaw",
 ]
-DEFAULT_ANGLES_29 = np.array([
-    -0.1, 0.0, 0.0, 0.3, -0.2, 0.0,
-    -0.1, 0.0, 0.0, 0.3, -0.2, 0.0,
-    0.0, 0.0, 0.0,
-    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-], dtype=np.float32)
-ARM_POSE_14 = np.array([
-    0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0,
-    0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0,
-], dtype=np.float32)
+DEFAULT_ANGLES_29 = np.array(
+    [
+        -0.1,
+        0.0,
+        0.0,
+        0.3,
+        -0.2,
+        0.0,
+        -0.1,
+        0.0,
+        0.0,
+        0.3,
+        -0.2,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+    ],
+    dtype=np.float32,
+)
+ARM_POSE_14 = np.array(
+    [
+        0.0,
+        0.0,
+        0.0,
+        -1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -1.0,
+        0.0,
+        0.0,
+        0.0,
+    ],
+    dtype=np.float32,
+)
 
 # Leg PD: different for Walk and Stand
 LEG_KP_WALK = 3000
@@ -159,7 +225,9 @@ class G1PolicyRunner:
         missing = set(range(29)) - mapped
         return [POLICY_JOINT_ORDER[i] for i in sorted(missing)]
 
-    def _get_state_for_policy(self, entity: Any) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    def _get_state_for_policy(
+        self, entity: Any
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Read current state from simulation, convert to policy input: qpos/qvel(29-dim), gravity direction, angular velocity."""
         qpos_g = _to_f32(entity.get_dof_positions(self._motors_dof_idx))
         qvel_g = _to_f32(entity.get_dof_velocities(self._motors_dof_idx))
@@ -195,15 +263,24 @@ class G1PolicyRunner:
         cmd_vx: float,
     ) -> np.ndarray:
         """Assemble single frame 86-dim observation."""
-        cmd = (np.array([cmd_vx, 0.0, 0.0], dtype=np.float32) * CMD_SCALE).astype(np.float32)
+        cmd = (np.array([cmd_vx, 0.0, 0.0], dtype=np.float32) * CMD_SCALE).astype(
+            np.float32
+        )
         orient = np.zeros(3, dtype=np.float32)
         jpos_rel = (qpos - DEFAULT_ANGLES_29).astype(np.float32)
         jvel = (qvel * DOF_VEL_SCALE).astype(np.float32)
-        obs = np.concatenate([
-            cmd, [np.float32(height_cmd)], orient,
-            ang_vel, gravity,
-            jpos_rel, jvel, prev_action_15,
-        ]).astype(np.float32)
+        obs = np.concatenate(
+            [
+                cmd,
+                [np.float32(height_cmd)],
+                orient,
+                ang_vel,
+                gravity,
+                jpos_rel,
+                jvel,
+                prev_action_15,
+            ]
+        ).astype(np.float32)
         return np.resize(obs, 86) if obs.size != 86 else obs
 
     def run_step(
@@ -223,7 +300,10 @@ class G1PolicyRunner:
 
         qpos, qvel, gravity, ang_vel = self._get_state_for_policy(entity)
         obs_86 = self._build_obs_86(
-            qpos, qvel, gravity, ang_vel,
+            qpos,
+            qvel,
+            gravity,
+            ang_vel,
             self._prev_action_15,
             height_cmd=height_cmd,
             cmd_vx=cmd_vx,

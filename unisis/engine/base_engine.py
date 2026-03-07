@@ -84,9 +84,7 @@ class BaseEngine(ABC):
         """Return mesh collector for sync, or None if not supported."""
         return None
 
-    def add_entity_sensor(
-        self, scene: Any, entity: Any, config: Dict[str, Any]
-    ) -> Any:
+    def add_entity_sensor(self, scene: Any, entity: Any, config: Dict[str, Any]) -> Any:
         """
         Add a sensor (e.g. camera) attached to an entity link. Call after create_scene, before build_scene.
         entity: Unisis BaseEntity with backend_entity set; config["link"] is link name.
@@ -113,4 +111,6 @@ class BaseEngine(ABC):
         self, scene: Any, backend_camera: Any, config: Dict[str, Any]
     ) -> Dict[str, Any]:
         """Get current frame from scene camera. Returns dict with rgb and optionally depth."""
-        raise NotImplementedError("get_scene_camera_output not implemented for this backend")
+        raise NotImplementedError(
+            "get_scene_camera_output not implemented for this backend"
+        )

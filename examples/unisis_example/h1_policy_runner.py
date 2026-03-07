@@ -18,9 +18,11 @@ except ImportError:
 OBS_SCALE_ANG_VEL = 0.25
 OBS_SCALE_DOF_POS = 1.0
 OBS_SCALE_DOF_VEL = 0.05
-CMD_SCALE = np.array([2.0, 2.0, 0.25], dtype=np.float32)  # lin_vel_x, lin_vel_y, ang_vel_yaw
+CMD_SCALE = np.array(
+    [2.0, 2.0, 0.25], dtype=np.float32
+)  # lin_vel_x, lin_vel_y, ang_vel_yaw
 ACTION_SCALE = 0.25  # h1_config control.action_scale
-PHASE_PERIOD = 0.8   # h1_env
+PHASE_PERIOD = 0.8  # h1_env
 # Control period: consistent with demo SIM_DT=0.02 (50Hz, same as G1/unitree deploy control_dt)
 CONTROL_DT = 0.02
 
@@ -39,8 +41,16 @@ H1_POLICY_JOINT_ORDER = [
 ]
 DEFAULT_H1_LEG_10 = np.array(
     [
-        0.0, 0.0, -0.1, 0.3, -0.2,
-        0.0, 0.0, -0.1, 0.3, -0.2,
+        0.0,
+        0.0,
+        -0.1,
+        0.3,
+        -0.2,
+        0.0,
+        0.0,
+        -0.1,
+        0.3,
+        -0.2,
     ],
     dtype=np.float32,
 )
@@ -94,12 +104,16 @@ class H1PolicyRunner:
                 if "actor" in ckpt:
                     self._policy = ckpt["actor"]
                 elif "model_state_dict" in ckpt:
-                    self._policy = self._build_actor_from_state_dict(ckpt["model_state_dict"])
+                    self._policy = self._build_actor_from_state_dict(
+                        ckpt["model_state_dict"]
+                    )
                 else:
                     self._policy = self._build_actor_from_state_dict(ckpt)
             else:
                 self._policy = ckpt
-            if not callable(getattr(self._policy, "forward", None)) and not callable(self._policy):
+            if not callable(getattr(self._policy, "forward", None)) and not callable(
+                self._policy
+            ):
                 self._policy = self._build_fallback_actor()
         if getattr(self._policy, "eval", None):
             self._policy.eval()
@@ -113,10 +127,12 @@ class H1PolicyRunner:
         """Try to build minimal actor based on state_dict keys; return None on failure."""
         try:
             from torch import nn
+
             num_in = 41
             num_out = 10
             # Common: mlp or lstm + mlp
             if any("lstm" in k.lower() for k in state_dict):
+
                 class TinyLSTM(nn.Module):
                     def __init__(self):
                         super().__init__()
@@ -133,6 +149,7 @@ class H1PolicyRunner:
                             x = x.unsqueeze(1)
                         out, self._hidden = self.lstm(x, self._hidden)
                         return self.mlp(out[:, -1])
+
                 m = TinyLSTM()
                 # Only load matching ones
                 m.load_state_dict(state_dict, strict=False)
@@ -144,9 +161,11 @@ class H1PolicyRunner:
     def _build_fallback_actor(self) -> Any:
         """Placeholder actor without LSTM, outputs constant zero (standing)."""
         from torch import nn
+
         class StandOnly(nn.Module):
             def forward(self, x):
                 return torch.zeros(x.shape[0], 10, device=x.device, dtype=x.dtype)
+
         return StandOnly()
 
     def get_env_cfg(self) -> dict:
@@ -166,11 +185,17 @@ class H1PolicyRunner:
                 if int(self._policy_order[g]) == p:
                     policy_ordered_names.append(name)
                     break
-        self._motors_dof_idx = entity.get_joint_indices(policy_ordered_names) if policy_ordered_names else []
+        self._motors_dof_idx = (
+            entity.get_joint_indices(policy_ordered_names)
+            if policy_ordered_names
+            else []
+        )
         self._n_motors = len(self._motors_dof_idx)
         return self._motors_dof_idx, names, self._n_motors
 
-    def _get_state_for_policy(self, entity: Any) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    def _get_state_for_policy(
+        self, entity: Any
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Read base angular velocity (body frame), gravity (body frame), 10-dim joint positions and velocities (policy order)."""
         if len(self._motors_dof_idx) < 10:
             dof_pos_10 = np.array(DEFAULT_H1_LEG_10, dtype=np.float32)
@@ -205,8 +230,14 @@ class H1PolicyRunner:
                 quat = _to_f32(entity.get_link_orientation_quat(base_link))
                 if quat.size >= 4:
                     from scipy.spatial.transform import Rotation as R
+
                     w, x, y, z = quat[0], quat[1], quat[2], quat[3]
-                    gravity = R.from_quat([x, y, z, w]).inv().apply([0.0, 0.0, -1.0]).astype(np.float32)
+                    gravity = (
+                        R.from_quat([x, y, z, w])
+                        .inv()
+                        .apply([0.0, 0.0, -1.0])
+                        .astype(np.float32)
+                    )
                 else:
                     gravity = np.array([0.0, 0.0, -1.0], dtype=np.float32)
                 ang_vel = _to_f32(entity.get_link_angular_velocity(base_link))[:3]
@@ -228,20 +259,24 @@ class H1PolicyRunner:
         """Assemble 41-dim observation (consistent with h1_env.compute_observations)."""
         cmd_scaled = (commands[:3] * CMD_SCALE).astype(np.float32)
         ang_vel_scaled = (base_ang_vel * OBS_SCALE_ANG_VEL).astype(np.float32)
-        dof_pos_rel = ((dof_pos_10 - DEFAULT_H1_LEG_10) * OBS_SCALE_DOF_POS).astype(np.float32)
+        dof_pos_rel = ((dof_pos_10 - DEFAULT_H1_LEG_10) * OBS_SCALE_DOF_POS).astype(
+            np.float32
+        )
         dof_vel_scaled = (dof_vel_10 * OBS_SCALE_DOF_VEL).astype(np.float32)
         sin_phase = np.array([np.sin(2 * np.pi * phase)], dtype=np.float32)
         cos_phase = np.array([np.cos(2 * np.pi * phase)], dtype=np.float32)
-        obs = np.concatenate([
-            ang_vel_scaled[:3],
-            projected_gravity[:3],
-            cmd_scaled[:3],
-            dof_pos_rel,
-            dof_vel_scaled,
-            last_actions,
-            sin_phase,
-            cos_phase,
-        ])
+        obs = np.concatenate(
+            [
+                ang_vel_scaled[:3],
+                projected_gravity[:3],
+                cmd_scaled[:3],
+                dof_pos_rel,
+                dof_vel_scaled,
+                last_actions,
+                sin_phase,
+                cos_phase,
+            ]
+        )
         return np.resize(obs, 41).astype(np.float32)
 
     def run_step(
@@ -262,9 +297,13 @@ class H1PolicyRunner:
         self._step_count += 1
 
         obs = self._build_obs_41(
-            ang_vel, gravity, commands,
-            dof_pos_10, dof_vel_10,
-            self._last_actions, phase,
+            ang_vel,
+            gravity,
+            commands,
+            dof_pos_10,
+            dof_vel_10,
+            self._last_actions,
+            phase,
         )
         obs_t = torch.from_numpy(obs).float().unsqueeze(0)
 

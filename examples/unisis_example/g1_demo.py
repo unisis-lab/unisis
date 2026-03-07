@@ -29,9 +29,15 @@ POLICY_CMD_VX = 0.5  # Balance 用 0；Walk 用 0.5 等效中等前进
 
 
 def _onnx_path():
-    return os.path.abspath(os.path.join(
-        _root, "assets", "g1_lerobot_policies", "GR00T-WholeBodyControl_g1", ONNX_NAME
-    ))
+    return os.path.abspath(
+        os.path.join(
+            _root,
+            "assets",
+            "g1_lerobot_policies",
+            "GR00T-WholeBodyControl_g1",
+            ONNX_NAME,
+        )
+    )
 
 
 def main():
@@ -74,13 +80,15 @@ def main():
     g1_urdf = resolve_asset_path_preset("g1", project_root=_root)
     base_init_pos = list(env_cfg.get("base_init_pos", [0.0, 0.0, G1_INITIAL_Z]))
     base_init_quat = list(env_cfg.get("base_init_quat", [1.0, 0.0, 0.0, 0.0]))
-    g1_entity = sim.add_entity({
-        "type": "urdf",
-        "file": g1_urdf,
-        "position": base_init_pos,
-        "rotation": base_init_quat,
-        "prioritize_urdf_material": True,
-    })
+    g1_entity = sim.add_entity(
+        {
+            "type": "urdf",
+            "file": g1_urdf,
+            "position": base_init_pos,
+            "rotation": base_init_quat,
+            "prioritize_urdf_material": True,
+        }
+    )
 
     rigid = RigidOptionsConfig(
         iterations=100,
@@ -114,7 +122,7 @@ def main():
         #     link_name = "pelvis"
         # else:
         #     link_name = names[0] if names else "pelvis"
-        link_name = 'torso_link'
+        link_name = "torso_link"
     # Entity camera: attached to a link (e.g. torso); pos/lookat are in link-local frame (Genesis x,y,z).
     # When Unity sync is enabled, this camera is shown as a sub-view on the left.
     sensor_handle = sim.add_entity_sensor(
@@ -132,13 +140,17 @@ def main():
     print(f"[G1] Entity camera attached to link: {link_name}")
 
     # Scene-level camera: fixed in world frame (Genesis x,y,z). Must be added before build_scene. Also shown as sub-view in Unity.
-    scene_cam_handle = sim.add_scene_camera({
-        "pos": (1.0, -2.5, 0.8),
-        "lookat": (0.0, 0.0, 0.8),
-        "res": (320, 240),
-        "fov": 30,
-    })
-    print("[G1] Scene camera added (third-person view); also shown as sub-view in Unity")
+    scene_cam_handle = sim.add_scene_camera(
+        {
+            "pos": (1.0, -2.5, 0.8),
+            "lookat": (0.0, 0.0, 0.8),
+            "res": (320, 240),
+            "fov": 30,
+        }
+    )
+    print(
+        "[G1] Scene camera added (third-person view); also shown as sub-view in Unity"
+    )
 
     sim.build_scene(sync_entity_pose=True)
 
@@ -156,7 +168,9 @@ def main():
         names_preview = missing[:5]
         if len(missing) > 5:
             names_preview = names_preview + ["..."]
-        print(f"[WARNING] joint mapping incomplete, missing policy joints: {names_preview}")
+        print(
+            f"[WARNING] joint mapping incomplete, missing policy joints: {names_preview}"
+        )
         return
 
     if g1_entity.get_link("pelvis") is None:
@@ -171,7 +185,8 @@ def main():
         while True:
             try:
                 runner.run_step(
-                    sim, g1_entity,
+                    sim,
+                    g1_entity,
                     height_cmd=G1_INITIAL_Z,
                     cmd_vx=POLICY_CMD_VX,
                 )
@@ -189,12 +204,18 @@ def main():
                         out_path = os.path.join(out_dir, "g1_entity_camera_rgb.png")
                         try:
                             import cv2
+
                             cv2.imwrite(out_path, rgb[..., ::-1])
                         except ImportError:
                             import numpy as np
-                            np.save(os.path.join(out_dir, "g1_entity_camera_rgb.npy"), rgb)
+
+                            np.save(
+                                os.path.join(out_dir, "g1_entity_camera_rgb.npy"), rgb
+                            )
                             out_path = out_path.replace(".png", ".npy")
-                        print(f"[G1] Saved first RGB frame to {out_path} (link={link_name})")
+                        print(
+                            f"[G1] Saved first RGB frame to {out_path} (link={link_name})"
+                        )
             except Exception as e:
                 if step_count % 100 == 0:
                     print(f"[WARNING] get_sensor_output failed: {e}")

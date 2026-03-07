@@ -36,7 +36,7 @@ G1_DUAL_ARM_BASE_Z = 0.3
 # Chest front moving target: distance, left-right amplitude(m), angular frequency(rad/s); vertical from low to high for easy hand observation
 TARGET_DISTANCE_X = 0.4
 TARGET_AMP_Y = 0.25
-TARGET_OMEGA = 2.0 * math.pi * 0.1   # Speed halved (original 0.2 Hz -> 0.1 Hz)
+TARGET_OMEGA = 2.0 * math.pi * 0.1  # Speed halved (original 0.2 Hz -> 0.1 Hz)
 TARGET_Z_LOW = 0.4
 TARGET_Z_HIGH = 0.65
 # Right hand end link name (for IK)
@@ -49,15 +49,37 @@ def get_arm_joint_names_and_pose():
     Returns (joint_names, default_pose).
     """
     names = [
-        "left_shoulder_pitch_joint", "left_shoulder_roll_joint", "left_shoulder_yaw_joint", "left_elbow_joint",
-        "left_wrist_roll_joint", "left_wrist_pitch_joint", "left_wrist_yaw_joint",
-        "right_shoulder_pitch_joint", "right_shoulder_roll_joint", "right_shoulder_yaw_joint", "right_elbow_joint",
-        "right_wrist_roll_joint", "right_wrist_pitch_joint", "right_wrist_yaw_joint",
+        "left_shoulder_pitch_joint",
+        "left_shoulder_roll_joint",
+        "left_shoulder_yaw_joint",
+        "left_elbow_joint",
+        "left_wrist_roll_joint",
+        "left_wrist_pitch_joint",
+        "left_wrist_yaw_joint",
+        "right_shoulder_pitch_joint",
+        "right_shoulder_roll_joint",
+        "right_shoulder_yaw_joint",
+        "right_elbow_joint",
+        "right_wrist_roll_joint",
+        "right_wrist_pitch_joint",
+        "right_wrist_yaw_joint",
     ]
     # Default pose: arms naturally hanging slightly open, elbows slightly bent (close to arm default angles in g1_policy_runner)
     default_pose = [
-        0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.0,
-        0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.0,
+        0.0,
+        0.0,
+        0.0,
+        -0.5,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -0.5,
+        0.0,
+        0.0,
+        0.0,
     ]
     return names, default_pose
 
@@ -102,25 +124,33 @@ def main():
     sim.add_entity({"type": "plane", "position": [0, 0, 0]})
     g1_dual_arm_urdf = resolve_asset_path_preset("g1_dual_arm", project_root=_root)
     # fixed=True: base fixed in world frame, upper body won't fall or lean forward (Genesis URDF baselink fixed option)
-    entity = sim.add_entity({
-        "type": "urdf",
-        "file": g1_dual_arm_urdf,
-        "position": [0.0, 0.0, G1_DUAL_ARM_BASE_Z],
-        "rotation": [1.0, 0.0, 0.0, 0.0],
-        "prioritize_urdf_material": True,
-        "fixed": True,
-    })
+    entity = sim.add_entity(
+        {
+            "type": "urdf",
+            "file": g1_dual_arm_urdf,
+            "position": [0.0, 0.0, G1_DUAL_ARM_BASE_Z],
+            "rotation": [1.0, 0.0, 0.0, 0.0],
+            "prioritize_urdf_material": True,
+            "fixed": True,
+        }
+    )
     # Chest front moving target: small box, gravity compensation for smooth translation on each step set_position
     target_entity = None
     if args.ik:
-        target_entity = sim.add_entity({
-            "type": "box",
-            "size": [0.05, 0.05, 0.05],
-            "position": [TARGET_DISTANCE_X, 0.0, (TARGET_Z_LOW + TARGET_Z_HIGH) * 0.5],
-            "gravity_compensation": 1.0,
-            "surface_color": [0.9, 0.2, 0.2],
-            "tags": ["hidden"],
-        })
+        target_entity = sim.add_entity(
+            {
+                "type": "box",
+                "size": [0.05, 0.05, 0.05],
+                "position": [
+                    TARGET_DISTANCE_X,
+                    0.0,
+                    (TARGET_Z_LOW + TARGET_Z_HIGH) * 0.5,
+                ],
+                "gravity_compensation": 1.0,
+                "surface_color": [0.9, 0.2, 0.2],
+                "tags": ["hidden"],
+            }
+        )
 
     rigid = RigidOptionsConfig(
         iterations=100,
@@ -152,7 +182,9 @@ def main():
     # Joint names in URDF may have _joint suffix, get_joint_indices will do matching
     motors_dof_idx = entity.get_joint_indices(arm_names)
     if len(motors_dof_idx) != 14:
-        print(f"[WARNING] Expected 14 arm joints, got {len(motors_dof_idx)}; continuing with available.")
+        print(
+            f"[WARNING] Expected 14 arm joints, got {len(motors_dof_idx)}; continuing with available."
+        )
     if not motors_dof_idx:
         print("[ERROR] No arm revolute joints found")
         return
@@ -176,17 +208,24 @@ def main():
     right_arm_dof_indices = list(range(7, min(14, n)))
     use_ik = args.ik and target_entity is not None and len(right_arm_dof_indices) == 7
     if args.ik and not use_ik and target_entity is not None:
-        print("[WARNING] IK enabled but right_arm_dof_indices != 7, skipping IK tracking.")
+        print(
+            "[WARNING] IK enabled but right_arm_dof_indices != 7, skipping IK tracking."
+        )
     if use_ik:
         # Confirm end-effector link exists
         if entity.get_link(RIGHT_EE_LINK) is None:
             use_ik = False
             print(f"[WARNING] EE link '{RIGHT_EE_LINK}' not found, IK disabled.")
         else:
-            print(f"[INFO] IK tracking: right arm -> target at {TARGET_DISTANCE_X}m front, Y=±{TARGET_AMP_Y}m, Z={TARGET_Z_LOW}~{TARGET_Z_HIGH}m.")
+            print(
+                f"[INFO] IK tracking: right arm -> target at {TARGET_DISTANCE_X}m front, Y=±{TARGET_AMP_Y}m, Z={TARGET_Z_LOW}~{TARGET_Z_HIGH}m."
+            )
 
     step_count = 0
-    print("[INFO] g1_dual_arm loaded. Ctrl+C to exit." + (" (IK tracking on)" if use_ik else " (hold pose only)"))
+    print(
+        "[INFO] g1_dual_arm loaded. Ctrl+C to exit."
+        + (" (IK tracking on)" if use_ik else " (hold pose only)")
+    )
     try:
         while True:
             if use_ik and target_entity is not None:
@@ -200,7 +239,9 @@ def main():
                     target_z,
                 ]
                 target_entity.set_position(target_pos)
-                target_entity.set_velocity([0.0, 0.0, 0.0])  # Prevent physics step from integrating position with velocity
+                target_entity.set_velocity(
+                    [0.0, 0.0, 0.0]
+                )  # Prevent physics step from integrating position with velocity
                 target_entity.sync_to_backend()  # Ensure position/velocity pushed to backend, then step and send state
                 try:
                     current_qpos = entity.get_dof_positions(motors_dof_idx)
@@ -214,7 +255,11 @@ def main():
                         dofs_idx_local=right_arm_dof_indices,
                         init_qpos=current_qpos[:n] if len(current_qpos) >= n else None,
                     )
-                    q = result[0] if isinstance(result, (tuple, list)) and len(result) >= 1 else result
+                    q = (
+                        result[0]
+                        if isinstance(result, (tuple, list)) and len(result) >= 1
+                        else result
+                    )
                     q = np.asarray(q).flatten()
                     if len(q) >= n:
                         entity.control_joint_positions(q[:n].tolist(), motors_dof_idx)

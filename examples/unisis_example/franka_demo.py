@@ -42,7 +42,7 @@ POSE_FALLBACK = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.04, 0.04]
 SIM_DT = 0.002
 TARGET_DISTANCE_X = 0.5
 TARGET_AMP_Y = 0.2
-TARGET_OMEGA = 2.0 * math.pi * 0.6   # 0.6 Hz, red cube moves about 2x faster
+TARGET_OMEGA = 2.0 * math.pi * 0.6  # 0.6 Hz, red cube moves about 2x faster
 TARGET_Z_LOW = 0.15
 TARGET_Z_HIGH = 0.45
 FRANKA_EE_LINK = "hand"
@@ -81,18 +81,20 @@ def main():
     franka_file = resolve_asset_path_preset("franka", project_root=_root)
     sim.add_entity({"type": "plane", "position": [0, 0, 0]})
     franka_entity = sim.add_entity({"type": "mjcf", "file": franka_file})
-    target_entity = sim.add_entity({
-        "type": "box",
-        "size": [0.05, 0.05, 0.05],
-        "position": [
-            TARGET_DISTANCE_X,
-            0.0,
-            (TARGET_Z_LOW + TARGET_Z_HIGH) * 0.5,
-        ],
-        "gravity_compensation": 1.0,
-        "surface_color": [0.9, 0.2, 0.2],
-        "collision": False,
-    })
+    target_entity = sim.add_entity(
+        {
+            "type": "box",
+            "size": [0.05, 0.05, 0.05],
+            "position": [
+                TARGET_DISTANCE_X,
+                0.0,
+                (TARGET_Z_LOW + TARGET_Z_HIGH) * 0.5,
+            ],
+            "gravity_compensation": 1.0,
+            "surface_color": [0.9, 0.2, 0.2],
+            "collision": False,
+        }
+    )
     sim.set_ee_tracking(franka_entity, target_entity, ee_link_name=FRANKA_EE_LINK)
 
     sim.create_scene(
@@ -164,7 +166,9 @@ def main():
     # )
 
     step_count = 0
-    print(f"[Main] IK tracking: target X={TARGET_DISTANCE_X}, Y=±{TARGET_AMP_Y}, Z={TARGET_Z_LOW}~{TARGET_Z_HIGH}m (Ctrl+C to exit)")
+    print(
+        f"[Main] IK tracking: target X={TARGET_DISTANCE_X}, Y=±{TARGET_AMP_Y}, Z={TARGET_Z_LOW}~{TARGET_Z_HIGH}m (Ctrl+C to exit)"
+    )
     try:
         while True:
             t = step_count * SIM_DT
@@ -189,7 +193,11 @@ def main():
                     FRANKA_EE_LINK,
                     init_qpos=current_qpos if len(current_qpos) >= 9 else None,
                 )
-                q = result[0] if isinstance(result, (tuple, list)) and len(result) >= 1 else result
+                q = (
+                    result[0]
+                    if isinstance(result, (tuple, list)) and len(result) >= 1
+                    else result
+                )
                 q = np.asarray(q).flatten()
                 if len(q) >= FRANKA_ARM_DOF:
                     arm = q[:FRANKA_ARM_DOF].tolist()
@@ -216,22 +224,38 @@ def main():
                     # Save first frame for verification
                     try:
                         import os
+
                         rgb = frame.get("rgb")
                         if rgb is not None:
                             out_dir = os.path.join(_root, "..", "..", "outputs")
                             os.makedirs(out_dir, exist_ok=True)
-                            out_path = os.path.join(out_dir, "franka_entity_camera_rgb.png")
+                            out_path = os.path.join(
+                                out_dir, "franka_entity_camera_rgb.png"
+                            )
                             try:
                                 import cv2
+
                                 cv2.imwrite(out_path, rgb[..., ::-1])
                             except ImportError:
-                                np.save(os.path.join(out_dir, "franka_entity_camera_rgb.npy"), rgb)
+                                np.save(
+                                    os.path.join(
+                                        out_dir, "franka_entity_camera_rgb.npy"
+                                    ),
+                                    rgb,
+                                )
                                 out_path = out_path.replace(".png", ".npy")
-                            print(f"[Sensor] Saved first RGB frame to {out_path} (link={link_name})")
+                            print(
+                                f"[Sensor] Saved first RGB frame to {out_path} (link={link_name})"
+                            )
                         depth = frame.get("depth")
                         if depth is not None:
-                            np.save(os.path.join(out_dir, "franka_entity_camera_depth.npy"), depth)
-                            print(f"[Sensor] Saved first depth to outputs/franka_entity_camera_depth.npy")
+                            np.save(
+                                os.path.join(out_dir, "franka_entity_camera_depth.npy"),
+                                depth,
+                            )
+                            print(
+                                f"[Sensor] Saved first depth to outputs/franka_entity_camera_depth.npy"
+                            )
                     except Exception as e:
                         print(f"[Sensor] Save frame for verification failed: {e}")
             except Exception as e:

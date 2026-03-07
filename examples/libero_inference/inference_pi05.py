@@ -1,9 +1,11 @@
 import os
 
-os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
+os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
 os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
 os.environ["CUDA_VISIBLE_DEVICES"] = "0"
-LIBERO_ASSET_ROOT = "/Users/shiinarikka/PycharmProjects/TestGenesis/test/Resource/libero_assest"
+LIBERO_ASSET_ROOT = (
+    "/Users/shiinarikka/PycharmProjects/TestGenesis/test/Resource/libero_assest"
+)
 model_id = "lerobot/pi05_libero_finetuned"
 model_id = "HuggingFaceVLA/smolvla_libero"
 # Whether to test with dataset (replay frames and run policy per frame)
@@ -12,28 +14,29 @@ test_with_dataset = False
 # Action scale when postprocess output does not match pi05ENV expected scale (see loop below)
 ACTION_SCALE = 0.01
 
-import torch
 import numpy as np
+import torch
+from genesis import GenesisException
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
-from lerobot.policies.factory import make_pre_post_processors
 from lerobot.envs.utils import preprocess_observation
-from lerobot.processor.pipeline import PolicyProcessorPipeline
-from pi05ENV import ENV
+from lerobot.policies.factory import make_pre_post_processors
 from lerobot.policies.pi05 import PI05Policy
 from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
-from genesis import GenesisException
+from lerobot.processor.pipeline import PolicyProcessorPipeline
+from pi05ENV import ENV
 from tqdm import tqdm
 
 
 def show_iamge(image_tensor):
     import matplotlib.pyplot as plt
+
     img = image_tensor.squeeze(0)
     img_np = img.numpy()
     img_hwc = np.transpose(img_np, (1, 2, 0))
     img_hwc = np.clip(img_hwc, 0, 1)
     plt.figure(figsize=(6, 6))
     plt.imshow(img_hwc)
-    plt.axis('off')
+    plt.axis("off")
     plt.title(f"Image Shape: {img_hwc.shape}")
     plt.tight_layout()
     plt.show()
@@ -56,6 +59,7 @@ preprocess, postprocess = make_pre_post_processors(
 
 # Env-specific pre/post processors
 from lerobot.processor.env_processor import LiberoProcessorStep
+
 env_preprocessor = PolicyProcessorPipeline(steps=[LiberoProcessorStep()])
 env_postprocessor = PolicyProcessorPipeline(steps=[])
 
@@ -104,7 +108,7 @@ env = ENV(
     show_viewer=not torch.cuda.is_available(),
     image_resolution=(256, 256),
     dt=0.002,
-    LIBERO_ASSET_ROOT=LIBERO_ASSET_ROOT
+    LIBERO_ASSET_ROOT=LIBERO_ASSET_ROOT,
 )
 print("Env initialized")
 
@@ -139,9 +143,15 @@ if test_with_dataset:
         print("\nCtrl+C detected, loop stopped, exiting.")
     except GenesisException as e:
         print(f"\nGenesisException: {e}\nExiting.")
-    env.main_camera.stop_recording(save_to_filename='./inference_dataset_main.mp4', fps=20)
-    env.top_camera.stop_recording(save_to_filename='./inference_dataset_top.mp4', fps=20)
-    env.arm_camera.stop_recording(save_to_filename='./inference_dataset_arm.mp4', fps=20)
+    env.main_camera.stop_recording(
+        save_to_filename="./inference_dataset_main.mp4", fps=20
+    )
+    env.top_camera.stop_recording(
+        save_to_filename="./inference_dataset_top.mp4", fps=20
+    )
+    env.arm_camera.stop_recording(
+        save_to_filename="./inference_dataset_arm.mp4", fps=20
+    )
     exit(0)
 # Run simulation loop
 num_steps = 1000
@@ -154,8 +164,8 @@ env.arm_camera.start_recording()
 try:
     for step in tqdm(range(num_steps)):
         # Convert env observation to policy format (arm/top -> image/image2, LIBERO-style)
-        arm_img = obs['images']['arm']  # (C, H, W), float32, [0, 1]
-        top_img = obs['images']['top']  # (C, H, W), float32, [0, 1]
+        arm_img = obs["images"]["arm"]  # (C, H, W), float32, [0, 1]
+        top_img = obs["images"]["top"]  # (C, H, W), float32, [0, 1]
 
         # To (H, W, C) uint8 [0, 255]
         arm_img_np = (arm_img.permute(1, 2, 0).cpu().numpy() * 255).astype(np.uint8)
@@ -177,7 +187,9 @@ try:
         observation = env_preprocessor.process_observation(observation)
         # 4.1 Flip images back so policy input matches training (Genesis is upright; LiberoProcessorStep flips for robosuite)
         for key in list(observation.keys()):
-            if key.startswith("observation.images.") and hasattr(observation[key], "flip"):
+            if key.startswith("observation.images.") and hasattr(
+                observation[key], "flip"
+            ):
                 observation[key] = torch.flip(observation[key], dims=[2, 3])
 
         # 5. Add task to observation (PI05 needs it)
@@ -197,7 +209,9 @@ try:
                 pred_action = pred_action[:7]
             pred_action = pred_action.to(env.device)
         else:
-            pred_action = torch.tensor(pred_action[:7], device=env.device, dtype=torch.float32)
+            pred_action = torch.tensor(
+                pred_action[:7], device=env.device, dtype=torch.float32
+            )
 
         # Scale action to match pi05ENV delta (meters)
         pred_action[:6] = pred_action[:6] * ACTION_SCALE
@@ -206,15 +220,23 @@ try:
 
         # Log every 10 steps
         if step % 10 == 0 or step == num_steps - 1:
-            tqdm.write(f"action: {pred_action.cpu().numpy() if isinstance(pred_action, torch.Tensor) else pred_action}")
+            tqdm.write(
+                f"action: {pred_action.cpu().numpy() if isinstance(pred_action, torch.Tensor) else pred_action}"
+            )
 except KeyboardInterrupt:
     print("\nCtrl+C detected, loop stopped, exiting.")
 except GenesisException as e:
     print(f"\nGenesisException: {e}\nExiting.")
 except Exception as e:
     print(f"\nException: {e}\nExiting.")
-env.main_camera.stop_recording(save_to_filename=f'./inference_{model_id.split("/")[1]}_main.mp4', fps=20)
-env.top_camera.stop_recording(save_to_filename=f'./inference_{model_id.split("/")[1]}_top.mp4', fps=20)
-env.arm_camera.stop_recording(save_to_filename=f'./inference_{model_id.split("/")[1]}_arm.mp4', fps=20)
+env.main_camera.stop_recording(
+    save_to_filename=f"./inference_{model_id.split('/')[1]}_main.mp4", fps=20
+)
+env.top_camera.stop_recording(
+    save_to_filename=f"./inference_{model_id.split('/')[1]}_top.mp4", fps=20
+)
+env.arm_camera.stop_recording(
+    save_to_filename=f"./inference_{model_id.split('/')[1]}_arm.mp4", fps=20
+)
 
 print("\nSimulation done.")

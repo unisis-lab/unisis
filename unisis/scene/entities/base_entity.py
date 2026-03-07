@@ -3,6 +3,7 @@ Base Entity abstract class
 Defines common interface for all Entities
 """
 
+import copy
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, Union
 
@@ -39,13 +40,22 @@ class BaseEntity(ABC):
         self._velocity = velocity if velocity is not None else [0.0, 0.0, 0.0]
         self._config = config if config is not None else {}
         self._backend_entity = backend_entity
-        self._tags: Optional[List[str]] = None  # Unisis tags, used for synchronization/filtering etc.; when not set, read config["tags"]
+        self._tags: Optional[List[str]] = (
+            None  # Unisis tags, used for synchronization/filtering etc.; when not set, read config["tags"]
+        )
 
         # Link and joint dynamic state storage
         # _links: {index_local: {position, rotation, velocity, force, torque}}
         # _joints: {name: {position, velocity}}
         self._links: Dict[int, Dict[str, List[float]]] = {}
         self._joints: Dict[str, Dict[str, float]] = {}
+
+        # Snapshot of initial state for reset_scene (filled after build_scene)
+        self._initial_position: Optional[List[float]] = None
+        self._initial_rotation: Optional[List[float]] = None
+        self._initial_velocity: Optional[List[float]] = None
+        self._initial_joints: Optional[Dict[str, Dict[str, float]]] = None
+        self._initial_links: Optional[Dict[int, Dict[str, List[float]]]] = None
 
         # Validate dimensions of position, rotation and velocity
         if len(self._position) != 3:
@@ -185,6 +195,34 @@ class BaseEntity(ABC):
         self._sync_velocity_to_backend(self._velocity)
         self._sync_links_to_backend()
         self._sync_joints_to_backend()
+
+    def save_initial_state(self) -> None:
+        """
+        Snapshot current pose, velocity, joints and links as the initial state for reset_scene.
+        Called by Unisis at the end of build_scene so that reset_scene can restore without
+        re-sending mesh or restarting the network; the next step() will sync state to Unity as usual.
+        """
+        self._initial_position = list(self._position)
+        self._initial_rotation = list(self._rotation)
+        self._initial_velocity = list(self._velocity)
+        self._initial_joints = copy.deepcopy(self._joints)
+        self._initial_links = copy.deepcopy(self._links)
+
+    def restore_initial_state(self) -> None:
+        """
+        Restore pose, velocity, joints and links from the initial snapshot.
+        Does nothing if save_initial_state has not been called (e.g. entity added after build).
+        Caller should call sync_to_backend() after this so the backend (e.g. Genesis) is updated.
+        """
+        if self._initial_position is None:
+            return
+        self._position = list(self._initial_position)
+        self._rotation = list(self._initial_rotation)
+        self._velocity = list(self._initial_velocity)
+        self._joints = (
+            copy.deepcopy(self._initial_joints) if self._initial_joints else {}
+        )
+        self._links = copy.deepcopy(self._initial_links) if self._initial_links else {}
 
     @abstractmethod
     def _sync_position_to_backend(self, position: List[float]) -> None:

@@ -95,7 +95,10 @@ class LeRobotAsyncInferenceServicer(services_pb2_grpc.AsyncInferenceServicer):
             parts.append(f"instruction={(obs['language_instruction'] or '')[:80]!r}")
         elif "instruction" in obs:
             parts.append(f"instruction={(obs.get('instruction') or '')[:80]!r}")
-        logger.info("[SendObservations] Received observation: %s", ", ".join(str(p) for p in parts))
+        logger.info(
+            "[SendObservations] Received observation: %s",
+            ", ".join(str(p) for p in parts),
+        )
 
     def SendObservations(self, request_iterator, context):
         """Consume observation stream and keep the last message (TRANSFER_END) as current obs."""
@@ -138,7 +141,9 @@ class LeRobotAsyncInferenceServicer(services_pb2_grpc.AsyncInferenceServicer):
             # Log: returned action
             action_preview = action_list[:8] if len(action_list) >= 8 else action_list
             if len(action_list) > 8:
-                action_preview_str = f"{action_preview} ... (total {len(action_list)} dims)"
+                action_preview_str = (
+                    f"{action_preview} ... (total {len(action_list)} dims)"
+                )
             else:
                 action_preview_str = f"{action_preview} (total {len(action_list)} dims)"
             logger.info("[GetActions] Returned action: %s", action_preview_str)

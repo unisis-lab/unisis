@@ -2,14 +2,16 @@
 """
 Simple import test for Unisis with Unity sync integration
 """
-import sys
+
 import os
+import sys
 
 # Add project root directory to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 try:
     from unisis import Unisis
+
     print("✓ Successfully imported Unisis")
 
     # Test creating instance
@@ -34,10 +36,12 @@ try:
 except ImportError as e:
     print(f"✗ Import error: {e}")
     import traceback
+
     traceback.print_exc()
     sys.exit(1)
 except Exception as e:
     print(f"✗ Error during test: {e}")
     import traceback
+
     traceback.print_exc()
     sys.exit(1)

@@ -117,7 +117,9 @@ def main():
         with torch.no_grad():
             while True:
                 runner.run_step(sim, go2_entity, joint_names, commands)
-                time.sleep(sim_dt)  # fixed sleep so step rate = 1/sim_dt, same motion speed on any machine
+                time.sleep(
+                    sim_dt
+                )  # fixed sleep so step rate = 1/sim_dt, same motion speed on any machine
     except KeyboardInterrupt:
         print("Interrupted")
     finally:

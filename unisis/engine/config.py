@@ -71,7 +71,11 @@ class EntitySensorConfig:
     type: str = "camera"
     link: str = ""
     pos: Tuple[float, float, float] = (0.05, 0.0, 0.02)  # Genesis (x, y, z), link-local
-    lookat: Tuple[float, float, float] = (0.2, 0.0, 0.0)  # Genesis (x, y, z), link-local
+    lookat: Tuple[float, float, float] = (
+        0.2,
+        0.0,
+        0.0,
+    )  # Genesis (x, y, z), link-local
     res: Tuple[int, int] = (320, 240)
     fov: float = 60.0
     output: Tuple[str, ...] = ("rgb",)  # ("rgb",) or ("rgb", "depth")
@@ -179,9 +183,11 @@ def load_default() -> Dict[str, Any]:
     try:
         from importlib import resources
 
-        with resources.files("unisis").joinpath("config.yaml").open(
-            encoding="utf-8"
-        ) as f:
+        with (
+            resources.files("unisis")
+            .joinpath("config.yaml")
+            .open(encoding="utf-8") as f
+        ):
             raw = yaml.safe_load(f) or {}
     except FileNotFoundError:
         # Fallback when package not installed (e.g. dev)

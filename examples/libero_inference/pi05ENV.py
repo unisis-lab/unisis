@@ -1,11 +1,12 @@
 import os
-import torch
-import numpy as np
+
 import genesis as gs
+import numpy as np
+import torch
 from genesis.utils.geom import (
-    xyz_to_quat,
     axis_angle_to_quat,
     transform_quat_by_quat,
+    xyz_to_quat,
 )
 from mpmath import euler
 from scipy.spatial.transform import Rotation as R
@@ -54,13 +55,12 @@ def get_libero_mjcf_path_for_visual(xml_path: str) -> str:
 
 
 class ENV:
-
     def __init__(
-            self,
-            show_viewer: bool = False,
-            image_resolution: tuple = (224, 224),
-            dt: float = 0.002,
-            LIBERO_ASSET_ROOT=""
+        self,
+        show_viewer: bool = False,
+        image_resolution: tuple = (224, 224),
+        dt: float = 0.002,
+        LIBERO_ASSET_ROOT="",
     ):
         """
         Initialize Pi0.5 inference environment.
@@ -90,8 +90,18 @@ class ENV:
             visualize_mpm_boundary=True,
             rendered_envs_idx=[0],
             lights=[
-                {"type": "point", "pos": (1.0, -1.0, 4.0), "color": (0.8, 0.8, 0.8), "intensity": 50.0},
-                {"type": "point", "pos": (-3.0, 3.0, 4.0), "color": (0.8, 0.8, 0.8), "intensity": 50.0},
+                {
+                    "type": "point",
+                    "pos": (1.0, -1.0, 4.0),
+                    "color": (0.8, 0.8, 0.8),
+                    "intensity": 50.0,
+                },
+                {
+                    "type": "point",
+                    "pos": (-3.0, 3.0, 4.0),
+                    "color": (0.8, 0.8, 0.8),
+                    "intensity": 50.0,
+                },
             ],
             ambient_light=(0.15, 0.15, 0.15),
         )
@@ -105,7 +115,7 @@ class ENV:
                 constraint_solver=gs.constraint_solver.Newton,
                 enable_collision=True,
                 enable_joint_limit=True,
-                use_gjk_collision=True
+                use_gjk_collision=True,
             ),
             vis_options=vis_options,
             viewer_options=gs.options.ViewerOptions(
@@ -134,11 +144,11 @@ class ENV:
         self._setup_environment(
             libero_asset_root=self.LIBERO_ASSET_ROOT,
             table_z=self.table_z,
-            z_shift=self.z_shift
+            z_shift=self.z_shift,
         )
 
         # 1. LIBERO camera params (MuJoCo quat order [w, x, y, z])
-        libero_pos = np.array([0.6065773716836134, 0.0, 0.96+self.z_shift])
+        libero_pos = np.array([0.6065773716836134, 0.0, 0.96 + self.z_shift])
         libero_quat = [
             0.6182166934013367,
             0.3432307541370392,
@@ -147,7 +157,9 @@ class ENV:
         ]
 
         # 2. To scipy rotation [x, y, z, w]
-        r = R.from_quat([libero_quat[1], libero_quat[2], libero_quat[3], libero_quat[0]])
+        r = R.from_quat(
+            [libero_quat[1], libero_quat[2], libero_quat[3], libero_quat[0]]
+        )
 
         # 3. Camera forward vector (MuJoCo camera looks along -Z)
         forward_vector = r.apply([0, 0, -1])
@@ -177,17 +189,14 @@ class ENV:
             lookat=(0.0, 0.0, 0.5),
             fov=60,
         )
-        self.scene.build(
-            n_envs=1,
-            compile_kernels=True
-        )
+        self.scene.build(n_envs=1, compile_kernels=True)
 
         self.ee_link = self.franka.get_link("hand")
 
         # Relative pose for arm camera: 0.05 m forward, then rotate for view
         position = [0.05, 0.0, 0.00]
-        r_y = R.from_euler('y', 180, degrees=True)
-        r_z = R.from_euler('z', 90, degrees=True)
+        r_y = R.from_euler("y", 180, degrees=True)
+        r_z = R.from_euler("z", 90, degrees=True)
         r_combined = r_y * r_z
         offset_T = np.eye(4)
         offset_T[:3, :3] = r_combined.as_matrix()
@@ -198,22 +207,33 @@ class ENV:
         # PD control (must be called after build)
         self._setup_control()
 
-        self.arm_dof_idx = torch.arange(7, device=self.device)  # first 7 joints (no gripper)
+        self.arm_dof_idx = torch.arange(
+            7, device=self.device
+        )  # first 7 joints (no gripper)
 
         self.E_current_ee_pos = torch.zeros(3, device=self.device)
         self.E_current_ee_quat = torch.zeros(4, device=self.device)
 
-    def _setup_environment(self, libero_asset_root, table_z, z_shift=0.1, ):
+    def _setup_environment(
+        self,
+        libero_asset_root,
+        table_z,
+        z_shift=0.1,
+    ):
         # Plates (plate_left_region, plate_right_region)
         plate_1 = self.scene.add_entity(
             gs.morphs.MJCF(
-                file=get_libero_mjcf_path_for_visual(f"{libero_asset_root}/plate/plate.xml"),
+                file=get_libero_mjcf_path_for_visual(
+                    f"{libero_asset_root}/plate/plate.xml"
+                ),
                 pos=(0.1, -0.25, table_z),
             ),
         )
         plate_2 = self.scene.add_entity(
             gs.morphs.MJCF(
-                file=get_libero_mjcf_path_for_visual(f"{libero_asset_root}/plate/plate.xml"),
+                file=get_libero_mjcf_path_for_visual(
+                    f"{libero_asset_root}/plate/plate.xml"
+                ),
                 pos=(0.1, 0.25, table_z),
             ),
         )
@@ -221,44 +241,55 @@ class ENV:
         # Mugs (init regions from BDDL)
         porcelain_mug_1 = self.scene.add_entity(
             gs.morphs.MJCF(
-                file=get_libero_mjcf_path_for_visual(f"{libero_asset_root}/porcelain_mug/porcelain_mug.xml"),
+                file=get_libero_mjcf_path_for_visual(
+                    f"{libero_asset_root}/porcelain_mug/porcelain_mug.xml"
+                ),
                 pos=(0.1, 0.1, table_z),
-                euler=(0, 0, 90)
+                euler=(0, 0, 90),
             ),
         )
         red_coffee_mug_1 = self.scene.add_entity(
             gs.morphs.MJCF(
-                file=get_libero_mjcf_path_for_visual(f"{libero_asset_root}/red_coffee_mug/red_coffee_mug.xml"),
+                file=get_libero_mjcf_path_for_visual(
+                    f"{libero_asset_root}/red_coffee_mug/red_coffee_mug.xml"
+                ),
                 pos=(-0.1, 0.0, table_z),
             ),
         )
         white_yellow_mug_1 = self.scene.add_entity(
             gs.morphs.MJCF(
-                file=get_libero_mjcf_path_for_visual(f"{libero_asset_root}/white_yellow_mug/white_yellow_mug.xml"),
+                file=get_libero_mjcf_path_for_visual(
+                    f"{libero_asset_root}/white_yellow_mug/white_yellow_mug.xml"
+                ),
                 pos=(0.05, -0.125, table_z),
-                euler = (0, 0, 90)
+                euler=(0, 0, 90),
             ),
         )
 
         living_room_table = self.scene.add_entity(
             gs.morphs.MJCF(
                 file=get_libero_mjcf_path_for_visual(
-                    f"{libero_asset_root}/living_room/living_room_table/living_room_table.xml"),
+                    f"{libero_asset_root}/living_room/living_room_table/living_room_table.xml"
+                ),
                 pos=(0.0, 0.0, z_shift),
-                euler=(0, 0, -90)
+                euler=(0, 0, -90),
             ),
         )
 
         living_room = self.scene.add_entity(
             gs.morphs.MJCF(
-                file=get_libero_mjcf_path_for_visual(f"{libero_asset_root}/living_room/living_room/living_room.xml"),
+                file=get_libero_mjcf_path_for_visual(
+                    f"{libero_asset_root}/living_room/living_room/living_room.xml"
+                ),
                 pos=(-1.7, 0.0, z_shift),
             ),
         )
 
         wall_rear = self.scene.add_entity(
             gs.morphs.MJCF(
-                file=get_libero_mjcf_path_for_visual(f"{libero_asset_root}/living_room/wall/wall_rear.xml"),
+                file=get_libero_mjcf_path_for_visual(
+                    f"{libero_asset_root}/living_room/wall/wall_rear.xml"
+                ),
                 pos=(-2.0, 0.0, 1.5),
             ),
         )
@@ -266,13 +297,19 @@ class ENV:
     def _setup_control(self):
         """Set Franka PD control gains."""
         self.franka.set_dofs_kp(
-            torch.tensor([4500, 4500, 3500, 3500, 2000, 2000, 2000, 100, 100], device=self.device),
+            torch.tensor(
+                [4500, 4500, 3500, 3500, 2000, 2000, 2000, 100, 100], device=self.device
+            ),
         )
         self.franka.set_dofs_kv(
-            torch.tensor([450, 450, 350, 350, 200, 200, 200, 10, 10], device=self.device),
+            torch.tensor(
+                [450, 450, 350, 350, 200, 200, 200, 10, 10], device=self.device
+            ),
         )
         self.franka.set_dofs_force_range(
-            torch.tensor([-87, -87, -87, -87, -12, -12, -12, -100, -100], device=self.device),
+            torch.tensor(
+                [-87, -87, -87, -87, -12, -12, -12, -100, -100], device=self.device
+            ),
             torch.tensor([87, 87, 87, 87, 12, 12, 12, 100, 100], device=self.device),
         )
 
@@ -287,7 +324,19 @@ class ENV:
         """
         if dataset_state is None:
             default_qpos = torch.tensor(
-                [[0, -1.61037389e-01, 0.00, -2.44459747e00, 0.00, 2.22675220e00, np.pi / 4, 0.04, 0.04]],
+                [
+                    [
+                        0,
+                        -1.61037389e-01,
+                        0.00,
+                        -2.44459747e00,
+                        0.00,
+                        2.22675220e00,
+                        np.pi / 4,
+                        0.04,
+                        0.04,
+                    ]
+                ],
                 device=self.device,
                 # dtype=gs.tc_float,
             )
@@ -302,7 +351,13 @@ class ENV:
 
             # Scipy/Libero [xyzw] -> Genesis [wxyz]
             target_quat_wxyz = np.array(
-                [target_quat_xyzw[3], target_quat_xyzw[0], target_quat_xyzw[1], target_quat_xyzw[2]])
+                [
+                    target_quat_xyzw[3],
+                    target_quat_xyzw[0],
+                    target_quat_xyzw[1],
+                    target_quat_xyzw[2],
+                ]
+            )
 
             target_pos = target_pos[np.newaxis, :]
             target_quat_wxyz = target_quat_wxyz[np.newaxis, :]
@@ -371,7 +426,9 @@ class ENV:
         axis = delta_axis_angle / (angle + 1e-6)
         quat_rel = axis_angle_to_quat(angle, axis)
         target_orientation = transform_quat_by_quat(quat_rel, self.E_current_ee_quat)
-        target_orientation = target_orientation / torch.norm(target_orientation, dim=-1, keepdim=True)
+        target_orientation = target_orientation / torch.norm(
+            target_orientation, dim=-1, keepdim=True
+        )
 
         target_position = target_position.view(-1, 3)
         target_orientation = target_orientation.view(-1, 4)
@@ -431,8 +488,12 @@ class ENV:
             'images': dict with 'arm', 'top' RGB (C,H,W) in [0,1]
             'robot_state': eef (pos, quat, mat), gripper (qpos, qvel), joints (pos, vel)
         """
-        arm_rgb, _, _, _ = self.arm_camera.render(rgb=True, depth=False, segmentation=False, normal=False)
-        top_rgb, _, _, _ = self.top_camera.render(rgb=True, depth=False, segmentation=False, normal=False)
+        arm_rgb, _, _, _ = self.arm_camera.render(
+            rgb=True, depth=False, segmentation=False, normal=False
+        )
+        top_rgb, _, _, _ = self.top_camera.render(
+            rgb=True, depth=False, segmentation=False, normal=False
+        )
         self.main_camera.render()
 
         def process_image(rgb):
@@ -449,10 +510,7 @@ class ENV:
             rgb = torch.clamp(rgb.float(), 0.0, 255.0) / 255.0
             return rgb
 
-        images = {
-            'arm': process_image(arm_rgb),
-            'top': process_image(top_rgb)
-        }
+        images = {"arm": process_image(arm_rgb), "top": process_image(top_rgb)}
 
         state = {
             "eef": {},
@@ -466,46 +524,47 @@ class ENV:
         ee_pos = self.ee_link.get_pos().cpu().numpy().copy()
         ee_pos[..., 1] = -ee_pos[..., 1]
         ee_quat_gs = self.ee_link.get_quat().cpu().numpy()[0]
-        ee_quat_gs = np.array([ee_quat_gs[0], ee_quat_gs[1], -ee_quat_gs[2], -ee_quat_gs[3]])
-        ee_quat_scipy = np.array([ee_quat_gs[1], ee_quat_gs[2], ee_quat_gs[3], ee_quat_gs[0]])
+        ee_quat_gs = np.array(
+            [ee_quat_gs[0], ee_quat_gs[1], -ee_quat_gs[2], -ee_quat_gs[3]]
+        )
+        ee_quat_scipy = np.array(
+            [ee_quat_gs[1], ee_quat_gs[2], ee_quat_gs[3], ee_quat_gs[0]]
+        )
         ee_quat_scipy = ee_quat_scipy[np.newaxis, :]
         ee_r = R.from_quat(ee_quat_scipy)
         ee_mat = ee_r.as_matrix().astype(np.float32)
         ee_mat = ee_mat[np.newaxis, :, :]
-        state['eef'] = {
-            'pos': ee_pos,
-            'quat': ee_quat_scipy,
-            'mat': ee_mat,
+        state["eef"] = {
+            "pos": ee_pos,
+            "quat": ee_quat_scipy,
+            "mat": ee_mat,
         }
 
         gripper_qpos = qpos[:, 7:9]
         gripper_qvel = qvel[:, 7:9]
-        state['gripper'] = {
-            'qpos': gripper_qpos,
-            'qvel': gripper_qvel,
+        state["gripper"] = {
+            "qpos": gripper_qpos,
+            "qvel": gripper_qvel,
         }
 
         joint_qpos = qpos[:, :7]
         joint_qvel = qvel[:, :7]
-        state['joints'] = {
-            'pos': joint_qpos,
-            'vel': joint_qvel,
+        state["joints"] = {
+            "pos": joint_qpos,
+            "vel": joint_qvel,
         }
 
-        obs = {
-            'images': images,
-            'robot_state': state
-        }
+        obs = {"images": images, "robot_state": state}
 
         return obs
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     import matplotlib.pyplot as plt
 
     env = ENV(
         show_viewer=True,
-        LIBERO_ASSET_ROOT="/Users/shiinarikka/PycharmProjects/TestGenesis/test/Resource/libero_assest"
+        LIBERO_ASSET_ROOT="/Users/shiinarikka/PycharmProjects/TestGenesis/test/Resource/libero_assest",
     )
 
     env.reset()
@@ -513,13 +572,21 @@ if __name__ == '__main__':
     env.main_camera.start_recording()
 
     # 7D: [delta_x, delta_y, delta_z, delta_roll, delta_pitch, delta_yaw, gripper]
-    target_action_0 = torch.tensor([0.00, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0], device=env.device)
-    target_action_1 = torch.tensor([0.01, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0], device=env.device)
-    target_action_2 = torch.tensor([-0.01, 0.0, 0.0, 0.0, 0.0, 0.00, -1.0], device=env.device)
-    target_action_3 = torch.tensor([0.0, 0.0, 0.0, 0.0, -5, 0.0, 1.0], device=env.device)
+    target_action_0 = torch.tensor(
+        [0.00, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0], device=env.device
+    )
+    target_action_1 = torch.tensor(
+        [0.01, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0], device=env.device
+    )
+    target_action_2 = torch.tensor(
+        [-0.01, 0.0, 0.0, 0.0, 0.0, 0.00, -1.0], device=env.device
+    )
+    target_action_3 = torch.tensor(
+        [0.0, 0.0, 0.0, 0.0, -5, 0.0, 1.0], device=env.device
+    )
 
     targets = [target_action_0, target_action_1, target_action_2, target_action_3]
-    target_names = ['pos0: hold', 'pos1: forward', 'pos2: backward', 'pos3: rotate']
+    target_names = ["pos0: hold", "pos1: forward", "pos2: backward", "pos3: rotate"]
 
     try:
         for target_action, target_name in zip(targets, target_names):
@@ -533,13 +600,15 @@ if __name__ == '__main__':
                 if step % 5 == 0 or step == num_steps - 1:
                     print(f"  step {step + 1}/{num_steps}")
                     fig, axes = plt.subplots(1, 2, figsize=(10, 5))
-                    fig.suptitle(f'{target_name} - step {step + 1}/{num_steps}', fontsize=14)
-                    for idx, (cam_name, cam_image) in enumerate(obs['images'].items()):
+                    fig.suptitle(
+                        f"{target_name} - step {step + 1}/{num_steps}", fontsize=14
+                    )
+                    for idx, (cam_name, cam_image) in enumerate(obs["images"].items()):
                         img_display = cam_image.permute(1, 2, 0).cpu().numpy()
                         img_display = np.clip(img_display, 0, 1)
                         axes[idx].imshow(img_display)
-                        axes[idx].set_title(f'{cam_name} camera')
-                        axes[idx].axis('off')
+                        axes[idx].set_title(f"{cam_name} camera")
+                        axes[idx].axis("off")
                     plt.tight_layout()
                     plt.show(block=False)
                     plt.pause(0.1)
@@ -550,6 +619,5 @@ if __name__ == '__main__':
     except KeyboardInterrupt:
         pass
 
-    env.main_camera.stop_recording(save_to_filename='./envtest_main.mp4', fps=50)
+    env.main_camera.stop_recording(save_to_filename="./envtest_main.mp4", fps=50)
     print("All actions done.")
-

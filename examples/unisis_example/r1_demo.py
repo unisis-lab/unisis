@@ -24,16 +24,21 @@ from unisis.utils import get_example_root, resolve_asset_path_preset
 # R1 links that can be colored separately (full list see assets/r1_description/r1_links.py)
 R1_HEAD_LINKS = ("head_pitch_link", "head_yaw_link")
 R1_WAIST_LINKS = ("waist_roll_link", "waist_yaw_link")
-R1_HAND_LINKS = ("left_wrist_roll_link", "right_wrist_roll_link")   # Palm/wrist end
-R1_FOOT_LINKS = ("left_ankle_pitch_link", "left_ankle_roll_link", "right_ankle_pitch_link", "right_ankle_roll_link")  # Sole/ankle
+R1_HAND_LINKS = ("left_wrist_roll_link", "right_wrist_roll_link")  # Palm/wrist end
+R1_FOOT_LINKS = (
+    "left_ankle_pitch_link",
+    "left_ankle_roll_link",
+    "right_ankle_pitch_link",
+    "right_ankle_roll_link",
+)  # Sole/ankle
 
 _root = get_example_root(__file__)
 
 SIM_DT = 0.002
 
 # ---------- Top switches for easy toggling ----------
-ENABLE_IK = True       # Whether to enable red cube + right arm IK tracking
-ROBOT_STATIC = True    # Whether robot is static (True=no physics/no control, model stays still; False=participates in physics/controllable)
+ENABLE_IK = True  # Whether to enable red cube + right arm IK tracking
+ROBOT_STATIC = True  # Whether robot is static (True=no physics/no control, model stays still; False=participates in physics/controllable)
 
 # Model scale factor, can be changed
 R1_SCALE = 1.0
@@ -43,8 +48,8 @@ R1_BASE_HEIGHT = 0.73
 # Red cube trajectory (right arm IK target): chest distance, obviously raised, entire trajectory on right side
 TARGET_DISTANCE_X = 0.30 * R1_SCALE
 # Y: entire trajectory on right side (R1 right hand approx -Y), large range, obviously to the right
-TARGET_AMP_Y_OFFSET = -0.50 * R1_SCALE   # Right side, pull fully to the right
-TARGET_AMP_Y_RANGE = 0.40 * R1_SCALE     # Right side swing range increased
+TARGET_AMP_Y_OFFSET = -0.50 * R1_SCALE  # Right side, pull fully to the right
+TARGET_AMP_Y_RANGE = 0.40 * R1_SCALE  # Right side swing range increased
 # Red cube movement speed (Hz): change this to change how fast cube moves, currently 3x original
 TARGET_SPEED_HZ = 1.05
 TARGET_OMEGA = 2.0 * math.pi * TARGET_SPEED_HZ
@@ -100,13 +105,13 @@ def compute_head_angles_to_target(head_pos, target_pos):
     # Calculate pitch angle (up-down rotation, around y-axis)
     # pitch = -atan2(z, sqrt(x^2 + y^2)) represents up-down rotation
     # Negative sign because pitch positive direction is usually looking down (z decreases)
-    xy_distance = math.sqrt(direction[0]**2 + direction[1]**2)
+    xy_distance = math.sqrt(direction[0] ** 2 + direction[1] ** 2)
     if xy_distance < 1e-6:
         # If target is directly above or below
         pitch_angle = -math.copysign(math.pi / 2, direction[2])
     else:
         pitch_angle = -math.atan2(direction[2], xy_distance)
-    
+
     return yaw_angle, pitch_angle
 
 
@@ -114,8 +119,20 @@ def main():
     parser = argparse.ArgumentParser(description="Unitree R1 Unisis example")
     parser.add_argument("-v", "--vis", action="store_true", help="Show viewer")
     parser.add_argument("-c", "--cpu", action="store_true", help="Use CPU")
-    parser.add_argument("--no-client", dest="client", action="store_false", default=True, help="Disable Unity sync")
-    parser.add_argument("--no-ik", dest="ik", action="store_false", default=True, help="Do not show red IK cube and do not perform right arm inverse kinematics")
+    parser.add_argument(
+        "--no-client",
+        dest="client",
+        action="store_false",
+        default=True,
+        help="Disable Unity sync",
+    )
+    parser.add_argument(
+        "--no-ik",
+        dest="ik",
+        action="store_false",
+        default=True,
+        help="Do not show red IK cube and do not perform right arm inverse kinematics",
+    )
     args = parser.parse_args()
 
     cfg = load_default()
@@ -128,27 +145,35 @@ def main():
     sim.start_sync()
 
     sim.add_entity({"type": "plane", "position": [0, 0, 0]})
-    entity = sim.add_entity({
-        "type": "urdf",
-        "file": resolve_asset_path_preset("r1", project_root=_root),
-        "position": [0.0, 0.0, R1_BASE_HEIGHT],
-        "rotation": [1.0, 0.0, 0.0, 0.0],
-        "prioritize_urdf_material": True,
-        "fixed": True,   # Base fixed; whether "stationary" determined by ROBOT_STATIC (no joint control sent when static)
-        "scale": R1_SCALE,
-    })
+    entity = sim.add_entity(
+        {
+            "type": "urdf",
+            "file": resolve_asset_path_preset("r1", project_root=_root),
+            "position": [0.0, 0.0, R1_BASE_HEIGHT],
+            "rotation": [1.0, 0.0, 0.0, 0.0],
+            "prioritize_urdf_material": True,
+            "fixed": True,  # Base fixed; whether "stationary" determined by ROBOT_STATIC (no joint control sent when static)
+            "scale": R1_SCALE,
+        }
+    )
 
     target_entity = None
     if ENABLE_IK and args.ik:
-        target_entity = sim.add_entity({
-            "type": "box",
-            "size": [0.05 * R1_SCALE, 0.05 * R1_SCALE, 0.05 * R1_SCALE],
-            "position": [TARGET_DISTANCE_X, TARGET_AMP_Y_OFFSET + 0.5 * TARGET_AMP_Y_RANGE, (TARGET_Z_LOW + TARGET_Z_HIGH) * 0.5],
-            "gravity_compensation": 1.0,
-            "surface_color": [0.9, 0.2, 0.2],
-            "collision": False,
-            "tags": ["hidden"],
-        })
+        target_entity = sim.add_entity(
+            {
+                "type": "box",
+                "size": [0.05 * R1_SCALE, 0.05 * R1_SCALE, 0.05 * R1_SCALE],
+                "position": [
+                    TARGET_DISTANCE_X,
+                    TARGET_AMP_Y_OFFSET + 0.5 * TARGET_AMP_Y_RANGE,
+                    (TARGET_Z_LOW + TARGET_Z_HIGH) * 0.5,
+                ],
+                "gravity_compensation": 1.0,
+                "surface_color": [0.9, 0.2, 0.2],
+                "collision": False,
+                "tags": ["hidden"],
+            }
+        )
 
     sim.create_scene(
         auto_build=False,
@@ -187,17 +212,23 @@ def main():
 
     # Get head joint indices
     head_yaw_dof_idx = entity.get_joint_indices([HEAD_YAW_JOINT_NAME])
-    head_yaw_idx = head_yaw_dof_idx[0] if head_yaw_dof_idx and len(head_yaw_dof_idx) > 0 else None
-    
+    head_yaw_idx = (
+        head_yaw_dof_idx[0] if head_yaw_dof_idx and len(head_yaw_dof_idx) > 0 else None
+    )
+
     head_pitch_dof_idx = entity.get_joint_indices([HEAD_PITCH_JOINT_NAME])
-    head_pitch_idx = head_pitch_dof_idx[0] if head_pitch_dof_idx and len(head_pitch_dof_idx) > 0 else None
-    
+    head_pitch_idx = (
+        head_pitch_dof_idx[0]
+        if head_pitch_dof_idx and len(head_pitch_dof_idx) > 0
+        else None
+    )
+
     if head_yaw_idx is not None:
         try:
             entity.set_joint_gains([800.0], [80.0], [head_yaw_idx])
         except Exception:
             pass
-    
+
     if head_pitch_idx is not None:
         try:
             entity.set_joint_gains([800.0], [80.0], [head_pitch_idx])
@@ -209,7 +240,9 @@ def main():
     static_dof_idx: list = []
     if ROBOT_STATIC:
         raw = entity.get_dof_positions(None)
-        full_pose = np.asarray(raw).flatten().tolist() if raw is not None else [0.0] * n_joints
+        full_pose = (
+            np.asarray(raw).flatten().tolist() if raw is not None else [0.0] * n_joints
+        )
         if len(full_pose) != n_joints:
             full_pose = [0.0] * n_joints
         # Excluded joints: right hand (if IK enabled) and head joints (yaw and pitch)
@@ -220,7 +253,7 @@ def main():
             excluded_set.add(head_yaw_idx)
         if head_pitch_idx is not None:
             excluded_set.add(head_pitch_idx)
-        
+
         if excluded_set:
             # Only pin joints outside the exclusion set
             static_dof_idx = [i for i in range(n_joints) if i not in excluded_set]
@@ -230,14 +263,20 @@ def main():
             static_pose = full_pose
         if static_dof_idx:
             try:
-                entity.set_joint_gains([1000.0] * len(static_dof_idx), [100.0] * len(static_dof_idx), static_dof_idx)
+                entity.set_joint_gains(
+                    [1000.0] * len(static_dof_idx),
+                    [100.0] * len(static_dof_idx),
+                    static_dof_idx,
+                )
             except Exception:
                 pass
 
     use_ik = ENABLE_IK and args.ik and target_entity is not None
     if use_ik and (not arm_dof_idx or len(arm_dof_idx) < 5):
         use_ik = False
-        print("[WARNING] Right arm joints not fully found, IK disabled, only show red cube.")
+        print(
+            "[WARNING] Right arm joints not fully found, IK disabled, only show red cube."
+        )
     try:
         entity.get_link(R1_RIGHT_ARM_EE_LINK)
     except Exception:
@@ -253,11 +292,17 @@ def main():
         entity.set_dofs_position(R1_RIGHT_ARM_POSE_FALLBACK, arm_dof_idx)
 
     if ROBOT_STATIC and use_ik:
-        print("[INFO] R1 loaded (static + IK: pin all except right hand, right hand follows red cube). Ctrl+C to exit.")
+        print(
+            "[INFO] R1 loaded (static + IK: pin all except right hand, right hand follows red cube). Ctrl+C to exit."
+        )
     elif ROBOT_STATIC:
-        print("[INFO] R1 loaded (static mode: pin all joints every frame). Ctrl+C to exit.")
+        print(
+            "[INFO] R1 loaded (static mode: pin all joints every frame). Ctrl+C to exit."
+        )
     elif use_ik:
-        print("[INFO] R1 red IK cube + right arm inverse kinematics tracking. Ctrl+C to exit.")
+        print(
+            "[INFO] R1 red IK cube + right arm inverse kinematics tracking. Ctrl+C to exit."
+        )
     else:
         print("[INFO] R1 loaded. Ctrl+C to exit.")
 
@@ -265,8 +310,10 @@ def main():
     # Variables for smooth head rotation
     current_head_yaw = 0.0
     current_head_pitch = 0.0
-    HEAD_SMOOTH_FACTOR = 0.1  # Smooth factor, smaller value = smoother but slower response
-    
+    HEAD_SMOOTH_FACTOR = (
+        0.1  # Smooth factor, smaller value = smoother but slower response
+    )
+
     try:
         while True:
             if target_entity is not None:
@@ -284,15 +331,24 @@ def main():
             if use_ik and target_entity is not None and n_arm >= 5:
                 try:
                     current_full = entity.get_dof_positions(None)
-                    current_full = np.asarray(current_full).flatten() if current_full is not None else np.zeros(entity.get_joint_count())
+                    current_full = (
+                        np.asarray(current_full).flatten()
+                        if current_full is not None
+                        else np.zeros(entity.get_joint_count())
+                    )
                     n_total = len(current_full)
                     init_q = current_full.reshape(1, n_total).astype(np.float64)
                     result = entity.inverse_kinematics(
-                        target_pos, R1_RIGHT_ARM_EE_LINK,
+                        target_pos,
+                        R1_RIGHT_ARM_EE_LINK,
                         dofs_idx_local=list(arm_dof_idx),
                         init_qpos=init_q,
                     )
-                    q_full = np.asarray(result[0] if isinstance(result, (tuple, list)) and len(result) >= 1 else result).flatten()
+                    q_full = np.asarray(
+                        result[0]
+                        if isinstance(result, (tuple, list)) and len(result) >= 1
+                        else result
+                    ).flatten()
                     if len(q_full) >= n_total:
                         q_arm = [float(q_full[i]) for i in arm_dof_idx]
                     elif len(q_full) >= n_arm:
@@ -303,7 +359,9 @@ def main():
                 except Exception as e:
                     if step_count % 500 == 0:
                         print(f"[WARNING] IK failed: {e}")
-                    entity.control_joint_positions(R1_RIGHT_ARM_POSE_FALLBACK, arm_dof_idx)
+                    entity.control_joint_positions(
+                        R1_RIGHT_ARM_POSE_FALLBACK, arm_dof_idx
+                    )
 
             # Control head to face the cube (if cube exists)
             if target_entity is not None and head_yaw_idx is not None:
@@ -312,9 +370,13 @@ def main():
                     head_pos = None
                     try:
                         # Try to get link position from backend
-                        if hasattr(entity, "_backend") and hasattr(entity._backend, "get_link"):
+                        if hasattr(entity, "_backend") and hasattr(
+                            entity._backend, "get_link"
+                        ):
                             backend_link = entity._backend.get_link(HEAD_LINK_NAME)
-                            if backend_link is not None and hasattr(backend_link, "get_pos"):
+                            if backend_link is not None and hasattr(
+                                backend_link, "get_pos"
+                            ):
                                 pos = backend_link.get_pos()
                                 # Handle tensor format
                                 if hasattr(pos, "cpu"):
@@ -329,13 +391,16 @@ def main():
                                     head_pos = pos[:3].tolist()
                     except Exception:
                         pass
-                    
+
                     # If backend get fails, try to get from link info dict
                     if head_pos is None:
                         head_link_info = entity.get_link(HEAD_LINK_NAME)
                         if head_link_info is not None:
                             # Check if it's dict type
-                            if isinstance(head_link_info, dict) and "position" in head_link_info:
+                            if (
+                                isinstance(head_link_info, dict)
+                                and "position" in head_link_info
+                            ):
                                 head_pos = head_link_info["position"]
                             # If RigidLink object, try direct get_pos call
                             elif hasattr(head_link_info, "get_pos"):
@@ -353,30 +418,42 @@ def main():
                                         head_pos = pos[:3].tolist()
                                 except Exception:
                                     pass
-                    
+
                     # If cannot get head position, use robot base position (approximation)
                     if head_pos is None:
                         # Use robot base position + head height estimate (from pelvis to head about 0.4m)
                         head_pos = [0.0, 0.0, R1_BASE_HEIGHT + 0.4]
-                    
+
                     # Calculate target angle for head rotation
-                    target_yaw, target_pitch = compute_head_angles_to_target(head_pos, target_pos)
-                    
+                    target_yaw, target_pitch = compute_head_angles_to_target(
+                        head_pos, target_pos
+                    )
+
                     # Smooth interpolation to target angle
-                    current_head_yaw = current_head_yaw + HEAD_SMOOTH_FACTOR * (target_yaw - current_head_yaw)
-                    current_head_pitch = current_head_pitch + HEAD_SMOOTH_FACTOR * (target_pitch - current_head_pitch)
-                    
+                    current_head_yaw = current_head_yaw + HEAD_SMOOTH_FACTOR * (
+                        target_yaw - current_head_yaw
+                    )
+                    current_head_pitch = current_head_pitch + HEAD_SMOOTH_FACTOR * (
+                        target_pitch - current_head_pitch
+                    )
+
                     # Control head yaw joint
                     entity.control_joint_positions([current_head_yaw], [head_yaw_idx])
-                    
+
                     # Control head pitch joint (if exists)
                     if head_pitch_idx is not None:
-                        entity.control_joint_positions([current_head_pitch], [head_pitch_idx])
+                        entity.control_joint_positions(
+                            [current_head_pitch], [head_pitch_idx]
+                        )
                 except Exception as e:
                     if step_count % 500 == 0:
                         print(f"[WARNING] Head tracking failed: {e}")
 
-            if ROBOT_STATIC and static_dof_idx and len(static_pose) == len(static_dof_idx):
+            if (
+                ROBOT_STATIC
+                and static_dof_idx
+                and len(static_pose) == len(static_dof_idx)
+            ):
                 entity.control_joint_positions(static_pose, static_dof_idx)
 
             sim.step()

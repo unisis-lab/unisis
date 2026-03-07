@@ -319,14 +319,16 @@ class GenesisEngine(BaseEngine):
 
         return GenesisMeshCollector(TypeRecognizer(), project_root=project_root)
 
-    def add_entity_sensor(
-        self, scene: Any, entity: Any, config: Dict[str, Any]
-    ) -> Any:
+    def add_entity_sensor(self, scene: Any, entity: Any, config: Dict[str, Any]) -> Any:
         """Add camera sensor attached to entity link. entity is Unisis BaseEntity with backend_entity set."""
         gs = self._get_genesis_module()
-        be = getattr(entity, "backend_entity", None) or getattr(entity, "_backend_entity", None)
+        be = getattr(entity, "backend_entity", None) or getattr(
+            entity, "_backend_entity", None
+        )
         if be is None:
-            raise ValueError("Entity has no backend_entity; add_entity_sensor must be called after create_scene")
+            raise ValueError(
+                "Entity has no backend_entity; add_entity_sensor must be called after create_scene"
+            )
         entity_idx = getattr(be, "idx", None)
         if entity_idx is None:
             raise ValueError("Backend entity has no idx")
@@ -335,7 +337,9 @@ class GenesisEngine(BaseEngine):
             raise ValueError("config['link'] (link name) is required")
         link_info = entity.get_link(link_name) if hasattr(entity, "get_link") else None
         if link_info is None:
-            raise ValueError(f"Link '{link_name}' not found on entity (use entity.get_links() for names)")
+            raise ValueError(
+                f"Link '{link_name}' not found on entity (use entity.get_links() for names)"
+            )
         link_idx_local = (
             link_info.get("index_local")
             if isinstance(link_info, dict)

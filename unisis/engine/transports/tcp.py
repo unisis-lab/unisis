@@ -265,7 +265,9 @@ class TCP(Transport):
                             try:
                                 line_str = line.decode("utf-8").strip()
                                 # Unity Sync sends log lines (and stack traces) on the same socket; only JSON commands start with { or [
-                                if line_str.startswith("LOG|") or (line_str and line_str[0] not in ("{", "[")):
+                                if line_str.startswith("LOG|") or (
+                                    line_str and line_str[0] not in ("{", "[")
+                                ):
                                     continue  # skip log lines and non-JSON (e.g. stack trace continuation)
                                 cmd = json.loads(line_str)
 
