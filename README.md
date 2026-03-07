@@ -63,7 +63,27 @@ To start a scene with Unisis, you can use the following command:
 ## Development
 Always run a formatter on your code before committing.
 ```bash
+# import sort
+uv run ruff check --select I --fix .
+
+# code format
 uv run ruff format
+```
+
+To run the formatter automatically before each commit, you can configure a git `pre-commit` hook:
+
+```bash
+uv sync --extra dev
+cat > .git/hooks/pre-commit <<'EOF'
+#!/bin/sh
+set -e
+
+echo "Running ruff format..."
+uv run ruff check --select I --fix .
+uv run ruff format
+git add -A
+EOF
+chmod +x .git/hooks/pre-commit
 ```
 
 ## protobuf & gRPC

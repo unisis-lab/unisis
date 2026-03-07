@@ -217,7 +217,9 @@ __marimo__/
 logs
 outputs
 
-models
+models/
 model/
+
+assets/
 
 unisis/unity_mesh_data
