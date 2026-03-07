@@ -474,7 +474,7 @@ class Unisis:
     def add_entity_sensor(self, entity: BaseEntity, config: Dict[str, Any]) -> str:
         """
         Add a sensor (e.g. camera) attached to an entity link. Must be called after create_scene and before build_scene.
-        config: type="camera", link=<link_name>, pos, lookat, res, fov, output=("rgb",) or ("rgb", "depth").
+        config: type="camera", link=<link_name>, pos, lookat, res, fov, near, far, output=("rgb",) or ("rgb", "depth").
         pos/lookat: 3 values are simulation (Genesis) x, y, z in link-local frame. Not Unity coordinates; Unity converts internally.
         When Unity sync is enabled, this sensor is shown as a sub-view on the left in Unity.
         Returns handle_id (str) for get_sensor_output(handle_id).

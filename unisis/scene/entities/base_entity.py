@@ -191,7 +191,10 @@ class BaseEntity(ABC):
     def sync_to_backend(self):
         """Sync entity state to backend (position, rotation, velocity, links, joints)"""
         self._sync_position_to_backend(self._position)
-        self._sync_rotation_to_backend(self._rotation)
+        # Skip rotation sync when euler was used (rotation is still the default identity
+        # quaternion, and the backend already applied euler during morph creation)
+        if self.euler is None or self._rotation != [1.0, 0.0, 0.0, 0.0]:
+            self._sync_rotation_to_backend(self._rotation)
         self._sync_velocity_to_backend(self._velocity)
         self._sync_links_to_backend()
         self._sync_joints_to_backend()

@@ -88,11 +88,12 @@ class SceneManager:
             "id": entity.id,
             "type": entity.type,
             "position": entity.position,
-            "rotation": entity.rotation,
         }
-        # Optional Euler angles (forwarded when present; does not affect quaternion path)
+        # Genesis forbids euler and quat together: pass only one (euler takes precedence)
         if getattr(entity, "euler", None) is not None:
             config["euler"] = entity.euler
+        else:
+            config["rotation"] = entity.rotation
         skip = self._UNISIS_ONLY_CONFIG_KEYS
         config.update({k: v for k, v in entity.config.items() if k not in skip})
         return config
