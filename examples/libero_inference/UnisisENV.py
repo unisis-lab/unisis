@@ -1,17 +1,24 @@
 import os
-import torch
+
 import numpy as np
-from mpmath import euler
-from scipy.spatial.transform import Rotation as R
+import torch
 from genesis.utils.geom import (
-    xyz_to_quat,
     axis_angle_to_quat,
     transform_quat_by_quat,
+    xyz_to_quat,
 )
+from mpmath import euler
+from scipy.spatial.transform import Rotation as R
 from sympy.tensor.tensor import Tensor
 
 from unisis import Unisis
-from unisis.engine.config import load_default, CameraConfig, SimOptionsConfig, RigidOptionsConfig, Device
+from unisis.engine.config import (
+    CameraConfig,
+    Device,
+    RigidOptionsConfig,
+    SimOptionsConfig,
+    load_default,
+)
 from unisis.utils import resolve_asset_path_preset
 
 
@@ -40,12 +47,15 @@ def get_libero_mjcf_path_for_visual(xml_path: str) -> str:
 
 class DummyCamera:
     """Dummy camera for API compatibility with pi05ENV recording methods."""
+
     def start_recording(self):
         pass
 
     def stop_recording(self, save_to_filename=None, fps=20):
         if save_to_filename:
-            print(f"[DummyCamera] Recording disabled for UnisisENV, not saving to {save_to_filename}")
+            print(
+                f"[DummyCamera] Recording disabled for UnisisENV, not saving to {save_to_filename}"
+            )
 
 
 class UnisisENV:
@@ -103,11 +113,13 @@ class UnisisENV:
         self.sim.add_entity({"type": "plane", "position": [0, 0, 0]})
 
         # Add Franka arm
-        self.franka = self.sim.add_entity({
-            "type": "mjcf",
-            "file": "xml/franka_emika_panda/panda.xml",
-            "position": [-0.32, 0.0, self.table_z],
-        })
+        self.franka = self.sim.add_entity(
+            {
+                "type": "mjcf",
+                "file": "xml/franka_emika_panda/panda.xml",
+                "position": [-0.32, 0.0, self.table_z],
+            }
+        )
 
         # Add environment objects (table, plates, mugs, walls)
         self._setup_environment()
@@ -122,7 +134,9 @@ class UnisisENV:
             0.6182177066802979,
         ]
         # Convert to scipy rotation [x, y, z, w]
-        r = R.from_quat([libero_quat[1], libero_quat[2], libero_quat[3], libero_quat[0]])
+        r = R.from_quat(
+            [libero_quat[1], libero_quat[2], libero_quat[3], libero_quat[0]]
+        )
         # Camera forward vector (MuJoCo camera looks along -Z)
         forward_vector = r.apply([0, 0, -1])
         lookat_point = libero_pos + forward_vector * 1.0
@@ -149,14 +163,16 @@ class UnisisENV:
         )
 
         # Add top-view camera (scene camera)
-        self.top_camera_handle = self.sim.add_scene_camera({
-            "pos": libero_pos.tolist(),
-            "lookat": lookat_point.tolist(),
-            "up": (0.0, 0.0, 1.0),
-            "res": image_resolution,
-            "fov": 45,
-            "output": ("rgb",),
-        })
+        self.top_camera_handle = self.sim.add_scene_camera(
+            {
+                "pos": libero_pos.tolist(),
+                "lookat": lookat_point.tolist(),
+                "up": (0.0, 0.0, 1.0),
+                "res": image_resolution,
+                "fov": 45,
+                "output": ("rgb",),
+            }
+        )
 
         # Add arm-mounted camera (entity sensor)
         self.arm_camera_handle = self.sim.add_entity_sensor(
@@ -168,9 +184,9 @@ class UnisisENV:
                 "lookat": (0.2, 0.0, 0.0),
                 "res": image_resolution,
                 "fov": 75,
-                "near":0.01,
+                "near": 0.01,
                 "output": ("rgb",),
-            }
+            },
         )
 
         # Build scene
@@ -202,58 +218,89 @@ class UnisisENV:
     def _setup_environment(self):
         """Add LIBERO environment objects (table, plates, mugs, walls)."""
         # Plates
-        plate_1 = self.sim.add_entity({
-            "type": "mjcf",
-            "file": get_libero_mjcf_path_for_visual(f"{self.LIBERO_ASSET_ROOT}/plate/plate.xml"),
-            "position": [0.1, -0.25, self.table_z],
-        })
-        plate_2 = self.sim.add_entity({
-            "type": "mjcf",
-            "file": get_libero_mjcf_path_for_visual(f"{self.LIBERO_ASSET_ROOT}/plate/plate.xml"),
-            "position": [0.1, 0.25, self.table_z],
-        })
+        plate_1 = self.sim.add_entity(
+            {
+                "type": "mjcf",
+                "file": get_libero_mjcf_path_for_visual(
+                    f"{self.LIBERO_ASSET_ROOT}/plate/plate.xml"
+                ),
+                "position": [0.1, -0.25, self.table_z],
+            }
+        )
+        plate_2 = self.sim.add_entity(
+            {
+                "type": "mjcf",
+                "file": get_libero_mjcf_path_for_visual(
+                    f"{self.LIBERO_ASSET_ROOT}/plate/plate.xml"
+                ),
+                "position": [0.1, 0.25, self.table_z],
+            }
+        )
 
         # Mugs
-        porcelain_mug_1 = self.sim.add_entity({
-            "type": "mjcf",
-            "file": get_libero_mjcf_path_for_visual(f"{self.LIBERO_ASSET_ROOT}/porcelain_mug/porcelain_mug.xml"),
-            "position": [0.1, 0.1, self.table_z],
-            "euler": [0, 0, 90]
-        })
-        red_coffee_mug_1 = self.sim.add_entity({
-            "type": "mjcf",
-            "file": get_libero_mjcf_path_for_visual(f"{self.LIBERO_ASSET_ROOT}/red_coffee_mug/red_coffee_mug.xml"),
-            "position": [-0.1, 0.0, self.table_z],
-        })
-        white_yellow_mug_1 = self.sim.add_entity({
-            "type": "mjcf",
-            "file": get_libero_mjcf_path_for_visual(f"{self.LIBERO_ASSET_ROOT}/white_yellow_mug/white_yellow_mug.xml"),
-            "position": [0.05, -0.125, self.table_z],
-            "euler": [0, 0, 90]
-        })
+        porcelain_mug_1 = self.sim.add_entity(
+            {
+                "type": "mjcf",
+                "file": get_libero_mjcf_path_for_visual(
+                    f"{self.LIBERO_ASSET_ROOT}/porcelain_mug/porcelain_mug.xml"
+                ),
+                "position": [0.1, 0.1, self.table_z],
+                "euler": [0, 0, 90],
+            }
+        )
+        red_coffee_mug_1 = self.sim.add_entity(
+            {
+                "type": "mjcf",
+                "file": get_libero_mjcf_path_for_visual(
+                    f"{self.LIBERO_ASSET_ROOT}/red_coffee_mug/red_coffee_mug.xml"
+                ),
+                "position": [-0.1, 0.0, self.table_z],
+            }
+        )
+        white_yellow_mug_1 = self.sim.add_entity(
+            {
+                "type": "mjcf",
+                "file": get_libero_mjcf_path_for_visual(
+                    f"{self.LIBERO_ASSET_ROOT}/white_yellow_mug/white_yellow_mug.xml"
+                ),
+                "position": [0.05, -0.125, self.table_z],
+                "euler": [0, 0, 90],
+            }
+        )
 
         # Living room table
-        living_room_table = self.sim.add_entity({
-            "type": "mjcf",
-            "file": get_libero_mjcf_path_for_visual(
-                f"{self.LIBERO_ASSET_ROOT}/living_room/living_room_table/living_room_table.xml"),
-            "position": [0.0, 0.0, self.z_shift],
-            "euler": [0, 0, -90]
-        })
+        living_room_table = self.sim.add_entity(
+            {
+                "type": "mjcf",
+                "file": get_libero_mjcf_path_for_visual(
+                    f"{self.LIBERO_ASSET_ROOT}/living_room/living_room_table/living_room_table.xml"
+                ),
+                "position": [0.0, 0.0, self.z_shift],
+                "euler": [0, 0, -90],
+            }
+        )
 
         # Living room
-        living_room = self.sim.add_entity({
-            "type": "mjcf",
-            "file": get_libero_mjcf_path_for_visual(f"{self.LIBERO_ASSET_ROOT}/living_room/living_room/living_room.xml"),
-            "position": [-1.7, 0.0, self.z_shift],
-        })
+        living_room = self.sim.add_entity(
+            {
+                "type": "mjcf",
+                "file": get_libero_mjcf_path_for_visual(
+                    f"{self.LIBERO_ASSET_ROOT}/living_room/living_room/living_room.xml"
+                ),
+                "position": [-1.7, 0.0, self.z_shift],
+            }
+        )
 
         # Rear wall
-        wall_rear = self.sim.add_entity({
-            "type": "mjcf",
-            "file": get_libero_mjcf_path_for_visual(f"{self.LIBERO_ASSET_ROOT}/living_room/wall/wall_rear.xml"),
-            "position": [-2.0, 0.0, 1.5],
-        })
+        wall_rear = self.sim.add_entity(
+            {
+                "type": "mjcf",
+                "file": get_libero_mjcf_path_for_visual(
+                    f"{self.LIBERO_ASSET_ROOT}/living_room/wall/wall_rear.xml"
+                ),
+                "position": [-2.0, 0.0, 1.5],
+            }
+        )
 
     def _setup_control(self):
         """Set Franka PD control gains."""
@@ -277,7 +324,19 @@ class UnisisENV:
         """
         if dataset_state is None:
             default_qpos = torch.tensor(
-                [[0, -1.61037389e-01, 0.00, -2.44459747e00, 0.00, 2.22675220e00, np.pi / 4, 0.04, 0.04]],
+                [
+                    [
+                        0,
+                        -1.61037389e-01,
+                        0.00,
+                        -2.44459747e00,
+                        0.00,
+                        2.22675220e00,
+                        np.pi / 4,
+                        0.04,
+                        0.04,
+                    ]
+                ],
                 device=self.device,
             )
             # Convert to numpy for Unisis
@@ -292,7 +351,12 @@ class UnisisENV:
 
             # Scipy/Libero [xyzw] -> Genesis [wxyz]
             target_quat_wxyz = np.array(
-                [target_quat_xyzw[3], target_quat_xyzw[0], target_quat_xyzw[1], target_quat_xyzw[2]]
+                [
+                    target_quat_xyzw[3],
+                    target_quat_xyzw[0],
+                    target_quat_xyzw[1],
+                    target_quat_xyzw[2],
+                ]
             )
 
             # Solve IK
@@ -363,7 +427,9 @@ class UnisisENV:
         axis = delta_axis_angle / (angle + 1e-6)
         quat_rel = axis_angle_to_quat(angle, axis)
         target_orientation = transform_quat_by_quat(quat_rel, self.E_current_ee_quat)
-        target_orientation = target_orientation / torch.norm(target_orientation, dim=-1, keepdim=True)
+        target_orientation = target_orientation / torch.norm(
+            target_orientation, dim=-1, keepdim=True
+        )
 
         target_position = target_position.view(-1, 3)
         target_orientation = target_orientation.view(-1, 4)
@@ -384,7 +450,11 @@ class UnisisENV:
         )
         if isinstance(target_qpos_ik, tuple):
             target_qpos_ik = target_qpos_ik[0]
-        target_qpos_ik = (target_qpos_ik.cpu().numpy() if isinstance(target_qpos_ik, torch.Tensor) else np.asarray(target_qpos_ik)).flatten()
+        target_qpos_ik = (
+            target_qpos_ik.cpu().numpy()
+            if isinstance(target_qpos_ik, torch.Tensor)
+            else np.asarray(target_qpos_ik)
+        ).flatten()
 
         if target_qpos_ik.shape[0] >= 7:
             target_qpos_arm = target_qpos_ik[:7]
@@ -398,13 +468,19 @@ class UnisisENV:
             gripper_pos = float(gripper_pos.item())
 
             current_qpos_raw = self.franka.get_dof_positions()
-            current_qpos = (current_qpos_raw.cpu().numpy() if isinstance(current_qpos_raw, torch.Tensor) else np.asarray(current_qpos_raw)).flatten()
+            current_qpos = (
+                current_qpos_raw.cpu().numpy()
+                if isinstance(current_qpos_raw, torch.Tensor)
+                else np.asarray(current_qpos_raw)
+            ).flatten()
             target_qpos_full = current_qpos.copy()
             target_qpos_full[:7] = target_qpos_arm
             target_qpos_full[7:9] = gripper_pos
             self.franka.control_joint_positions(target_qpos_full, joint_indices=None)
         else:
-            self.franka.control_joint_positions(target_qpos_arm, joint_indices=self.arm_dof_idx)
+            self.franka.control_joint_positions(
+                target_qpos_arm, joint_indices=self.arm_dof_idx
+            )
 
         # Execute 25 substeps (matching pi05ENV)
         for _ in range(25):
@@ -435,10 +511,7 @@ class UnisisENV:
             rgb_tensor = torch.from_numpy(rgb.copy()).permute(2, 0, 1).float() / 255.0
             return rgb_tensor.to(self.device)
 
-        images = {
-            'arm': process_image(arm_rgb),
-            'top': process_image(top_rgb)
-        }
+        images = {"arm": process_image(arm_rgb), "top": process_image(top_rgb)}
 
         # Get robot state (all numpy to match pi05ENV and avoid CPU/CUDA mix in obs)
         state = {
@@ -450,16 +523,36 @@ class UnisisENV:
         # Get joint positions and velocities; ensure numpy and shape (1, 9) like pi05ENV
         qpos_raw = self.franka.get_dof_positions()
         qvel_raw = self.franka.get_dof_velocities()
-        qpos = (qpos_raw.cpu().numpy() if isinstance(qpos_raw, torch.Tensor) else np.asarray(qpos_raw)).reshape(1, -1)
-        qvel = (qvel_raw.cpu().numpy() if isinstance(qvel_raw, torch.Tensor) else np.asarray(qvel_raw)).reshape(1, -1)
+        qpos = (
+            qpos_raw.cpu().numpy()
+            if isinstance(qpos_raw, torch.Tensor)
+            else np.asarray(qpos_raw)
+        ).reshape(1, -1)
+        qvel = (
+            qvel_raw.cpu().numpy()
+            if isinstance(qvel_raw, torch.Tensor)
+            else np.asarray(qvel_raw)
+        ).reshape(1, -1)
 
         # Get end-effector pose from link
-        if self.ee_link is not None and hasattr(self.ee_link, 'get_pos') and hasattr(self.ee_link, 'get_quat'):
+        if (
+            self.ee_link is not None
+            and hasattr(self.ee_link, "get_pos")
+            and hasattr(self.ee_link, "get_quat")
+        ):
             try:
                 pos_raw = self.ee_link.get_pos()
                 quat_raw = self.ee_link.get_quat()
-                pos = pos_raw.cpu().numpy() if isinstance(pos_raw, torch.Tensor) else np.asarray(pos_raw)
-                quat = quat_raw.cpu().numpy() if isinstance(quat_raw, torch.Tensor) else np.asarray(quat_raw)
+                pos = (
+                    pos_raw.cpu().numpy()
+                    if isinstance(pos_raw, torch.Tensor)
+                    else np.asarray(pos_raw)
+                )
+                quat = (
+                    quat_raw.cpu().numpy()
+                    if isinstance(quat_raw, torch.Tensor)
+                    else np.asarray(quat_raw)
+                )
                 ee_pos = pos.flatten().copy()
                 ee_quat_gs = quat.flatten().copy()
             except AttributeError:
@@ -472,42 +565,47 @@ class UnisisENV:
         # Genesis -> LIBERO: flip Y in pos and quat (w,x,y,z)->(w,x,-y,-z)
         ee_pos = ee_pos.reshape(-1, 3)  # (1, 3) for indexing like pi05ENV
         ee_pos[..., 1] = -ee_pos[..., 1]
-        ee_quat_gs = np.array([ee_quat_gs[0], ee_quat_gs[1], -ee_quat_gs[2], -ee_quat_gs[3]])
-        ee_quat_scipy = np.array([ee_quat_gs[1], ee_quat_gs[2], ee_quat_gs[3], ee_quat_gs[0]])
+        ee_quat_gs = np.array(
+            [ee_quat_gs[0], ee_quat_gs[1], -ee_quat_gs[2], -ee_quat_gs[3]]
+        )
+        ee_quat_scipy = np.array(
+            [ee_quat_gs[1], ee_quat_gs[2], ee_quat_gs[3], ee_quat_gs[0]]
+        )
         ee_quat_scipy = ee_quat_scipy[np.newaxis, :]
         ee_r = R.from_quat(ee_quat_scipy)
         ee_mat = ee_r.as_matrix().astype(np.float32)
         ee_mat = ee_mat[np.newaxis, :, :]
-        state['eef'] = {
-            'pos': ee_pos,
-            'quat': ee_quat_scipy,
-            'mat': ee_mat,
+        state["eef"] = {
+            "pos": ee_pos,
+            "quat": ee_quat_scipy,
+            "mat": ee_mat,
         }
 
         gripper_qpos = qpos[:, 7:9]
         gripper_qvel = qvel[:, 7:9]
-        state['gripper'] = {
-            'qpos': gripper_qpos,
-            'qvel': gripper_qvel,
+        state["gripper"] = {
+            "qpos": gripper_qpos,
+            "qvel": gripper_qvel,
         }
 
         joint_qpos = qpos[:, :7]
         joint_qvel = qvel[:, :7]
-        state['joints'] = {
-            'pos': joint_qpos,
-            'vel': joint_qvel,
+        state["joints"] = {
+            "pos": joint_qpos,
+            "vel": joint_qvel,
         }
 
-        obs = {
-            'images': images,
-            'robot_state': state
-        }
+        obs = {"images": images, "robot_state": state}
 
         return obs
 
     def _update_current_ee_pose(self):
         """Update self.E_current_ee_pos and self.E_current_ee_quat from current end-effector pose."""
-        if self.ee_link is None or not hasattr(self.ee_link, 'get_pos') or not hasattr(self.ee_link, 'get_quat'):
+        if (
+            self.ee_link is None
+            or not hasattr(self.ee_link, "get_pos")
+            or not hasattr(self.ee_link, "get_quat")
+        ):
             self.E_current_ee_pos = torch.zeros(3, device=self.device)
             self.E_current_ee_quat = torch.zeros(4, device=self.device)
             return
@@ -546,49 +644,76 @@ class UnisisENV:
         self.sim.close_scene()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     """
     Quick test for UnisisENV implementation.
     """
-    import sys
     import os
+    import sys
+
     import torch
 
     # Try to create environment with dummy asset path (will fail on file loading)
     try:
+        _local_asset_root = os.path.abspath(
+            os.path.join(os.getcwd(), "assets", "libero_assest")
+        )
+        LIBERO_ASSET_ROOT = (
+            _local_asset_root
+            if os.path.isdir(_local_asset_root)
+            else "/mnt/ssd/assets/libero_assest"
+        )
+
+        print(f"LIBERO_ASSET_ROOT: {LIBERO_ASSET_ROOT}")
+
         env = UnisisENV(
-            show_viewer=True,
+            show_viewer=False,
             image_resolution=(64, 64),  # small resolution for speed
             dt=0.002,
-            LIBERO_ASSET_ROOT="/Users/shiinarikka/PycharmProjects/TestGenesis/test/Resource/libero_assest",
+            LIBERO_ASSET_ROOT=LIBERO_ASSET_ROOT,
             enable_unity_sync=True,
         )
         print("✓ UnisisENV instantiation successful")
 
-        # Try reset
-        obs = env.reset()
-        print("✓ reset() successful")
-        print(f"  obs keys: {list(obs.keys())}")
-        print(f"  images keys: {list(obs['images'].keys())}")
+        while True:
+            # Try reset
+            obs = env.reset()
+            print("✓ reset() successful")
+            print(f"  obs keys: {list(obs.keys())}")
+            print(f"  images keys: {list(obs['images'].keys())}")
 
-        # Try step with zero action
-        zero_action = torch.zeros(7)
-        obs = env.step(zero_action)
-        print("✓ step() successful")
-        target_action_0 = torch.tensor([0.00, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], device=env.device)
-        target_action_1 = torch.tensor([0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], device=env.device)
-        target_action_2 = torch.tensor([-0.01, 0.0, 0.0, 0.0, 0.0, 0.00, 1.0], device=env.device)
-        target_action_3 = torch.tensor([0.0, 0.0, 0.0, 0.0, 6, 0.0, -1.0], device=env.device)
+            # Try step with zero action
+            zero_action = torch.zeros(7)
+            obs = env.step(zero_action)
+            print("✓ step() successful")
+            target_action_0 = torch.tensor(
+                [0.00, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], device=env.device
+            )
+            target_action_1 = torch.tensor(
+                [0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], device=env.device
+            )
+            target_action_2 = torch.tensor(
+                [-0.01, 0.0, 0.0, 0.0, 0.0, 0.00, 1.0], device=env.device
+            )
+            target_action_3 = torch.tensor(
+                [0.0, 0.0, 0.0, 0.0, 6, 0.0, -1.0], device=env.device
+            )
 
-        targets = [target_action_0, target_action_1, target_action_2, target_action_3]
-        for target_action in targets:
-            for step in range(20):
-                env.step(target_action)
-            for step in range(2):
-                env.step(zero_action)
+            targets = [
+                target_action_0,
+                target_action_1,
+                target_action_2,
+                target_action_3,
+            ]
+            for target_action in targets:
+                for step in range(20):
+                    env.step(target_action)
+                for step in range(2):
+                    env.step(zero_action)
+
         # Try close
-        env.close()
-        print("✓ close() successful")
+        # env.close()
+        # print("✓ close() successful")
 
     except FileNotFoundError as e:
         print(f"⚠ Expected file not found (asset missing): {e}")
@@ -596,7 +721,10 @@ if __name__ == '__main__':
     except Exception as e:
         print(f"✗ UnisisENV test failed: {e}")
         import traceback
+
         traceback.print_exc()
         sys.exit(1)
 
-    print("\n✅ Basic UnisisENV functionality test passed (subject to asset availability).")
+    print(
+        "\n✅ Basic UnisisENV functionality test passed (subject to asset availability)."
+    )

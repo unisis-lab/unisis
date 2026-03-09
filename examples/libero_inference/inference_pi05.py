@@ -1,13 +1,21 @@
 import os
 
 os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
-os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
-os.environ["CUDA_VISIBLE_DEVICES"] = "0"
-LIBERO_ASSET_ROOT = (
-    "/Users/shiinarikka/PycharmProjects/TestGenesis/test/Resource/libero_assest"
+# os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
+# os.environ["CUDA_VISIBLE_DEVICES"] = "0"
+_local_asset_root = os.path.abspath(
+    os.path.join(os.getcwd(), "assets", "libero_assest")
 )
+LIBERO_ASSET_ROOT = (
+    _local_asset_root
+    if os.path.isdir(_local_asset_root)
+    else "/mnt/ssd/assets/libero_assest"
+)
+
+print(f"LIBERO_ASSET_ROOT: {LIBERO_ASSET_ROOT}")
+
 model_id = "lerobot/pi05_libero_finetuned"
-model_id = "HuggingFaceVLA/smolvla_libero"
+# model_id = "HuggingFaceVLA/smolvla_libero"
 # Whether to test with dataset (replay frames and run policy per frame)
 test_with_dataset = False
 
@@ -66,7 +74,7 @@ env_postprocessor = PolicyProcessorPipeline(steps=[])
 # load a lerobotdataset
 dataset = LeRobotDataset("lerobot/libero")
 print(dataset)
-print("finish dataset")
+print("finish load LeRobot dataset")
 
 
 # pick an episode
