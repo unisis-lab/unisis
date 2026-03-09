@@ -6,9 +6,16 @@ Usage: uv run python examples/unisis_example/franka_demo.py -v --cpu
 
 import argparse
 import math
+import os
+import sys
 import time
+import xml.etree.ElementTree as ET
 
 import numpy as np
+
+_PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if _PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PROJECT_ROOT)
 
 from unisis import Unisis
 from unisis.engine.config import (
@@ -23,16 +30,11 @@ from unisis.utils import get_example_root, resolve_asset_path_preset
 _root = get_example_root(__file__)
 
 # ---------- Config (edit here; sync host/port in unisis/config.yaml) ----------
+# Franka URDF (panda.urdf) joint names; same for Genesis and PyBullet
 JOINTS_NAME = (
-    "joint1",
-    "joint2",
-    "joint3",
-    "joint4",
-    "joint5",
-    "joint6",
-    "joint7",
-    "finger_joint1",
-    "finger_joint2",
+    "panda_joint1", "panda_joint2", "panda_joint3", "panda_joint4",
+    "panda_joint5", "panda_joint6", "panda_joint7",
+    "panda_finger_joint1", "panda_finger_joint2",
 )
 
 # Fallback pose when IK fails (7 arm + 2 finger joints only)
@@ -45,15 +47,31 @@ TARGET_AMP_Y = 0.2
 TARGET_OMEGA = 2.0 * math.pi * 0.6  # 0.6 Hz, red cube moves about 2x faster
 TARGET_Z_LOW = 0.15
 TARGET_Z_HIGH = 0.45
-FRANKA_EE_LINK = "hand"
+# EE link: Franka URDF last arm link (Genesis/PyBullet both expose panda_link7)
+FRANKA_EE_LINK_CANDIDATES = ("panda_link7", "panda_hand")
 FRANKA_ARM_DOF = 7
 FRANKA_FINGER_OPEN = [0.04, 0.04]
+
+
+def _link_names_from_urdf(urdf_path: str) -> list:
+    """Parse URDF and return list of link names (order preserved)."""
+    tree = ET.parse(urdf_path)
+    root = tree.getroot()
+    return [el.get("name") for el in root.findall(".//link") if el.get("name")]
 
 
 def main():
     parser = argparse.ArgumentParser(description="Franka Unisis example")
     parser.add_argument("-v", "--vis", action="store_true", help="Show viewer")
     parser.add_argument("-c", "--cpu", action="store_true", help="Use CPU")
+    parser.add_argument(
+        "-b",
+        "--backend",
+        choices=("g", "p"),
+        default="p",
+        metavar="g|p",
+        help="Backend: g=Genesis, p=PyBullet (default: p)",
+    )
     parser.add_argument(
         "--no-client",
         dest="client",
@@ -63,6 +81,7 @@ def main():
     )
     args = parser.parse_args()
 
+    backend = "genesis" if args.backend == "g" else "pybullet"
     cfg = load_default()
     service = cfg["service"] if args.client else None
     if not args.client:
@@ -71,16 +90,22 @@ def main():
         )
 
     sim = Unisis(
-        backend="genesis",
+        backend=backend,
         service=service,
         device=Device.CPU if args.cpu else Device.GPU,
     )
     sim.initialize()
     sim.start_sync()
 
-    franka_file = resolve_asset_path_preset("franka", project_root=_root)
+    franka_urdf = resolve_asset_path_preset("franka_urdf", project_root=_root)
     sim.add_entity({"type": "plane", "position": [0, 0, 0]})
-    franka_entity = sim.add_entity({"type": "mjcf", "file": franka_file})
+    franka_entity = sim.add_entity({
+        "type": "urdf",
+        "file": franka_urdf,
+        "position": [0, 0, 0],
+        "rotation": [1, 0, 0, 0],
+        "use_fixed_base": True,
+    }    )
     target_entity = sim.add_entity(
         {
             "type": "box",
@@ -95,7 +120,16 @@ def main():
             "collision": False,
         }
     )
-    sim.set_ee_tracking(franka_entity, target_entity, ee_link_name=FRANKA_EE_LINK)
+    # Resolve EE link from URDF so we have the name before create_scene/build_scene
+    try:
+        urdf_link_names = _link_names_from_urdf(franka_urdf)
+    except Exception:
+        urdf_link_names = []
+    ee_link = next((n for n in FRANKA_EE_LINK_CANDIDATES if n in urdf_link_names), None)
+    if ee_link is None and urdf_link_names:
+        ee_link = urdf_link_names[-1]
+    if ee_link is None:
+        ee_link = "panda_link7"
 
     sim.create_scene(
         auto_build=False,
@@ -116,23 +150,12 @@ def main():
         show_viewer=args.vis,
         enable_unity_sync=args.client,
     )
-    # Attach camera sensor to a link (prefer "hand", else first link name)
-    links = franka_entity.get_links()
-    print(f"links: {links}")
-    link_name = FRANKA_EE_LINK
-    if links:
-        names = [ln.get("name") for ln in links if ln.get("name")]
-        if FRANKA_EE_LINK in names:
-            link_name = FRANKA_EE_LINK
-        else:
-            link_name = names[0] if names else FRANKA_EE_LINK
-
-    print(f"---------link_name: {link_name}--------------------------------")
+    sim.set_ee_tracking(franka_entity, target_entity, ee_link_name=ee_link)
     sensor_handle = sim.add_entity_sensor(
         franka_entity,
         {
             "type": "camera",
-            "link": link_name,
+            "link": ee_link,
             "pos": (0.1, 0.0, 0.1),
             "lookat": (0.2, 1.0, 0.0),
             "res": (320, 240),
@@ -144,10 +167,15 @@ def main():
 
     if franka_entity.get_joint_count() == 0:
         raise RuntimeError("Franka entity has no joints after build (check model)")
-    if franka_entity.get_link(FRANKA_EE_LINK) is None:
-        raise RuntimeError("Franka EE link 'hand' not found")
+    if franka_entity.get_link(ee_link) is None:
+        link_names = [ln.get("name") for ln in franka_entity.get_links() if ln.get("name")]
+        raise RuntimeError(
+            f"Franka EE link '{ee_link}' not found after build (available: {link_names[:15]}...)"
+        )
 
     motors_dof_idx = franka_entity.get_joint_indices(JOINTS_NAME)
+    if not motors_dof_idx or len(motors_dof_idx) < 9:
+        raise RuntimeError("Franka arm/finger joints not found (check URDF)")
 
     # -------------------------------------------------------------------------
     # PD gains explanation in simulation engines (Genesis/MuJoCo etc.):
@@ -190,7 +218,7 @@ def main():
                     current_qpos = np.array(POSE_FALLBACK)
                 result = franka_entity.inverse_kinematics(
                     target_pos,
-                    FRANKA_EE_LINK,
+                    ee_link,
                     init_qpos=current_qpos if len(current_qpos) >= 9 else None,
                 )
                 q = (
@@ -199,11 +227,17 @@ def main():
                     else result
                 )
                 q = np.asarray(q).flatten()
-                if len(q) >= FRANKA_ARM_DOF:
-                    arm = q[:FRANKA_ARM_DOF].tolist()
-                    fingers = FRANKA_FINGER_OPEN
+                # IK may return full qpos (Genesis: root + arm + hand + fingers); take values at motors_dof_idx
+                n_motors = len(motors_dof_idx)
+                if len(q) > max(motors_dof_idx):
+                    q_controlled = [float(q[i]) for i in motors_dof_idx]
+                elif len(q) >= n_motors:
+                    q_controlled = q[:n_motors].tolist()
+                else:
+                    q_controlled = None
+                if q_controlled and len(q_controlled) >= 9:
                     franka_entity.control_joint_positions(
-                        arm + fingers, joint_indices=motors_dof_idx
+                        q_controlled, joint_indices=motors_dof_idx
                     )
                 else:
                     franka_entity.control_joint_positions(
@@ -245,7 +279,7 @@ def main():
                                 )
                                 out_path = out_path.replace(".png", ".npy")
                             print(
-                                f"[Sensor] Saved first RGB frame to {out_path} (link={link_name})"
+                                f"[Sensor] Saved first RGB frame to {out_path} (link={ee_link})"
                             )
                         depth = frame.get("depth")
                         if depth is not None:

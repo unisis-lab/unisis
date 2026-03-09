@@ -2574,6 +2574,12 @@ wheels = [
 ]
 
 [[package]]
+name = "pybullet"
+version = "3.2.7"
+source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }
+sdist = { url = "https://mirrors.ustc.edu.cn/pypi/packages/de/95/b9a98cd4ed948d4f25a7d0b13cb0c1f87e58dc6d113be9e18940641eb25f/pybullet-3.2.7.tar.gz", hash = "sha256:042879db8d101ac7590dee475fc6aded508b85fe1273fdbbfde1d88bd200e14f", size = 80508379, upload-time = "2025-01-30T00:34:00.527Z" }
+
+[[package]]
 name = "pycollada"
 version = "0.9.3"
 source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }
@@ -3726,6 +3732,9 @@ dev = [
     { name = "grpcio-tools" },
     { name = "ruff" },
 ]
+pybullet = [
+    { name = "pybullet" },
+]
 train = [
     { name = "lerobot", extra = ["smolvla"] },
     { name = "onnxruntime" },
@@ -3742,13 +3751,14 @@ requires-dist = [
     { name = "lerobot", extras = ["smolvla"], marker = "extra == 'train'", specifier = ">=0.3.2" },
     { name = "numpy", specifier = ">=2.4.0" },
     { name = "onnxruntime", marker = "extra == 'train'", specifier = ">=1.24.2" },
+    { name = "pybullet", marker = "extra == 'pybullet'" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "rsl-rl-lib", marker = "extra == 'train'", specifier = "==2.2.4" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.14" },
     { name = "tensorboard", marker = "extra == 'train'", specifier = ">=2.20.0" },
     { name = "torch", specifier = ">=2.8" },
 ]
-provides-extras = ["dev", "train"]
+provides-extras = ["dev", "train", "pybullet"]
 
 [[package]]
 name = "urllib3"

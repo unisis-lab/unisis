@@ -9,6 +9,13 @@ import time
 
 import numpy as np
 
+import os
+import sys
+
+_PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if _PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PROJECT_ROOT)
+
 from unisis import Unisis
 from unisis.engine.config import (
     CameraConfig,
@@ -41,7 +48,7 @@ _root = get_example_root(__file__)
 # Consistent with G1 demo: 50Hz step frequency (SIM_DT=0.02), matches unitree_rl_gym control period
 SIM_DT = 0.02
 # Episode length: run this many seconds then reset_scene and loop
-EPISODE_SEC = 10.0
+EPISODE_SEC = 5.0
 STEPS_PER_EPISODE = int(EPISODE_SEC / SIM_DT)
 # unitree_rl_gym h1_config init_state.pos z=1.0
 H1_INITIAL_Z = 1.0
@@ -52,6 +59,9 @@ H1_LEG_KV = [2, 2, 2, 4, 2, 2, 2, 2, 4, 2]
 POLICY_CMD_VX = 0.35  # 0.35  # Default slow forward movement
 POLICY_CMD_VY = 0.0
 POLICY_CMD_YAW = 0.0
+# Before reset_scene(): run this many steps with policy OFF and pose forced to initial,
+# so residual forces/control settle. At SIM_DT=0.02, 300 steps ≈ 6 s.
+RAMP_DOWN_STEPS = 300
 
 
 def _h1_urdf(project_root):
@@ -272,8 +282,13 @@ def main():
         entity.update_from_backend()
         entity.save_initial_state()
 
-    # Apply policy before step to ensure control takes effect right before physics step
+    # [0] = "normal" | "ramp_down". During ramp_down only stop policy; do not restore pose.
+    phase = ["normal"]
+
     def _apply_policy_before_step(sim, step_index):
+        if phase[0] == "ramp_down":
+            # Policy off only. No pose restore — sim runs freely for RAMP_DOWN_STEPS, then one-shot reset.
+            return
         if runner is None:
             return
         try:
@@ -292,13 +307,25 @@ def main():
             print(f"[WARNING] policy step: {e}")
 
     sim.register_step_callback("before", _apply_policy_before_step)
-    print(f"[H1] Demo started: {EPISODE_SEC}s per episode, then reset (Ctrl+C to exit)")
+
+    def _on_reset():
+        if runner is not None:
+            runner.reset()
+
+    sim.register_reset_callback(_on_reset)
+    print(f"[H1] Demo started: {EPISODE_SEC}s per episode, then {RAMP_DOWN_STEPS} ramp-down steps, then reset (Ctrl+C to exit)")
 
     try:
         while True:
             for _ in range(STEPS_PER_EPISODE):
                 sim.step()
                 time.sleep(SIM_DT)
+            # Ramp down: policy off for RAMP_DOWN_STEPS (no pose restore), then one-shot reset
+            # phase[0] = "ramp_down"
+            # for _ in range(RAMP_DOWN_STEPS):
+            #     sim.step()
+            #     time.sleep(SIM_DT)
+            # phase[0] = "normal"
             sim.reset_scene()
             print("[H1] Scene reset, restarting episode.")
     except KeyboardInterrupt:

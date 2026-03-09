@@ -123,6 +123,22 @@ class H1PolicyRunner:
             except Exception:
                 pass
 
+    def reset(self) -> None:
+        """
+        Reset policy state for a new episode. Call this on scene reset (e.g. from
+        a callback registered via sim.register_reset_callback) so LSTM hidden
+        state, last_actions, and step count do not carry over and cause
+        inconsistent control right after reset.
+        """
+        if getattr(self._policy, "reset_memory", None):
+            try:
+                self._policy.reset_memory()
+            except Exception:
+                pass
+        self._hidden = None
+        self._last_actions.fill(0.0)
+        self._step_count = 0
+
     def _build_actor_from_state_dict(self, state_dict: dict) -> Optional[Any]:
         """Try to build minimal actor based on state_dict keys; return None on failure."""
         try:
@@ -149,6 +165,9 @@ class H1PolicyRunner:
                             x = x.unsqueeze(1)
                         out, self._hidden = self.lstm(x, self._hidden)
                         return self.mlp(out[:, -1])
+
+                    def reset_memory(self):
+                        self._hidden = None
 
                 m = TinyLSTM()
                 # Only load matching ones

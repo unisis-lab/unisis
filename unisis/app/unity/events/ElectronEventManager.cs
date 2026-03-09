@@ -250,10 +250,15 @@ public class ElectronEventManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Clean up network connection resources
+    /// Clean up network connection resources and reset input state to prevent stuck keys/mouse causing camera drift.
     /// </summary>
     private void CleanupConnection()
     {
+        // Reset input state so camera does not keep moving when connection is lost (e.g. missed keyup/mouseup)
+        keyStates.Clear();
+        rightMouseButtonDown = false;
+        leftMouseButtonDown = false;
+
         try
         {
             if (networkStream != null)

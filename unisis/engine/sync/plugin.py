@@ -117,7 +117,10 @@ class UnitySyncPlugin:
 
     def start(self):
         """Start Unity sync server"""
-        self.server.start()
+        started = self.server.start()
+        if not started:
+            print("[UnitySyncPlugin] Sync server failed to start")
+            return False
         # Wait for Unity connection (max 10 seconds)
         print(
             "[UnitySyncPlugin] Waiting for Unity connection (please run scene in Unity)..."
@@ -133,6 +136,7 @@ class UnitySyncPlugin:
             )
         else:
             print("[UnitySyncPlugin] Unity connected, starting data sync")
+        return True
 
     def stop(self):
         """Stop Unity sync server"""

@@ -127,6 +127,11 @@ _ASSET_PRESETS = {
         ["assets/h1_description/urdf/h1.urdf"],
         "assets/h1_description/urdf/h1.urdf",
     ),
+    "franka_urdf": (
+        "FRANKA_URDF_PATH",
+        ["assets/franka_panda/panda.urdf", "franka_panda/panda.urdf"],
+        "assets/franka_panda/panda.urdf",
+    ),
 }
 
 
@@ -134,18 +139,29 @@ def resolve_asset_path_preset(
     preset: str,
     project_root: Optional[str] = None,
 ) -> str:
-    """Preset resolution: preset can be "go2", "franka", "g1", "g1_dual_arm", "ur5", "icub", "atlas", "r2", "shadow_hand", "r1", or "h1"."""
+    """Preset resolution: preset can be "go2", "franka", "franka_urdf", "g1", "g1_dual_arm", "ur5", "icub", "atlas", "r2", "shadow_hand", "r1", or "h1"."""
     if preset not in _ASSET_PRESETS:
         raise ValueError(f"Unknown preset: {preset}, available: {list(_ASSET_PRESETS)}")
     env_var, rel_paths, genesis_subpath = _ASSET_PRESETS[preset]
     asset_key = genesis_subpath.split("/")[-1]
-    return resolve_asset_path(
-        asset_key=asset_key,
-        project_root=project_root,
-        env_var=env_var,
-        extra_relative_paths=rel_paths,
-        genesis_asset_subpath=genesis_subpath,
-    )
+    try:
+        return resolve_asset_path(
+            asset_key=asset_key,
+            project_root=project_root,
+            env_var=env_var,
+            extra_relative_paths=rel_paths,
+            genesis_asset_subpath=genesis_subpath,
+        )
+    except FileNotFoundError:
+        if preset == "franka_urdf":
+            try:
+                import pybullet_data
+                path = os.path.join(pybullet_data.getDataPath(), "franka_panda", "panda.urdf")
+                if os.path.isfile(path):
+                    return path
+            except Exception:
+                pass
+        raise
 
 
 def resolve_policy_log_dir(

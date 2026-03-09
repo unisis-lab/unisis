@@ -114,3 +114,17 @@ class BaseEngine(ABC):
         raise NotImplementedError(
             "get_scene_camera_output not implemented for this backend"
         )
+
+    def clear_scene_residual_state(self, scene: Any) -> None:
+        """
+        Clear residual physics state in the scene so that after reset_scene()
+        the next step does not apply leftover state. Called by Unisis.reset_scene()
+        after restoring entity pose/velocity. Override in backends that keep
+        per-step state such as:
+        - External forces/torques (e.g. apply_links_external_force buffers)
+        - Contact/constraint impulses that persist one step
+        - Actuator or solver internal caches that would otherwise use pre-reset
+          values on the first step after reset
+        Default: no-op.
+        """
+        pass

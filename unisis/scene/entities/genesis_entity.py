@@ -783,23 +783,41 @@ class GenesisEntity(BaseEntity):
 
                 dof_idx = joint.dofs_idx_local[0]
 
-                # Sync position
+                # Sync position: set actual physics state (qpos) first, then PD target.
+                # Without set_dofs_position, reset would leave old joint angles (e.g. crossed legs).
                 if "position" in joint_state:
+                    import numpy as np
+
+                    pos_val = np.array([joint_state["position"]], dtype=np.float64)
+                    if hasattr(self._backend_entity, "set_dofs_position"):
+                        try:
+                            self._backend_entity.set_dofs_position(pos_val, [dof_idx])
+                        except Exception as e:
+                            print(
+                                f"Warning: Failed to set_dofs_position on joint '{joint_name}': {e}"
+                            )
                     if hasattr(self._backend_entity, "control_dofs_position"):
+                        try:
+                            self._backend_entity.control_dofs_position(pos_val, [dof_idx])
+                        except Exception as e:
+                            print(
+                                f"Warning: Failed to set control target on joint '{joint_name}': {e}"
+                            )
+
+                # Sync velocity: set actual physics state (qvel) so reset restores full state.
+                if "velocity" in joint_state:
+                    if hasattr(self._backend_entity, "set_dofs_velocity"):
                         try:
                             import numpy as np
 
-                            self._backend_entity.control_dofs_position(
-                                np.array([joint_state["position"]]), [dof_idx]
+                            self._backend_entity.set_dofs_velocity(
+                                np.array([joint_state["velocity"]]), [dof_idx]
                             )
                         except Exception as e:
                             print(
-                                f"Warning: Failed to set position on joint '{joint_name}': {e}"
+                                f"Warning: Failed to set_dofs_velocity on joint '{joint_name}': {e}"
                             )
-
-                # Sync velocity (if supported)
-                if "velocity" in joint_state:
-                    if hasattr(self._backend_entity, "control_dofs_velocity"):
+                    elif hasattr(self._backend_entity, "control_dofs_velocity"):
                         try:
                             import numpy as np
 
@@ -1238,11 +1256,27 @@ class GenesisEntity(BaseEntity):
         ):
             raise NotImplementedError("control_dofs_position not available")
         import numpy as np
+        import torch
 
-        q = np.asarray(q).flatten()
+        q = np.asarray(q, dtype=np.float32).flatten()
         if joint_indices is None:
             joint_indices = self.get_joint_indices(None)
-        self._backend_entity.control_dofs_position(q, joint_indices)
+        try:
+            import genesis as gs
+            q = torch.as_tensor(q, dtype=gs.tc_float, device=gs.device)
+        except Exception:
+            q = torch.as_tensor(q, dtype=torch.float32)
+        # Genesis solver: _sanitize_io_variables path expects (n_envs, n_dofs) e.g. (1, 9); zerocopy path wants (n_dofs,).
+        # Prefer (1, 9); if backend raises "Expecting at most 1D", retry with (9,).
+        q_2d = q.unsqueeze(0)
+        try:
+            self._backend_entity.control_dofs_position(q_2d, joint_indices)
+        except Exception as e:
+            err_msg = str(e)
+            if "at most 1D" in err_msg or "Expecting at most" in err_msg:
+                self._backend_entity.control_dofs_position(q, joint_indices)
+            else:
+                raise
 
     def inverse_kinematics(
         self,
@@ -1258,9 +1292,83 @@ class GenesisEntity(BaseEntity):
         link = self._backend_entity.get_link(ee_link_name)
         if link is None:
             raise ValueError(f"Link '{ee_link_name}' not found")
-        return self._backend_entity.inverse_kinematics(
-            link=link, pos=target_pos, quat=target_quat, **kwargs
+
+        import numpy as np
+
+        return_error = kwargs.pop("return_error", False)
+        # Genesis IK expects init_qpos shape (n_envs, n_qs). If caller passed motor-only (e.g. 9), use current full qpos.
+        init_qpos = kwargs.get("init_qpos")
+        n_qs = getattr(self._backend_entity, "n_qs", None)
+        if init_qpos is not None and n_qs is not None:
+            flat = np.asarray(init_qpos).flatten()
+            if len(flat) != n_qs and hasattr(self._backend_entity, "get_qpos"):
+                try:
+                    full_qpos = self._backend_entity.get_qpos()
+                    if hasattr(full_qpos, "cpu"):
+                        full_qpos = full_qpos.cpu().numpy()
+                    full_qpos = np.asarray(full_qpos).flatten()
+                    if len(full_qpos) == n_qs:
+                        # Genesis expects (n_envs, n_qs) e.g. (1, n_qs)
+                        kwargs["init_qpos"] = full_qpos.reshape(1, -1)
+                    else:
+                        kwargs["init_qpos"] = None
+                except Exception:
+                    kwargs["init_qpos"] = None
+            elif len(flat) != n_qs:
+                kwargs["init_qpos"] = None
+
+        # Genesis IK returns full qpos (link poses, n_qs); control_dofs_position expects
+        # joint angles (n_dofs). Convert by temporarily applying IK qpos and reading dofs.
+        saved_qpos = None
+        if hasattr(self._backend_entity, "get_qpos") and hasattr(
+            self._backend_entity, "set_qpos"
+        ):
+            try:
+                saved_qpos = self._backend_entity.get_qpos()
+                if hasattr(saved_qpos, "cpu"):
+                    saved_qpos = saved_qpos.cpu().numpy()
+                saved_qpos = np.asarray(saved_qpos).copy()
+            except Exception:
+                saved_qpos = None
+
+        result = self._backend_entity.inverse_kinematics(
+            link=link, pos=target_pos, quat=target_quat, return_error=return_error, **kwargs
         )
+        qpos_ik = result[0] if return_error else result
+        qpos_ik = np.asarray(qpos_ik)
+        if qpos_ik.ndim > 1:
+            qpos_ik = qpos_ik[0]
+
+        if (
+            saved_qpos is not None
+            and hasattr(self._backend_entity, "get_dofs_position")
+            and len(qpos_ik) != getattr(self._backend_entity, "n_dofs", 0)
+        ):
+            try:
+                # Apply IK qpos and read back dof positions for control target
+                self._backend_entity.set_qpos(qpos_ik)
+                dof_pos = self._backend_entity.get_dofs_position(None)
+                if hasattr(dof_pos, "cpu"):
+                    dof_pos = dof_pos.cpu().numpy()
+                dof_pos = np.asarray(dof_pos).flatten()
+                # Restore only root (first 7: 3 pos + 4 quat) so base stays fixed; keep arm at IK
+                n_qs = len(saved_qpos)
+                if n_qs >= 7 and len(qpos_ik) >= 7:
+                    merged = np.asarray(qpos_ik).copy()
+                    merged[:7] = saved_qpos[:7]
+                    self._backend_entity.set_qpos(merged)
+                else:
+                    self._backend_entity.set_qpos(saved_qpos)
+                if return_error:
+                    return (dof_pos, result[1])
+                return (dof_pos,)
+            except Exception:
+                self._backend_entity.set_qpos(saved_qpos)
+                raise
+
+        if return_error:
+            return result
+        return result
 
     def get_link(self, link_name: str) -> Optional[Any]:
         if self._backend_entity is None or not hasattr(

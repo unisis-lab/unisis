@@ -9,11 +9,57 @@ Optionally runs an HTTP server to serve mesh JSON files by URL for remote Unity 
 import json
 import os
 import shutil
+import socket
+import subprocess
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import List, Optional
+
+
+def _kill_processes_on_port(port: int) -> bool:
+    """Kill any process listening on the given port. Returns True if something was killed."""
+    if sys.platform == "win32":
+        try:
+            out = subprocess.run(
+                ["netstat", "-ano"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            # Parse and find PID for port, then taskkill - not trivial; skip on Windows
+            return False
+        except Exception:
+            return False
+    try:
+        out = subprocess.run(
+            ["lsof", "-t", f"-i:{port}"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if out.returncode != 0 or not out.stdout.strip():
+            return False
+        pids = [p for p in out.stdout.strip().split() if p.isdigit()]
+        if not pids:
+            return False
+        subprocess.run(
+            ["kill", "-9"] + pids,
+            capture_output=True,
+            timeout=5,
+        )
+        return True
+    except (FileNotFoundError, subprocess.TimeoutExpired, ValueError):
+        return False
+
+
+class _ReuseAddressHTTPServer(HTTPServer):
+    """HTTPServer that sets SO_REUSEADDR so we can bind immediately after previous process exits."""
+
+    def server_bind(self):
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        super().server_bind()
 
 from unisis.engine.commands.handler import (
     ActionHandler,
@@ -163,25 +209,41 @@ class UnitySyncServer:
         """Start server (via transport layer). Clears unity_mesh_data before run.
         If mesh_http_port is set, starts HTTP server to serve mesh files by URL."""
         self._clear_unity_mesh_data()
+        started = self.transport.start()
+        if not started:
+            return False
         if self.mesh_http_port is not None:
             self._start_mesh_http_server()
-        return self.transport.start()
+        return True
 
     def _start_mesh_http_server(self):
-        """Start HTTP server in a daemon thread to serve unity_mesh_data under /mesh/."""
+        """Start HTTP server in a daemon thread to serve unity_mesh_data under /mesh/.
+        If the port is in use, fall back to local file path mode instead of killing other processes.
+        """
         mesh_dir = os.path.join(
             self.mesh_data_collector.project_root, "unity_mesh_data"
         )
         os.makedirs(mesh_dir, exist_ok=True)
         handler = _make_mesh_file_handler(mesh_dir)
+        port = self.mesh_http_port
 
         def run():
-            self._mesh_http_server = HTTPServer(
-                ("0.0.0.0", self.mesh_http_port), handler
-            )
-            self.mesh_base_url = f"http://{self.mesh_url_host}:{self.mesh_http_port}"
-            print(f"[UnitySync] Mesh HTTP server started: {self.mesh_base_url}/mesh/")
-            self._mesh_http_server.serve_forever()
+            try:
+                self._mesh_http_server = _ReuseAddressHTTPServer(
+                    ("0.0.0.0", port), handler
+                )
+                self.mesh_base_url = f"http://{self.mesh_url_host}:{port}"
+                print(f"[UnitySync] Mesh HTTP server started: {self.mesh_base_url}/mesh/")
+                self._mesh_http_server.serve_forever()
+            except OSError as e:
+                if e.errno == 48:  # Address already in use
+                    self._mesh_http_server = None
+                    self.mesh_base_url = None
+                    print(
+                        f"[UnitySync] Mesh HTTP port {port} is already in use; fallback to local file mode"
+                    )
+                    return
+                raise
 
         self._mesh_http_thread = threading.Thread(target=run, daemon=True)
         self._mesh_http_thread.start()
@@ -207,19 +269,19 @@ class UnitySyncServer:
         """
         Transport layer connection success callback
 
-        Note: This method runs in the transport layer thread, exceptions won't propagate, only logged
+        Note: This method runs in the transport layer thread, exceptions won't propagate, only logged.
+        Mesh is NOT sent here in a background thread: PyBullet (and some other backends) are not
+        thread-safe; mesh collection (e.g. getVisualShapeData) must run on the main thread.
+        The step wrapper (plugin) will send mesh on the next sim step when it sees connected + unsent.
         """
         print(f"[UnitySync] Unity connected")
         self.mesh_sent_map.clear()  # Reset flags, prepare to send mesh
         self.mesh_sending_map.clear()  # Reset in-flight flags on reconnect
 
-        # After Unity connects, immediately send mesh data for all registered entities
         if len(self.entities_for_mesh) > 0:
             print(
-                f"[UnitySync] Unity connected, preparing to send mesh data for {len(self.entities_for_mesh)} entities..."
+                f"[UnitySync] Unity connected, mesh will be sent on next sim step (main thread)."
             )
-            # Send in separate thread to avoid blocking
-            threading.Thread(target=self._send_pending_meshes, daemon=True).start()
 
     def _send_pending_meshes(self):
         """
@@ -324,7 +386,9 @@ class UnitySyncServer:
 
     def send_state(self, scene):
         """
-        Add scene state to send queue (async, non-blocking main thread)
+        Add scene state to send queue. State is collected on the main thread so that
+        backends that are not thread-safe (e.g. PyBullet) are never called from a
+        background thread; only serialize+send runs in a worker thread.
 
         Args:
             scene: Backend scene object (collector interprets it).
@@ -339,18 +403,18 @@ class UnitySyncServer:
         self._scene = scene
 
         try:
-            # Get entity refs via collector (no direct scene.entities; backend-agnostic)
+            # Collect state on main thread (PyBullet/Genesis must not be called from worker thread)
             entities_refs = self.state_data_collector.get_entities_refs(scene)
+            state = self.state_data_collector.collect_state(
+                scene,
+                entities_refs=entities_refs,
+                entity_tags_map=self.entity_tags,
+                entity_names_map=self.entity_names,
+            )
 
-            # Process data collection and sending in background thread
-            state_data = {
-                "scene": scene,
-                "entities_refs": entities_refs,
-                "entity_tags_map": self.entity_tags,
-                "entity_names_map": self.entity_names,
-            }
+            # Only serialize and send in background thread (no scene/backend access)
             threading.Thread(
-                target=self._collect_and_send, args=(state_data,), daemon=True
+                target=self._serialize_and_send, args=(state,), daemon=True
             ).start()
             return True
 
@@ -359,22 +423,12 @@ class UnitySyncServer:
             print(f"[UnitySync] Failed to add to send queue: {e}")
             return False
 
-    def _collect_and_send(self, state_data):
+    def _serialize_and_send(self, state):
         """
-        Collect data and send in background thread (avoid blocking main thread)
-
-        Note: This method runs in background thread, exceptions won't propagate, only logged
+        Serialize collected state and send. Runs in background thread; must not
+        touch scene or backend (PyBullet etc. are not thread-safe).
         """
         try:
-            # Use state data collector to collect data
-            state = self.state_data_collector.collect_state(
-                state_data.get("scene"),
-                entities_refs=state_data["entities_refs"],
-                entity_tags_map=state_data.get("entity_tags_map"),
-                entity_names_map=state_data.get("entity_names_map"),
-            )
-
-            # Serialize and send
             json_str = self.state_data_collector.serialize(state)
             if not self.transport.send(json_str):
                 try:
@@ -390,11 +444,35 @@ class UnitySyncServer:
                     data_size=len(json_str),
                     reason=reason,
                 )
-
-        except StateCollectionError as e:
-            _log_sync_error(f"[UnitySync] Failed to collect state data: {e}")
         except SendDataError as e:
             _log_sync_error(f"[UnitySync] Failed to send state data: {e}")
+        except Exception as e:
+            _log_sync_error(
+                f"[UnitySync] Unknown error while sending state data: {e}"
+            )
+            import traceback
+
+            traceback.print_exc()
+            try:
+                sys.stderr.flush()
+            except Exception:
+                pass
+
+    def _collect_and_send(self, state_data):
+        """
+        [Legacy] Collect data and send in background thread.
+        Kept for compatibility; prefer send_state (collect on main thread) + _serialize_and_send.
+        """
+        try:
+            state = self.state_data_collector.collect_state(
+                state_data.get("scene"),
+                entities_refs=state_data["entities_refs"],
+                entity_tags_map=state_data.get("entity_tags_map"),
+                entity_names_map=state_data.get("entity_names_map"),
+            )
+            self._serialize_and_send(state)
+        except StateCollectionError as e:
+            _log_sync_error(f"[UnitySync] Failed to collect state data: {e}")
         except Exception as e:
             _log_sync_error(
                 f"[UnitySync] Unknown error while processing state data: {e}"
@@ -567,6 +645,12 @@ class UnitySyncServer:
                 self._mesh_http_server.shutdown()
             except Exception:
                 pass
+            try:
+                self._mesh_http_server.server_close()
+            except Exception:
+                pass
             self._mesh_http_server = None
+        if self._mesh_http_thread is not None and self._mesh_http_thread.is_alive():
+            self._mesh_http_thread.join(timeout=0.5)
         self.transport.stop()
         print("[UnitySync] Server stopped")

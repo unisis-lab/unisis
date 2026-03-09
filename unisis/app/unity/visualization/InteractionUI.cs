@@ -902,7 +902,7 @@ public class InteractionUI : MonoBehaviour
         // Unity -> Genesis
         float[] genesisMove = new float[]
         {
-            moveDelta.x,        
+            -moveDelta.x,        
             -moveDelta.z,       // Unity Z -> Genesis Y
             moveDelta.y         // Unity Y -> Genesis Z
         };

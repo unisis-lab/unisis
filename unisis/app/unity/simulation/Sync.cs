@@ -21,17 +21,55 @@ public class TagMaterialEntry
 }
 
 /// <summary>
+/// Connection mode: use Local or Remote host/port when connecting.
+/// </summary>
+public enum ConnectionMode
+{
+    Local,
+    Remote
+}
+
+/// <summary>
+/// High-level interaction mode: controls which helper scripts are active (mutually exclusive).
+/// </summary>
+public enum InteractionControlMode
+{
+    Force,        // Enable ForceSender only (click to apply external force)
+    Joint,        // Enable JointVisualizer only (joint debug / selection)
+    Interaction   // Enable InteractionUI only (drag / IK / UI interactions)
+}
+
+/// <summary>
 /// Sync script - Receive entity states from Python Genesis and update Unity GameObjects
 /// </summary>
 public class Sync : MonoBehaviour
 {
     [Header("Connection Settings")]
-    public string host = "127.0.0.1";
-    public int port = 8888;
-    public bool autoConnect = true;
+    [Tooltip("Use Local or Remote host/port below when connecting at startup.")]
+    public ConnectionMode connectionMode = ConnectionMode.Local;
+
+    [Header("Local Connection")]
+    [Tooltip("Host for local connection (e.g. Python/Genesis on same machine).")]
+    public string localHost = "127.0.0.1";
+    [Tooltip("Port for local connection.")]
+    public int localPort = 8888;
+
+    [Header("Remote Connection")]
+    [Tooltip("Host for remote connection (e.g. IP of machine running Python/Genesis).")]
+    public string remoteHost = "";
+    [Tooltip("Port for remote connection.")]
+    public int remotePort = 8888;
 
     [Header("Debug")]
     public bool showDebugLog = true;
+
+    [Header("Display")]
+    [Tooltip("Show FPS in top-right corner. Default on.")]
+    public bool showFPS = true;
+
+    [Header("Interaction Mode")]
+    [Tooltip("High-level interaction mode: only one of ForceSender, JointVisualizer, InteractionUI is active at a time.")]
+    public InteractionControlMode interactionControlMode = InteractionControlMode.Interaction;
 
     [Header("Rendering Settings")]
     [Tooltip("Whether to enable horizontal mirroring to fix mesh Z-axis mirroring issues")]
@@ -53,6 +91,27 @@ public class Sync : MonoBehaviour
     [Header("Tag → Material (overrides shape materials above)")]
     [Tooltip("Match entity tags to materials: if an entity has a tag that matches a key in this list, the corresponding material is used. Can be edited at runtime.")]
     public List<TagMaterialEntry> tagMaterialOverrides = new List<TagMaterialEntry>();
+
+    [Header("Scene")]
+    [Tooltip("Position applied to the UnisisScene root when it is created or used. All synced entities live under this root, so this moves the entire scene. Configure in Inspector or at runtime.")]
+    public Vector3 unisisScenePosition = Vector3.zero;
+
+    [Header("Mesh Loading (smoothness)")]
+    [Tooltip("Max mesh geoms to create per frame. Lower = smoother frame rate during load; higher = faster total load. Set to 0 to load all geoms in one frame (old behavior).")]
+    [Min(0)]
+    public int maxGeomsPerFrame = 5;
+
+    // FPS / status display (top-right)
+    private float fpsAccum = 60f;
+    // Traffic: bytes received in current 1s window (receive thread), display value (main thread)
+    private long bytesReceivedThisSecond;
+    private float displayMbPerSecond;
+    private float lastTrafficUpdateTime = -1f;
+    // Interaction mode display and script switching
+    private InteractionControlMode lastAppliedInteractionControlMode;
+    private ForceSender cachedForceSender;
+    private JointVisualizer cachedJointVisualizer;
+    private InteractionUI cachedInteractionUI;
 
     private TcpClient tcpClient;
     private NetworkStream stream;
@@ -399,6 +458,12 @@ public class Sync : MonoBehaviour
     private MeshDataFileMessage latestMeshFileData = null;
     // Queue for multiple mesh file messages (multi-robot: G1 + Go2 each send one)
     private System.Collections.Generic.Queue<MeshDataFileMessage> pendingMeshFileQueue = new System.Collections.Generic.Queue<MeshDataFileMessage>();
+    // Queue of mesh data to apply; consumed over multiple frames to avoid main-thread stall
+    private System.Collections.Generic.Queue<MeshDataMessage> pendingMeshDataToApply = new System.Collections.Generic.Queue<MeshDataMessage>();
+    // Current spread job: we build one entity's meshes over several frames
+    private MeshDataMessage currentMeshBuildMessage = null;
+    private List<(int linkIdxLocal, LinkMeshData linkData, GeomMeshData geom)> currentMeshBuildTasks = null;
+    private int currentMeshBuildTaskIndex = 0;
     private object stateLock = new object();
     
     // Joint information response (needs to be processed in main thread)
@@ -449,18 +514,71 @@ public class Sync : MonoBehaviour
     // Keep last camera_sensors so we can re-apply after mesh load (links may not exist when message first arrives)
     private CameraSensorsMessage storedCameraSensorsForReapply = null;
 
+    /// <summary>
+    /// Cache references to helper scripts that are controlled by InteractionControlMode.
+    /// </summary>
+    private void CacheInteractionHelpers()
+    {
+        if (cachedForceSender == null)
+        {
+            cachedForceSender = FindObjectOfType<ForceSender>();
+        }
+        if (cachedJointVisualizer == null)
+        {
+            cachedJointVisualizer = FindObjectOfType<JointVisualizer>();
+        }
+        if (cachedInteractionUI == null)
+        {
+            cachedInteractionUI = FindObjectOfType<InteractionUI>();
+        }
+    }
+
+    /// <summary>
+    /// Enable/disable ForceSender, JointVisualizer, InteractionUI according to interactionControlMode.
+    /// Only one of them is active at a time (mutually exclusive).
+    /// </summary>
+    private void ApplyInteractionControlMode(bool force)
+    {
+        CacheInteractionHelpers();
+
+        if (!force && interactionControlMode == lastAppliedInteractionControlMode)
+        {
+            return;
+        }
+
+        bool enableForce = interactionControlMode == InteractionControlMode.Force;
+        bool enableJoint = interactionControlMode == InteractionControlMode.Joint;
+        bool enableInteraction = interactionControlMode == InteractionControlMode.Interaction;
+
+        if (cachedForceSender != null)
+        {
+            cachedForceSender.enabled = enableForce;
+        }
+        if (cachedJointVisualizer != null)
+        {
+            cachedJointVisualizer.enabled = enableJoint;
+        }
+        if (cachedInteractionUI != null)
+        {
+            cachedInteractionUI.enabled = enableInteraction;
+        }
+
+        lastAppliedInteractionControlMode = interactionControlMode;
+    }
+
     void Start()
     {
         // Ensure ElectronEventManager exists (auto-attach if not present)
         EnsureElectronEventManager();
 
+        // Cache interaction helper scripts and apply initial interaction mode
+        CacheInteractionHelpers();
+        ApplyInteractionControlMode(force: true);
+
         // Register Unity log callback to send logs to Electron console
         Application.logMessageReceived += HandleUnityLog;
 
-        if (autoConnect)
-        {
-            ConnectToGenesis();
-        }
+        ConnectToGenesis();
     }
 
     /// <summary>
@@ -528,6 +646,29 @@ public class Sync : MonoBehaviour
 
     void Update()
     {
+        // Update FPS for display (smooth over frames)
+        if (showFPS)
+        {
+            float dt = Time.unscaledDeltaTime;
+            float instantFps = dt > 0.0001f ? (1f / dt) : 0f;
+            fpsAccum = Mathf.Lerp(fpsAccum, instantFps, 0.15f);
+            // Update traffic rate every 1s (MB/s)
+            float t = Time.realtimeSinceStartup;
+            if (lastTrafficUpdateTime < 0) lastTrafficUpdateTime = t;
+            if (t - lastTrafficUpdateTime >= 1f)
+            {
+                long b = System.Threading.Interlocked.Exchange(ref bytesReceivedThisSecond, 0);
+                displayMbPerSecond = (float)(b / (1024.0 * 1024.0));
+                lastTrafficUpdateTime = t;
+            }
+        }
+
+        // Detect interaction mode changes from Inspector / runtime and apply script enabling
+        if (interactionControlMode != lastAppliedInteractionControlMode)
+        {
+            ApplyInteractionControlMode(force: false);
+        }
+
         // Update GameObject in main thread (Unity requirement)
         lock (stateLock)
         {
@@ -538,12 +679,15 @@ public class Sync : MonoBehaviour
                 ProcessMeshDataFromFile(fileMsg);
             }
             
-            // Then process mesh data (TCP method)
+            // Enqueue mesh data (TCP method) for spread loading; consumed in ProcessMeshBuildQueue
             if (latestMeshData != null)
             {
-                ProcessMeshData(latestMeshData);
+                pendingMeshDataToApply.Enqueue(latestMeshData);
                 latestMeshData = null;
             }
+
+            // Spread mesh build over frames to keep main thread responsive
+            ProcessMeshBuildQueue();
 
             // Process entity creation related messages
             if (latestCreateLimit != null)
@@ -636,6 +780,16 @@ public class Sync : MonoBehaviour
         }
     }
 
+    string GetActiveHost()
+    {
+        return connectionMode == ConnectionMode.Local ? localHost : remoteHost;
+    }
+
+    int GetActivePort()
+    {
+        return connectionMode == ConnectionMode.Local ? localPort : remotePort;
+    }
+
     public void ConnectToGenesis()
     {
         lock (streamLock)
@@ -646,6 +800,9 @@ public class Sync : MonoBehaviour
                 Disconnect();
             }
         }
+
+        string host = GetActiveHost();
+        int port = GetActivePort();
 
         try
         {
@@ -733,6 +890,7 @@ public class Sync : MonoBehaviour
                     int bytesRead = stream.Read(buffer, 0, buffer.Length);
                     if (bytesRead > 0)
                     {
+                        System.Threading.Interlocked.Add(ref bytesReceivedThisSecond, bytesRead);
                         string data = Encoding.UTF8.GetString(buffer, 0, bytesRead);
                         messageBuilder.Append(data);
                         
@@ -1358,7 +1516,7 @@ public class Sync : MonoBehaviour
         {
             Debug.Log($"[Sync] Loading mesh from URL: {fileMsg.mesh_url}");
             MeshDataLoader.LoadFromUrl(this, fileMsg.mesh_url,
-                onDone: ProcessMeshData,
+                onDone: meshData => { lock (stateLock) { pendingMeshDataToApply.Enqueue(meshData); } },
                 onError: err => Debug.LogError($"[Sync] Mesh load from URL failed: {err}"));
             return;
         }
@@ -1410,7 +1568,207 @@ public class Sync : MonoBehaviour
         }
 
         if (MeshDataLoader.LoadFromPath(filePath, out MeshDataMessage meshData))
-            ProcessMeshData(meshData);
+        {
+            lock (stateLock)
+            {
+                pendingMeshDataToApply.Enqueue(meshData);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Process the mesh build queue: either continue the current job (up to maxGeomsPerFrame geoms per frame)
+    /// or start the next queued MeshDataMessage. Keeps main thread responsive when loading many meshes.
+    /// </summary>
+    void ProcessMeshBuildQueue()
+    {
+        int budget = maxGeomsPerFrame <= 0 ? int.MaxValue : maxGeomsPerFrame;
+        if (currentMeshBuildMessage != null && currentMeshBuildTasks != null)
+        {
+            GameObject entityRoot = null;
+            int entityIdx = currentMeshBuildMessage.entity_idx;
+            if (entityMap.ContainsKey(entityIdx))
+                entityRoot = entityMap[entityIdx];
+            while (currentMeshBuildTaskIndex < currentMeshBuildTasks.Count && budget > 0)
+            {
+                var (linkIdxLocal, linkData, geomData) = currentMeshBuildTasks[currentMeshBuildTaskIndex];
+                if (!linkMap.TryGetValue(entityIdx, out var linkDict) || !linkDict.TryGetValue(linkIdxLocal, out GameObject linkGo))
+                {
+                    currentMeshBuildTaskIndex++;
+                    budget--;
+                    continue;
+                }
+                if (entityRoot == null)
+                    entityRoot = linkGo.transform.parent != null ? linkGo.transform.parent.gameObject : null;
+                bool ok = CreateOneGeomFromData(entityIdx, entityRoot, linkGo, linkData, geomData);
+                if (ok) budget--;
+                currentMeshBuildTaskIndex++;
+            }
+            if (currentMeshBuildTaskIndex >= currentMeshBuildTasks.Count)
+            {
+                EndMeshBuildJob(currentMeshBuildMessage);
+                currentMeshBuildMessage = null;
+                currentMeshBuildTasks = null;
+                currentMeshBuildTaskIndex = 0;
+            }
+            return;
+        }
+        if (pendingMeshDataToApply.Count == 0)
+            return;
+        MeshDataMessage next = pendingMeshDataToApply.Dequeue();
+        BeginMeshBuildJob(next);
+        currentMeshBuildMessage = next;
+        currentMeshBuildTaskIndex = 0;
+        if (currentMeshBuildTasks == null || currentMeshBuildTasks.Count == 0)
+        {
+            EndMeshBuildJob(currentMeshBuildMessage);
+            currentMeshBuildMessage = null;
+            currentMeshBuildTasks = null;
+            currentMeshBuildTaskIndex = 0;
+            return;
+        }
+        // Process first batch this frame so we don't wait one frame before any work
+        ProcessMeshBuildQueue();
+    }
+
+    /// <summary>
+    /// Start a mesh build job: create entity root, clear children, create link GameObjects, build task list.
+    /// </summary>
+    void BeginMeshBuildJob(MeshDataMessage meshData)
+    {
+        if (meshData == null || meshData.links == null || meshData.links.Length == 0)
+        {
+            currentMeshBuildTasks = new List<(int, LinkMeshData, GeomMeshData)>();
+            return;
+        }
+        int entityIdx = meshData.entity_idx;
+        GameObject entityRoot = GetOrCreateEntityRoot(entityIdx, meshData.entity_name);
+        if (linkMap.ContainsKey(entityIdx))
+            linkMap[entityIdx].Clear();
+        else
+            linkMap[entityIdx] = new Dictionary<int, GameObject>();
+        for (int i = entityRoot.transform.childCount - 1; i >= 0; i--)
+            Destroy(entityRoot.transform.GetChild(i).gameObject);
+        currentMeshBuildTasks = new List<(int, LinkMeshData, GeomMeshData)>();
+        for (int linkIdx = 0; linkIdx < meshData.links.Length; linkIdx++)
+        {
+            LinkMeshData linkData = meshData.links[linkIdx];
+            if (linkData == null) continue;
+            bool hasNoGeoms = linkData.geoms == null || linkData.geoms.Length == 0;
+            GameObject linkGo = new GameObject($"Link_{linkData.link_idx_local}_{linkData.link_name}");
+            linkGo.transform.SetParent(entityRoot.transform, false);
+            linkGo.transform.localPosition = Vector3.zero;
+            linkGo.transform.localRotation = Quaternion.identity;
+            if (linkData.link_idx_local == 0)
+                linkGo.SetActive(true);
+            linkMap[entityIdx][linkData.link_idx_local] = linkGo;
+            if (hasNoGeoms) continue;
+            foreach (GeomMeshData geomData in linkData.geoms)
+            {
+                if (geomData.vertices == null || geomData.faces == null) continue;
+                currentMeshBuildTasks.Add((linkData.link_idx_local, linkData, geomData));
+            }
+        }
+        entityRoot.SetActive(false);
+    }
+
+    /// <summary>
+    /// Finish a mesh build job: activate entity root, mark received, re-apply camera sensors.
+    /// </summary>
+    void EndMeshBuildJob(MeshDataMessage meshData)
+    {
+        if (meshData == null) return;
+        int entityIdx = meshData.entity_idx;
+        if (entityMap.TryGetValue(entityIdx, out GameObject entityRoot))
+            entityRoot.SetActive(true);
+        meshDataReceived[entityIdx] = true;
+        if (storedCameraSensorsForReapply != null)
+        {
+            JointVisualizer jv = FindObjectOfType<JointVisualizer>();
+            if (jv != null)
+            {
+                jv.OnCameraSensorsReceived(storedCameraSensorsForReapply);
+                if (showDebugLog)
+                    Debug.Log($"[Sync] Re-applied camera sensors after mesh load for entity {entityIdx}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Create one geom GameObject under the given link: mesh, MeshFilter, MeshRenderer, Material, MeshCollider.
+    /// Used by both ProcessMeshData (sync) and ProcessMeshBuildQueue (spread). Returns true if created.
+    /// </summary>
+    bool CreateOneGeomFromData(int entityIdx, GameObject entityRoot, GameObject linkGo, LinkMeshData linkData, GeomMeshData geomData)
+    {
+        if (geomData.vertices == null || geomData.faces == null)
+            return false;
+        Mesh mesh = CreateMeshFromData(geomData);
+        if (mesh == null)
+            return false;
+        GameObject geomGo = new GameObject($"Geom_{geomData.geom_idx}");
+        geomGo.transform.SetParent(linkGo.transform, false);
+        Vector3 localPos = Vector3.zero;
+        Quaternion localRot = Quaternion.identity;
+        if (applyMeshTransformFromBackend)
+        {
+            if (geomData.init_pos != null && geomData.init_pos.Length >= 3)
+                localPos = new Vector3(geomData.init_pos[0], geomData.init_pos[2], -geomData.init_pos[1]);
+            if (geomData.init_quat != null && geomData.init_quat.Length >= 4)
+                localRot = new Quaternion(geomData.init_quat[1], geomData.init_quat[3], -geomData.init_quat[2], geomData.init_quat[0]);
+        }
+        geomGo.transform.localPosition = localPos;
+        geomGo.transform.localRotation = localRot;
+        MeshFilter meshFilter = geomGo.AddComponent<MeshFilter>();
+        meshFilter.mesh = mesh;
+        MeshRenderer meshRenderer = geomGo.AddComponent<MeshRenderer>();
+        Material mat = CreateOrCloneMeshMaterial(entityIdx);
+        if (entityShapeTypeMap.TryGetValue(entityIdx, out string entityShape) && entityShape == "robot")
+            ApplyMetallicToMaterial(mat);
+        mat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+        if (!string.IsNullOrEmpty(geomData.texture_path))
+        {
+            Texture2D texture = LoadTextureFromPath(geomData.texture_path);
+            if (texture != null)
+            {
+                if (mat.HasProperty("_BaseMap"))
+                    mat.SetTexture("_BaseMap", texture);
+                else
+                    mat.mainTexture = texture;
+            }
+        }
+        GameObject rootForPlane = entityRoot != null ? entityRoot : (linkGo.transform.parent != null ? linkGo.transform.parent.gameObject : null);
+        bool isPlane = rootForPlane != null && (IsPlaneEntity(geomGo) || IsPlaneEntity(linkGo) || IsPlaneEntity(rootForPlane));
+        if (geomData.color != null && geomData.color.Length >= 3)
+        {
+            float r = geomData.color[0], g = geomData.color[1], b = geomData.color[2];
+            float a = isPlane ? 0.1f : (geomData.color.Length >= 4 ? geomData.color[3] : 1.0f);
+            Color colorValue = new Color(r, g, b, a);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", colorValue);
+            else mat.color = colorValue;
+        }
+        else
+        {
+            Color defaultColor = isPlane ? new Color(0.3f, 0.3f, 0.3f, 0.1f) : new Color(0.8f, 0.8f, 0.8f, 1.0f);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", defaultColor);
+            else mat.color = defaultColor;
+        }
+        if (isPlane)
+        {
+            if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1);
+            if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 0);
+            if (mat.HasProperty("_SrcBlend")) mat.SetFloat("_SrcBlend", 5);
+            if (mat.HasProperty("_DstBlend")) mat.SetFloat("_DstBlend", 10);
+            if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0);
+            mat.renderQueue = 3000;
+        }
+        meshRenderer.material = mat;
+        meshRenderer.enabled = true;
+        if (linkData.link_idx_local == 0)
+            geomGo.SetActive(true);
+        MeshCollider meshCollider = geomGo.AddComponent<MeshCollider>();
+        meshCollider.sharedMesh = mesh;
+        meshCollider.convex = false;
+        return true;
     }
 
     /// <summary>
@@ -1991,6 +2349,8 @@ public class Sync : MonoBehaviour
         }
         // Root localScale affects world scale of entire subtree: X=-1 corrects unisis mesh X-axis flip
         unisisSceneRoot.transform.localScale = new Vector3(-1f, 1f, 1f);
+        // Apply configured scene position so the whole synced content is placed at unisisScenePosition
+        unisisSceneRoot.transform.localPosition = unisisScenePosition;
         return unisisSceneRoot;
     }
     
@@ -2336,6 +2696,48 @@ public class Sync : MonoBehaviour
 
             lineCount++;
         }
+    }
+
+    void OnGUI()
+    {
+        if (!showFPS) return;
+        float fps = Mathf.Round(fpsAccum);
+        int fontSize = Mathf.Clamp(Screen.height / 30, 12, 28);
+        GUIStyle style = new GUIStyle(GUI.skin.label);
+        style.fontSize = fontSize;
+        style.alignment = TextAnchor.UpperRight;
+        style.normal.textColor = Color.white;
+        style.hover.textColor = Color.white;
+        GUIStyle shadow = new GUIStyle(style);
+        shadow.normal.textColor = new Color(0f, 0f, 0f, 0.8f);
+        float padding = 10f;
+        float gap = 16f;
+        float h = fontSize + 12f;
+
+        // FPS (rightmost)
+        string fpsText = $"FPS: {fps}";
+        float fpsW = 100f;
+        Rect fpsRect = new Rect(Screen.width - fpsW - padding, padding, fpsW, h);
+        Rect fpsShadowRect = new Rect(fpsRect.x + 1, fpsRect.y + 1, fpsRect.width, fpsRect.height);
+        GUI.Label(fpsShadowRect, fpsText, shadow);
+        GUI.Label(fpsRect, fpsText, style);
+
+        // Traffic MB/s (to the left of FPS); always show unit even when 0 (rect must be wide enough or right-align clips " MB/s")
+        string trafficText = displayMbPerSecond.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " MB/s";
+        float trafficW = 160f; // wide enough for "0.00 MB/s" with right-align so unit is not clipped
+        Rect trafficRect = new Rect(fpsRect.x - trafficW - gap, padding, trafficW, h);
+        Rect trafficShadowRect = new Rect(trafficRect.x + 1, trafficRect.y + 1, trafficRect.width, trafficRect.height);
+        GUI.Label(trafficShadowRect, trafficText, shadow);
+        GUI.Label(trafficRect, trafficText, style);
+
+        // Interaction mode (to the left of traffic)
+        string modeLabel = interactionControlMode.ToString();
+        string modeText = $"Mode: {modeLabel}";
+        float modeW = 160f;
+        Rect modeRect = new Rect(trafficRect.x - modeW - gap, padding, modeW, h);
+        Rect modeShadowRect = new Rect(modeRect.x + 1, modeRect.y + 1, modeRect.width, modeRect.height);
+        GUI.Label(modeShadowRect, modeText, shadow);
+        GUI.Label(modeRect, modeText, style);
     }
 
     void OnDestroy()

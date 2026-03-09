@@ -108,7 +108,7 @@ class GenesisEngine(BaseEngine):
 
         entity_type = entity_config.get("type", "box")
 
-        # Standard parameters that are handled specially
+        # Standard parameters that are handled specially (not passed to Genesis morphs)
         standard_params = {
             "type",
             "id",
@@ -124,6 +124,7 @@ class GenesisEngine(BaseEngine):
             "surface_color",
             "density",
             "rho",
+            "use_fixed_base",  # PyBullet/Unisis convention; Genesis URDF morph does not accept it
         }
         gravity_compensation = entity_config.get("gravity_compensation")
         surface_color = entity_config.get("surface_color")
@@ -433,3 +434,92 @@ class GenesisEngine(BaseEngine):
             if hasattr(depth, "numpy"):
                 depth = depth.numpy()
         return {"rgb": rgb, "depth": depth}
+
+    def clear_scene_residual_state(self, scene: Any) -> None:
+        """
+        Clear residual physics state so that after reset_scene() the next step
+        does not apply leftover state from before reset. Cleared state includes:
+
+        - External forces/torques (apply_links_external_force): if the engine
+          keeps them across steps, they would otherwise still be applied after
+          pose/velocity restore and can push the robot or objects.
+        - Any other RigidSolver buffers that persist per step (engine-specific).
+
+        Uses RigidSolver clear API if available, otherwise zeros external force
+        on all links known from scene entities.
+        """
+        if scene is None or not hasattr(scene, "sim"):
+            return
+        sim = getattr(scene, "sim", None)
+        if sim is None:
+            return
+        rigid_solver = getattr(sim, "rigid_solver", None)
+        if rigid_solver is None:
+            # Try scene.sim.solvers and find RigidSolver
+            try:
+                gs = self._get_genesis_module()
+                RigidSolver = getattr(
+                    getattr(gs, "engine", None), "RigidSolver", None
+                ) or getattr(gs, "RigidSolver", None)
+                solvers = getattr(sim, "solvers", None) or []
+                for s in solvers:
+                    if RigidSolver is not None and isinstance(s, RigidSolver):
+                        rigid_solver = s
+                        break
+            except Exception:
+                pass
+        if rigid_solver is None:
+            return
+        # Prefer engine clear API if available
+        if hasattr(rigid_solver, "clear_external_forces"):
+            try:
+                rigid_solver.clear_external_forces()
+                return
+            except Exception:
+                pass
+        if hasattr(rigid_solver, "zero_external_forces"):
+            try:
+                rigid_solver.zero_external_forces()
+                return
+            except Exception:
+                pass
+        # Fallback: collect all link indices from scene entities and apply zero force
+        try:
+            import numpy as np
+        except ImportError:
+            return
+        link_indices = []
+        entities = getattr(scene, "entities", None) or getattr(
+            scene, "entity_refs", None
+        ) or []
+        for entity in entities:
+            if not hasattr(entity, "links"):
+                continue
+            for link in entity.links:
+                idx = getattr(link, "idx", None)
+                if idx is not None:
+                    link_indices.append(idx)
+        if not link_indices:
+            return
+        n = len(link_indices)
+        zero_force = np.zeros((n, 3), dtype=np.float64)
+        try:
+            rigid_solver.apply_links_external_force(
+                force=zero_force,
+                links_idx=link_indices,
+                envs_idx=None,
+                ref="link_com",
+                local=False,
+            )
+        except Exception:
+            # Some backends may expect a single (3,) force for all links
+            try:
+                rigid_solver.apply_links_external_force(
+                    force=[0.0, 0.0, 0.0],
+                    links_idx=link_indices,
+                    envs_idx=None,
+                    ref="link_com",
+                    local=False,
+                )
+            except Exception:
+                pass

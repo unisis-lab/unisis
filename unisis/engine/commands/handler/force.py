@@ -6,7 +6,13 @@ Handles force commands from Unity, applying forces to Genesis entities.
 
 from typing import Any, Dict
 
+import numpy as np
+
 from unisis.engine.commands.handler.handler import Handler
+
+# Upper bound to avoid rigid solver NaN (constraint forces blow up)
+MAX_FORCE_MAGNITUDE = 2000.0
+MIN_DIRECTION_NORM = 1e-6
 
 
 class ForceHandler(Handler):
@@ -46,27 +52,48 @@ class ForceHandler(Handler):
 
         # Otherwise use default handling logic
         try:
-            unity_force_dir = cmd.get("force", [0, 0, 0])
-            force_magnitude = cmd.get("magnitude", 500.0)
+            # force[] is direction in Genesis world frame (Unity converts: X right, Y forward, Z up)
+            raw_dir = cmd.get("force", [0, 0, 0])
+            magnitude = float(cmd.get("magnitude", 500.0))
 
-            # Transform coordinate system and apply magnitude
-            genesis_force = [
-                unity_force_dir[0] * force_magnitude,
-                unity_force_dir[1] * force_magnitude,
-                unity_force_dir[2] * force_magnitude,
-            ]
+            # Validate: no NaN/Inf, clamp magnitude to avoid rigid solver NaN
+            dir_arr = np.asarray(raw_dir, dtype=np.float64).reshape(3)
+            if not np.isfinite(dir_arr).all() or not np.isfinite(magnitude):
+                print(
+                    f"[ForceHandler] Skipping force: non-finite direction or magnitude (dir={raw_dir}, mag={magnitude})"
+                )
+                return True  # Consumed the command, but did not apply
+
+            norm = float(np.linalg.norm(dir_arr))
+            if norm < MIN_DIRECTION_NORM:
+                print(
+                    f"[ForceHandler] Skipping force: direction too small (norm={norm})"
+                )
+                return True
+
+            direction = dir_arr / norm
+            magnitude = max(0.0, min(float(magnitude), MAX_FORCE_MAGNITUDE))
+            genesis_force = (direction * magnitude).tolist()
 
             if len(entity.links) > 0:
-                entity_link_idx = [entity.links[0].idx]
+                link_idx = entity.links[0].idx
+                if link_idx is None or (isinstance(link_idx, (int, np.integer)) and link_idx < 0):
+                    print(f"[ForceHandler] Skipping force: invalid link index {link_idx}")
+                    return True
+
+                # Per-link force shape (1, 3) to avoid solver misinterpreting as (3,) and blowing up
+                force_per_link = np.array([genesis_force], dtype=np.float64)
+
                 scene.sim.rigid_solver.apply_links_external_force(
-                    force=genesis_force,
-                    links_idx=entity_link_idx,
+                    force=force_per_link,
+                    links_idx=[link_idx],
                     envs_idx=None,
                     ref="link_com",
                     local=False,
                 )
                 print(
-                    f"[ForceHandler] ✓ Applied Unity force to entity {entity_idx}: force_vector={genesis_force}, magnitude={force_magnitude:.1f}"
+                    f"[ForceHandler] ✓ Applied force to entity {entity_idx} link {link_idx}: "
+                    f"force={genesis_force}, magnitude={magnitude:.1f}"
                 )
                 return True
         except Exception as e:

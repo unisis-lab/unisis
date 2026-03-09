@@ -184,7 +184,10 @@ public class CameraController : MonoBehaviour
         }
 
         if (!isRotating)
+        {
+            electronMouseDelta = Vector2.zero; // Discard any leftover delta to avoid one-frame drift
             return;
+        }
 
         // Handle Electron input rotation
         if (electronRightPressed && electronMouseDelta != Vector2.zero)

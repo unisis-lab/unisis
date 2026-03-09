@@ -65,7 +65,7 @@ def main():
         )
 
     sim = Unisis(
-        backend="genesis",
+        backend="pybullet",
         service=service,
         device=Device.CPU if args.cpu else Device.GPU,
     )

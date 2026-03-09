@@ -137,7 +137,7 @@ def main():
 
     cfg = load_default()
     sim = Unisis(
-        backend="genesis",
+        backend="pybullet",
         service=cfg["service"] if args.client else None,
         device=Device.CPU if args.cpu else Device.GPU,
     )

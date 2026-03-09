@@ -61,6 +61,7 @@ class Unisis:
         self._step_count = 0
         self._before_step_callbacks: List[Callable[["Unisis", int], None]] = []
         self._after_step_callbacks: List[Callable[["Unisis", int], None]] = []
+        self._reset_callbacks: List[Callable[[], None]] = []
         self._entities_for_mesh: List[BaseEntity] = []
         self._entity_creator: Optional[Any] = None
         self._ee_tracking_config: Optional[tuple] = (
@@ -123,7 +124,11 @@ class Unisis:
                 state_collector=state_collector,
                 mesh_collector=mesh_collector,
             )
-            self._unity_plugin.start()
+            started = self._unity_plugin.start()
+            if not started:
+                self._unity_plugin = None
+                self._unity_started = False
+                return
             self._unity_started = True
             print(
                 f"[Unity] Sync service started, listening on {self._service.host}:{self._service.port}. Start this process first, then run Unity."
@@ -419,14 +424,51 @@ class Unisis:
         Reset all entities to their initial state (as of the end of build_scene).
         Does not restart the network or re-send mesh: state is restored in the backend
         (e.g. Genesis) and the next step() will sync to Unity as usual, for a smooth reset.
+
+        Also:
+        - Clears residual physics state in the backend (external forces/torques,
+          and any other engine-specific buffers) so the next step does not apply
+          leftover forces (avoids robot/objects being pushed or blown away after reset).
+        - Calls all registered reset callbacks (e.g. policy reset: LSTM hidden state,
+          last_actions, obs history, step count) so policy does not carry over
+          state from before reset.
         """
         if not self._scene_manager.is_open() or not self._scene_manager.is_built():
             return
         for entity in self._entity_manager.get_all_entities():
             entity.restore_initial_state()
             entity.sync_to_backend()
+        # Clear residual state in the backend (external forces, etc.) so the next
+        # step does not apply leftover forces from before reset.
+        scene = self._scene_manager.get_scene()
+        if (
+            scene is not None
+            and self._backend is not None
+            and hasattr(self._backend, "clear_scene_residual_state")
+        ):
+            try:
+                self._backend.clear_scene_residual_state(scene)
+            except Exception as e:
+                print(
+                    f"[Unisis] reset_scene: clear_scene_residual_state failed: {e}"
+                )
+        # Run user-registered reset callbacks (e.g. policy.reset() for LSTM/history).
+        for cb in self._reset_callbacks:
+            try:
+                cb()
+            except Exception as e:
+                print(f"[Unisis] reset_scene: reset callback failed: {e}")
         if reset_step_count:
             self._step_count = 0
+
+    def register_reset_callback(self, callback: Callable[[], None]) -> None:
+        """
+        Register a callback to be run during reset_scene() (after entity state
+        restore and backend residual state clear). Use for resetting policy state
+        (e.g. LSTM hidden, last_actions, obs history, step count) so the next
+        episode does not carry over control state from before reset.
+        """
+        self._reset_callbacks.append(callback)
 
     def register_step_callback(
         self,
@@ -442,8 +484,11 @@ class Unisis:
             raise ValueError("when must be 'before' or 'after'")
 
     def step(self, **kwargs: Any) -> None:
-        """Run one step: process Unity commands -> before callbacks -> engine step -> after callbacks. State sync is done inside wrapped scene.step."""
+        """Run one step: clear external forces -> process Unity commands -> before callbacks -> engine step -> after callbacks. State sync is done inside wrapped scene.step."""
         scene = self._scene_manager.get_scene()
+        # Clear external forces every step so they are not carried over (avoids constraint NaN from repeated application)
+        if self._backend is not None and scene is not None and hasattr(self._backend, "clear_scene_residual_state"):
+            self._backend.clear_scene_residual_state(scene)
         if self._unity_plugin is not None and scene is not None:
             entity_map = self._build_entity_map()
             idx_to_unisis_entity = self._build_idx_to_unisis_entity()

@@ -97,6 +97,13 @@ class Go2PolicyRunner:
             [0.0, 0.0, -1.0], dtype=torch.float32, device=device
         )
 
+    def reset(self) -> None:
+        """
+        Reset policy state for a new episode. Call on scene reset (e.g. via
+        sim.register_reset_callback) so last_actions do not carry over.
+        """
+        self._last_actions.zero_()
+
     def get_env_cfg(self) -> dict:
         return self._env_cfg
 

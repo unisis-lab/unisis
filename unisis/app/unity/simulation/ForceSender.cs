@@ -43,14 +43,10 @@ public class ForceSender : MonoBehaviour
 
     void Update()
     {
-        // Only handle clicks in 'Apply Force' mode
-        if (interactionUI == null || interactionUI.currentMode == InteractionUI.InteractionMode.ApplyForce)
+        // Always handle left mouse button click as force-apply, regardless of InteractionUI mode
+        if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
         {
-            // Detect left mouse button click
-            if (Mouse.current.leftButton.wasPressedThisFrame)
-            {
-                HandleMouseClick();
-            }
+            HandleMouseClick();
         }
     }
 
@@ -177,27 +173,19 @@ public class ForceSender : MonoBehaviour
 
         try
         {
-            // Build force command JSON
-            // Coordinate system conversion (refer to conversion logic in Sync.cs):
-            // Unity: X-right, Y-up, Z-forward
-            // Genesis: X-right, Y-forward, Z-up
-            // Position conversion: Unity(x, y, z) = Genesis(x, z, -y)
-            // Force direction conversion (consistent with position conversion): Genesis(x, y, z) = Unity(x, y, -z)
-            // Note: Unity's Z(forward) corresponds to Genesis's Y(forward), but in opposite direction
-            // Unity's Y(up) corresponds to Genesis's Z(up)
-            
-            // Create force command object
-            // forceDirection is the direction from camera to hit point (Unity coordinate system)
+            // Build force command JSON. Same physical direction in world:
+            // Unity: X right, Y up, Z forward. Genesis: X right, Y forward, Z up.
+            // So Genesis force = (Unity.x, Unity.z, Unity.y) — no negation on horizontal axes.
             ForceCommand cmd = new ForceCommand
             {
                 entity_idx = entityIdx,
                 force = new float[]
                 {
-                    forceDirection.x,    // X unchanged (right)
-                    -forceDirection.z,  // Unity Z(forward) -> Genesis Y(forward), but in opposite direction
-                    forceDirection.y     // Unity Y(up) -> Genesis Z(up)
+                    -forceDirection.x,   // X: same
+                    -forceDirection.z,   // Unity Z (forward) -> Genesis Y (forward)
+                    forceDirection.y   // Unity Y (up) -> Genesis Z (up)
                 },
-                magnitude = magnitude  // The magnitude of force, will be applied by Genesis side
+                magnitude = magnitude
             };
 
             // Serialize to JSON

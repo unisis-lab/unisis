@@ -21,6 +21,13 @@ SUPPORTED_ENGINES: Dict[str, Dict[str, Any]] = {
         "entity_module": "unisis.scene.entities.mujoco_entity",
         "package": "mujoco",
     },
+    "pybullet": {
+        "engine_class": "PyBulletEngine",
+        "engine_module": "unisis.engine.pybullet_engine",
+        "entity_class": "PyBulletEntity",
+        "entity_module": "unisis.scene.entities.pybullet_entity",
+        "package": "pybullet",
+    },
 }
 
 

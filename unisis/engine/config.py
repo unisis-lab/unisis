@@ -46,6 +46,7 @@ class CameraConfig:
     camera_fov: float = 40.0
     max_FPS: int = 60
     res: Optional[Tuple[int, int]] = None  # (width, height), optional
+    show_fps: bool = True  # show FPS in top-right corner (Unity)
 
 
 @dataclass
@@ -132,6 +133,7 @@ def _dict_to_camera_config(d: Optional[Dict[str, Any]]) -> CameraConfig:
         camera_fov=float(d.get("camera_fov", 40.0)),
         max_FPS=int(d.get("max_FPS", 60)),
         res=res,
+        show_fps=bool(d.get("show_fps", True)),
     )
 
 

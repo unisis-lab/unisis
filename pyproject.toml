@@ -27,6 +27,7 @@ default = true
 [project.optional-dependencies]
 dev = ["ruff>=0.14", "grpcio-tools>=1.76.0"]
 train = ["rsl-rl-lib==2.2.4", "tensorboard>=2.20.0", "onnxruntime>=1.24.2", "lerobot[smolvla]>=0.3.2"]
+pybullet = ["pybullet"]
 
 [tool.setuptools.packages.find]
 include = ["unisis"]

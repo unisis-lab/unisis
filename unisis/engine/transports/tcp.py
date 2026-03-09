@@ -87,6 +87,12 @@ class TCP(Transport):
 
                 traceback.print_exc()
             self.running = False
+            if self.socket:
+                try:
+                    self.socket.close()
+                except Exception:
+                    pass
+                self.socket = None
             return False
         except Exception as e:
             print(f"[TCP] Failed to start server: {e}")
@@ -94,6 +100,12 @@ class TCP(Transport):
 
             traceback.print_exc()
             self.running = False
+            if self.socket:
+                try:
+                    self.socket.close()
+                except Exception:
+                    pass
+                self.socket = None
             return False
 
     def stop(self):
@@ -104,6 +116,8 @@ class TCP(Transport):
             self._send_thread.join(timeout=0.5)
         if self._receive_thread and self._receive_thread.is_alive():
             self._receive_thread.join(timeout=0.3)
+        if self._accept_thread and self._accept_thread.is_alive():
+            self._accept_thread.join(timeout=0.5)
         if self.client:
             try:
                 self.client.close()

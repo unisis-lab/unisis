@@ -174,6 +174,19 @@ class G1PolicyRunner:
         self._last_target: np.ndarray = np.zeros(0, dtype=np.float64)
         self._use_walk = "Walk" in os.path.basename(onnx_path)
 
+    def reset(self) -> None:
+        """
+        Reset policy state for a new episode. Call on scene reset (e.g. via
+        sim.register_reset_callback) so obs history, prev action, and last
+        target do not carry over and cause inconsistent control after reset.
+        """
+        self._obs_buffer = [
+            np.zeros(86, dtype=np.float32) for _ in range(OBS_FRAMES)
+        ]
+        self._prev_action_15 = np.zeros(15, dtype=np.float32)
+        if self._last_target is not None and len(self._last_target) > 0:
+            self._last_target.fill(0.0)
+
     def get_env_cfg(self) -> dict:
         return self._env_cfg
 
