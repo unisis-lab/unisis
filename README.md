@@ -38,7 +38,7 @@ uv sync --extra record-lerobot
 
 ### All extras
 ```bash
-uv sync --all-extras
+CFLAGS="-fno-define-target-os-macros" uv sync --all-extras
 ```
 
 ## Unity Integration
