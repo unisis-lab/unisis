@@ -408,11 +408,13 @@ class Unisis:
                 self._unity_plugin.send_camera_sensors(sensors_list)
             # Re-send camera_sensors after each mesh send so Unity gets it even when it connects after build_scene
             self._unity_plugin.set_on_mesh_sent(
-                lambda: self._unity_plugin.send_camera_sensors(
-                    self._get_camera_sensors_for_sync()
+                lambda: (
+                    self._unity_plugin.send_camera_sensors(
+                        self._get_camera_sensors_for_sync()
+                    )
+                    if self._sensor_handles
+                    else None
                 )
-                if self._sensor_handles
-                else None
             )
         # Snapshot initial state for reset_scene (after backend has joints/links from build)
         for entity in self._entity_manager.get_all_entities():
@@ -449,9 +451,7 @@ class Unisis:
             try:
                 self._backend.clear_scene_residual_state(scene)
             except Exception as e:
-                print(
-                    f"[Unisis] reset_scene: clear_scene_residual_state failed: {e}"
-                )
+                print(f"[Unisis] reset_scene: clear_scene_residual_state failed: {e}")
         # Run user-registered reset callbacks (e.g. policy.reset() for LSTM/history).
         for cb in self._reset_callbacks:
             try:
@@ -487,7 +487,11 @@ class Unisis:
         """Run one step: clear external forces -> process Unity commands -> before callbacks -> engine step -> after callbacks. State sync is done inside wrapped scene.step."""
         scene = self._scene_manager.get_scene()
         # Clear external forces every step so they are not carried over (avoids constraint NaN from repeated application)
-        if self._backend is not None and scene is not None and hasattr(self._backend, "clear_scene_residual_state"):
+        if (
+            self._backend is not None
+            and scene is not None
+            and hasattr(self._backend, "clear_scene_residual_state")
+        ):
             self._backend.clear_scene_residual_state(scene)
         if self._unity_plugin is not None and scene is not None:
             entity_map = self._build_entity_map()

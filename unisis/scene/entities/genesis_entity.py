@@ -798,7 +798,9 @@ class GenesisEntity(BaseEntity):
                             )
                     if hasattr(self._backend_entity, "control_dofs_position"):
                         try:
-                            self._backend_entity.control_dofs_position(pos_val, [dof_idx])
+                            self._backend_entity.control_dofs_position(
+                                pos_val, [dof_idx]
+                            )
                         except Exception as e:
                             print(
                                 f"Warning: Failed to set control target on joint '{joint_name}': {e}"
@@ -1263,6 +1265,7 @@ class GenesisEntity(BaseEntity):
             joint_indices = self.get_joint_indices(None)
         try:
             import genesis as gs
+
             q = torch.as_tensor(q, dtype=gs.tc_float, device=gs.device)
         except Exception:
             q = torch.as_tensor(q, dtype=torch.float32)
@@ -1332,7 +1335,11 @@ class GenesisEntity(BaseEntity):
                 saved_qpos = None
 
         result = self._backend_entity.inverse_kinematics(
-            link=link, pos=target_pos, quat=target_quat, return_error=return_error, **kwargs
+            link=link,
+            pos=target_pos,
+            quat=target_quat,
+            return_error=return_error,
+            **kwargs,
         )
         qpos_ik = result[0] if return_error else result
         qpos_ik = np.asarray(qpos_ik)

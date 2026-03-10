@@ -32,9 +32,15 @@ _root = get_example_root(__file__)
 # ---------- Config (edit here; sync host/port in unisis/config.yaml) ----------
 # Franka URDF (panda.urdf) joint names; same for Genesis and PyBullet
 JOINTS_NAME = (
-    "panda_joint1", "panda_joint2", "panda_joint3", "panda_joint4",
-    "panda_joint5", "panda_joint6", "panda_joint7",
-    "panda_finger_joint1", "panda_finger_joint2",
+    "panda_joint1",
+    "panda_joint2",
+    "panda_joint3",
+    "panda_joint4",
+    "panda_joint5",
+    "panda_joint6",
+    "panda_joint7",
+    "panda_finger_joint1",
+    "panda_finger_joint2",
 )
 
 # Fallback pose when IK fails (7 arm + 2 finger joints only)
@@ -99,13 +105,15 @@ def main():
 
     franka_urdf = resolve_asset_path_preset("franka_urdf", project_root=_root)
     sim.add_entity({"type": "plane", "position": [0, 0, 0]})
-    franka_entity = sim.add_entity({
-        "type": "urdf",
-        "file": franka_urdf,
-        "position": [0, 0, 0],
-        "rotation": [1, 0, 0, 0],
-        "use_fixed_base": True,
-    }    )
+    franka_entity = sim.add_entity(
+        {
+            "type": "urdf",
+            "file": franka_urdf,
+            "position": [0, 0, 0],
+            "rotation": [1, 0, 0, 0],
+            "use_fixed_base": True,
+        }
+    )
     target_entity = sim.add_entity(
         {
             "type": "box",
@@ -168,7 +176,9 @@ def main():
     if franka_entity.get_joint_count() == 0:
         raise RuntimeError("Franka entity has no joints after build (check model)")
     if franka_entity.get_link(ee_link) is None:
-        link_names = [ln.get("name") for ln in franka_entity.get_links() if ln.get("name")]
+        link_names = [
+            ln.get("name") for ln in franka_entity.get_links() if ln.get("name")
+        ]
         raise RuntimeError(
             f"Franka EE link '{ee_link}' not found after build (available: {link_names[:15]}...)"
         )

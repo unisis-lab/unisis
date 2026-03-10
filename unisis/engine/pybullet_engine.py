@@ -19,6 +19,7 @@ def _ensure_pybullet() -> bool:
     """Check if PyBullet is available (no auto-install; user should pip install pybullet)."""
     try:
         import pybullet  # noqa: F401
+
         return True
     except ImportError:
         return False
@@ -36,8 +37,6 @@ def _quat_pb_to_unisis(q: tuple) -> List[float]:
     if len(q) < 4:
         return [1.0, 0.0, 0.0, 0.0]
     return [float(q[3]), float(q[0]), float(q[1]), float(q[2])]
-
-
 
 
 class _PyBulletSceneWrapper:
@@ -77,7 +76,9 @@ class _PyBulletSceneWrapper:
         # Use DIRECT for headless, GUI for viewer (align with Genesis behavior)
         if self._show_viewer:
             self._client = p.connect(p.GUI)
-            p.configureDebugVisualizer(p.COV_ENABLE_GUI, 0)  # Hide debug panel, keep only 3D view
+            p.configureDebugVisualizer(
+                p.COV_ENABLE_GUI, 0
+            )  # Hide debug panel, keep only 3D view
             # Apply camera_pos / camera_lookat from Unisis config (same as Genesis)
             cam_pos = self._camera_pos
             cam_lookat = self._camera_lookat
@@ -120,8 +121,13 @@ class _PyBulletSceneWrapper:
                 # Convert euler (degrees) to quat for PyBullet
                 euler = config["euler"]
                 import pybullet as p_
+
                 quat_pb = p_.getQuaternionFromEuler(
-                    [euler[0] * 3.141592653589793 / 180.0, euler[1] * 3.141592653589793 / 180.0, euler[2] * 3.141592653589793 / 180.0],
+                    [
+                        euler[0] * 3.141592653589793 / 180.0,
+                        euler[1] * 3.141592653589793 / 180.0,
+                        euler[2] * 3.141592653589793 / 180.0,
+                    ],
                     physicsClientId=self._client,
                 )
             else:
@@ -228,9 +234,12 @@ class _PyBulletSceneWrapper:
             elif entity_type == "mjcf":
                 mjcf_file = config.get("file")
                 if not mjcf_file or not os.path.isfile(mjcf_file):
-                    raise ValueError("MJCF entity requires valid 'file' path to the MJCF asset")
+                    raise ValueError(
+                        "MJCF entity requires valid 'file' path to the MJCF asset"
+                    )
                 # Always convert MJCF to URDF and load URDF: same link/joint names as Genesis, no PyBullet MJCF parser warnings (geom requires type, etc.)
                 from unisis.engine.mjcf_to_urdf import convert_mjcf_to_urdf
+
                 urdf_path = convert_mjcf_to_urdf(mjcf_file)
                 mjcf_dir = os.path.dirname(os.path.abspath(mjcf_file))
                 p.setAdditionalSearchPath(mjcf_dir)
@@ -242,7 +251,9 @@ class _PyBulletSceneWrapper:
                     basePosition=base_pos,
                     baseOrientation=base_orn,
                     useFixedBase=config.get("use_fixed_base", True),
-                    flags=p.URDF_USE_SELF_COLLISION if hasattr(p, "URDF_USE_SELF_COLLISION") else 0,
+                    flags=p.URDF_USE_SELF_COLLISION
+                    if hasattr(p, "URDF_USE_SELF_COLLISION")
+                    else 0,
                     physicsClientId=self._client,
                 )
                 num_joints = p.getNumJoints(body_id, physicsClientId=self._client)
@@ -250,7 +261,10 @@ class _PyBulletSceneWrapper:
                     info = p.getJointInfo(body_id, j, physicsClientId=self._client)
                     if info[2] != p.JOINT_FIXED:
                         p.setJointMotorControl2(
-                            body_id, j, p.VELOCITY_CONTROL, force=0,
+                            body_id,
+                            j,
+                            p.VELOCITY_CONTROL,
+                            force=0,
                             physicsClientId=self._client,
                         )
                 if hasattr(be, "_set_body_id"):
@@ -273,7 +287,11 @@ class _PyBulletSceneWrapper:
                         bw * yz + bx * yy - by * yx + bz * yw,
                         bw * yw - bx * yx - by * yy - bz * yz,
                     ]
-                flags = p.URDF_USE_SELF_COLLISION if hasattr(p, "URDF_USE_SELF_COLLISION") else 0
+                flags = (
+                    p.URDF_USE_SELF_COLLISION
+                    if hasattr(p, "URDF_USE_SELF_COLLISION")
+                    else 0
+                )
                 body_id = p.loadURDF(
                     file_path,
                     basePosition=base_pos,
@@ -328,6 +346,7 @@ class _PyBulletSceneWrapper:
         if not self._built or self._client is None:
             return
         import pybullet as p
+
         p.stepSimulation(physicsClientId=self._client)
         self._step_count += 1
 
@@ -335,6 +354,7 @@ class _PyBulletSceneWrapper:
         if self._client is not None:
             try:
                 import pybullet as p
+
                 p.disconnect(physicsClientId=self._client)
             except Exception:
                 pass
@@ -352,8 +372,11 @@ class PyBulletEngine(BaseEngine):
     def _get_pybullet(self):
         if self._pybullet is None:
             if not _ensure_pybullet():
-                raise ImportError("PyBullet is not available. Install with: pip install pybullet")
+                raise ImportError(
+                    "PyBullet is not available. Install with: pip install pybullet"
+                )
             import pybullet as p
+
             self._pybullet = p
         return self._pybullet
 
@@ -413,7 +436,11 @@ class PyBulletEngine(BaseEngine):
         scene.add_entity_config(entity_config, be)
         if entity_config.get("type") == "mjcf":
             mjcf_file = entity_config.get("file")
-            if mjcf_file and os.path.isfile(mjcf_file) and hasattr(be, "set_expected_links_from_mjcf"):
+            if (
+                mjcf_file
+                and os.path.isfile(mjcf_file)
+                and hasattr(be, "set_expected_links_from_mjcf")
+            ):
                 be.set_expected_links_from_mjcf(mjcf_file)
         return be
 

@@ -5,12 +5,10 @@ Run first: python scripts/download_h1_assets.py
 
 import argparse
 import os
+import sys
 import time
 
 import numpy as np
-
-import os
-import sys
 
 _PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if _PROJECT_ROOT not in sys.path:
@@ -313,7 +311,9 @@ def main():
             runner.reset()
 
     sim.register_reset_callback(_on_reset)
-    print(f"[H1] Demo started: {EPISODE_SEC}s per episode, then {RAMP_DOWN_STEPS} ramp-down steps, then reset (Ctrl+C to exit)")
+    print(
+        f"[H1] Demo started: {EPISODE_SEC}s per episode, then {RAMP_DOWN_STEPS} ramp-down steps, then reset (Ctrl+C to exit)"
+    )
 
     try:
         while True:

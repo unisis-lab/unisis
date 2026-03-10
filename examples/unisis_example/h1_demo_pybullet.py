@@ -72,7 +72,9 @@ def main():
         default=True,
         help="Disable PyBullet GUI (default: viewer on)",
     )
-    parser.add_argument("-c", "--cpu", action="store_true", default=True, help="Use CPU")
+    parser.add_argument(
+        "-c", "--cpu", action="store_true", default=True, help="Use CPU"
+    )
     parser.add_argument(
         "--no-policy",
         dest="policy",
@@ -140,7 +142,11 @@ def main():
         hand_link_name = "R_hand_base_link"
         hand_link = h1_entity.get_link(hand_link_name)
         hand_pos = None
-        if hand_link is not None and isinstance(hand_link, dict) and "position" in hand_link:
+        if (
+            hand_link is not None
+            and isinstance(hand_link, dict)
+            and "position" in hand_link
+        ):
             hand_pos = hand_link["position"]
         if hand_pos is not None:
             box_pos = [hand_pos[0], hand_pos[1], hand_pos[2] + 0.1]
@@ -167,8 +173,12 @@ def main():
             runner = H1PolicyRunner(policy_path, default_height=H1_INITIAL_Z)
             motors_dof_idx = runner.setup_entity(h1_entity)[0]
             if len(motors_dof_idx) < 10:
-                print("[WARNING] Fewer than 10 policy joints mapped; policy may not work.")
-            print("[PyBullet] H1 policy loaded; standing (cmd=0). Set POLICY_CMD_VX to walk.")
+                print(
+                    "[WARNING] Fewer than 10 policy joints mapped; policy may not work."
+                )
+            print(
+                "[PyBullet] H1 policy loaded; standing (cmd=0). Set POLICY_CMD_VX to walk."
+            )
         except Exception as e:
             print(f"[WARNING] Policy load failed: {e}; running without policy.")
             runner = None
@@ -191,8 +201,16 @@ def main():
 
     if motors_dof_idx:
         h1_entity.set_dofs_position(DEFAULT_H1_LEG_10.tolist(), motors_dof_idx)
-        kp = H1_LEG_KP if isinstance(H1_LEG_KP, list) else [H1_LEG_KP] * len(motors_dof_idx)
-        kv = H1_LEG_KV if isinstance(H1_LEG_KV, list) else [H1_LEG_KV] * len(motors_dof_idx)
+        kp = (
+            H1_LEG_KP
+            if isinstance(H1_LEG_KP, list)
+            else [H1_LEG_KP] * len(motors_dof_idx)
+        )
+        kv = (
+            H1_LEG_KV
+            if isinstance(H1_LEG_KV, list)
+            else [H1_LEG_KV] * len(motors_dof_idx)
+        )
         h1_entity.set_joint_gains(
             kp[: len(motors_dof_idx)], kv[: len(motors_dof_idx)], motors_dof_idx
         )
@@ -216,12 +234,16 @@ def main():
                 cmd_yaw=POLICY_CMD_YAW,
             )
             if step_index == 0 and motors_dof_idx:
-                print(f"[H1] Step 0: motors_dof_idx={motors_dof_idx[:10]}, policy active.")
+                print(
+                    f"[H1] Step 0: motors_dof_idx={motors_dof_idx[:10]}, policy active."
+                )
         except Exception as e:
             print(f"[WARNING] policy step: {e}")
 
     sim.register_step_callback("before", _apply_policy_before_step)
-    print(f"[PyBullet] H1 demo: {EPISODE_SEC}s per episode, then reset (Ctrl+C to exit)")
+    print(
+        f"[PyBullet] H1 demo: {EPISODE_SEC}s per episode, then reset (Ctrl+C to exit)"
+    )
 
     try:
         while True:

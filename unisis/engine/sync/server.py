@@ -61,6 +61,7 @@ class _ReuseAddressHTTPServer(HTTPServer):
         self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         super().server_bind()
 
+
 from unisis.engine.commands.handler import (
     ActionHandler,
     EntityHandler,
@@ -233,7 +234,9 @@ class UnitySyncServer:
                     ("0.0.0.0", port), handler
                 )
                 self.mesh_base_url = f"http://{self.mesh_url_host}:{port}"
-                print(f"[UnitySync] Mesh HTTP server started: {self.mesh_base_url}/mesh/")
+                print(
+                    f"[UnitySync] Mesh HTTP server started: {self.mesh_base_url}/mesh/"
+                )
                 self._mesh_http_server.serve_forever()
             except OSError as e:
                 if e.errno == 48:  # Address already in use
@@ -447,9 +450,7 @@ class UnitySyncServer:
         except SendDataError as e:
             _log_sync_error(f"[UnitySync] Failed to send state data: {e}")
         except Exception as e:
-            _log_sync_error(
-                f"[UnitySync] Unknown error while sending state data: {e}"
-            )
+            _log_sync_error(f"[UnitySync] Unknown error while sending state data: {e}")
             import traceback
 
             traceback.print_exc()

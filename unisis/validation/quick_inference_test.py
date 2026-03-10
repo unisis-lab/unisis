@@ -2,6 +2,7 @@
 """
 Quick inference test - verify model can output Action
 """
+
 import torch
 import torchvision.transforms as transforms
 from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy

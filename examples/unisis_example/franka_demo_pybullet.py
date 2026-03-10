@@ -27,6 +27,7 @@ def get_franka_urdf_path() -> str:
     """Resolve Franka Panda URDF for PyBullet (built-in data or local)."""
     try:
         import pybullet_data
+
         path = os.path.join(pybullet_data.getDataPath(), "franka_panda", "panda.urdf")
         if os.path.isfile(path):
             return path
@@ -61,8 +62,15 @@ JOINTS_NAME = (
 )
 # Fallback if joint names differ (e.g. without panda_ prefix)
 JOINTS_NAME_ALT = (
-    "joint1", "joint2", "joint3", "joint4", "joint5", "joint6", "joint7",
-    "finger_joint1", "finger_joint2",
+    "joint1",
+    "joint2",
+    "joint3",
+    "joint4",
+    "joint5",
+    "joint6",
+    "joint7",
+    "finger_joint1",
+    "finger_joint2",
 )
 FRANKA_HOME = [0.0, -0.785, 0.0, -2.356, 0.0, 1.571, 0.785, 0.04, 0.04]
 POSE_FALLBACK = FRANKA_HOME
@@ -81,7 +89,9 @@ FRANKA_FINGER_OPEN = [0.04, 0.04]
 def main():
     parser = argparse.ArgumentParser(description="Franka PyBullet Unisis example")
     parser.add_argument("-v", "--vis", action="store_true", help="Show viewer")
-    parser.add_argument("-c", "--cpu", action="store_true", default=True, help="Use CPU")
+    parser.add_argument(
+        "-c", "--cpu", action="store_true", default=True, help="Use CPU"
+    )
     parser.add_argument(
         "--no-client",
         dest="client",
@@ -109,13 +119,15 @@ def main():
     sim.start_sync()
 
     sim.add_entity({"type": "plane", "position": [0, 0, 0]})
-    franka_entity = sim.add_entity({
-        "type": "urdf",
-        "file": franka_urdf,
-        "position": [0, 0, 0],
-        "rotation": [1, 0, 0, 0],
-        "use_fixed_base": True,
-    })
+    franka_entity = sim.add_entity(
+        {
+            "type": "urdf",
+            "file": franka_urdf,
+            "position": [0, 0, 0],
+            "rotation": [1, 0, 0, 0],
+            "use_fixed_base": True,
+        }
+    )
     target_entity = sim.add_entity(
         {
             "type": "box",
@@ -184,7 +196,9 @@ def main():
         except Exception:
             pass
     if motors_dof_idx is None or len(motors_dof_idx) < FRANKA_ARM_DOF:
-        motors_dof_idx = list(range(min(FRANKA_ARM_DOF, franka_entity.get_joint_count())))
+        motors_dof_idx = list(
+            range(min(FRANKA_ARM_DOF, franka_entity.get_joint_count()))
+        )
 
     # Set a stable home pose before starting IK, avoiding singular or mirrored branches.
     franka_entity.set_dofs_position(FRANKA_HOME, motors_dof_idx)
@@ -230,11 +244,17 @@ def main():
                     target_pos,
                     ee_link,
                     target_quat=ee_target_quat,
-                    init_qpos=current_qpos if len(current_qpos) >= len(motors_dof_idx) else None,
+                    init_qpos=current_qpos
+                    if len(current_qpos) >= len(motors_dof_idx)
+                    else None,
                     maxIterations=200,
                     residualThreshold=1e-4,
                 )
-                q = result[0] if isinstance(result, (tuple, list)) and len(result) >= 1 else result
+                q = (
+                    result[0]
+                    if isinstance(result, (tuple, list)) and len(result) >= 1
+                    else result
+                )
                 q = np.asarray(q).flatten()
                 if len(q) >= FRANKA_ARM_DOF:
                     arm = q[:FRANKA_ARM_DOF].tolist()
