@@ -446,7 +446,7 @@ class UnisisENV:
             target_pos=target_position_np[0].tolist(),
             ee_link_name="hand",
             target_quat=target_orientation_np[0].tolist(),
-            init_qpos=self.franka.get_dof_positions(),
+            init_qpos=self.franka.get_dof_positions().cpu().numpy().tolist(),
         )
         if isinstance(target_qpos_ik, tuple):
             target_qpos_ik = target_qpos_ik[0]
@@ -687,16 +687,16 @@ if __name__ == "__main__":
             obs = env.step(zero_action)
             print("✓ step() successful")
             target_action_0 = torch.tensor(
-                [0.00, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], device=env.device
+                [0.00, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], device="cpu"
             )
             target_action_1 = torch.tensor(
-                [0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], device=env.device
+                [0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], device="cpu"
             )
             target_action_2 = torch.tensor(
-                [-0.01, 0.0, 0.0, 0.0, 0.0, 0.00, 1.0], device=env.device
+                [-0.01, 0.0, 0.0, 0.0, 0.0, 0.00, 1.0], device="cpu"
             )
             target_action_3 = torch.tensor(
-                [0.0, 0.0, 0.0, 0.0, 6, 0.0, -1.0], device=env.device
+                [0.0, 0.0, 0.0, 0.0, 6, 0.0, -1.0], device="cpu"
             )
 
             targets = [

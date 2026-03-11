@@ -1342,7 +1342,7 @@ class GenesisEntity(BaseEntity):
             **kwargs,
         )
         qpos_ik = result[0] if return_error else result
-        qpos_ik = np.asarray(qpos_ik)
+        qpos_ik = qpos_ik.cpu().numpy()
         if qpos_ik.ndim > 1:
             qpos_ik = qpos_ik[0]
 
