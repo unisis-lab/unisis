@@ -38,6 +38,17 @@ If you want to use LeRobot data type record, install the additional deps:
 uv sync --extra record-lerobot
 ```
 
+And you can use Lerobot Viz to visualize the recorded dataset:
+```
+python -m lerobot.scripts.lerobot_dataset_viz \
+  --repo-id user/my_dataset \
+  --root outputs/user/my_dataset \
+  --episode-index 0 \
+  --mode local \
+  --num-workers 0 \
+  --tolerance-s 10 \
+  --display-compressed-images false
+```
 ### All extras
 ```bash
 CFLAGS="-fno-define-target-os-macros" uv sync --all-extras
