@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""
+Focused tests for the LeRobotDataset recording backend.
+"""
+
+import os
+import sys
+import tempfile
+import unittest
+
+import numpy as np
+
+# Add project root directory to path
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from unisis.engine.data.recording.backends import LeRobotDatasetBackend
+
+
+class FakeWriter:
+    def __init__(self):
+        self.episode_buffer = {"size": 0}
+
+
+class FakeLeRobotDataset:
+    created_kwargs = None
+    resumed_kwargs = None
+
+    def __init__(self):
+        self.writer = FakeWriter()
+        self.frames = []
+        self.saved_episodes = 0
+        self.finalized = False
+
+    @classmethod
+    def create(cls, **kwargs):
+        cls.created_kwargs = kwargs
+        return cls()
+
+    @classmethod
+    def resume(cls, **kwargs):
+        cls.resumed_kwargs = kwargs
+        return cls()
+
+    def add_frame(self, frame):
+        self.frames.append(frame)
+        self.writer.episode_buffer["size"] += 1
+
+    def has_pending_frames(self):
+        return self.writer.episode_buffer["size"] > 0
+
+    def save_episode(self, parallel_encoding=True):
+        self.saved_episodes += 1
+        self.writer.episode_buffer = {"size": 0}
+
+    def finalize(self):
+        self.finalized = True
+
+
+class LeRobotDatasetBackendTests(unittest.TestCase):
+    def test_create_and_record_single_step(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            backend = LeRobotDatasetBackend(
+                output_dir=tmpdir,
+                repo_id="user/test_dataset",
+                fps=30,
+                task="pick cube",
+                image_keys=["front"],
+                dataset_cls=FakeLeRobotDataset,
+            )
+
+            backend.start_episode(episode=0)
+            backend.record_step(
+                observation={
+                    "observation": {
+                        "state": [1.0, 2.0, 3.0],
+                        "images": {"front": [[[0, 0, 0], [255, 255, 255]]]},
+                    }
+                },
+                action=[0.1, 0.2],
+            )
+
+            dataset = backend._dataset
+            self.assertIsNotNone(dataset)
+            self.assertEqual(len(dataset.frames), 1)
+            self.assertEqual(dataset.frames[0]["task"], "pick cube")
+            self.assertTrue(
+                isinstance(dataset.frames[0]["observation.state"], np.ndarray)
+            )
+            self.assertTrue(isinstance(dataset.frames[0]["action"], np.ndarray))
+            np.testing.assert_allclose(
+                dataset.frames[0]["observation.state"],
+                np.asarray([1.0, 2.0, 3.0], dtype=np.float32),
+            )
+            np.testing.assert_allclose(
+                dataset.frames[0]["action"],
+                np.asarray([0.1, 0.2], dtype=np.float32),
+            )
+            self.assertIn("observation.images.front", dataset.frames[0])
+            self.assertTrue(
+                isinstance(dataset.frames[0]["observation.images.front"], np.ndarray)
+            )
+
+            self.assertIsNotNone(FakeLeRobotDataset.created_kwargs)
+            self.assertEqual(
+                FakeLeRobotDataset.created_kwargs["repo_id"], "user/test_dataset"
+            )
+            self.assertEqual(
+                FakeLeRobotDataset.created_kwargs["root"],
+                os.path.join(tmpdir, "user/test_dataset"),
+            )
+            self.assertEqual(FakeLeRobotDataset.created_kwargs["fps"], 30)
+
+    def test_finish_episode_saves_buffered_frames(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            backend = LeRobotDatasetBackend(
+                output_dir=tmpdir,
+                repo_id="user/test_dataset",
+                fps=30,
+                dataset_cls=FakeLeRobotDataset,
+            )
+
+            backend.start_episode(episode=3)
+            backend.record_step(
+                observation={"observation": {"state": [0.0], "images": {}}},
+                action=[1.0],
+                language_instruction="move arm",
+            )
+
+            num_frames = backend.finish_episode()
+
+            self.assertEqual(num_frames, 1)
+            self.assertEqual(backend._dataset.saved_episodes, 1)
+            self.assertEqual(backend._dataset.writer.episode_buffer["size"], 0)
+
+    def test_export_and_cleanup_finalize_dataset(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            backend = LeRobotDatasetBackend(
+                output_dir=tmpdir,
+                repo_id="user/test_dataset",
+                fps=30,
+                dataset_cls=FakeLeRobotDataset,
+            )
+
+            backend.start_episode(episode=0)
+            backend.record_step(
+                observation={"observation": {"state": [0.0], "images": {}}},
+                action=[1.0],
+            )
+            backend.finish_episode()
+
+            output_path = backend.export_recordings(
+                starting_episode=0,
+                total_episodes=1,
+                video_keys=[],
+            )
+
+            self.assertEqual(output_path, os.path.join(tmpdir, "user/test_dataset"))
+            self.assertTrue(backend._dataset.finalized)
+
+            # cleanup should be a safe no-op after finalize
+            backend.cleanup()
+            self.assertTrue(backend._dataset.finalized)
+
+    def test_resume_uses_resume_constructor(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            FakeLeRobotDataset.resumed_kwargs = None
+            backend = LeRobotDatasetBackend(
+                output_dir=tmpdir,
+                repo_id="user/test_dataset",
+                fps=30,
+                dataset_cls=FakeLeRobotDataset,
+                resume=True,
+            )
+
+            backend.start_episode(episode=1)
+            backend.record_step(
+                observation={"observation": {"state": [0.0], "images": {}}},
+                action=[1.0],
+            )
+
+            self.assertIsNotNone(FakeLeRobotDataset.resumed_kwargs)
+            self.assertEqual(
+                FakeLeRobotDataset.resumed_kwargs["repo_id"], "user/test_dataset"
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
