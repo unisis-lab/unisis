@@ -889,7 +889,7 @@ http = [
 
 [[package]]
 name = "genesis-world"
-version = "0.4.1"
+version = "0.4.5"
 source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }
 dependencies = [
     { name = "coacd" },
@@ -921,10 +921,11 @@ dependencies = [
     { name = "tetgen" },
     { name = "trimesh" },
     { name = "vtk" },
+    { name = "xacro" },
     { name = "z3-solver" },
 ]
 wheels = [
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/81/6d/ac2b6b78bbf08567c75d80143d3cf7761c7cd6404d8cf4dc901bb2321431/genesis_world-0.4.1-py3-none-any.whl", hash = "sha256:958b20cc0b94a3432f67c59217933dacb6c901039d2d101ccc33df632d61ef90", size = 82508088, upload-time = "2026-03-06T13:53:00.415Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/bd/63/336c4c4b6166ae38edd0adcde72c1ad758de97d4b33b50fa6165f673a8a6/genesis_world-0.4.5-py3-none-any.whl", hash = "sha256:ed6eaf3e5f675fa3a9dbf1758e3eff7eb60d0ddab22c8d9f32b7aeaecdd730e9", size = 82569293, upload-time = "2026-04-05T06:28:47.747Z" },
 ]
 
 [[package]]
@@ -973,6 +974,14 @@ wheels = [
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/5a/3f/efeb7c6801c46e11bd666a5180f0d615f74f72264212f74f39586c6fda9d/glfw-2.10.0-py2.py27.py3.py30.py31.py32.py33.py34.py35.py36.py37.py38.py39.py310.py311.py312.py313.py314-none-manylinux_2_28_x86_64.whl", hash = "sha256:ce6724bb7cb3d0543dcba17206dce909f94176e68220b8eafee72e9f92bcf542", size = 243522, upload-time = "2026-01-28T05:58:03.517Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/cf/b9/b04c3aa0aad2870cfe799f32f8b59789c98e1816bbce9e83f4823c5b840b/glfw-2.10.0-py2.py27.py3.py30.py31.py32.py33.py34.py35.py36.py37.py38.py39.py310.py311.py312.py313.py314-none-win32.whl", hash = "sha256:fca724a21a372731edb290841edd28a9fb1ee490f833392752844ac807c0086a", size = 552682, upload-time = "2026-01-28T05:58:05.649Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/bd/e1/6d6816b296a529ac9b897ad228b1e084eb1f92319e96371880eebdc874a6/glfw-2.10.0-py2.py27.py3.py30.py31.py32.py33.py34.py35.py36.py37.py38.py39.py310.py311.py312.py313.py314-none-win_amd64.whl", hash = "sha256:823c0bd7770977d4b10e0ed0aef2f3682276b7c88b8b65cfc540afce5951392f", size = 559464, upload-time = "2026-01-28T05:58:07.261Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/8c/a8/d4dab8a58fc2e6981fc7a58c4e56ba9d777fb24931cec6a22152edbb3540/glfw-2.10.0-py2.py3-none-macosx_10_6_intel.whl", hash = "sha256:a0d1f29f206219cc291edfb6cace663a86da2470632551c998e3db82d48ea177", size = 105288, upload-time = "2026-03-10T17:21:19.929Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/14/61/68d35e001872a7705112418da236fa2418d4f2e5419f8b2837f9b81bb3da/glfw-2.10.0-py2.py3-none-macosx_11_0_arm64.whl", hash = "sha256:d28d6f3ef217e64e35dc6fd0a7acb4cec9bfe7cd14dd9b35a7228a87002de154", size = 102139, upload-time = "2026-03-10T17:21:21.645Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/4e/e1/ca5984081aaae07c9d371cb11dc4e4ff603510678ed9b73e58b6c351fe63/glfw-2.10.0-py2.py3-none-manylinux2014_aarch64.whl", hash = "sha256:f968b522bb6a0e04aaf4dcac30a476d7229308bb2bac406a60587debb5a61e29", size = 229998, upload-time = "2026-03-10T17:21:23.549Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/fa/c4/82ac75fdcfba2896da7a573c0fc7f8ceb8f77ead6866d500d06c32f1c464/glfw-2.10.0-py2.py3-none-manylinux2014_x86_64.whl", hash = "sha256:68cf3752bdadb6f4bc0a876247c28c88c7251ac39f8af076ed938fdfd71e72dd", size = 241944, upload-time = "2026-03-10T17:21:26.102Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/e3/96/9f691823cca5eb6a08f346bd0ff03b78032db9370b509a1e9c8976fb20a5/glfw-2.10.0-py2.py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:44d98de5dbf8f727e0cb29f9b29d29528ea7570f2e6f42f8430a69df05f12b48", size = 231009, upload-time = "2026-03-10T17:21:28.481Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/3f/93/977b9e679e356871d428ae7a1139ec767dd5177bed58a6344b4d2199e00f/glfw-2.10.0-py2.py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:cca5158d62189e08792b1ae54f92307a282921a0e7783315b467e21b0a381c88", size = 243480, upload-time = "2026-03-10T17:21:30.538Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/f9/bd/cea9569c8f2188b0a104472951420434a3e1f5cf26f5836ef9d7227a1a30/glfw-2.10.0-py2.py3-none-win32.whl", hash = "sha256:5e024509989740e8e7b86cc4aab508195495f79879072b0e1f68bd036a2916ad", size = 552641, upload-time = "2026-03-10T17:21:32.653Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/cc/9b/4366ad3e1c0688146c70aa6143584d6a8d88583b9390f106250e25a3d5cd/glfw-2.10.0-py2.py3-none-win_amd64.whl", hash = "sha256:7f787ee8645781f10e8800438ce4357ab38c573ffb191aba380c1e72eba6311c", size = 559423, upload-time = "2026-03-10T17:21:34.766Z" },
 ]
 
 [[package]]
@@ -2989,7 +2998,7 @@ wheels = [
 
 [[package]]
 name = "quadrants"
-version = "0.4.3"
+version = "0.5.2"
 source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }
 dependencies = [
     { name = "cffi" },
@@ -3001,14 +3010,14 @@ dependencies = [
     { name = "setuptools" },
 ]
 wheels = [
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/18/ed/18b9525392547a624892f17d52b7305ef680e437db601ff2573b7657d54c/quadrants-0.4.3-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:8141d6fa512d9693afc97a34474c059c84ac2ddf15894253673926222b00ab29", size = 30460907, upload-time = "2026-03-04T16:36:06.87Z" },
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/06/f4/4159b1406345f04272d306aca1df39473df45e8e85665c8c3d984da2afea/quadrants-0.4.3-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_34_aarch64.whl", hash = "sha256:d730519e6c737d6102b9e1219f918f2ecc18b6a199ad7443050b3b79e64b0a7b", size = 41709503, upload-time = "2026-03-04T16:44:59.627Z" },
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/7f/55/9f4db5fa8a37982bd1d63a96357b89de66aa90eb3bd1cefab3677cf6ae3d/quadrants-0.4.3-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:fe90439aa23a3ec5c9323df7c9869edf59e3441350ecf23de623e77bade974b1", size = 44705799, upload-time = "2026-03-04T16:44:55.043Z" },
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/b1/67/7981cfe185fa8805b148f9a71655c030543690fd2df5bacfb7ba039e000b/quadrants-0.4.3-cp312-cp312-win_amd64.whl", hash = "sha256:5990b2c6472777b1cfbc7a01e452cec6a1d9387364b8f6cbf283877d59e050fd", size = 53410690, upload-time = "2026-03-04T16:34:39.503Z" },
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/cf/d0/9fbe3794ca60b1ebc5e38c99f90dc37515698c39097c4081a42720b0fd8d/quadrants-0.4.3-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:f206928ac4b87f1b74383727215d2e194b71771dbc3e680c12b3f85af1507d73", size = 30463008, upload-time = "2026-03-04T16:36:12.651Z" },
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/66/34/5e8df306819891d3a5445d53c8c3a6d038cece330a05648cb46a22d1dca2/quadrants-0.4.3-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_34_aarch64.whl", hash = "sha256:fd97a1738e9f374c7d9387dac8288c3685f59bf2c44057d9ae265708165a877a", size = 41708414, upload-time = "2026-03-04T16:45:01.609Z" },
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/8e/58/a7fb47cda09474a6cff4880225fa70239efe65e74a141232473fea0b431b/quadrants-0.4.3-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:53b0ae3d6efc35b1a2553db7ca58dbc37a47c1c5be0c5df0401e2e260b2792b3", size = 44706826, upload-time = "2026-03-04T16:44:48.748Z" },
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/ef/75/886911b715fe49ee94399875e97cfe5fd1a6eddf438f13e31fd92698d275/quadrants-0.4.3-cp313-cp313-win_amd64.whl", hash = "sha256:6be44195d9c93897f8fbe5f545b58f8b4a800710c38436ad1b46d95c5282338c", size = 53411987, upload-time = "2026-03-04T16:34:27.856Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/b8/32/cc30e2c2ce56e1d078ad681f934fa2b5990a81223b1a14b48278d0d72173/quadrants-0.5.2-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:64511e9f8f3a0e65febffec489d07d4498f5febb8750ace87d1e9cc3f0523beb", size = 30882010, upload-time = "2026-04-02T11:18:12.398Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/bb/bf/84fc6aedf8e8514329cd7f102c45086b6ab57b29ad641af511f5c6ce57fc/quadrants-0.5.2-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_34_aarch64.whl", hash = "sha256:80e60c6581b39c35c9d186d0b01b0a55204bfcec04188147bda0374e944612d4", size = 44082991, upload-time = "2026-04-02T11:26:31.223Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/77/05/f9136b7c0ac66df307e71e7159f01ea1fe09b794a3d261583ebb158131a8/quadrants-0.5.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:00e284a78987cf94328c34c23a2ab8c43ea6e6fffb67115595014b5d46a00b7f", size = 47090246, upload-time = "2026-04-02T11:26:34.401Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/3d/bb/173b25ede9b07fc987b21a493418ef39e278769cdc0b74c66ff6d52aa572/quadrants-0.5.2-cp312-cp312-win_amd64.whl", hash = "sha256:c5fbd9f091763bd47972d87432bcd2eaf9fe9632a9b6002560ad77ab7f84a66d", size = 55168185, upload-time = "2026-04-02T11:17:07.338Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/d9/67/8dcd8c5dbd4bbd73686f4eb09352d8833729fec8114da0517f2594c3c549/quadrants-0.5.2-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:855777e94af43e4bc25e63ed7a75dc87ad6b22ba67ba084040530b0c9015f5b2", size = 30882451, upload-time = "2026-04-02T11:18:11.343Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/b5/ee/261356aa15f7bb2ec6af98a34590f786a89428172195710a36f4f8dc44e8/quadrants-0.5.2-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_34_aarch64.whl", hash = "sha256:92eadb89ffb3bee352bebf0021d5a862a543a996496f21645d508c9220009363", size = 44087744, upload-time = "2026-04-02T11:26:41.195Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/31/f4/b93fd2c49015edf2650745bc6a1be9a13b2ed8a34bbead03cb033fc2197b/quadrants-0.5.2-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:c24cca3760416fb76bb15477bc1ced1e7052a2781b13edd7b9de9d6c24af34cc", size = 47092222, upload-time = "2026-04-02T11:26:30.634Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/4b/44/6c6d5d3e9ad72136ff33778fa7d44f7771682ab8dbcd36f86bd8959fa7b1/quadrants-0.5.2-cp313-cp313-win_amd64.whl", hash = "sha256:7fd542495f1dad08fa24980e2da7bed753a5ed54b10d806a79fb11fb818a6eeb", size = 55167490, upload-time = "2026-04-02T11:17:06.813Z" },
 ]
 
 [[package]]
@@ -3549,6 +3558,11 @@ dependencies = [
 wheels = [
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/d3/54/a2ba279afcca44bbd320d4e73675b282fcee3d81400ea1b53934efca6462/torch-2.10.0-2-cp312-none-macosx_11_0_arm64.whl", hash = "sha256:13ec4add8c3faaed8d13e0574f5cd4a323c11655546f91fbe6afa77b57423574", size = 79498202, upload-time = "2026-02-10T21:44:52.603Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/ec/23/2c9fe0c9c27f7f6cb865abcea8a4568f29f00acaeadfc6a37f6801f84cb4/torch-2.10.0-2-cp313-none-macosx_11_0_arm64.whl", hash = "sha256:e521c9f030a3774ed770a9c011751fb47c4d12029a3d6522116e48431f2ff89e", size = 79498254, upload-time = "2026-02-10T21:44:44.095Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/b3/7a/abada41517ce0011775f0f4eacc79659bc9bc6c361e6bfe6f7052a6b9363/torch-2.10.0-3-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:98c01b8bb5e3240426dcde1446eed6f40c778091c8544767ef1168fc663a05a6", size = 915622781, upload-time = "2026-03-11T14:17:11.354Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/ab/c6/4dfe238342ffdcec5aef1c96c457548762d33c40b45a1ab7033bb26d2ff2/torch-2.10.0-3-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:80b1b5bfe38eb0e9f5ff09f206dcac0a87aadd084230d4a36eea5ec5232c115b", size = 915627275, upload-time = "2026-03-11T14:16:11.325Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/d8/f0/72bf18847f58f877a6a8acf60614b14935e2f156d942483af1ffc081aea0/torch-2.10.0-3-cp313-cp313t-manylinux_2_28_x86_64.whl", hash = "sha256:46b3574d93a2a8134b3f5475cfb98e2eb46771794c57015f6ad1fb795ec25e49", size = 915523474, upload-time = "2026-03-11T14:17:44.422Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/f4/39/590742415c3030551944edc2ddc273ea1fdfe8ffb2780992e824f1ebee98/torch-2.10.0-3-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:b1d5e2aba4eb7f8e87fbe04f86442887f9167a35f092afe4c237dfcaaef6e328", size = 915632474, upload-time = "2026-03-11T14:15:13.666Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/b6/8e/34949484f764dde5b222b7fe3fede43e4a6f0da9d7f8c370bb617d629ee2/torch-2.10.0-3-cp314-cp314t-manylinux_2_28_x86_64.whl", hash = "sha256:0228d20b06701c05a8f978357f657817a4a63984b0c90745def81c18aedfa591", size = 915523882, upload-time = "2026-03-11T14:14:46.311Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/cc/af/758e242e9102e9988969b5e621d41f36b8f258bb4a099109b7a4b4b50ea4/torch-2.10.0-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:5fd4117d89ffd47e3dcc71e71a22efac24828ad781c7e46aaaf56bf7f2796acf", size = 145996088, upload-time = "2026-01-21T16:24:44.171Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/23/8e/3c74db5e53bff7ed9e34c8123e6a8bfef718b2450c35eefab85bb4a7e270/torch-2.10.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:787124e7db3b379d4f1ed54dd12ae7c741c16a4d29b49c0226a89bea50923ffb", size = 915711952, upload-time = "2026-01-21T16:23:53.503Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/6e/01/624c4324ca01f66ae4c7cd1b74eb16fb52596dce66dbe51eff95ef9e7a4c/torch-2.10.0-cp312-cp312-win_amd64.whl", hash = "sha256:2c66c61f44c5f903046cc696d088e21062644cbe541c7f1c4eaae88b2ad23547", size = 113757972, upload-time = "2026-01-21T16:24:39.516Z" },
@@ -3758,7 +3772,7 @@ train = [
 
 [package.metadata]
 requires-dist = [
-    { name = "genesis-world", specifier = ">=0.4.1" },
+    { name = "genesis-world", specifier = ">=0.4.5" },
     { name = "grpcio", specifier = ">=1.78.0" },
     { name = "grpcio-tools", marker = "extra == 'dev'", specifier = ">=1.78.0" },
     { name = "lerobot", marker = "extra == 'train'", specifier = ">=0.5.0" },
@@ -3902,6 +3916,18 @@ wheels = [
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/1e/06/b500bfc38a4f82d89f34a13069e748c82c5430d365d9e6b75afb3ab74457/wrapt-2.1.1-cp314-cp314t-win_amd64.whl", hash = "sha256:f76bc12c583ab01e73ba0ea585465a41e48d968f6d1311b4daec4f8654e356e3", size = 63855, upload-time = "2026-02-03T02:12:15.47Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/d9/cc/5f6193c32166faee1d2a613f278608e6f3b95b96589d020f0088459c46c9/wrapt-2.1.1-cp314-cp314t-win_arm64.whl", hash = "sha256:7ea74fc0bec172f1ae5f3505b6655c541786a5cabe4bbc0d9723a56ac32eb9b9", size = 60443, upload-time = "2026-02-03T02:11:30.869Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/c4/da/5a086bf4c22a41995312db104ec2ffeee2cf6accca9faaee5315c790377d/wrapt-2.1.1-py3-none-any.whl", hash = "sha256:3b0f4629eb954394a3d7c7a1c8cca25f0b07cefe6aa8545e862e9778152de5b7", size = 43886, upload-time = "2026-02-03T02:11:45.048Z" },
+]
+
+[[package]]
+name = "xacro"
+version = "2.1.1"
+source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }
+dependencies = [
+    { name = "pyyaml" },
+]
+sdist = { url = "https://mirrors.ustc.edu.cn/pypi/packages/62/b2/12fc318d3563481fe01482dd8e925d38e83b62d64291ed16ab0b6d836a91/xacro-2.1.1.tar.gz", hash = "sha256:3e7adf33cdd90d9fbe8ca0d07d9118acf770a2ad8bf575977019a5c8a60d4d1b", size = 104752, upload-time = "2025-08-28T18:21:20.397Z" }
+wheels = [
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/93/6b/3fcfd8589d0e319f5fb56f105acbe791198fd36bb54469a91fbe49d828c4/xacro-2.1.1-py3-none-any.whl", hash = "sha256:c3b330ebd984a3bce6d6482e0047eae5c5333fedd49b30b9b6df863a086b35f7", size = 27087, upload-time = "2025-08-28T18:21:19.165Z" },
 ]
 
 [[package]]
