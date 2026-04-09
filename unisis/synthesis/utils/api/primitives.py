@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import numpy as np
@@ -7,6 +8,7 @@ import numpy as np
 from ..base_env import UnisisBaseEnv
 from ..debug_utils import update_grasp_debug_frames
 from ..grasp import (
+    CenterUpGraspEngine,
     GraspContext,
     GraspEngine,
     OBBGraspEngine,
@@ -49,8 +51,9 @@ def grasp_object(env: UnisisBaseEnv, name: str) -> Any:
     object_mesh_local = extract_entity_trimesh(target_backend, prefer_visual=True)
     grasp_engine = GraspEngine(
         [
-            OBBGraspEngine(),
-            # SurfaceSamplingGraspEngine()
+            # OBBGraspEngine(),
+            # SurfaceSamplingGraspEngine(),
+            CenterUpGraspEngine()
         ]
     )
     # TODO: find better grasp Position
@@ -72,7 +75,6 @@ def grasp_object(env: UnisisBaseEnv, name: str) -> Any:
         raise RuntimeError(f"No grasp candidates generated for '{name}'.")
 
     world_candidates = sync_candidates_to_world(local_candidates, target_backend)
-    print(len(world_candidates))
     candidate = world_candidates[0]
     hand_grasp_pos, hand_grasp_quat = grasp_center_to_hand_pose(
         candidate.pos,
@@ -93,6 +95,7 @@ def grasp_object(env: UnisisBaseEnv, name: str) -> Any:
         robot_target_pos=hand_pregrasp_pos,
         robot_target_quat=hand_pregrasp_quat,
     )
+    env.step()
     grasp_width = candidate_to_finger_joint(candidate.width)
     open_width = max(gripper_open_width, grasp_width)
 
@@ -103,7 +106,7 @@ def grasp_object(env: UnisisBaseEnv, name: str) -> Any:
         open_width=open_width,
     )
     execute_joint_path(env, pregrasp_path)
-
+    env.step(50)
     grasp_path = robot_adapter.cartesian_push_to_pose(
         target_pos=hand_grasp_pos,
         target_quat=hand_grasp_quat,
@@ -118,7 +121,11 @@ def grasp_object(env: UnisisBaseEnv, name: str) -> Any:
         robot_target_pos=hand_grasp_pos,
         robot_target_quat=hand_grasp_quat,
     )
-    execute_joint_path(env, grasp_path)
+    execute_joint_path(
+        env,
+        grasp_path,
+    )
+    env.step(50)
 
     return {
         "candidate": candidate,

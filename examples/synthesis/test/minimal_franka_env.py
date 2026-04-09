@@ -38,8 +38,8 @@ class MinimalFrankaEnv(UnisisBaseEnv):
             {
                 "type": "box",
                 "name": "cube",
-                "size": [0.5, 0.8, 0.5],
-                "position": [0.5, 0.0, 0.25],
+                "size": [0.5, 0.8, 0.2],
+                "position": [0.5, 0.0, 0.11],
             }
         )
         self.cube = self.add_entity(
@@ -47,7 +47,7 @@ class MinimalFrankaEnv(UnisisBaseEnv):
                 "type": "box",
                 "name": "cube",
                 "size": [0.05, 0.05, 0.05],
-                "position": [0.5, 0.0, 0.55],
+                "position": [0.3, 0.1, 0.35],
             }
         )
 
@@ -70,7 +70,7 @@ def main() -> None:
     args = parser.parse_args()
 
     with MinimalFrankaEnv(show_viewer=not args.headless) as env:
-        env.step(10)
+        env.step(100)
         grasp_object(env, "cube")
         env.step(args.steps)
 

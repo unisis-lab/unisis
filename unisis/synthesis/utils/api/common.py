@@ -66,12 +66,64 @@ def sync_candidates_to_world(
     return world_candidates
 
 
-def execute_joint_path(env: UnisisBaseEnv, path: list[Any]) -> None:
+def execute_joint_path(
+    env: UnisisBaseEnv,
+    path: list[Any],
+) -> None:
     if not path:
         return
 
     robot_adapter = env.require_robot_adapter()
     backend_robot = robot_adapter.get_backend_robot()
     for waypoint in path:
-        backend_robot.control_dofs_position(to_numpy(waypoint).reshape(-1))
-        env.step()
+        target_qpos = to_numpy(waypoint).reshape(-1)
+        backend_robot.control_dofs_position(target_qpos)
+        max_tracking_steps = 18
+        qpos_tol = 0.3
+        check_interval = 3
+        for tracking_step in range(max_tracking_steps):
+            env.step()
+            should_check = (
+                tracking_step == 0
+                or (tracking_step + 1) % check_interval == 0
+                or tracking_step == max_tracking_steps - 1
+            )
+            if not should_check:
+                continue
+
+            current_qpos = _get_current_dof_positions(env, backend_robot, target_qpos)
+            if current_qpos is None:
+                continue
+
+            qpos_err = float(np.linalg.norm(current_qpos - target_qpos))
+            if qpos_err <= qpos_tol:
+                break
+
+
+def _get_current_dof_positions(
+    env: UnisisBaseEnv,
+    backend_robot: Any,
+    target_qpos: np.ndarray,
+) -> np.ndarray | None:
+    current_qpos = None
+    if hasattr(backend_robot, "get_dofs_position"):
+        try:
+            current_qpos = backend_robot.get_dofs_position(None)
+        except Exception:
+            current_qpos = None
+
+    if current_qpos is None:
+        robot_entity = env.require_robot()
+        if hasattr(robot_entity, "get_dof_positions"):
+            try:
+                current_qpos = robot_entity.get_dof_positions(None)
+            except Exception:
+                current_qpos = None
+
+    if current_qpos is None:
+        return None
+
+    current_qpos = to_numpy(current_qpos).reshape(-1)
+    if current_qpos.shape != target_qpos.shape:
+        return None
+    return current_qpos

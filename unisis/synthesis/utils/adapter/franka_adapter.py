@@ -173,9 +173,10 @@ class FrankaAdapter(RobotAdapter):
         )
         qpos_goal = to_numpy(qpos_goal).reshape(-1)
         qpos_goal[-2:] = open_width
-        print(qpos_goal)
         path = robot.plan_path(qpos_goal=qpos_goal, num_waypoints=num_waypoints)
-        return [to_numpy(waypoint).reshape(-1) for waypoint in path]
+        waypoints = [to_numpy(waypoint).reshape(-1) for waypoint in path]
+        waypoints.append(qpos_goal)
+        return waypoints
 
     def cartesian_push_to_pose(
         self,
