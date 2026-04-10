@@ -34,6 +34,19 @@ class SubtaskSpec:
 
 
 @dataclass(slots=True)
+class SubtaskCodeSpec:
+    """Generated API-level code for executing a subtask inside a runtime."""
+
+    function_name: str
+    code: str
+    summary: str = ""
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(slots=True)
 class TaskSpec:
     """Task definition grounded in a generated scene."""
 
@@ -65,6 +78,15 @@ def subtask_from_dict(payload: dict[str, Any]) -> SubtaskSpec:
         description=payload["description"],
         success_criteria=list(payload.get("success_criteria", [])),
         required_objects=list(payload.get("required_objects", [])),
+        metadata=dict(payload.get("metadata", {})),
+    )
+
+
+def subtask_code_from_dict(payload: dict[str, Any]) -> SubtaskCodeSpec:
+    return SubtaskCodeSpec(
+        function_name=payload["function_name"],
+        code=payload["code"],
+        summary=payload.get("summary", ""),
         metadata=dict(payload.get("metadata", {})),
     )
 
