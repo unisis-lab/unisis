@@ -27,6 +27,15 @@ SUPPORTED_ENGINES: Dict[str, Dict[str, Any]] = {
         "entity_class": "PyBulletEntity",
         "entity_module": "unisis.scene.entities.pybullet_entity",
         "package": "pybullet",
+        "uv_extra": "pybullet",
+    },
+    "newton": {
+        "engine_class": "NewtonEngine",
+        "engine_module": "unisis.engine.newton_engine",
+        "entity_class": "NewtonEntity",
+        "entity_module": "unisis.scene.entities.newton_entity",
+        "package": "newton",
+        "uv_extra": "newton",
     },
 }
 

@@ -1,6 +1,8 @@
 """
 Unitree H1 humanoid demo: Load H1 model with unitree_rl_gym pretrained policy, stand/walk under Unisis.
 Run first: python scripts/download_h1_assets.py
+
+Backend: -b g (Genesis, default), -b p (PyBullet), -b n (Newton, experimental).
 """
 
 import argparse
@@ -50,6 +52,10 @@ EPISODE_SEC = 5.0
 STEPS_PER_EPISODE = int(EPISODE_SEC / SIM_DT)
 # unitree_rl_gym h1_config init_state.pos z=1.0
 H1_INITIAL_Z = 1.0
+# Newton: lighter XPBD + spawn/plane tweaks (URDF feet vs plane)
+H1_NEWTON_PLANE_Z = -0.02
+H1_NEWTON_SPAWN_Z_EXTRA = 0.02
+H1_NEWTON_XPBD_ITERATIONS = 8
 # unitree_rl_gym h1_config control.stiffness/damping leg joint order: hip_yaw, hip_roll, hip_pitch, knee, ankle ×2
 H1_LEG_KP = [150, 150, 150, 200, 40, 150, 150, 150, 200, 40]
 H1_LEG_KV = [2, 2, 2, 4, 2, 2, 2, 2, 4, 2]
@@ -90,7 +96,41 @@ def main():
         default=True,
         help="Run without policy (stand only)",
     )
+    parser.add_argument(
+        "-b",
+        "--backend",
+        choices=("g", "p", "n"),
+        default="g",
+        metavar="g|p|n",
+        help="Physics: g=Genesis (default), p=PyBullet, n=Newton",
+    )
+    parser.add_argument(
+        "--episode-sec",
+        type=float,
+        default=EPISODE_SEC,
+        help="Episode length before auto reset; <=0 disables auto reset (recommended for Newton).",
+    )
+    parser.add_argument(
+        "--with-cargo",
+        dest="with_cargo",
+        action="store_true",
+        default=False,
+        help="Create the hand cargo box (disabled by default for cleaner Newton testing).",
+    )
+    parser.add_argument(
+        "--debug-policy-frames",
+        type=int,
+        default=0,
+        help="Print policy observation/action details for the first N policy steps.",
+    )
     args = parser.parse_args()
+
+    if args.backend == "g":
+        backend = "genesis"
+    elif args.backend == "n":
+        backend = "newton"
+    else:
+        backend = "pybullet"
 
     h1_urdf = _h1_urdf(_root)
     if not os.path.isfile(h1_urdf):
@@ -110,59 +150,111 @@ def main():
         print("[Unity] Sync disabled; start Unity after this demo if needed.")
 
     sim = Unisis(
-        backend="genesis",
+        backend=backend,
         service=service,
         device=Device.CPU if args.cpu else Device.GPU,
     )
     sim.initialize()
     sim.start_sync()
 
-    sim.add_entity({"type": "plane", "position": [0, 0, 0]})
-    h1_entity = sim.add_entity(
-        {
-            "type": "urdf",
-            "file": h1_urdf,
-            "position": [0.0, 0.0, H1_INITIAL_Z],
-            "rotation": [1.0, 0.0, 0.0, 0.0],
-            "prioritize_urdf_material": True,
-        }
-    )
+    if backend == "newton" and args.vis:
+        print(
+            "[Newton] H1 on XPBD is experimental; prefer -b g for training-faithful physics. "
+            "Use lower command speed and avoid extra helper bodies for more stable visualization."
+        )
+        if args.cpu:
+            print(
+                "[Newton] CPU: OpenGL redraw is throttled by default (events still pumped during solve). "
+                "UNISIS_NEWTON_VIEWER_THROTTLE=0 forces every-frame draw if you accept UI stalls."
+            )
 
-    # Place a lightweight box on the robot hand (create before build_scene, use estimated position)
-    # Size: 0.4m long, 0.3m wide, 0.05m high (low rectangular box)
+    # Newton default: no periodic reset so policy walking can be observed continuously.
+    episode_steps = int(args.episode_sec / SIM_DT) if args.episode_sec > 0 else 0
+    if backend == "newton" and args.episode_sec > 0:
+        print(
+            f"[Newton] Auto reset every {args.episode_sec:.2f}s is enabled; pass --episode-sec 0 for continuous walking."
+        )
+    elif backend == "newton" and args.episode_sec <= 0:
+        print("[Newton] Auto reset disabled; running continuously.")
+
+    plane_z = H1_NEWTON_PLANE_Z if backend == "newton" else 0.0
+    sim.add_entity({"type": "plane", "position": [0, 0, plane_z]})
+
+    h1_spawn_z = float(H1_INITIAL_Z)
+    if backend == "newton":
+        h1_spawn_z += H1_NEWTON_SPAWN_Z_EXTRA
+
+    h1_cfg: dict = {
+        "type": "urdf",
+        "file": h1_urdf,
+        "position": [0.0, 0.0, h1_spawn_z],
+        "rotation": [1.0, 0.0, 0.0, 0.0],
+    }
+    if backend == "genesis":
+        h1_cfg["prioritize_urdf_material"] = True
+    if backend == "newton":
+        h1_cfg["enable_self_collisions"] = False
+
+    h1_entity = sim.add_entity(h1_cfg)
+
+    # Optional cargo box: disabled by default to keep Newton test scene minimal/stable.
+    box_entity = None
     box_size = [0.2, 0.8, 0.1]
-    estimated_box_pos = [0.25, 0.0, H1_INITIAL_Z + 0.15]
-    box_entity = sim.add_entity(
-        {
+    estimated_box_pos = [0.25, 0.0, h1_spawn_z + 0.15]
+    if args.with_cargo:
+        box_cfg: dict = {
             "type": "box",
             "size": box_size,
             "position": estimated_box_pos,
-            "density": 100,  # Very small density for light weight (default 300)
-            "surface_color": [0.8, 0.8, 0.9],  # Light gray
-            "collision": True,  # Enable collision, so the robot can carry objects
+            "density": 100,
+            "surface_color": [0.8, 0.8, 0.9],
+            "collision": True,
         }
-    )
-    print(
-        f"[INFO] Created lightweight box (size: {box_size}, initial position: {estimated_box_pos})"
-    )
+        # Newton: dynamic free bodies ignore set_position after build; use kinematic CR so hand placement applies.
+        if backend == "newton":
+            box_cfg["gravity_compensation"] = True
+        box_entity = sim.add_entity(box_cfg)
+        print(
+            f"[INFO] Created lightweight box (size: {box_size}, initial position: {estimated_box_pos})"
+        )
+    elif backend == "newton":
+        print("[Newton] Cargo box disabled (use --with-cargo to enable).")
 
-    # Consistent with G1 demo: RigidOptionsConfig, SimOptionsConfig, camera
-    rigid = RigidOptionsConfig(
-        iterations=100,
-        ls_iterations=100,
-        noslip_iterations=5,
-        constraint_timeconst=0.01,
-        tolerance=1e-6,
-    )
+    if backend == "newton":
+        rigid = RigidOptionsConfig(
+            dt=SIM_DT,
+            iterations=H1_NEWTON_XPBD_ITERATIONS,
+            constraint_solver="Newton",
+            enable_collision=True,
+            enable_joint_limit=True,
+            max_collision_pairs=50,
+        )
+        sim_options = SimOptionsConfig(dt=SIM_DT, substeps=1, gravity=(0.0, 0.0, -9.81))
+        cam_max_fps = max(30, min(90, int(1.0 / SIM_DT)))
+    elif backend == "genesis":
+        rigid = RigidOptionsConfig(
+            iterations=100,
+            ls_iterations=100,
+            noslip_iterations=5,
+            constraint_timeconst=0.01,
+            tolerance=1e-6,
+        )
+        sim_options = SimOptionsConfig(dt=SIM_DT, gravity=(0.0, 0.0, -9.81))
+        cam_max_fps = 60
+    else:
+        rigid = RigidOptionsConfig()
+        sim_options = SimOptionsConfig(dt=SIM_DT, gravity=(0.0, 0.0, -9.81))
+        cam_max_fps = 60
+
     sim.create_scene(
         auto_build=False,
         camera=CameraConfig(
             camera_pos=(3.0, -3.0, 2.2),
             camera_lookat=(0.0, 0.0, 0.8),
             camera_fov=50,
-            max_FPS=60,
+            max_FPS=cam_max_fps,
         ),
-        sim_options=SimOptionsConfig(dt=SIM_DT, gravity=(0.0, 0.0, -9.81)),
+        sim_options=sim_options,
         rigid_options=rigid,
         show_viewer=args.vis,
         enable_unity_sync=args.client,
@@ -171,6 +263,8 @@ def main():
 
     # After build_scene, update box position to hand position
     try:
+        if box_entity is None:
+            raise RuntimeError("box disabled")
         # Get right hand position (R_hand_base_link)
         hand_link_name = "R_hand_base_link"
         hand_link = h1_entity.get_link(hand_link_name)
@@ -210,10 +304,12 @@ def main():
                 f"[INFO] Unable to get hand position, box remains at estimated position: {estimated_box_pos}"
             )
     except Exception as e:
-        print(f"[WARNING] Failed to update box position: {e}")
+        if box_entity is not None:
+            print(f"[WARNING] Failed to update box position: {e}")
 
     # Set material tags for the box, used for Unity-side material mapping
-    sim.register_entity_tags(box_entity, ["h1_cargo"])
+    if box_entity is not None:
+        sim.register_entity_tags(box_entity, ["h1_cargo"])
 
     if h1_entity.get_joint_count() == 0:
         print("[ERROR] H1 has no joints")
@@ -226,6 +322,8 @@ def main():
             from examples.unisis_example.h1_policy_runner import H1PolicyRunner
 
             runner = H1PolicyRunner(policy_path, default_height=H1_INITIAL_Z)
+            if args.debug_policy_frames > 0:
+                runner.set_debug(args.debug_policy_frames, label=backend)
             motors_dof_idx = runner.setup_entity(h1_entity)[0]
             if len(motors_dof_idx) < 10:
                 print(
@@ -311,13 +409,20 @@ def main():
             runner.reset()
 
     sim.register_reset_callback(_on_reset)
-    print(
-        f"[H1] Demo started: {EPISODE_SEC}s per episode, then {RAMP_DOWN_STEPS} ramp-down steps, then reset (Ctrl+C to exit)"
-    )
+    if episode_steps > 0:
+        print(
+            f"[H1] Demo started: {args.episode_sec:.2f}s per episode, then reset (Ctrl+C to exit)"
+        )
+    else:
+        print("[H1] Demo started: continuous run without auto reset (Ctrl+C to exit)")
 
     try:
         while True:
-            for _ in range(STEPS_PER_EPISODE):
+            if episode_steps <= 0:
+                sim.step()
+                time.sleep(SIM_DT)
+                continue
+            for _ in range(episode_steps):
                 sim.step()
                 time.sleep(SIM_DT)
             # Ramp down: policy off for RAMP_DOWN_STEPS (no pose restore), then one-shot reset

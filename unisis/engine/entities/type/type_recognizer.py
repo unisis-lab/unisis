@@ -36,10 +36,12 @@ class TypeRecognizer:
         }
 
         # Mesh type list (types that need mesh data sent)
-        self._mesh_types = ["MJCF", "URDF", "Drone", "Mesh"]
+        # USD: gs.morphs.USD — same articulation/mesh pipeline as URDF for Unity sync
+        self._mesh_types = ["MJCF", "URDF", "USD", "Drone", "Mesh"]
 
         # Robot types (special types in mesh types, need special handling)
-        self._robot_types = ["MJCF", "URDF"]
+        # USD: Isaac-style articulations (e.g. G1) must sync link poses like URDF/MJCF for Unity.
+        self._robot_types = ["MJCF", "URDF", "USD"]
 
         # Custom type handlers (optional, for complex types)
         self._custom_handlers: Dict[str, Callable[[Any], Dict[str, Any]]] = {}

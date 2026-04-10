@@ -3,6 +3,7 @@ State collector: Genesis implementation of IStateCollector.
 """
 
 import json
+import os
 from typing import Any, Dict, List, Optional
 
 import numpy as np
@@ -185,51 +186,143 @@ class GenesisStateCollector(IStateCollector):
                 f"Failed to get entity state: {e}", entity_idx=entity.idx
             ) from e
 
+    def _genesis_usd_path(self, entity) -> Optional[str]:
+        morph = getattr(entity, "_morph", None)
+        if morph is None:
+            return None
+        try:
+            import genesis as gs
+        except ImportError:
+            return None
+        if not isinstance(morph, gs.morphs.USD):
+            return None
+        raw = getattr(morph, "file", None)
+        if not raw:
+            return None
+        fp = os.fspath(raw)
+        return fp if os.path.isfile(fp) else None
+
     def _collect_link_states(self, entity, links) -> List[Dict[str, Any]]:
-        """Collect entity link states"""
-        link_states = []
+        """
+        For ``gs.morphs.USD`` robots, emit the same ``idx`` / ``idx_local`` convention as
+        :class:`~unisis.engine.data.collectors.state_newton.NewtonStateCollector` (Newton body order,
+        ``idx_local = -1`` for the first body) so Unity mesh + state stay aligned without changing Unity.
+        """
+        usd_path = self._genesis_usd_path(entity)
+        if usd_path:
+            from unisis.engine.data.collectors.mesh_newton import (
+                newton_usd_link_names_for_unity,
+            )
+
+            ordered = newton_usd_link_names_for_unity(usd_path)
+            if ordered:
+                return self._collect_link_states_newton_protocol(links, ordered)
+        return self._collect_link_states_genesis_native(links)
+
+    def _collect_link_states_newton_protocol(
+        self, links, ordered_names: List[str]
+    ) -> List[Dict[str, Any]]:
+        from unisis.engine.data.collectors.mesh_newton import (
+            _normalize_link_name,
+            _normalize_link_name_loose,
+        )
+
+        by_norm: Dict[str, Any] = {}
+        by_loose: Dict[str, Any] = {}
+        for link in links:
+            nm = (
+                link.name
+                if hasattr(link, "name")
+                else f"Link_{getattr(link, 'idx', 0)}"
+            )
+            kn = _normalize_link_name(nm)
+            if kn:
+                by_norm[kn] = link
+            kl = _normalize_link_name_loose(nm)
+            if kl:
+                by_loose[kl] = link
+
+        link_states: List[Dict[str, Any]] = []
+        for local_i, name in enumerate(ordered_names):
+            link = None
+            k = _normalize_link_name(name)
+            if k and k in by_norm:
+                link = by_norm[k]
+            if link is None:
+                lk = _normalize_link_name_loose(name)
+                if lk and lk in by_loose:
+                    link = by_loose[lk]
+            if link is None:
+                print(
+                    f"[GenesisStateCollector] USD Newton-order link missing in Genesis: {name!r}"
+                )
+                continue
+            idx_local = -1 if local_i == 0 else local_i - 1
+            try:
+                pose = self._link_world_pose_tensors(link)
+                link_states.append(
+                    {
+                        "idx": local_i,
+                        "idx_local": idx_local,
+                        "name": str(name),
+                        "position": pose[0],
+                        "rotation": pose[1],
+                    }
+                )
+            except Exception as e:
+                print(f"[GenesisStateCollector] Failed link state for {name!r}: {e}")
+                continue
+        return link_states
+
+    def _link_world_pose_tensors(self, link) -> tuple:
+        """Return (position [3], rotation [4] wxyz) from a Genesis link."""
+        link_pos_world = link.get_pos()
+        link_quat_world = link.get_quat()
+
+        if isinstance(link_pos_world, torch.Tensor):
+            link_pos_world = link_pos_world.cpu().numpy()
+        if isinstance(link_quat_world, torch.Tensor):
+            link_quat_world = link_quat_world.cpu().numpy()
+
+        if hasattr(link_pos_world, "ndim") and link_pos_world.ndim > 1:
+            link_pos_world = link_pos_world[0]
+        if hasattr(link_quat_world, "ndim") and link_quat_world.ndim > 1:
+            link_quat_world = link_quat_world[0]
+
+        link_pos_list = (
+            link_pos_world.tolist()
+            if hasattr(link_pos_world, "tolist")
+            else list(link_pos_world)
+        )
+        link_quat_list = (
+            link_quat_world.tolist()
+            if hasattr(link_quat_world, "tolist")
+            else list(link_quat_world)
+        )
+
+        if len(link_pos_list) < 3:
+            link_pos_list = [
+                float(link_pos_list[i]) if i < len(link_pos_list) else 0.0
+                for i in range(3)
+            ]
+        if len(link_quat_list) < 4:
+            link_quat_list = [
+                (
+                    float(link_quat_list[i])
+                    if i < len(link_quat_list)
+                    else (1.0 if i == 0 else 0.0)
+                )
+                for i in range(4)
+            ]
+        return link_pos_list[:3], link_quat_list[:4]
+
+    def _collect_link_states_genesis_native(self, links) -> List[Dict[str, Any]]:
+        """Collect link states using Genesis ``link.idx`` / ``link.idx_local`` (non-USD robots)."""
+        link_states: List[Dict[str, Any]] = []
 
         for link in links:
             try:
-                link_pos_world = link.get_pos()
-                link_quat_world = link.get_quat()
-
-                if isinstance(link_pos_world, torch.Tensor):
-                    link_pos_world = link_pos_world.cpu().numpy()
-                if isinstance(link_quat_world, torch.Tensor):
-                    link_quat_world = link_quat_world.cpu().numpy()
-
-                if hasattr(link_pos_world, "ndim") and link_pos_world.ndim > 1:
-                    link_pos_world = link_pos_world[0]
-                if hasattr(link_quat_world, "ndim") and link_quat_world.ndim > 1:
-                    link_quat_world = link_quat_world[0]
-
-                link_pos_list = (
-                    link_pos_world.tolist()
-                    if hasattr(link_pos_world, "tolist")
-                    else list(link_pos_world)
-                )
-                link_quat_list = (
-                    link_quat_world.tolist()
-                    if hasattr(link_quat_world, "tolist")
-                    else list(link_quat_world)
-                )
-
-                if len(link_pos_list) < 3:
-                    link_pos_list = [
-                        float(link_pos_list[i]) if i < len(link_pos_list) else 0.0
-                        for i in range(3)
-                    ]
-                if len(link_quat_list) < 4:
-                    link_quat_list = [
-                        (
-                            float(link_quat_list[i])
-                            if i < len(link_quat_list)
-                            else (1.0 if i == 0 else 0.0)
-                        )
-                        for i in range(4)
-                    ]
-
+                pose = self._link_world_pose_tensors(link)
                 link_states.append(
                     {
                         "idx": link.idx,
@@ -237,8 +330,8 @@ class GenesisStateCollector(IStateCollector):
                         "name": (
                             link.name if hasattr(link, "name") else f"Link_{link.idx}"
                         ),
-                        "position": link_pos_list[:3],
-                        "rotation": link_quat_list[:4],
+                        "position": pose[0],
+                        "rotation": pose[1],
                     }
                 )
             except Exception as e:

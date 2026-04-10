@@ -10,10 +10,14 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "torch>=2.8",
-    "genesis-world>=0.4.5",
     "pyyaml>=6.0",
+    "lerobot>=0.4.4",
+    "mediapipe>=0.10.33",
+    "opencv-python>=4.13.0.92",
     "grpcio>=1.78.0",
     "openai>=1.50.0",
+    "genesis-world>=0.4.5",
+    "lerobot>=0.5.1",
 ]
 
 [project.scripts]
@@ -25,7 +29,21 @@ default = true
 
 [project.optional-dependencies]
 dev = ["ruff>=0.14", "grpcio-tools>=1.78.0"]
-train = ["rsl-rl-lib==2.2.4", "tensorboard>=2.20.0", "onnxruntime>=1.24.2", "lerobot[smolvla]>=0.3.2", "lerobot>=0.5.0"]
+# Go2 quadruped demo (go2_policy_runner / OnPolicyRunner); lightweight vs. full train stack
+go2 = ["rsl-rl-lib==2.2.4"]
+# Newton (PyPI) + Warp; use: uv sync --extra newton
+# imgui-bundle: Newton ViewerGL UI (without it the window may hang / warn)
+# usd-core: pxr for Newton USD import (add_usd) and Genesis gs.morphs.USD
+# mujoco-warp + mujoco: required by Newton SolverMuJoCo (same as newton[sim])
+newton = [
+    "warp-lang>=1.12.0",
+    "newton",
+    "imgui-bundle>=1.92.0",
+    "usd-core>=25.5",
+    "mujoco-warp>=3.5.0.2; python_version < '3.14'",
+    "mujoco>=3.5.0; python_version < '3.14'",
+]
+train = ["rsl-rl-lib==2.2.4", "tensorboard>=2.20.0", "onnxruntime>=1.24.2", "lerobot[smolvla]>=0.3.2"]
 pybullet = ["pybullet"]
 
 [tool.setuptools.packages.find]

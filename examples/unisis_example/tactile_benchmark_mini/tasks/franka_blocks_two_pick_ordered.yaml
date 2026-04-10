@@ -1,0 +1,57 @@
+schema: unisis.validation/v1 # 仅任务块（无 scene）；供离线 evaluate_trajectory
+
+name: franka_blocks_two_pick_ordered # task_from_dict 默认名可被覆盖
+description: |
+  Ordered two-step block task (task-only spec for offline evaluation).
+  Intended mapping:
+    - block_first_pos  -> first block to pick/place (e.g. brick_spare_on_tray)
+    - block_second_pos -> second block to pick after first is placed (e.g. brick_tower_top)
+  This example shows explicit stage ordering via stage.reached dependencies.
+
+termination:
+  max_steps: 500000 # 评测步数上限
+  stop_on_unsafe: true # 遇 fail_if 立即终止
+  success_hold_steps: 50 # 根 success 须连续 50 步为真
+
+signals:
+  # step.pos_z:<字段名> 动态原语：取 step["字段名"] 作为 [x,y,z]，返回 z（缺失则 nan）
+  first_height: step.pos_z:block_first_pos
+  second_height: step.pos_z:block_second_pos
+  mean_press_left: tactile.mean_norm_left
+  mean_press_right: tactile.mean_norm_right
+  grip_balance: tactile.balance_lr
+  max_press_any: tactile.max_norm_any
+  # 本任务未使用 object.*，故无需 tracked_entity_id / allowlist（spec 中二者为 None）
+
+stages:
+  - name: first_pickup # 阶段 1：双侧轻触、压力上限、第一块 Z 抬高并保持 20 步
+    when:
+      all:
+        - "mean_press_left: > 1e-06"
+        - "mean_press_right: > 1e-06"
+        - "max_press_any: < 0.0028"
+        - "first_height: > 0.03 for 20 steps" # 最近 20 步 first_height 均 > 0.03
+  - name: first_placed # 阶段 2：必须先完成 first_pickup，再把第一块放回低位并保持 20 步
+    when:
+      all:
+        - stage.reached: first_pickup # 依赖前一阶段（顺序里程碑）
+        - "first_height: < 0.02 for 20 steps"
+  - name: second_pickup # 阶段 3：first_placed 后，第二块抬高并保持
+    when:
+      all:
+        - stage.reached: first_placed
+        - "mean_press_left: > 1e-06"
+        - "mean_press_right: > 1e-06"
+        - "max_press_any: < 0.0028"
+        - "second_height: > 0.03 for 20 steps"
+
+success:
+  all: # 须四阶段都曾经达成，且当前步 second_height 仍 > 0.03（无 for，只要求瞬时）
+    - stage.reached: first_pickup
+    - stage.reached: first_placed
+    - stage.reached: second_pickup
+    - "second_height: > 0.03"
+
+safety:
+  fail_if:
+    - "max_press_any: > 0.0035"

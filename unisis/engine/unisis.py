@@ -3,7 +3,7 @@ Unisis main class: physics engine platform, backend service, Unity bidirectional
 Public API uses only Unisis enums and config; no exposure of the underlying engine.
 """
 
-from typing import Any, Callable, Dict, List, Optional, Type
+from typing import Any, Callable, Dict, List, Optional, Tuple, Type
 
 from unisis.engine.base_engine import BaseEngine
 from unisis.engine.config import (
@@ -19,7 +19,8 @@ from unisis.engine.data.recording import (
     LeRobotDatasetBackend,
     RecorderController,
 )
-from unisis.engine.registry import get_engine_class, get_entity_class
+from unisis.engine.registry import SUPPORTED_ENGINES, get_engine_class, get_entity_class
+from unisis.engine.trajectory import TrajectoryConfig, TrajectoryRecorder
 from unisis.scene.entities import BaseEntity
 from unisis.scene.manager import EntityManager, SceneManager
 
@@ -28,7 +29,7 @@ class Unisis:
     """
     Unisis unified simulation platform.
 
-    - Physics engine is pluggable (Genesis now; MuJoCo etc. later).
+    - Physics engine is pluggable (Genesis, Newton, MuJoCo, PyBullet, etc.).
     - Run device is chosen via Device enum (CPU/GPU); no engine import in user code.
     - Service config (host, port, mesh URL) and built-in Unity sync (plugin logic internal).
     - Scene, entities, camera are Unisis-level abstractions; backend adapts.
@@ -43,7 +44,7 @@ class Unisis:
     ):
         """
         Args:
-            backend: Physics engine name; currently 'genesis'.
+            backend: Physics engine name, e.g. ``genesis``, ``newton``, ``mujoco``, ``pybullet``.
             service: Optional. If set, enables Unity sync (address, mesh resources).
             device: Run device via Unisis enum; mapped to engine cpu/gpu internally.
         """
@@ -77,6 +78,12 @@ class Unisis:
             str, tuple
         ] = {}  # handle_id -> (backend_obj, config, kind)
         self._sensor_counter = 0
+
+        self._trajectory_recorder: Optional[TrajectoryRecorder] = None
+        # Newton ViewerGL: is_running() can be False briefly before the window is ready; only treat
+        # False as "user closed" after we have seen True once (see is_interactive_viewer_running).
+        self._newton_viewer_was_running: bool = False
+
         self._recorder_controller: Optional[RecorderController] = None
 
     def initialize(self, **kwargs) -> None:
@@ -84,7 +91,11 @@ class Unisis:
         if not self._backend:
             raise RuntimeError("Backend not set")
         if not self._backend.is_available():
-            raise RuntimeError(f"Backend '{self._backend_name}' is not available")
+            extra = SUPPORTED_ENGINES.get(self._backend_name, {}).get("uv_extra")
+            hint = f" Try: uv sync --extra {extra}" if extra else ""
+            raise RuntimeError(
+                f"Backend '{self._backend_name}' is not available.{hint}"
+            )
         self._backend.initialize(device=self._device, **kwargs)
         self._initialized = True
 
@@ -152,6 +163,76 @@ class Unisis:
             self._unity_plugin.stop()
             self._unity_plugin = None
         self._unity_started = False
+
+    def export_mesh_compare_snapshot(
+        self, entity: BaseEntity
+    ) -> Optional[Tuple[str, str]]:
+        """
+        Write the same mesh JSON as Unity sync (plus a compact per-link summary) under
+        ``<project_root>/unisis_mesh_compare/<backend>/``. Used to diff Newton vs Genesis exports.
+
+        Set ``UNISIS_MESH_COMPARE=1`` and ``UNISIS_MESH_COMPARE_BACKEND=newton`` or ``genesis`` before
+        :meth:`initialize` / :meth:`create_scene` (the g1_29dof demo sets these unless ``--no-mesh-compare``).
+        Does not require a Unity connection.
+        """
+        import os
+
+        if os.environ.get("UNISIS_MESH_COMPARE", "").lower() not in (
+            "1",
+            "true",
+            "yes",
+        ):
+            return None
+        if self._backend is None:
+            return None
+        collector = None
+        overrides: Dict = {}
+        if self._unity_plugin is not None:
+            collector = self._unity_plugin.server.mesh_data_collector
+            overrides = (
+                getattr(self._unity_plugin.server, "link_color_overrides", None) or {}
+            )
+        else:
+            collector = self._backend.get_mesh_collector()
+        if collector is None:
+            print("[Unisis] export_mesh_compare_snapshot: no mesh collector")
+            return None
+        be = getattr(entity, "_backend_entity", None)
+        if be is None:
+            print("[Unisis] export_mesh_compare_snapshot: no backend_entity")
+            return None
+        scene = self._scene_manager.get_scene()
+        from unisis.engine.sync.server import (
+            attach_scene_to_backend_for_mesh,
+            export_mesh_compare_artifacts,
+        )
+
+        attach_scene_to_backend_for_mesh(scene, be)
+        mesh_data = collector.collect_mesh_data(be, link_color_overrides=overrides)
+        if (
+            not mesh_data
+            or not isinstance(mesh_data, dict)
+            or not mesh_data.get("links")
+        ):
+            print("[Unisis] export_mesh_compare_snapshot: empty mesh_data")
+            return None
+        file_path, _rel = collector.save_to_file(mesh_data)
+        if not file_path:
+            print("[Unisis] export_mesh_compare_snapshot: save_to_file failed")
+            return None
+        tag = (os.environ.get("UNISIS_MESH_COMPARE_BACKEND") or "").strip()
+        if not tag:
+            cn = type(collector).__name__
+            if "Newton" in cn:
+                tag = "newton"
+            elif "Genesis" in cn:
+                tag = "genesis"
+            else:
+                tag = "other"
+        root = getattr(collector, "project_root", None) or os.getcwd()
+        return export_mesh_compare_artifacts(
+            mesh_data, file_path, root, tag, be, collector
+        )
 
     def register_entity_for_mesh(self, entity: BaseEntity) -> None:
         """Register entity for mesh data sent to Unity (call after build_scene)."""
@@ -243,17 +324,39 @@ class Unisis:
         rigid_options: Optional[RigidOptionsConfig] = None,
         show_viewer: bool = False,
         enable_unity_sync: bool = True,
+        add_default_ground: bool = True,
         **kwargs: Any,
     ) -> Any:
         """
         Create scene. camera/sim_options/rigid_options are converted to backend params.
         If service is set and enable_unity_sync is True, start_sync is called when not yet started.
+
+        If ``add_default_ground`` is True and no entity has ``type=="plane"``, a default infinite
+        plane at the origin is prepended (Genesis: explicit plane entity; Newton: matches an
+        explicit plane so ``build()`` does not add a second ground).
+        Set to False for floating scenes, custom terrain, or when you add a plane yourself.
         """
         if not self._backend:
             raise RuntimeError("Backend not initialized. Call initialize() first.")
 
         if self._service is not None and enable_unity_sync and not self._unity_started:
             self.start_sync()
+
+        if add_default_ground:
+            has_plane = any(
+                getattr(e, "type", None) == "plane"
+                for e in self._entity_manager.get_all_entities()
+            )
+            if not has_plane and not self._entity_manager.has_entity(
+                "__unisis_default_ground"
+            ):
+                self._entity_manager.prepend_entity(
+                    {
+                        "id": "__unisis_default_ground",
+                        "type": "plane",
+                        "position": [0.0, 0.0, 0.0],
+                    }
+                )
 
         backend_kwargs = self._to_backend_scene_kwargs(
             camera=camera,
@@ -276,7 +379,7 @@ class Unisis:
                     self._unity_plugin.register_entity_for_mesh(entity)
             for entity in self._entity_manager.get_all_entities():
                 if (
-                    entity.type in ("mjcf", "urdf")
+                    entity.type in ("mjcf", "urdf", "usd")
                     and entity.get_backend_index() is not None
                     and entity not in self._entities_for_mesh
                 ):
@@ -338,7 +441,7 @@ class Unisis:
                 et = getattr(entity, "type", None) or getattr(
                     entity, "entity_type", None
                 )
-                if et not in ("mjcf", "urdf"):
+                if et not in ("mjcf", "urdf", "usd"):
                     continue
                 n_mesh_type += 1
                 idx = (
@@ -413,16 +516,24 @@ class Unisis:
             sensors_list = self._get_camera_sensors_for_sync()
             if sensors_list:
                 self._unity_plugin.send_camera_sensors(sensors_list)
-            # Re-send camera_sensors after each mesh send so Unity gets it even when it connects after build_scene
-            self._unity_plugin.set_on_mesh_sent(
-                lambda: (
+
+            # Re-send camera_sensors (and tactile_sensors) after each mesh send
+            def _reapply_sensors():
+                if self._sensor_handles:
                     self._unity_plugin.send_camera_sensors(
                         self._get_camera_sensors_for_sync()
                     )
-                    if self._sensor_handles
-                    else None
-                )
-            )
+                tl = self._get_tactile_sensors_for_sync()
+                if tl:
+                    self._unity_plugin.send_tactile_sensors(tl)
+
+            self._unity_plugin.set_on_mesh_sent(_reapply_sensors)
+            # Tactile: send definitions for right-side overlay; inject displacement into state each sync
+            tactile_list = self._get_tactile_sensors_for_sync()
+            if tactile_list:
+                self._unity_plugin.send_tactile_sensors(tactile_list)
+                self._unity_plugin.set_state_enricher(self._enrich_state_with_tactile)
+
         # Snapshot initial state for reset_scene (after backend has joints/links from build)
         for entity in self._entity_manager.get_all_entities():
             entity.update_from_backend()
@@ -447,9 +558,18 @@ class Unisis:
         for entity in self._entity_manager.get_all_entities():
             entity.restore_initial_state()
             entity.sync_to_backend()
+        scene = self._scene_manager.get_scene()
+        if (
+            scene is not None
+            and self._backend is not None
+            and hasattr(self._backend, "on_reset_scene")
+        ):
+            try:
+                self._backend.on_reset_scene(scene)
+            except Exception as e:
+                print(f"[Unisis] reset_scene: on_reset_scene failed: {e}")
         # Clear residual state in the backend (external forces, etc.) so the next
         # step does not apply leftover forces from before reset.
-        scene = self._scene_manager.get_scene()
         if (
             scene is not None
             and self._backend is not None
@@ -467,6 +587,11 @@ class Unisis:
                 print(f"[Unisis] reset_scene: reset callback failed: {e}")
         if reset_step_count:
             self._step_count = 0
+        if (
+            self._trajectory_recorder is not None
+            and self._trajectory_recorder.config.clear_on_reset
+        ):
+            self._trajectory_recorder.clear()
 
     def register_reset_callback(self, callback: Callable[[], None]) -> None:
         """
@@ -660,6 +785,8 @@ class Unisis:
         self._step_count += 1
         for cb in self._after_step_callbacks:
             cb(self, self._step_count)
+        if self._trajectory_recorder is not None:
+            self._trajectory_recorder.record_after_step(self)
 
     def step_scene(self, **kwargs: Any) -> None:
         """Run one simulation step (alias for step; backward compatible)."""
@@ -671,10 +798,16 @@ class Unisis:
 
     def add_entity_sensor(self, entity: BaseEntity, config: Dict[str, Any]) -> str:
         """
-        Add a sensor (e.g. camera) attached to an entity link. Must be called after create_scene and before build_scene.
-        config: type="camera", link=<link_name>, pos, lookat, res, fov, near, far, output=("rgb",) or ("rgb", "depth").
-        pos/lookat: 3 values are simulation (Genesis) x, y, z in link-local frame. Not Unity coordinates; Unity converts internally.
-        When Unity sync is enabled, this sensor is shown as a sub-view on the left in Unity.
+        Add a sensor (camera or tactile) attached to an entity link. Must be called after create_scene and before build_scene.
+
+        Camera: config type="camera", link=<link_name>, pos, lookat, res, fov, near, far,
+        output=("rgb",) or ("rgb", "depth"). When Unity sync is enabled, shown as a sub-view on the left.
+
+        Tactile (Genesis only): config type="tactile", link=<link_name>, layout="grid_on_plane"|"hemisphere"|"points".
+        For grid_on_plane: grid_lo, grid_hi, normal, nx, ny. For hemisphere: radius, n_theta, n_phi.
+        For points: probe_local_pos (N,3), optional probe_local_normal. Optional: probe_radius, dilate_coefficient,
+        shear_coefficient, twist_coefficient, draw_debug. Use get_sensor_output(handle_id) to get {"displacement": (N,3), "n_probes": N}.
+
         Returns handle_id (str) for get_sensor_output(handle_id).
         """
         if not self._scene_manager.is_open():
@@ -707,10 +840,11 @@ class Unisis:
         backend_sensor = self._backend.add_entity_sensor(scene, entity, cfg)
         self._sensor_counter += 1
         handle_id = f"sensor_{self._sensor_counter}"
+        kind = "tactile" if cfg.get("type") == "tactile" else "entity_sensor"
         self._sensor_handles[handle_id] = (
             backend_sensor,
             cfg,
-            "entity_sensor",
+            kind,
             entity_idx,
             link_idx_local,
         )
@@ -746,9 +880,28 @@ class Unisis:
                 self._unity_plugin.send_camera_sensors(sensors_list)
         return handle_id
 
+    def get_tactile_sensor_backend(self, handle_id: str) -> Any:
+        """
+        Return the backend tactile sensor object for the given handle_id. Use this to call
+        Genesis-specific APIs such as start_recording(rec_options=gs.recorders.MPLVectorFieldPlot(...))
+        for live displacement plot windows. Raises if handle_id is not a tactile sensor.
+        """
+        if handle_id not in self._sensor_handles:
+            raise KeyError(f"Unknown sensor handle: {handle_id}")
+        stored = self._sensor_handles[handle_id]
+        kind = stored[2] if len(stored) > 2 else "entity_sensor"
+        if kind != "tactile":
+            raise ValueError(
+                f"Handle '{handle_id}' is not a tactile sensor (kind={kind}). "
+                "get_tactile_sensor_backend is only for type='tactile' sensors."
+            )
+        return stored[0]
+
     def get_sensor_output(self, handle_id: str) -> Dict[str, Any]:
         """
-        Get current frame from an entity sensor or scene camera. Returns dict with "rgb" (H,W,3) and optionally "depth" (H,W).
+        Get current output from an entity sensor or scene camera. Call any time (e.g. after step()).
+        Camera: returns dict with "rgb" (H,W,3) and optionally "depth" (H,W).
+        Tactile: returns dict with "displacement" (N,3) and "n_probes" (int).
         """
         if handle_id not in self._sensor_handles:
             raise KeyError(f"Unknown sensor handle: {handle_id}")
@@ -765,13 +918,17 @@ class Unisis:
     def _get_camera_sensors_for_sync(self) -> List[Dict[str, Any]]:
         """
         Build list of camera sensor descriptors for Unity sync (entity_sensor and scene_camera).
-        Each entry: kind, entity_idx (optional), link_name (optional), link_idx_local (optional),
-        pos [3], lookat [3], res [w,h], fov. Used to display camera views on the left in Unity.
+        Tactile sensors are skipped. Each entry: kind, entity_idx (optional), link_name (optional),
+        link_idx_local (optional), pos [3], lookat [3], res [w,h], fov.
         """
         out = []
         for handle_id, stored in self._sensor_handles.items():
             backend_obj, config = stored[0], stored[1]
             kind = stored[2] if len(stored) > 2 else "entity_sensor"
+            if kind == "tactile":
+                continue
+            if getattr(backend_obj, "unisis_noop_sensor", False):
+                continue
             pos = list(config.get("pos", (0.05, 0.0, 0.02)))[:3]
             lookat = list(config.get("lookat", (0.2, 0.0, 0.0)))[:3]
             res = config.get("res", (320, 240))
@@ -814,6 +971,102 @@ class Unisis:
                 )
         return out
 
+    def _get_tactile_sensors_for_sync(self) -> List[Dict[str, Any]]:
+        """
+        Build list of tactile sensor descriptors for Unity right-side overlay.
+        Each entry: handle_id, entity_idx, link_name, link_idx_local, probe_positions (flat [x,y,z,...]),
+        normal [3], max_magnitude. Probe positions are computed from config layout.
+        """
+        out = []
+        for handle_id, stored in self._sensor_handles.items():
+            kind = stored[2] if len(stored) > 2 else "entity_sensor"
+            if kind != "tactile":
+                continue
+            config = stored[1]
+            entity_idx = stored[3] if len(stored) > 3 else None
+            link_idx_local = stored[4] if len(stored) > 4 else None
+            link_name = config.get("link", "")
+            layout = config.get("layout", "grid_on_plane")
+            normal = list(config.get("normal", (0.0, 0.0, -1.0)))[:3]
+            max_magnitude = float(config.get("max_magnitude", 1.0e-4))
+            try:
+                import numpy as np
+
+                from unisis.sensors.tactile import grid_on_plane, hemisphere
+
+                if layout == "grid_on_plane":
+                    grid_lo = tuple(config.get("grid_lo", (-0.01, -0.01, 0.0)))[:3]
+                    grid_hi = tuple(config.get("grid_hi", (0.01, 0.01, 0.0)))[:3]
+                    nx = int(config.get("nx", 8))
+                    ny = int(config.get("ny", 8))
+                    pos = grid_on_plane(grid_lo, grid_hi, normal, nx, ny)
+                elif layout == "hemisphere":
+                    radius = float(config.get("radius", 0.1))
+                    n_theta = int(config.get("n_theta", 4))
+                    n_phi = int(config.get("n_phi", 12))
+                    pos = hemisphere(radius, n_theta, n_phi, lower=True)
+                elif layout == "points":
+                    pos = config.get("probe_local_pos")
+                    if pos is not None:
+                        pos = np.asarray(pos)
+                        if pos.ndim == 1 and len(pos) == 3:
+                            pos = pos.reshape(1, 3)
+                    else:
+                        continue
+                else:
+                    continue
+                pos = np.asarray(pos)
+                if pos.ndim == 3:
+                    pos = pos.reshape(-1, 3)
+                probe_positions = pos.flatten().tolist()
+            except Exception:
+                continue
+            out.append(
+                {
+                    "handle_id": handle_id,
+                    "entity_idx": int(entity_idx) if entity_idx is not None else -1,
+                    "link_name": link_name,
+                    "link_idx_local": int(link_idx_local)
+                    if link_idx_local is not None
+                    else -1,
+                    "probe_positions": probe_positions,
+                    "normal": normal,
+                    "max_magnitude": max_magnitude,
+                }
+            )
+        return out
+
+    def _enrich_state_with_tactile(self, state: Dict[str, Any]) -> Dict[str, Any]:
+        """Add tactile displacement data to state dict for Unity. Called by sync server before serialize."""
+        scene = self._scene_manager.get_scene()
+        if scene is None:
+            return state
+        tactile_list = []
+        for handle_id, stored in self._sensor_handles.items():
+            kind = stored[2] if len(stored) > 2 else "entity_sensor"
+            if kind != "tactile":
+                continue
+            try:
+                out = self.get_sensor_output(handle_id)
+                disp = out.get("displacement")
+                if disp is not None:
+                    import numpy as np
+
+                    disp = np.asarray(disp)
+                    if disp.ndim == 3:
+                        disp = disp[0]
+                    tactile_list.append(
+                        {
+                            "handle_id": handle_id,
+                            "displacement": disp.flatten().tolist(),
+                        }
+                    )
+            except Exception:
+                continue
+        if tactile_list:
+            state["tactile"] = tactile_list
+        return state
+
     def add_entity(self, entity_config: Dict[str, Any]) -> BaseEntity:
         """Add entity to EntityManager (does not affect scene until next create_scene)."""
         return self._entity_manager.add_entity(entity_config)
@@ -832,7 +1085,10 @@ class Unisis:
         """Close scene; optionally sync state from scene back to entities first."""
         if sync_state:
             self.sync_entities_from_scene()
+        self._newton_viewer_was_running = False
         self._scene_manager.close_scene()
+        if self._trajectory_recorder is not None:
+            self._trajectory_recorder.clear()
         self._sensor_handles.clear()
         for entity in self._entity_manager.get_all_entities():
             entity.set_backend_entity(None)
@@ -840,6 +1096,33 @@ class Unisis:
     def get_scene(self) -> Optional[Any]:
         """Get current backend scene object."""
         return self._scene_manager.get_scene()
+
+    def is_interactive_viewer_running(self) -> bool:
+        """
+        Whether the backend's interactive window (if any) is still open.
+
+        Non-Newton backends always return True. For Newton ViewerGL, ``is_running()`` may be
+        False for the first frames while the window is opening; we only interpret False as
+        "user closed the window" after ``is_running()`` has been True at least once.
+        """
+        if self._backend_name != "newton":
+            return True
+        scene = self._scene_manager.get_scene()
+        if scene is None:
+            return True
+        v = getattr(scene, "_viewer", None)
+        if v is None:
+            self._newton_viewer_was_running = False
+            return True
+        if hasattr(v, "is_running"):
+            running = bool(v.is_running())
+            if running:
+                self._newton_viewer_was_running = True
+                return True
+            if not self._newton_viewer_was_running:
+                return True
+            return False
+        return True
 
     def is_scene_open(self) -> bool:
         return self._scene_manager.is_open()
@@ -868,6 +1151,53 @@ class Unisis:
     def get_step_count(self) -> int:
         """Current step index."""
         return self._step_count
+
+    def enable_trajectory_recording(
+        self, config: Optional[TrajectoryConfig] = None
+    ) -> None:
+        """
+        Enable per-step trajectory recording (default off at construction).
+
+        Each recorded step is a dict suitable for unisis.validation evaluation
+        (object positions, optional tactile displacement, optional extra_fields_fn).
+
+        Call disable_trajectory_recording() to stop and detach the recorder.
+        """
+        cfg = config or TrajectoryConfig()
+        cfg.enabled = True
+        self._trajectory_recorder = TrajectoryRecorder(cfg)
+
+    def disable_trajectory_recording(self) -> None:
+        """Stop recording and detach the recorder (does not delete saved files)."""
+        self._trajectory_recorder = None
+
+    def is_trajectory_recording_enabled(self) -> bool:
+        return self._trajectory_recorder is not None
+
+    def get_trajectory_steps(self) -> List[Dict[str, Any]]:
+        """Return a copy of recorded steps, or empty list if recording is off."""
+        if self._trajectory_recorder is None:
+            return []
+        return list(self._trajectory_recorder.get_steps())
+
+    def clear_trajectory(self) -> None:
+        """Clear in-memory trajectory buffer without disabling recording."""
+        if self._trajectory_recorder is not None:
+            self._trajectory_recorder.clear()
+
+    def save_trajectory(self, path: Optional[str] = None) -> str:
+        """
+        Save recorded steps. Returns path to the JSON sidecar with full data
+        (.npz contains only a stub + meta filename; main payload is .meta.json).
+        """
+        if self._trajectory_recorder is None:
+            raise RuntimeError("Trajectory recording is not enabled")
+        steps = self._trajectory_recorder.get_steps()
+        if not steps:
+            raise RuntimeError("No trajectory steps recorded")
+        out = path or self._trajectory_recorder.default_path()
+        meta = self._trajectory_recorder.save_npz(out)
+        return meta
 
     def sync_entities_from_scene(self) -> None:
         """Sync state from scene back to entities in EntityManager."""

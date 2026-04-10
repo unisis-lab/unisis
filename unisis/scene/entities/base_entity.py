@@ -5,7 +5,7 @@ Defines common interface for all Entities
 
 import copy
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Sequence, Union
 
 
 class BaseEntity(ABC):
@@ -284,6 +284,36 @@ class BaseEntity(ABC):
         """
         return self._get_links_impl()
 
+    def resolve_preferred_link_name(
+        self,
+        candidates: Sequence[str],
+        fallback: str,
+        *,
+        asset_link_names: Optional[Sequence[str]] = None,
+    ) -> str:
+        """
+        Pick the first name in ``candidates`` that exists on the built entity (``get_links()``),
+        else the first that appears in ``asset_link_names`` (e.g. URDF link list), else ``fallback``.
+        Some backends omit or merge asset links; prefer names reported after ``create_scene``.
+        """
+        names_built: set = set()
+        try:
+            for L in self.get_links():
+                n = L.get("name")
+                if n:
+                    names_built.add(str(n))
+        except Exception:
+            pass
+        if names_built:
+            for c in candidates:
+                if c in names_built:
+                    return c
+        if asset_link_names:
+            for c in candidates:
+                if c in asset_link_names:
+                    return c
+        return fallback
+
     def get_joints(self) -> List[Dict[str, Any]]:
         """
         Get all joint information (including static config from backend and dynamic state)
@@ -553,7 +583,14 @@ class BaseEntity(ABC):
         target_quat: Optional[List[float]] = None,
         **kwargs: Any,
     ) -> tuple:
-        """Solve IK: (q, err). Override in robot entity."""
+        """
+        Solve IK. Override in robot entity.
+
+        Return contract (all backends):
+        - If ``return_error`` is false (default): ``(q,)`` where ``q`` is a 1D ``numpy.ndarray``
+          of joint positions for the controllable DOFs (same ordering as motor DOFs used by the solver).
+        - If ``return_error`` is true: ``(q, err)`` where ``err`` is backend-specific (e.g. pose error vector).
+        """
         raise NotImplementedError("inverse_kinematics not implemented for this entity")
 
     def get_link(self, link_name: str) -> Optional[Any]:

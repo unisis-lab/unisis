@@ -1,0 +1,327 @@
+"""
+G1 29DOF policy demo (Genesis / Newton).
+
+Usage:
+  uv run python examples/robot/g1_29dof_demo.py -b n --cpu -v   # Newton
+  uv run python examples/robot/g1_29dof_demo.py -b g --cpu -v   # Genesis
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+_PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if _PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PROJECT_ROOT)
+
+# Allow importing the vendored `newton` package without requiring a separate install.
+_NEWTON_REPO_ROOT = os.path.join(_PROJECT_ROOT, "newton")
+if _NEWTON_REPO_ROOT not in sys.path:
+    sys.path.insert(0, _NEWTON_REPO_ROOT)
+
+from unisis import PolicyStepSchedule, Unisis, simulation_substep
+from unisis.engine.config import (
+    CameraConfig,
+    Device,
+    RigidOptionsConfig,
+    SimOptionsConfig,
+    load_default,
+)
+from unisis.utils import get_example_root
+
+_root = get_example_root(__file__)
+
+from examples.robot.g1_29dof_policy_runner import G1_29DOF_ROOT_Z
+
+# Pre-build spawn slightly above settled root to avoid initial interpenetration (see g1_demo G1_INITIAL_Z pattern).
+G1_29DOF_SPAWN_Z = G1_29DOF_ROOT_Z + 0.08
+
+# Match example_robot_policy.Example: fps=200, decimation=4 -> policy every 0.02 s.
+NATIVE_FPS = 200
+NATIVE_FRAME_DT = 1.0 / NATIVE_FPS
+NATIVE_DECIMATION = 4
+NATIVE_POLICY_PERIOD_S = NATIVE_FRAME_DT * NATIVE_DECIMATION
+
+# Shared Unisis sim step: one Unisis.step() advances PHYS_STEP_DT of simulation time (substeps=1).
+# Genesis: scene.step() total time = dt; Newton: inner substeps use dt/substeps then sim_time += dt.
+PHYS_STEP_DT = NATIVE_FRAME_DT
+PHYS_SUBSTEPS = 1
+
+# After build_scene: set True for infinite physics-only stepping (no policy); Ctrl+C exits to policy loop.
+PRE_POLICY_IDLE_SPIN = False
+
+GRAVITY = (0.0, 0.0, -9.81)
+
+# Policy body-frame velocity command (edit these module-level constants as needed).
+VEL_FWD = 0.05
+VEL_LAT = 0.0
+VEL_YAW = 0.0
+
+G1_USD_REL = ("usd", "g1_minimal.usd")
+G1_YAML_REL = "rl_policies/g1_23dof.yaml"
+G1_POLICY_REL = "rl_policies/mjw_g1_23DOF.pt"
+
+SCENE_CAMERA = CameraConfig(
+    camera_pos=(3.0, -3.0, 2.2),
+    camera_lookat=(0.0, 0.0, 0.8),
+    camera_fov=50,
+    max_FPS=60,
+)
+
+
+def make_sim_options() -> SimOptionsConfig:
+    """Same SimOptionsConfig for Genesis and Newton (Unisis-level contract)."""
+    return SimOptionsConfig(
+        dt=PHYS_STEP_DT,
+        substeps=PHYS_SUBSTEPS,
+        gravity=GRAVITY,
+    )
+
+
+def make_rigid_options() -> RigidOptionsConfig:
+    """
+    Single RigidOptionsConfig for create_scene on both backends.
+    Genesis uses the full set; NewtonEngine.to_scene_kwargs maps only ``iterations`` (others ignored).
+    """
+    return RigidOptionsConfig(
+        iterations=100,
+        ls_iterations=100,
+        noslip_iterations=5,
+        constraint_timeconst=0.02,
+        tolerance=1e-6,
+        dt=PHYS_STEP_DT,
+        enable_collision=True,
+        enable_joint_limit=True,
+        max_collision_pairs=1024,
+    )
+
+
+def _ensure_torch():
+    try:
+        import torch  # noqa: F401
+    except ImportError as e:
+        raise RuntimeError(
+            "PyTorch is required. Install with: uv pip install torch"
+        ) from e
+
+
+def main() -> None:
+    _ensure_torch()
+    import time
+
+    import newton.utils as newton_utils
+
+    parser = argparse.ArgumentParser(
+        description="G1 g1_23dof policy: Unisis + Genesis USD or Unisis + Newton (MuJoCo)."
+    )
+    parser.add_argument("-v", "--vis", action="store_true", help="Show viewer")
+    parser.add_argument(
+        "-c", "--cpu", action="store_true", help="Use CPU (Warp device)"
+    )
+    parser.add_argument(
+        "-b",
+        "--backend",
+        choices=("g", "n"),
+        default="g",
+        metavar="g|n",
+        help="g=Genesis, n=Newton (both via Unisis)",
+    )
+    parser.add_argument(
+        "--no-client",
+        dest="client",
+        action="store_false",
+        default=True,
+        help="Disable Unity sync",
+    )
+    parser.add_argument(
+        "--no-mesh-compare",
+        action="store_true",
+        help="Do not write unisis_mesh_compare/<newton|genesis>/ (full mesh + summary JSON)",
+    )
+    parser.add_argument(
+        "--no-wire-compare",
+        action="store_true",
+        help="Do not dump TCP mesh + state wire capture to unisis_wire_compare/<backend>/",
+    )
+    args = parser.parse_args()
+
+    if not args.no_mesh_compare:
+        os.environ["UNISIS_MESH_COMPARE"] = "1"
+        os.environ["UNISIS_MESH_COMPARE_BACKEND"] = (
+            "newton" if args.backend == "n" else "genesis"
+        )
+
+    if args.client and not args.no_wire_compare:
+        os.environ["UNISIS_WIRE_COMPARE"] = "1"
+        os.environ["UNISIS_WIRE_COMPARE_BACKEND"] = (
+            "newton" if args.backend == "n" else "genesis"
+        )
+
+    # Resolves cache under ~/Library/Caches/newton/...; may call git ls-remote / clone (no log until done).
+    print(
+        "[g1_29dof] Resolving unitree_g1 assets (git/network can take 30s+ on first run or slow links)..."
+    )
+    asset_dir = str(newton_utils.download_asset("unitree_g1"))
+    usd_path = os.path.join(asset_dir, *G1_USD_REL)
+    yaml_path = os.path.join(asset_dir, G1_YAML_REL)
+    policy_path = os.path.join(asset_dir, G1_POLICY_REL)
+    if not os.path.isfile(usd_path):
+        raise FileNotFoundError(f"USD not found: {usd_path}")
+    if not os.path.isfile(policy_path):
+        raise FileNotFoundError(f"Policy not found: {policy_path}")
+
+    from examples.robot.g1_29dof_policy_runner import G1IsaacPolicyRunner
+
+    device_str = "cpu" if args.cpu else None
+    runner = G1IsaacPolicyRunner(
+        asset_dir,
+        policy_path,
+        yaml_path,
+        device=device_str,
+    )
+
+    cfg = load_default()
+    service = cfg["service"] if args.client else None
+
+    g1_cfg: dict = {
+        "type": "usd",
+        "file": usd_path,
+        "position": [0.0, 0.0, G1_29DOF_SPAWN_Z],
+        "rotation": [1.0, 0.0, 0.0, 0.0],
+        "convexify": True,
+        "decimate": False,
+        "decompose_robot_error_threshold": 0.0,
+    }
+
+    schedule = PolicyStepSchedule(
+        policy_period_s=NATIVE_POLICY_PERIOD_S,
+        sim_dt_genesis=PHYS_STEP_DT,
+        sim_dt_newton_physics=PHYS_STEP_DT,
+    )
+    n_sub = schedule.newton_physics_steps_per_policy()
+    if n_sub != NATIVE_DECIMATION:
+        print(
+            f"[g1_29dof] WARNING: physics steps per policy ({n_sub}) != NATIVE_DECIMATION "
+            f"({NATIVE_DECIMATION}); check PHYS_STEP_DT / NATIVE_POLICY_PERIOD_S."
+        )
+
+    backend_name = "newton" if args.backend == "n" else "genesis"
+
+    sim = Unisis(
+        backend=backend_name,
+        service=service,
+        device=Device.CPU if args.cpu else Device.GPU,
+    )
+    sim.initialize()
+    sim.start_sync()
+    g1_entity = sim.add_entity(g1_cfg)
+
+    sim_options = make_sim_options()
+    rigid_options = make_rigid_options()
+    sim.create_scene(
+        auto_build=False,
+        camera=SCENE_CAMERA,
+        sim_options=sim_options,
+        rigid_options=rigid_options,
+        show_viewer=args.vis,
+        enable_unity_sync=args.client,
+    )
+    sim.build_scene(sync_entity_pose=True)
+
+    if not args.no_mesh_compare:
+        snap = sim.export_mesh_compare_snapshot(g1_entity)
+        if snap:
+            mesh_json, summary_json = snap
+            print(
+                f"[g1_29dof] Mesh compare export:\n"
+                f"  full:    {mesh_json}\n"
+                f"  summary: {summary_json}"
+            )
+
+    if PRE_POLICY_IDLE_SPIN:
+        print("[g1_29dof] Idle physics (no policy); Ctrl+C to continue to policy.")
+        try:
+            while True:
+                simulation_substep(
+                    sim,
+                    backend=backend_name,
+                    substep_index=0,
+                    substeps_per_policy_frame=1,
+                )
+                time.sleep(PHYS_STEP_DT)
+        except KeyboardInterrupt:
+            print("[g1_29dof] Idle loop stopped; starting policy.")
+
+    if backend_name == "newton":
+        scene = sim.get_scene()
+        if scene is None:
+            raise RuntimeError("Newton scene not built")
+        runner.setup_newton_initial(scene)
+        runner.set_command(VEL_FWD, VEL_LAT, VEL_YAW)
+
+        print(
+            f"[g1_29dof] backend=newton usd={os.path.basename(usd_path)} "
+            f"policy={os.path.basename(policy_path)} | policy every {n_sub} physics step(s) "
+            f"(~{schedule.policy_period_s:.4f}s)"
+        )
+
+        try:
+            while True:
+                runner.set_command(VEL_FWD, VEL_LAT, VEL_YAW)
+                runner.step_newton(scene)
+                for k in range(n_sub):
+                    simulation_substep(
+                        sim,
+                        backend="newton",
+                        substep_index=k,
+                        substeps_per_policy_frame=n_sub,
+                    )
+                time.sleep(schedule.policy_period_s)
+        except KeyboardInterrupt:
+            print("Interrupted")
+        finally:
+            sim.stop_sync()
+            sim.close_scene()
+            print("Done.")
+        return
+
+    runner.build_genesis_dof_indices(g1_entity)
+    runner.apply_genesis_initial_pose(g1_entity)
+    runner.apply_genesis_actuator_gains(g1_entity)
+    runner.capture_genesis_joint_pos_initial(g1_entity)
+
+    runner.set_command(VEL_FWD, VEL_LAT, VEL_YAW)
+    print(
+        f"[g1_29dof] backend=genesis usd={os.path.basename(usd_path)} "
+        f"policy={os.path.basename(policy_path)} | PHYS_STEP_DT={PHYS_STEP_DT}, "
+        f"policy every {n_sub} physics step(s) (~{schedule.policy_period_s:.4f}s), same loop as Newton"
+    )
+    print(
+        f"[g1_29dof] Base height: ROOT_Z={G1_29DOF_ROOT_Z}m (after apply_pose), "
+        f"SPAWN_Z={G1_29DOF_SPAWN_Z}m (pre-build entity)."
+    )
+
+    try:
+        while True:
+            runner.set_command(VEL_FWD, VEL_LAT, VEL_YAW)
+            runner.step_genesis(g1_entity)
+            for k in range(n_sub):
+                simulation_substep(
+                    sim,
+                    backend="genesis",
+                    substep_index=k,
+                    substeps_per_policy_frame=n_sub,
+                )
+            time.sleep(schedule.policy_period_s)
+    except KeyboardInterrupt:
+        print("Interrupted")
+    finally:
+        sim.stop_sync()
+        sim.close_scene()
+        print("Done.")
+
+
+if __name__ == "__main__":
+    main()

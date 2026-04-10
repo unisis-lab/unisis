@@ -194,11 +194,7 @@ def main():
                         dofs_idx_local=list(motors_dof_idx),
                         init_qpos=init_q,
                     )
-                    q_full = np.asarray(
-                        result[0]
-                        if isinstance(result, (tuple, list)) and len(result) >= 1
-                        else result
-                    ).flatten()
+                    q_full = np.asarray(result[0], dtype=np.float64).flatten()
 
                     if len(q_full) >= n_total:
                         q_arm = [q_full[i] for i in motors_dof_idx]

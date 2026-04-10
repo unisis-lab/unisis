@@ -4,10 +4,6 @@ using System.Collections;
 using System.Runtime.InteropServices;
 using System;
 
-#if UNITY_EDITOR || UNITY_STANDALONE_OSX
-using UnityEngine.Rendering.Universal;
-#endif
-
 /// <summary>
 /// Syncs Unity camera rendering to Electron via IOSurface
 /// </summary>

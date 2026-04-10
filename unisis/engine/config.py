@@ -98,6 +98,10 @@ class RigidOptionsConfig:
     enable_collision: Optional[bool] = None
     enable_joint_limit: Optional[bool] = None
     max_collision_pairs: Optional[int] = None
+    # Genesis RigidOptions: GJK is slower but more stable than MPR (esp. thin meshes / small dt).
+    use_gjk_collision: Optional[bool] = None
+    # Genesis RigidOptions: box-box contact (see Genesis examples/rigid/franka_cube.py).
+    box_box_detection: Optional[bool] = None
 
 
 def _seq_to_tuple(seq: Optional[List[Any]], size: int) -> Optional[Tuple[Any, ...]]:
@@ -156,6 +160,7 @@ def _dict_to_rigid_options_config(d: Optional[Dict[str, Any]]) -> RigidOptionsCo
         noslip_iterations=int(d.get("noslip_iterations", 5)),
         constraint_timeconst=float(d.get("constraint_timeconst", 0.01)),
         tolerance=float(d.get("tolerance", 1e-6)),
+        box_box_detection=d.get("box_box_detection"),
     )
 
 

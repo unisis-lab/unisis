@@ -1,0 +1,30 @@
+# 供 run_demo_temporal_semantics.py：离线、无仿真；演示「条件 for N steps」与 termination.success_hold_steps 差异
+schema: unisis.validation/v1
+
+name: demo_temporal_spike
+tracked_entity_id: demo_spike_object # 使用了 object.height → 必须设置且须在 allowlist
+tracked_entity_allowlist:
+  - demo_spike_object
+description: One spike in object z; used to demo hold_steps vs success_hold_steps.
+
+termination:
+  max_steps: 1000
+  # false：fail_if 触发时仍会标记 unsafe，但评测循环不立即 return，可能继续走到 success_hold 或 timeout（见 evaluator.py）
+  stop_on_unsafe: false
+  success_hold_steps: 1 # 根 success 须连续满足的步数；与单条条件里「for N steps」含义不同
+
+signals:
+  h: object.height # 同 object.height：读 object_pos[2]，tracked 不匹配则为 nan
+
+stages:
+  - name: lifted
+    when:
+      all:
+        - "h: > 0.02 for 1 steps" # 等价于单步判定；若改为 for 5 则须连续 5 步抬高才标记阶段
+
+success:
+  all:
+    - stage.reached: lifted # 曾达到 lifted
+    - "h: > 0.02" # 当前步仍须抬高（无 for → 瞬时）
+
+safety: {} # 无 fail_if / warn_if；可省略子键或写空映射
