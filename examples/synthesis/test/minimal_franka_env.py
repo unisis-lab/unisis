@@ -6,14 +6,21 @@ from unisis.synthesis.utils import (
     BaseEnvConfig,
     FrankaAdapter,
     UnisisBaseEnv,
+    close_gripper,
     grasp_object,
+    move_to_pose,
 )
 
 
 class MinimalFrankaEnv(UnisisBaseEnv):
     """Minimal synthesis env with only a Franka robot for debugging."""
 
-    def __init__(self, *, show_viewer: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        show_viewer: bool = True,
+        genesis_logging_level: str | None = "info",
+    ) -> None:
         super().__init__(
             BaseEnvConfig(
                 show_viewer=show_viewer,
@@ -21,6 +28,14 @@ class MinimalFrankaEnv(UnisisBaseEnv):
             )
         )
         self.robot = None
+        self.genesis_logging_level = genesis_logging_level
+
+    def initialize(self) -> None:
+        """Initialize Genesis with visible logging for debugging."""
+        if self._initialized:
+            return
+        self.sim.initialize(logging_level=self.genesis_logging_level)
+        self._initialized = True
 
     def setup_robots(self) -> None:
         self.robot = self.add_robot(
@@ -40,6 +55,7 @@ class MinimalFrankaEnv(UnisisBaseEnv):
                 "name": "cube",
                 "size": [0.5, 0.8, 0.2],
                 "position": [0.5, 0.0, 0.11],
+                "surface_color": [0.35, 0.55, 0.85],
             }
         )
         self.cube = self.add_entity(
@@ -48,6 +64,7 @@ class MinimalFrankaEnv(UnisisBaseEnv):
                 "name": "cube",
                 "size": [0.05, 0.05, 0.05],
                 "position": [0.3, 0.1, 0.35],
+                "surface_color": [0.95, 0.45, 0.15],
             }
         )
 
@@ -67,11 +84,28 @@ def main() -> None:
         default=1000,
         help="Number of simulation steps to run after reset.",
     )
+    parser.add_argument(
+        "--genesis-log-level",
+        default="debug",
+        choices=["debug", "info", "warning", "error", "critical", "none"],
+        help="Genesis logging level. Use 'none' to disable Genesis logs.",
+    )
     args = parser.parse_args()
 
-    with MinimalFrankaEnv(show_viewer=not args.headless) as env:
+    genesis_logging_level = (
+        None if args.genesis_log_level == "none" else args.genesis_log_level
+    )
+
+    with MinimalFrankaEnv(
+        show_viewer=not args.headless,
+        genesis_logging_level=genesis_logging_level,
+    ) as env:
         env.step(100)
         grasp_object(env, "cube")
+        close_gripper(env)
+        # TODO: fix sudden jump in the first move_to_pose call, likely due to pathplan failure from the grasp pose
+        move_to_pose(env, position=(0.4, 0.2, 0.5), grasped_object_name="cube")
+        move_to_pose(env, position=(0.2, -0.2, 0.4), grasped_object_name="cube")
         env.step(args.steps)
 
 

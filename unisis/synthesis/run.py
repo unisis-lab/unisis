@@ -7,9 +7,9 @@ from pathlib import Path
 from unisis.synthesis.utils import BaseEnvConfig, FrankaAdapter, UnisisBaseEnv
 
 try:
-    from .function_runner import run_from_file
+    from .llm_sim.runtime.function_runner import run_from_file
 except ImportError:
-    repo_root = Path(__file__).resolve().parents[4]
+    repo_root = Path(__file__).resolve().parents[2]
     if str(repo_root) not in sys.path:
         sys.path.insert(0, str(repo_root))
     from unisis.synthesis.llm_sim.runtime.function_runner import run_from_file
@@ -51,7 +51,7 @@ class DemoEnv(UnisisBaseEnv):
 
 
 def _default_example_path() -> Path:
-    return Path(__file__).resolve().parents[1] / "examples" / "grasp_cube.py"
+    return Path(__file__).resolve().parent / "llm_sim" / "examples" / "grasp_cube.py"
 
 
 def main() -> None:

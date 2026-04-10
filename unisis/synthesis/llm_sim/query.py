@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +20,16 @@ except ImportError:
 class Message:
     role: str
     content: str
+
+
+@dataclass(slots=True)
+class QueryResult:
+    text: str
+    request: dict[str, Any]
+    response: dict[str, Any]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
 
 
 class OpenAIClient:
@@ -78,6 +88,28 @@ class OpenAIClient:
         use_history: bool = True,
         remember: bool = True,
     ) -> str:
+        result = self.query_with_details(
+            system=system,
+            user_prompt=user_prompt,
+            model=model,
+            temperature=temperature,
+            response_format=response_format,
+            use_history=use_history,
+            remember=remember,
+        )
+        return result.text
+
+    def query_with_details(
+        self,
+        *,
+        system: str,
+        user_prompt: str,
+        model: str | None = None,
+        temperature: float = 0.2,
+        response_format: dict[str, Any] | None = None,
+        use_history: bool = True,
+        remember: bool = True,
+    ) -> QueryResult:
         active_model = model or self.model
         if not active_model:
             raise ValueError(
@@ -92,7 +124,16 @@ class OpenAIClient:
                 for message in self.history
             )
         messages.append({"role": "user", "content": user_prompt})
-        output_text = self._query_sdk(
+        request_payload = {
+            "api_mode": self.api_mode,
+            "model": active_model,
+            "system": system,
+            "messages": messages,
+            "temperature": temperature,
+            "response_format": response_format,
+            "use_history": use_history,
+        }
+        output_text, response_payload = self._query_sdk(
             system=system,
             messages=messages,
             model=active_model,
@@ -104,7 +145,11 @@ class OpenAIClient:
             self.history.append(Message(role="user", content=user_prompt))
             self.history.append(Message(role="assistant", content=output_text))
 
-        return output_text
+        return QueryResult(
+            text=output_text,
+            request=request_payload,
+            response=response_payload,
+        )
 
     def _query_sdk(
         self,
@@ -114,7 +159,7 @@ class OpenAIClient:
         model: str,
         temperature: float,
         response_format: dict[str, Any] | None,
-    ) -> str:
+    ) -> tuple[str, dict[str, Any]]:
         if self.api_mode == "responses":
             response = self._client.responses.create(
                 model=model,
@@ -123,7 +168,7 @@ class OpenAIClient:
                 temperature=temperature,
                 text={"format": response_format} if response_format else None,
             )
-            return response.output_text
+            return response.output_text, _serialize_response(response)
 
         if self.api_mode == "chat_completions":
             chat_messages = [{"role": "system", "content": system}, *messages]
@@ -136,7 +181,7 @@ class OpenAIClient:
             content = response.choices[0].message.content
             if content is None:
                 raise ValueError("Chat completion returned empty content.")
-            return content
+            return content, _serialize_response(response)
 
         raise ValueError(
             f"Unsupported api_mode '{self.api_mode}'. "
@@ -154,3 +199,11 @@ if __name__ == "__main__":
         use_history=False,
     )
     print(result)
+
+
+def _serialize_response(response: Any) -> dict[str, Any]:
+    if hasattr(response, "model_dump"):
+        return response.model_dump()
+    if isinstance(response, dict):
+        return response
+    return {"repr": repr(response)}

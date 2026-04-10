@@ -57,12 +57,17 @@ class RobotAdapter:
     def close_gripper(self) -> None:
         raise NotImplementedError
 
+    def control_motion_qpos(self, target_qpos: Any) -> None:
+        """Control the robot motion joints while leaving gripper handling to the adapter."""
+        self.get_backend_robot().control_dofs_position(target_qpos)
+
     def plan_to_pose(
         self,
         *,
         target_pos: Any,
         target_quat: Any,
         open_width: float,
+        attached_entity: Any | None = None,
         num_waypoints: int = 120,
     ) -> list[np.ndarray]:
         raise NotImplementedError

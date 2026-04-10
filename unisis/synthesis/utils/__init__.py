@@ -25,9 +25,8 @@ from .api import (
     is_in_bbox,
     is_inside,
     is_on_top_of,
-    move_eef_to,
+    move_to_pose,
     open_gripper,
-    release_grasp,
     reset,
     step,
 )
@@ -59,9 +58,8 @@ __all__ = [
     "is_in_bbox",
     "is_inside",
     "is_on_top_of",
-    "move_eef_to",
+    "move_to_pose",
     "open_gripper",
-    "release_grasp",
     "reset",
     "step",
 ]

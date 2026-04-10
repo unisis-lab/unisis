@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from typing import Any
 
 import numpy as np
@@ -77,6 +78,8 @@ class FrankaAdapter(RobotAdapter):
                 dtype=np.float32,
             )
         )
+        self._joint_indices_cache: list[int] | None = None
+        self._motion_joint_indices_cache: list[int] | None = None
 
     def get_ee_link_name(self) -> str:
         return self.ee_link_name
@@ -130,9 +133,14 @@ class FrankaAdapter(RobotAdapter):
         )
 
     def _resolve_joint_indices(self) -> list[int]:
+        if self._joint_indices_cache is not None:
+            return list(self._joint_indices_cache)
+
         backend_robot = self.get_backend_robot()
         if not hasattr(backend_robot, "get_joint"):
-            return list(range(len(self.joint_kp)))
+            joint_indices = list(range(len(self.joint_kp)))
+            self._joint_indices_cache = list(joint_indices)
+            return joint_indices
 
         joint_indices: list[int] = []
         for joint_name in self.joint_names:
@@ -154,7 +162,30 @@ class FrankaAdapter(RobotAdapter):
                 f"Franka joint '{joint_name}' does not expose a local DOF index."
             )
 
+        self._joint_indices_cache = list(joint_indices)
         return joint_indices
+
+    def _resolve_motion_joint_indices(self) -> list[int]:
+        if self._motion_joint_indices_cache is None:
+            self._motion_joint_indices_cache = [
+                joint_idx
+                for joint_idx in self._resolve_joint_indices()
+                if joint_idx not in self.fingers_dof
+            ]
+        return list(self._motion_joint_indices_cache)
+
+    def control_motion_qpos(self, target_qpos: Any) -> None:
+        qpos = to_numpy(target_qpos).reshape(-1)
+        motion_joint_indices = self._resolve_motion_joint_indices()
+        if qpos.shape[0] < len(motion_joint_indices):
+            raise ValueError(
+                "Target qpos does not contain enough motion joint values for Franka."
+            )
+
+        self.get_backend_robot().control_dofs_position(
+            qpos[motion_joint_indices],
+            motion_joint_indices,
+        )
 
     def plan_to_pose(
         self,
@@ -162,6 +193,7 @@ class FrankaAdapter(RobotAdapter):
         target_pos: Any,
         target_quat: Any,
         open_width: float,
+        attached_entity: Any | None = None,
         num_waypoints: int = 120,
     ) -> list[np.ndarray]:
         robot = self.get_backend_robot()
@@ -173,10 +205,51 @@ class FrankaAdapter(RobotAdapter):
         )
         qpos_goal = to_numpy(qpos_goal).reshape(-1)
         qpos_goal[-2:] = open_width
-        path = robot.plan_path(qpos_goal=qpos_goal, num_waypoints=num_waypoints)
-        waypoints = [to_numpy(waypoint).reshape(-1) for waypoint in path]
-        waypoints.append(qpos_goal)
-        return waypoints
+        first_error: Exception | None = None
+
+        for smooth_path in (True, False):
+            try:
+                path, is_valid = robot.plan_path(
+                    qpos_goal=qpos_goal,
+                    num_waypoints=num_waypoints,
+                    smooth_path=smooth_path,
+                    return_valid_mask=True,
+                    ee_link_name=self.get_ee_link_name()
+                    if attached_entity is not None
+                    else None,
+                    with_entity=attached_entity,
+                )
+                valid = bool(to_numpy(is_valid).reshape(-1)[0])
+                if not valid:
+                    raise RuntimeError(
+                        f"Genesis motion planner returned no valid path (smooth_path={smooth_path})."
+                    )
+
+                waypoints = [to_numpy(waypoint).reshape(-1) for waypoint in path]
+                waypoints.append(qpos_goal)
+                return waypoints
+            except Exception as exc:
+                if smooth_path:
+                    warnings.warn(
+                        "Genesis smoothed motion planning failed; retrying with "
+                        f"`smooth_path=False`. Original error: {exc}",
+                        RuntimeWarning,
+                        stacklevel=2,
+                    )
+                    first_error = exc
+                    continue
+                message = (
+                    "Genesis motion planning failed for the requested pose. "
+                    f"target_pos={np.asarray(target_pos, dtype=np.float64).tolist()} "
+                    f"target_quat={np.asarray(target_quat, dtype=np.float64).tolist()} "
+                    "The initial smoothed planning attempt failed, and the "
+                    "`smooth_path=False` fallback also failed."
+                )
+                raise RuntimeError(message) from exc
+
+        raise RuntimeError(
+            "Genesis motion planning failed before any planning attempt completed."
+        ) from first_error
 
     def cartesian_push_to_pose(
         self,

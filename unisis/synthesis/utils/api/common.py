@@ -77,7 +77,7 @@ def execute_joint_path(
     backend_robot = robot_adapter.get_backend_robot()
     for waypoint in path:
         target_qpos = to_numpy(waypoint).reshape(-1)
-        backend_robot.control_dofs_position(target_qpos)
+        robot_adapter.control_motion_qpos(target_qpos)
         max_tracking_steps = 18
         qpos_tol = 0.3
         check_interval = 3

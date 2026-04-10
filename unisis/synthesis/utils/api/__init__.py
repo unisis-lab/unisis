@@ -7,13 +7,17 @@ from .geometry_queries import (
     is_inside,
     is_on_top_of,
 )
-from .primitives import grasp_object, grasp_object_link, move_eef_to, release_grasp
+from .primitives import (
+    close_gripper,
+    grasp_object,
+    grasp_object_link,
+    move_to_pose,
+    open_gripper,
+)
 from .robot_state import (
     check_grasped,
-    close_gripper,
     get_eef_pose,
     get_grasped_object,
-    open_gripper,
 )
 from .scene_queries import (
     get_joint_limit,
@@ -46,9 +50,8 @@ __all__ = [
     "is_in_bbox",
     "is_inside",
     "is_on_top_of",
-    "move_eef_to",
+    "move_to_pose",
     "open_gripper",
-    "release_grasp",
     "reset",
     "step",
 ]

@@ -18,11 +18,3 @@ def check_grasped(
     env: UnisisBaseEnv, object_name: str, link_name: str | None = None
 ) -> bool:
     not_implemented("check_grasped")
-
-
-def open_gripper(env: UnisisBaseEnv) -> None:
-    not_implemented("open_gripper")
-
-
-def close_gripper(env: UnisisBaseEnv) -> None:
-    not_implemented("close_gripper")

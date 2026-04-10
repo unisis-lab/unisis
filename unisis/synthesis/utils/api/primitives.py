@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import time
 from typing import Any
 
 import numpy as np
@@ -14,7 +13,7 @@ from ..grasp import (
     OBBGraspEngine,
     SurfaceSamplingGraspEngine,
 )
-from ..grasp.geometry import extract_entity_trimesh
+from ..grasp.geometry import euler_deg_to_quat_wxyz, extract_entity_trimesh, to_numpy
 from .common import (
     candidate_to_finger_joint,
     execute_joint_path,
@@ -24,10 +23,63 @@ from .common import (
 )
 
 
-def move_eef_to(
-    env: UnisisBaseEnv, position: Any, orientation: Any | None = None
-) -> Any:
-    not_implemented("move_eef_to")
+def move_to_pose(
+    env: UnisisBaseEnv,
+    position: Any | None = None,
+    orientation: Any | None = None,
+    grasped_object_name: str | None = None,
+) -> dict[str, Any]:
+    robot_adapter = env.require_robot_adapter()
+    ee_link = robot_adapter.get_ee_link()
+    current_pos = to_numpy(ee_link.get_pos()).reshape(-1)
+    current_quat = to_numpy(ee_link.get_quat()).reshape(-1)
+    target_pos = (
+        current_pos.copy() if position is None else to_numpy(position).reshape(-1)
+    )
+    if orientation is None:
+        target_quat = current_quat.copy()
+        target_euler_deg = None
+    else:
+        target_euler_deg = to_numpy(orientation).reshape(-1)
+        target_quat = euler_deg_to_quat_wxyz(target_euler_deg)
+    if target_pos.shape != (3,):
+        raise ValueError("move_to_pose expects position to have shape (3,).")
+    if target_quat.shape != (4,):
+        raise ValueError(
+            "move_to_pose expects orientation to be Euler XYZ angles with shape (3,) in degrees."
+        )
+
+    update_grasp_debug_frames(
+        env,
+        robot_target_pos=target_pos,
+        robot_target_quat=target_quat,
+    )
+    env.step()
+
+    current_qpos = to_numpy(robot_adapter.get_backend_robot().get_qpos()).reshape(-1)
+    open_width = float(current_qpos[-1]) if current_qpos.size >= 2 else 0.0
+    attached_entity = None
+    if grasped_object_name is not None:
+        grasped_object = env.require_entity(grasped_object_name)
+        attached_entity = env.resolve_backend_entity(grasped_object)
+    path = robot_adapter.plan_to_pose(
+        target_pos=target_pos,
+        target_quat=target_quat,
+        open_width=open_width,
+        attached_entity=attached_entity,
+    )
+    execute_joint_path(env, path)
+    env.step(50)
+
+    return {
+        "path": path,
+        "path_length": len(path),
+        "grasped_object_name": grasped_object_name,
+        "target_pos": target_pos,
+        "target_quat": target_quat,
+        "target_euler_deg": target_euler_deg,
+        "open_width": open_width,
+    }
 
 
 def grasp_object(env: UnisisBaseEnv, name: str) -> Any:
@@ -143,5 +195,16 @@ def grasp_object_link(env: UnisisBaseEnv, object_name: str, link_name: str) -> A
     not_implemented("grasp_object_link")
 
 
-def release_grasp(env: UnisisBaseEnv) -> Any:
-    not_implemented("release_grasp")
+def open_gripper(env: UnisisBaseEnv) -> dict[str, Any]:
+    robot_adapter = env.require_robot_adapter()
+    target_width = robot_adapter.get_default_open_width()
+    robot_adapter.open_gripper(target_width)
+    env.step(80)
+    return {"open_width": target_width}
+
+
+def close_gripper(env: UnisisBaseEnv) -> dict[str, Any]:
+    robot_adapter = env.require_robot_adapter()
+    robot_adapter.close_gripper()
+    env.step(100)
+    return {"open_width": 0.0}

@@ -14,28 +14,21 @@ Generate a single Python function that can be dynamically loaded by the runtime.
 API_REFERENCE = """
 Available high-level APIs from unisis.synthesis.utils.api:
 - grasp_object(env, name)
-- move_eef_to(env, position, orientation=None)
-- release_grasp(env)
+- move_to_pose(env, position=None, orientation=None, grasped_object_name=None)
 - open_gripper(env)
 - close_gripper(env)
-- get_object_pose(env, name)
-- get_object_position(env, name)
-- get_eef_pose(env)
-- check_grasped(env)
-- compute_distance(...)
-- is_on_top_of(...)
-- is_inside(...)
-- step(env, steps=1)
+- Only the primitives listed above are confirmed implemented right now.
+- Many exported query helpers are still placeholders; do not rely on them unless explicitly provided in the prompt.
 """.strip()
 
 
 def _examples_dir() -> Path:
-    return Path(__file__).resolve().parents[1] / "examples"
+    return Path(__file__).resolve().parents[1] / "examples" / "subtask_api"
 
 
 def load_subtask_api_examples(limit: int | None = None) -> list[dict[str, str]]:
     examples: list[dict[str, str]] = []
-    for example_path in sorted(_examples_dir().glob("*.py")):
+    for example_path in sorted(_examples_dir().rglob("*.py")):
         examples.append(
             {
                 "path": str(example_path),

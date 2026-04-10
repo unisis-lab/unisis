@@ -2,6 +2,7 @@
 
 from .config import LLMSimConfig
 from .generator import (
+    GenerationTrace,
     generate_bundle,
     generate_scene,
     generate_subtask_api_code,
@@ -14,6 +15,7 @@ from .verifier import ValidationResult, verify_generation_bundle
 
 __all__ = [
     "LLMSimConfig",
+    "GenerationTrace",
     "generate_bundle",
     "generate_scene",
     "generate_subtask_api_code",

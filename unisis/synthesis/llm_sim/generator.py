@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,7 @@ from .prompts import (
     build_subtask_prompt,
     build_task_prompt,
 )
-from .query import OpenAIClient
+from .query import OpenAIClient, QueryResult
 from .schema import (
     SceneSpec,
     SubtaskCodeSpec,
@@ -27,13 +28,22 @@ from .schema import (
 from .verifier import ValidationResult, verify_generation_bundle
 
 
+@dataclass(slots=True)
+class GenerationTrace:
+    stage: str
+    system_prompt: str
+    user_prompt: str
+    query_result: QueryResult
+    parsed_payload: dict[str, Any]
+
+
 def generate_scene(
     client: OpenAIClient,
     requirements: dict[str, Any],
     *,
     model: str | None = None,
 ) -> SceneSpec:
-    payload = _generate_json(
+    payload, _ = _generate_json(
         client,
         system=SCENE_SYSTEM_PROMPT,
         user_prompt=build_scene_prompt(requirements),
@@ -50,7 +60,7 @@ def generate_task(
     *,
     model: str | None = None,
 ) -> TaskSpec:
-    payload = _generate_json(
+    payload, _ = _generate_json(
         client,
         system=TASK_SYSTEM_PROMPT,
         user_prompt=build_task_prompt(scene.to_dict(), task_requirements),
@@ -68,7 +78,7 @@ def generate_subtasks(
     *,
     model: str | None = None,
 ) -> TaskSpec:
-    payload = _generate_json(
+    payload, _ = _generate_json(
         client,
         system=SUBTASK_SYSTEM_PROMPT,
         user_prompt=build_subtask_prompt(
@@ -115,23 +125,24 @@ def generate_subtask_api_code(
     examples: list[dict[str, str]] | None = None,
     save_path: str | Path | None = None,
     model: str | None = None,
-) -> SubtaskCodeSpec:
+) -> tuple[SubtaskCodeSpec, GenerationTrace]:
     runtime_source = None
     if runtime_path is not None:
         runtime_source = Path(runtime_path).read_text(encoding="utf-8")
 
     from .prompts.subtask_api import load_subtask_api_examples
 
-    payload = _generate_json(
+    user_prompt = build_subtask_api_prompt(
+        scene_payload=scene.to_dict(),
+        task_payload=task.to_dict(),
+        subtask_payload=subtask.to_dict(),
+        runtime_source=runtime_source,
+        examples=examples if examples is not None else load_subtask_api_examples(),
+    )
+    payload, trace = _generate_json(
         client,
         system=SUBTASK_API_SYSTEM_PROMPT,
-        user_prompt=build_subtask_api_prompt(
-            scene_payload=scene.to_dict(),
-            task_payload=task.to_dict(),
-            subtask_payload=subtask.to_dict(),
-            runtime_source=runtime_source,
-            examples=examples if examples is not None else load_subtask_api_examples(),
-        ),
+        user_prompt=user_prompt,
         stage="subtask_api_code",
         model=model,
     )
@@ -144,7 +155,7 @@ def generate_subtask_api_code(
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(code_spec.code, encoding="utf-8")
 
-    return code_spec
+    return code_spec, trace
 
 
 def _generate_json(
@@ -154,8 +165,8 @@ def _generate_json(
     user_prompt: str,
     stage: str,
     model: str | None = None,
-) -> dict[str, Any]:
-    raw_response = client.query(
+) -> tuple[dict[str, Any], GenerationTrace]:
+    query_result = client.query_with_details(
         system=system,
         user_prompt=user_prompt,
         model=model,
@@ -163,6 +174,13 @@ def _generate_json(
         response_format={"type": "json_object"},
     )
     try:
-        return json.loads(raw_response)
+        payload = json.loads(query_result.text)
     except json.JSONDecodeError as exc:
         raise ValueError(f"Failed to parse {stage} response as JSON: {exc}") from exc
+    return payload, GenerationTrace(
+        stage=stage,
+        system_prompt=system,
+        user_prompt=user_prompt,
+        query_result=query_result,
+        parsed_payload=payload,
+    )
