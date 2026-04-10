@@ -10,9 +10,10 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "torch>=2.8",
-    "genesis-world>=0.4.5",
     "pyyaml>=6.0",
     "grpcio>=1.78.0",
+    "genesis-world>=0.4.5",
+    "lerobot>=0.5.1",
 ]
 
 [project.scripts]
@@ -24,7 +25,7 @@ default = true
 
 [project.optional-dependencies]
 dev = ["ruff>=0.14", "grpcio-tools>=1.78.0"]
-train = ["rsl-rl-lib==2.2.4", "tensorboard>=2.20.0", "onnxruntime>=1.24.2", "lerobot[smolvla]>=0.3.2", "lerobot>=0.5.0"]
+train = ["rsl-rl-lib==2.2.4", "tensorboard>=2.20.0", "onnxruntime>=1.24.2", "lerobot[smolvla]>=0.3.2"]
 pybullet = ["pybullet"]
 
 [tool.setuptools.packages.find]

@@ -1353,7 +1353,7 @@ wheels = [
 
 [[package]]
 name = "lerobot"
-version = "0.5.0"
+version = "0.5.1"
 source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }
 dependencies = [
     { name = "accelerate" },
@@ -1381,9 +1381,9 @@ dependencies = [
     { name = "torchvision" },
     { name = "wandb" },
 ]
-sdist = { url = "https://mirrors.ustc.edu.cn/pypi/packages/8b/5f/b1f02490a6cdfc513b047effe60eee2c8fb1d1be311b9e139fb293360c45/lerobot-0.5.0.tar.gz", hash = "sha256:eab3667a0b95d60b6873d56ab95f8985ac9ac8720fe0b7e0acf9393f14f8cf3e", size = 856839, upload-time = "2026-03-09T11:19:17.1Z" }
+sdist = { url = "https://mirrors.ustc.edu.cn/pypi/packages/3b/46/21c9531f77fc2c1a1fe3a4ea3e5b1633d9503738b85cc391f28ee4369f2a/lerobot-0.5.1.tar.gz", hash = "sha256:4a05a9d10f013bf8fc408c7bd9c32a261209250cb66987b796416911c96a6fd3", size = 877920, upload-time = "2026-04-07T14:58:16.241Z" }
 wheels = [
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/25/ac/e878e49d3d5a872910cde90767cae4b91a9d9b1863aa3ccfaf6d6b68d610/lerobot-0.5.0-py3-none-any.whl", hash = "sha256:4a954ae7dc3a2f29c83e3d29fbb252dded27b80c1674606badd04d8858a1d10d", size = 1095376, upload-time = "2026-03-09T11:19:14.878Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/60/8e/8e3763ad36ba0efb9ba0381ae06d328b54081587b45b0c1d049b26ed8d8c/lerobot-0.5.1-py3-none-any.whl", hash = "sha256:bbd11021023fde0947b6d1ff1c52fe91c86a28ab09a96359892f3ef7e8866862", size = 1128200, upload-time = "2026-04-07T14:58:13.835Z" },
 ]
 
 [package.optional-dependencies]
@@ -3751,6 +3751,7 @@ source = { editable = "." }
 dependencies = [
     { name = "genesis-world" },
     { name = "grpcio" },
+    { name = "lerobot" },
     { name = "pyyaml" },
     { name = "torch" },
 ]
@@ -3775,7 +3776,7 @@ requires-dist = [
     { name = "genesis-world", specifier = ">=0.4.5" },
     { name = "grpcio", specifier = ">=1.78.0" },
     { name = "grpcio-tools", marker = "extra == 'dev'", specifier = ">=1.78.0" },
-    { name = "lerobot", marker = "extra == 'train'", specifier = ">=0.5.0" },
+    { name = "lerobot", specifier = ">=0.5.1" },
     { name = "lerobot", extras = ["smolvla"], marker = "extra == 'train'", specifier = ">=0.3.2" },
     { name = "onnxruntime", marker = "extra == 'train'", specifier = ">=1.24.2" },
     { name = "pybullet", marker = "extra == 'pybullet'" },
