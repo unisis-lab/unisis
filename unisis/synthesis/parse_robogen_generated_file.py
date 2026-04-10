@@ -335,6 +335,7 @@ def load_robogen_config(yaml_path, obj_id=0):
 
 def convert_to_unisis_entity(obj_info):
     """Convert RoboGen object info to unisis entity config (preserve original as much as possible)"""
+    z_gap = 1  # 1cm lift to reduce initial interpenetration
     entity_config = {
         "position": obj_info["position"].tolist()
         if hasattr(obj_info["position"], "tolist")
@@ -407,11 +408,9 @@ def convert_to_unisis_entity(obj_info):
             }
         )
 
-    # Avoid floor collision: if height (z) is 0 or nearly 0, lift slightly
-    # TODO: sometimes RoboGen objects are placed exactly on the ground (z=0), which can cause collision issues in Genesis. We can add a small lift to avoid this.
     pos = list(entity_config["position"])
-    if len(pos) >= 3 and abs(pos[2]) < 1e-6:
-        pos[2] = 0.002  # 2mm lift to avoid intersecting ground
+    if len(pos) >= 3:
+        pos[2] += z_gap
         entity_config["position"] = pos
 
     return entity_config

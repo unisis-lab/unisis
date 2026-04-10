@@ -70,6 +70,7 @@ class PyBulletEntity(BaseEntity):
         """Pre-fill link names from MJCF so get_links()/get_link() work before build_scene (e.g. add_entity_sensor)."""
         try:
             from unisis.engine.mjcf_to_urdf import get_link_names_from_mjcf
+
             base_name, link_names = get_link_names_from_mjcf(mjcf_path)
             if not link_names:
                 return
@@ -94,6 +95,7 @@ class PyBulletEntity(BaseEntity):
         self._is_robot = is_robot
         if is_robot:
             import pybullet as p
+
             n = p.getNumJoints(body_id, physicsClientId=client_id)
             self._joint_indices = []
             self._joint_names = []
@@ -121,7 +123,9 @@ class PyBulletEntity(BaseEntity):
                 if jtype != p.JOINT_FIXED:
                     self._joint_indices.append(j)
                     self._joint_names.append(
-                        info[1].decode("utf-8") if isinstance(info[1], bytes) else str(info[1])
+                        info[1].decode("utf-8")
+                        if isinstance(info[1], bytes)
+                        else str(info[1])
                     )
                     self._link_names.append(link_name)
                     # In PyBullet, getLinkState(bodyId, linkIndex) uses joint index as link index
@@ -134,7 +138,9 @@ class PyBulletEntity(BaseEntity):
                     lower_limits.append(lower)
                     upper_limits.append(upper)
                     joint_ranges.append(max(upper - lower, 1e-3))
-                    max_forces.append(float(info[10]) if float(info[10]) > 0.0 else 200.0)
+                    max_forces.append(
+                        float(info[10]) if float(info[10]) > 0.0 else 200.0
+                    )
                     max_velocities.append(
                         float(info[11]) if float(info[11]) > 0.0 else 10.0
                     )
@@ -164,7 +170,9 @@ class PyBulletEntity(BaseEntity):
         """Return the entity that actually has body_id or expected link names (self or backend_entity). Used when this instance is the Unisis wrapper."""
         if self._body_id is not None:
             return self
-        if self._backend_entity is not None and isinstance(self._backend_entity, PyBulletEntity):
+        if self._backend_entity is not None and isinstance(
+            self._backend_entity, PyBulletEntity
+        ):
             if self._backend_entity._body_id is not None:
                 return self._backend_entity
             if getattr(self._backend_entity, "_all_link_names", None):
@@ -183,6 +191,7 @@ class PyBulletEntity(BaseEntity):
         if be._body_id is None or be._client_id is None:
             return
         import pybullet as p
+
         _, orn = p.getBasePositionAndOrientation(
             be._body_id,
             physicsClientId=be._client_id,
@@ -199,6 +208,7 @@ class PyBulletEntity(BaseEntity):
         if be._body_id is None or be._client_id is None:
             return
         import pybullet as p
+
         pos, _ = p.getBasePositionAndOrientation(
             be._body_id,
             physicsClientId=be._client_id,
@@ -216,6 +226,7 @@ class PyBulletEntity(BaseEntity):
         if be._body_id is None or be._client_id is None:
             return
         import pybullet as p
+
         _, ang_vel = p.getBaseVelocity(
             be._body_id,
             physicsClientId=be._client_id,
@@ -232,6 +243,7 @@ class PyBulletEntity(BaseEntity):
         if be._body_id is None or be._client_id is None:
             return
         import pybullet as p
+
         try:
             pos, orn = p.getBasePositionAndOrientation(
                 be._body_id,
@@ -253,13 +265,16 @@ class PyBulletEntity(BaseEntity):
         if not self._is_robot or self._body_id is None or self._client_id is None:
             return
         import pybullet as p
+
         for j, jidx in enumerate(self._joint_indices):
             state = p.getJointState(
                 self._body_id,
                 jidx,
                 physicsClientId=self._client_id,
             )
-            name = self._joint_names[j] if j < len(self._joint_names) else f"joint_{jidx}"
+            name = (
+                self._joint_names[j] if j < len(self._joint_names) else f"joint_{jidx}"
+            )
             if name not in self._joints:
                 self._joints[name] = {}
             self._joints[name]["position"] = float(state[0])
@@ -269,6 +284,7 @@ class PyBulletEntity(BaseEntity):
         if self._body_id is None or self._client_id is None:
             return
         import pybullet as p
+
         # Base link
         pos, orn = p.getBasePositionAndOrientation(
             self._body_id,
@@ -285,7 +301,9 @@ class PyBulletEntity(BaseEntity):
         self._links[-1]["velocity"] = list(lin_vel[:3]) + list(ang_vel[:3])
         if self._is_robot:
             for j, jidx in enumerate(self._joint_indices):
-                link_idx = self._link_indices[j] if j < len(self._link_indices) else jidx
+                link_idx = (
+                    self._link_indices[j] if j < len(self._link_indices) else jidx
+                )
                 try:
                     state = p.getLinkState(
                         self._body_id,
@@ -298,8 +316,8 @@ class PyBulletEntity(BaseEntity):
                         self._links[link_idx] = {}
                     self._links[link_idx]["position"] = list(state[0][:3])
                     self._links[link_idx]["rotation"] = _quat_pb_to_unisis(state[1])
-                    self._links[link_idx]["velocity"] = (
-                        list(state[6][:3]) + list(state[7][:3])
+                    self._links[link_idx]["velocity"] = list(state[6][:3]) + list(
+                        state[7][:3]
                     )
                 except Exception:
                     pass
@@ -312,11 +330,28 @@ class PyBulletEntity(BaseEntity):
         if be._body_id is None or be._client_id is None:
             if getattr(be, "_all_link_names", None):
                 base_name = getattr(be, "_base_link_name", "base") or "base"
-                out.append({"index_local": -1, "name": base_name, "position": [0.0, 0.0, 0.0], "rotation": [1.0, 0.0, 0.0, 0.0], "velocity": [0.0] * 6})
+                out.append(
+                    {
+                        "index_local": -1,
+                        "name": base_name,
+                        "position": [0.0, 0.0, 0.0],
+                        "rotation": [1.0, 0.0, 0.0, 0.0],
+                        "velocity": [0.0] * 6,
+                    }
+                )
                 for i, name in enumerate(be._all_link_names):
-                    out.append({"index_local": i, "name": name, "position": [0.0, 0.0, 0.0], "rotation": [1.0, 0.0, 0.0, 0.0], "velocity": [0.0] * 6})
+                    out.append(
+                        {
+                            "index_local": i,
+                            "name": name,
+                            "position": [0.0, 0.0, 0.0],
+                            "rotation": [1.0, 0.0, 0.0, 0.0],
+                            "velocity": [0.0] * 6,
+                        }
+                    )
             return out
         import pybullet as p
+
         # Base (root) link: position, rotation, velocity for policy obs (e.g. pelvis)
         pos, orn = p.getBasePositionAndOrientation(
             be._body_id,
@@ -327,17 +362,21 @@ class PyBulletEntity(BaseEntity):
             physicsClientId=be._client_id,
         )
         base_name = getattr(be, "_base_link_name", "base") or "base"
-        out.append({
-            "index_local": -1,
-            "name": base_name,
-            "position": list(pos[:3]),
-            "rotation": _quat_pb_to_unisis(orn),
-            "velocity": list(lin_vel[:3]) + list(ang_vel[:3]),
-        })
+        out.append(
+            {
+                "index_local": -1,
+                "name": base_name,
+                "position": list(pos[:3]),
+                "rotation": _quat_pb_to_unisis(orn),
+                "velocity": list(lin_vel[:3]) + list(ang_vel[:3]),
+            }
+        )
         if be._is_robot:
             for j, jidx in enumerate(be._joint_indices):
                 link_idx = be._link_indices[j] if j < len(be._link_indices) else jidx
-                name = be._link_names[j] if j < len(be._link_names) else f"link_{link_idx}"
+                name = (
+                    be._link_names[j] if j < len(be._link_names) else f"link_{link_idx}"
+                )
                 try:
                     state = p.getLinkState(
                         be._body_id,
@@ -346,17 +385,21 @@ class PyBulletEntity(BaseEntity):
                         computeForwardKinematics=1,
                         physicsClientId=be._client_id,
                     )
-                    out.append({
-                        "index_local": link_idx,
-                        "name": name,
-                        "position": list(state[0][:3]),
-                        "rotation": _quat_pb_to_unisis(state[1]),
-                    })
+                    out.append(
+                        {
+                            "index_local": link_idx,
+                            "name": name,
+                            "position": list(state[0][:3]),
+                            "rotation": _quat_pb_to_unisis(state[1]),
+                        }
+                    )
                 except Exception:
-                    out.append({
-                        "index_local": link_idx,
-                        "name": name,
-                    })
+                    out.append(
+                        {
+                            "index_local": link_idx,
+                            "name": name,
+                        }
+                    )
         return out
 
     def _get_joints_impl(self) -> List[Dict[str, Any]]:
@@ -375,12 +418,14 @@ class PyBulletEntity(BaseEntity):
             else:
                 info["position"] = 0.0
                 info["velocity"] = 0.0
-            out.append({
-                "name": name,
-                "dof_index": jidx,
-                "index_local": j,
-                **info,
-            })
+            out.append(
+                {
+                    "name": name,
+                    "dof_index": jidx,
+                    "index_local": j,
+                    **info,
+                }
+            )
         return out
 
     def _sync_links_to_backend(self) -> None:
@@ -410,11 +455,14 @@ class PyBulletEntity(BaseEntity):
                 pass
         return out
 
-    def get_dof_positions(self, joint_indices: Optional[List[int]] = None) -> np.ndarray:
+    def get_dof_positions(
+        self, joint_indices: Optional[List[int]] = None
+    ) -> np.ndarray:
         be = self._robot_entity()
         if be._body_id is None or be._client_id is None:
             return np.array([], dtype=np.float64)
         import pybullet as p
+
         indices = joint_indices if joint_indices is not None else be._joint_indices
         vals = []
         for jidx in indices:
@@ -426,11 +474,14 @@ class PyBulletEntity(BaseEntity):
             vals.append(float(state[0]))
         return np.array(vals, dtype=np.float64)
 
-    def get_dof_velocities(self, joint_indices: Optional[List[int]] = None) -> np.ndarray:
+    def get_dof_velocities(
+        self, joint_indices: Optional[List[int]] = None
+    ) -> np.ndarray:
         be = self._robot_entity()
         if be._body_id is None or be._client_id is None:
             return np.array([], dtype=np.float64)
         import pybullet as p
+
         indices = joint_indices if joint_indices is not None else be._joint_indices
         vals = []
         for jidx in indices:
@@ -451,6 +502,7 @@ class PyBulletEntity(BaseEntity):
         if be._body_id is None or be._client_id is None:
             return
         import pybullet as p
+
         pos = np.asarray(position).flatten()
         indices = joint_indices if joint_indices is not None else be._joint_indices
         for i, jidx in enumerate(indices):
@@ -569,6 +621,7 @@ class PyBulletEntity(BaseEntity):
         if be._body_id is None or be._client_id is None:
             return np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
         import pybullet as p
+
         _, orn = p.getBasePositionAndOrientation(
             be._body_id,
             physicsClientId=be._client_id,
@@ -580,6 +633,7 @@ class PyBulletEntity(BaseEntity):
         if be._body_id is None or be._client_id is None:
             return np.zeros(3, dtype=np.float32)
         import pybullet as p
+
         _, ang_vel = p.getBaseVelocity(
             be._body_id,
             physicsClientId=be._client_id,
@@ -596,7 +650,11 @@ class PyBulletEntity(BaseEntity):
                 return link
         be = self._robot_entity()
         link_idx = be._link_name_to_index.get(link_name)
-        if link_idx is not None and be._body_id is not None and be._client_id is not None:
+        if (
+            link_idx is not None
+            and be._body_id is not None
+            and be._client_id is not None
+        ):
             import pybullet as p
 
             try:
@@ -640,6 +698,7 @@ class PyBulletEntity(BaseEntity):
         if be._body_id is None or be._client_id is None or not be._is_robot:
             return
         import pybullet as p
+
         for jidx in be._joint_indices:
             state = p.getJointState(
                 be._body_id,
@@ -663,10 +722,14 @@ class PyBulletEntity(BaseEntity):
     ) -> tuple:
         be = self._robot_entity()
         if be._body_id is None or be._client_id is None:
-            raise NotImplementedError("inverse_kinematics not implemented for PyBullet entity")
+            raise NotImplementedError(
+                "inverse_kinematics not implemented for PyBullet entity"
+            )
         import pybullet as p
 
+
         return_error = bool(kwargs.get("return_error", False))
+
         ee_idx = be._link_name_to_index.get(ee_link_name, -1)
         if ee_idx < 0:
             raise ValueError(f"Link '{ee_link_name}' not found")

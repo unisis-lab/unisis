@@ -15,9 +15,9 @@ LIBERO_ASSET_ROOT = (
 print(f"LIBERO_ASSET_ROOT: {LIBERO_ASSET_ROOT}")
 
 model_id = "lerobot/pi05_libero_finetuned"
-# model_id = "HuggingFaceVLA/smolvla_libero"
+model_id = "HuggingFaceVLA/smolvla_libero"
 # Whether to test with dataset (replay frames and run policy per frame)
-test_with_dataset = False
+test_with_dataset = True
 
 # Action scale when postprocess output does not match pi05ENV expected scale (see loop below)
 ACTION_SCALE = 0.01
@@ -33,6 +33,7 @@ from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
 from lerobot.processor.pipeline import PolicyProcessorPipeline
 from pi05ENV import ENV
 from tqdm import tqdm
+from UnisisENV import UnisisENV
 
 
 def show_iamge(image_tensor):

@@ -418,6 +418,7 @@ def main():
     else:
         print("[H1] Demo started: continuous run without auto reset (Ctrl+C to exit)")
 
+
     try:
         while True:
             if episode_steps <= 0:

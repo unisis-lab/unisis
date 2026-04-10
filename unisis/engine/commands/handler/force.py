@@ -77,8 +77,12 @@ class ForceHandler(Handler):
 
             if len(entity.links) > 0:
                 link_idx = entity.links[0].idx
-                if link_idx is None or (isinstance(link_idx, (int, np.integer)) and link_idx < 0):
-                    print(f"[ForceHandler] Skipping force: invalid link index {link_idx}")
+                if link_idx is None or (
+                    isinstance(link_idx, (int, np.integer)) and link_idx < 0
+                ):
+                    print(
+                        f"[ForceHandler] Skipping force: invalid link index {link_idx}"
+                    )
                     return True
 
                 # Per-link force shape (1, 3) to avoid solver misinterpreting as (3,) and blowing up

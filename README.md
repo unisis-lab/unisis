@@ -1,4 +1,6 @@
 # unisis
+[![Format Check](https://github.com/embosys/unisis/actions/workflows/format-check.yml/badge.svg)](https://github.com/embosys/unisis/actions/workflows/format-check.yml)
+
 Unisis: A unified platform for embodied intelligence that enables simulation, rendering, synthesis, learning, validation, and deployment.
 
 ## Installation
@@ -36,9 +38,20 @@ If you want to use LeRobot data type record, install the additional deps:
 uv sync --extra record-lerobot
 ```
 
+And you can use Lerobot Viz to visualize the recorded dataset:
+```
+python -m lerobot.scripts.lerobot_dataset_viz \
+  --repo-id user/my_dataset \
+  --root outputs/user/my_dataset \
+  --episode-index 0 \
+  --mode local \
+  --num-workers 0 \
+  --tolerance-s 10 \
+  --display-compressed-images false
+```
 ### All extras
 ```bash
-uv sync --all-extras
+CFLAGS="-fno-define-target-os-macros" uv sync --all-extras
 ```
 
 ## Unity Integration

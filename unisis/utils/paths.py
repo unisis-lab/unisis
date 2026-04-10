@@ -156,7 +156,10 @@ def resolve_asset_path_preset(
         if preset == "franka_urdf":
             try:
                 import pybullet_data
-                path = os.path.join(pybullet_data.getDataPath(), "franka_panda", "panda.urdf")
+
+                path = os.path.join(
+                    pybullet_data.getDataPath(), "franka_panda", "panda.urdf"
+                )
                 if os.path.isfile(path):
                     return path
             except Exception:

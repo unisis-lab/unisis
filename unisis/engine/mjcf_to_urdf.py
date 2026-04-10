@@ -68,7 +68,11 @@ def _parse_joint_axis(j: ET.Element, jtype: str) -> List[float]:
     """Parse joint axis from MJCF; return unit vector. Default [0,0,1] for revolute, [1,0,0] for slide."""
     axis = _parse_vec(j.get("axis"), 3, 0.0)
     if axis == [0, 0, 0]:
-        axis = [0.0, 0.0, 1.0] if jtype in ("hinge", "revolute", "ball") else [1.0, 0.0, 0.0]
+        axis = (
+            [0.0, 0.0, 1.0]
+            if jtype in ("hinge", "revolute", "ball")
+            else [1.0, 0.0, 0.0]
+        )
     n = (axis[0] ** 2 + axis[1] ** 2 + axis[2] ** 2) ** 0.5
     if n < 1e-9:
         return [0.0, 0.0, 1.0]
@@ -151,7 +155,9 @@ def _resolve_mesh_path(mesh_name: str, mjcf_dir: str, asset_map: Dict[str, str])
     if mesh_name in asset_map:
         return asset_map[mesh_name]
     for sub in ("", "meshes", "mesh", "geometry", "assets"):
-        path = os.path.normpath(os.path.join(mjcf_dir, sub, mesh_name)).replace("\\", "/")
+        path = os.path.normpath(os.path.join(mjcf_dir, sub, mesh_name)).replace(
+            "\\", "/"
+        )
         if os.path.isfile(path):
             return path
         if not mesh_name.endswith(".stl") and not mesh_name.endswith(".obj"):
@@ -172,7 +178,13 @@ def _collect_assets(mjcf_path: str, root: ET.Element) -> Dict[str, str]:
             file_attr = mesh.get("file")
             if not file_attr:
                 continue
-            path = file_attr if os.path.isabs(file_attr) else os.path.normpath(os.path.join(mjcf_dir, file_attr)).replace("\\", "/")
+            path = (
+                file_attr
+                if os.path.isabs(file_attr)
+                else os.path.normpath(os.path.join(mjcf_dir, file_attr)).replace(
+                    "\\", "/"
+                )
+            )
             if not os.path.isfile(path):
                 continue
             if name:
@@ -211,7 +223,16 @@ def _body_to_urdf(
     link = ET.Element("link", name=link_name)
     inode = ET.SubElement(link, "inertial")
     ET.SubElement(inode, "mass", value=str(mass))
-    ET.SubElement(inode, "inertia", ixx=str(ixx), ixy="0", ixz="0", iyy=str(iyy), iyz="0", izz=str(izz))
+    ET.SubElement(
+        inode,
+        "inertia",
+        ixx=str(ixx),
+        ixy="0",
+        ixz="0",
+        iyy=str(iyy),
+        iyz="0",
+        izz=str(izz),
+    )
     ET.SubElement(inode, "origin", xyz="0 0 0", rpy="0 0 0")
 
     # Geoms -> visual and collision (MJCF often has mesh="..." without type when type comes from default)
@@ -240,12 +261,18 @@ def _body_to_urdf(
             cgeo = ET.SubElement(c, "geometry")
             ET.SubElement(cgeo, "box", size="0.01 0.01 0.01")
         elif gtype == "box":
-            half = [size[0] / 2, size[1] / 2, size[2] / 2] if len(size) >= 3 else [0.05, 0.05, 0.05]
+            half = (
+                [size[0] / 2, size[1] / 2, size[2] / 2]
+                if len(size) >= 3
+                else [0.05, 0.05, 0.05]
+            )
             for tag in ("visual", "collision"):
                 g = ET.SubElement(link, tag)
                 ET.SubElement(g, "origin", xyz=_fmt_xyz(pos), rpy="0 0 0")
                 geo = ET.SubElement(g, "geometry")
-                ET.SubElement(geo, "box", size=_fmt_xyz([2 * half[0], 2 * half[1], 2 * half[2]]))
+                ET.SubElement(
+                    geo, "box", size=_fmt_xyz([2 * half[0], 2 * half[1], 2 * half[2]])
+                )
                 if tag == "visual":
                     mat = ET.SubElement(g, "material", name=mat_name)
                     ET.SubElement(mat, "color", rgba=_fmt_xyz(rgba, 4))
@@ -276,12 +303,16 @@ def _body_to_urdf(
             h = size[1] if len(size) > 1 else 0.1
             for tag in ("visual", "collision"):
                 g = ET.SubElement(link, tag)
-                ET.SubElement(g, "origin", xyz=f"{pos[0]} {pos[1]} {pos[2]}", rpy="0 0 0")
+                ET.SubElement(
+                    g, "origin", xyz=f"{pos[0]} {pos[1]} {pos[2]}", rpy="0 0 0"
+                )
                 geo = ET.SubElement(g, "geometry")
                 ET.SubElement(geo, "cylinder", radius=str(r), length=str(h))
                 if tag == "visual":
                     mat = ET.SubElement(g, "material", name=mat_name)
-                    ET.SubElement(mat, "color", rgba=f"{rgba[0]} {rgba[1]} {rgba[2]} {rgba[3]}")
+                    ET.SubElement(
+                        mat, "color", rgba=f"{rgba[0]} {rgba[1]} {rgba[2]} {rgba[3]}"
+                    )
 
     links.append(link)
 
@@ -311,7 +342,14 @@ def _body_to_urdf(
         ET.SubElement(joint, "origin", xyz=ox, rpy=rpy)
         ET.SubElement(joint, "axis", xyz=_fmt_xyz(axis))
         if urdf_type in ("revolute", "prismatic"):
-            ET.SubElement(joint, "limit", lower=str(limit_lo), upper=str(limit_hi), effort="1000", velocity="2.0")
+            ET.SubElement(
+                joint,
+                "limit",
+                lower=str(limit_lo),
+                upper=str(limit_hi),
+                effort="1000",
+                velocity="2.0",
+            )
         joints.append(joint)
     else:
         # No joint: fixed to parent
@@ -392,7 +430,9 @@ def convert_mjcf_to_urdf(mjcf_path: str, urdf_path: Optional[str] = None) -> str
     for joint in joints:
         robot.append(joint)
     if urdf_path is None:
-        fd, urdf_path = tempfile.mkstemp(suffix=".urdf", prefix="unisis_mjcf_", dir=mjcf_dir)
+        fd, urdf_path = tempfile.mkstemp(
+            suffix=".urdf", prefix="unisis_mjcf_", dir=mjcf_dir
+        )
         os.close(fd)
     # Keep absolute mesh paths so PyBullet finds files; short/relative paths can trigger parser bugs on some platforms
     for mesh in robot.iter("mesh"):

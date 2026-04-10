@@ -7,10 +7,8 @@ Backend: -b g (Genesis, default), -b p (PyBullet), -b n (Newton, experimental).
 
 import argparse
 import os
-import time
-
-import os
 import sys
+import time
 
 _PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if _PROJECT_ROOT not in sys.path:

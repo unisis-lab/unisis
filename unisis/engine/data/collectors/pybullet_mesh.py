@@ -15,7 +15,9 @@ from unisis.engine.data.collectors.mujoco_mesh import (
 )
 
 
-def _read_obj_mesh(path: str, scale: Tuple[float, float, float]) -> Tuple[List[float], List[int]]:
+def _read_obj_mesh(
+    path: str, scale: Tuple[float, float, float]
+) -> Tuple[List[float], List[int]]:
     vertices: List[List[float]] = []
     faces: List[int] = []
     sx, sy, sz = scale
@@ -28,7 +30,11 @@ def _read_obj_mesh(path: str, scale: Tuple[float, float, float]) -> Tuple[List[f
                 parts = line.split()
                 if len(parts) >= 4:
                     vertices.append(
-                        [float(parts[1]) * sx, float(parts[2]) * sy, float(parts[3]) * sz]
+                        [
+                            float(parts[1]) * sx,
+                            float(parts[2]) * sy,
+                            float(parts[3]) * sz,
+                        ]
                     )
             elif line.startswith("f "):
                 refs = line.split()[1:]
@@ -100,7 +106,9 @@ class PyBulletMeshCollector(IMeshCollector):
             color = list(item[7])[:4]
             # Normalize 0-255 to 0-1 if needed
             if len(color) >= 3 and max(color[:3]) > 1.0:
-                color = [float(c) / 255.0 for c in color[:3]] + (color[3:4] if len(color) > 3 else [1.0])
+                color = [float(c) / 255.0 for c in color[:3]] + (
+                    color[3:4] if len(color) > 3 else [1.0]
+                )
             if len(color) < 4:
                 color = (color + [1.0] * 4)[:4]
             rgb = [float(color[0]), float(color[1]), float(color[2])]
@@ -114,7 +122,11 @@ class PyBulletMeshCollector(IMeshCollector):
                 getattr(be, "_base_link_name", "base")
                 if link_idx == -1
                 else next(
-                    (n for n, idx in getattr(be, "_link_name_to_index", {}).items() if idx == link_idx),
+                    (
+                        n
+                        for n, idx in getattr(be, "_link_name_to_index", {}).items()
+                        if idx == link_idx
+                    ),
                     f"link_{link_idx}",
                 )
             )
@@ -157,13 +169,16 @@ class PyBulletMeshCollector(IMeshCollector):
                     # Try under pybullet_data (e.g. Franka URDF loaded from there)
                     try:
                         import pybullet_data
+
                         base_dir = pybullet_data.getDataPath()
                         candidate = os.path.join(base_dir, os.path.basename(mesh_path))
                         if os.path.isfile(candidate):
                             mesh_path = candidate
                         else:
                             for sub in ("franka_panda", "franka"):
-                                candidate = os.path.join(base_dir, sub, os.path.basename(mesh_path))
+                                candidate = os.path.join(
+                                    base_dir, sub, os.path.basename(mesh_path)
+                                )
                                 if os.path.isfile(candidate):
                                     mesh_path = candidate
                                     break
@@ -202,17 +217,23 @@ class PyBulletMeshCollector(IMeshCollector):
                 entry["link_idx_local"] = link_idx_local
                 mesh_data["links"].append(entry)
             else:
-                link_name = base_name if link_idx == -1 else (
-                    all_link_names[all_link_indices.index(link_idx)]
-                    if link_idx in all_link_indices
-                    else f"link_{link_idx}"
+                link_name = (
+                    base_name
+                    if link_idx == -1
+                    else (
+                        all_link_names[all_link_indices.index(link_idx)]
+                        if link_idx in all_link_indices
+                        else f"link_{link_idx}"
+                    )
                 )
-                mesh_data["links"].append({
-                    "link_idx": link_idx,
-                    "link_idx_local": link_idx_local,
-                    "link_name": link_name,
-                    "geoms": [],
-                })
+                mesh_data["links"].append(
+                    {
+                        "link_idx": link_idx,
+                        "link_idx_local": link_idx_local,
+                        "link_name": link_name,
+                        "geoms": [],
+                    }
+                )
         return mesh_data
 
     def save_to_file(self, mesh_data: Dict[str, Any]) -> tuple:

@@ -10,13 +10,13 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "torch>=2.8",
-    "numpy>=2.4.0",
-    "genesis-world>=0.4.1",
     "pyyaml>=6.0",
-    "grpcio>=1.76.0",
     "lerobot>=0.4.4",
     "mediapipe>=0.10.33",
     "opencv-python>=4.13.0.92",
+    "grpcio>=1.78.0",
+    "genesis-world>=0.4.5",
+    "lerobot>=0.5.1",
 ]
 
 [project.scripts]
@@ -31,7 +31,7 @@ default = true
 newton = { path = "newton", editable = true }
 
 [project.optional-dependencies]
-dev = ["ruff>=0.14", "grpcio-tools>=1.76.0"]
+dev = ["ruff>=0.14", "grpcio-tools>=1.78.0"]
 # Go2 quadruped demo (go2_policy_runner / OnPolicyRunner); lightweight vs. full train stack
 go2 = ["rsl-rl-lib==2.2.4"]
 # Local Newton engine (./newton) + Warp; use: uv sync --extra newton

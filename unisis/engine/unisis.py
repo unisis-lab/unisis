@@ -13,7 +13,16 @@ from unisis.engine.config import (
     ServiceConfig,
     SimOptionsConfig,
 )
+
 from unisis.engine.registry import SUPPORTED_ENGINES, get_engine_class, get_entity_class
+
+from unisis.engine.data.recording import (
+    DefaultObservationCollector,
+    LegacyRecordingBackend,
+    LeRobotDatasetBackend,
+    RecorderController,
+)
+
 from unisis.scene.entities import BaseEntity
 from unisis.scene.manager import EntityManager, SceneManager
 from unisis.engine.trajectory import TrajectoryConfig, TrajectoryRecorder
@@ -72,10 +81,14 @@ class Unisis:
             str, tuple
         ] = {}  # handle_id -> (backend_obj, config, kind)
         self._sensor_counter = 0
+
         self._trajectory_recorder: Optional[TrajectoryRecorder] = None
         # Newton ViewerGL: is_running() can be False briefly before the window is ready; only treat
         # False as "user closed" after we have seen True once (see is_interactive_viewer_running).
         self._newton_viewer_was_running: bool = False
+
+        self._recorder_controller: Optional[RecorderController] = None
+
 
     def initialize(self, **kwargs) -> None:
         """Initialize the engine. Device is set at construction; pass other engine kwargs here."""
@@ -505,6 +518,7 @@ class Unisis:
             sensors_list = self._get_camera_sensors_for_sync()
             if sensors_list:
                 self._unity_plugin.send_camera_sensors(sensors_list)
+
             # Re-send camera_sensors (and tactile_sensors) after each mesh send
             def _reapply_sensors():
                 if self._sensor_handles:
@@ -519,6 +533,7 @@ class Unisis:
             if tactile_list:
                 self._unity_plugin.send_tactile_sensors(tactile_list)
                 self._unity_plugin.set_state_enricher(self._enrich_state_with_tactile)
+
         # Snapshot initial state for reset_scene (after backend has joints/links from build)
         for entity in self._entity_manager.get_all_entities():
             entity.update_from_backend()
@@ -561,9 +576,7 @@ class Unisis:
             try:
                 self._backend.clear_scene_residual_state(scene)
             except Exception as e:
-                print(
-                    f"[Unisis] reset_scene: clear_scene_residual_state failed: {e}"
-                )
+                print(f"[Unisis] reset_scene: clear_scene_residual_state failed: {e}")
         # Run user-registered reset callbacks (e.g. policy.reset() for LSTM/history).
         for cb in self._reset_callbacks:
             try:
@@ -600,11 +613,157 @@ class Unisis:
         else:
             raise ValueError("when must be 'before' or 'after'")
 
+    def register_recorder(
+        self,
+        backend: str = "legacy",
+        output_dir: str = "outputs",
+        repo_id: Optional[str] = None,
+        task: str = "",
+        fps: int = 60,
+        record_timing: str = "after",
+        camera_configs: Optional[List[Dict[str, Any]]] = None,
+        camera_handles: Optional[Dict[str, str]] = None,
+        include_entity_states: bool = True,
+        include_flat_state: bool = True,
+        backend_config: Optional[Dict[str, Any]] = None,
+        collector: Optional[Any] = None,
+    ) -> RecorderController:
+        """
+        Register a recorder on this simulator instance.
+
+        Args:
+            backend: Recording backend name: "legacy" or "lerobot".
+            output_dir: Root output directory for the dataset.
+            repo_id: Dataset repo-style name (e.g. "user/my_dataset").
+            task: Default task / language instruction.
+            fps: Dataset FPS used by backends that need it.
+            record_timing: Hook timing, "before" or "after".
+            camera_configs: Optional scene camera configs to create before build.
+            camera_handles: Optional mapping of image_key -> existing sensor handle.
+            include_entity_states: Whether to include raw entity states in observations.
+            include_flat_state: Whether to build observation.state automatically.
+            backend_config: Extra backend-specific kwargs.
+            collector: Optional custom collector instance.
+        """
+        if repo_id is None:
+            raise ValueError("register_recorder requires repo_id")
+        if self._recorder_controller is not None:
+            raise RuntimeError(
+                "A recorder is already registered on this Unisis instance."
+            )
+
+        backend_config = dict(backend_config or {})
+        camera_handle_map = dict(camera_handles or {})
+        camera_config_map: Dict[str, Dict[str, Any]] = {}
+
+        if camera_configs:
+            if not self.is_scene_open():
+                raise RuntimeError(
+                    "camera_configs require an open scene; call create_scene() first."
+                )
+            if self.is_scene_built():
+                raise RuntimeError(
+                    "camera_configs must be registered before build_scene()."
+                )
+            for index, config in enumerate(camera_configs):
+                image_key = config.get("key", f"camera_{index}")
+                handle = self.add_scene_camera(config)
+                camera_handle_map[image_key] = handle
+                res = config.get("res", (96, 96))
+                camera_config_map[image_key] = {
+                    "width": res[0],
+                    "height": res[1],
+                    "channels": 3,
+                }
+
+        if collector is None:
+            collector = DefaultObservationCollector(
+                sim=self,
+                camera_handles=camera_handle_map,
+                include_entity_states=include_entity_states,
+                include_flat_state=include_flat_state,
+            )
+
+        if backend == "legacy":
+            recorder_backend = LegacyRecordingBackend(
+                output_dir=output_dir,
+                repo_id=repo_id,
+                language_instruction=task,
+                max_frames=backend_config.pop("max_frames", None),
+            )
+        elif backend == "lerobot":
+            recorder_backend = LeRobotDatasetBackend(
+                output_dir=output_dir,
+                repo_id=repo_id,
+                fps=fps,
+                task=task,
+                image_keys=list(camera_handle_map.keys()),
+                **backend_config,
+            )
+        else:
+            raise ValueError(f"Unsupported recorder backend: {backend}")
+
+        controller = RecorderController(
+            sim=self,
+            backend=recorder_backend,
+            collector=collector,
+            record_timing=record_timing,
+            camera_configs=camera_config_map,
+        )
+        self.register_step_callback(record_timing, controller.on_step)
+        self._recorder_controller = controller
+        return controller
+
+    def get_recorder(self) -> Optional[RecorderController]:
+        """Return the currently registered recorder controller, if any."""
+        return self._recorder_controller
+
+    def start_recording_episode(
+        self,
+        episode: int = 0,
+        task: Optional[str] = None,
+    ) -> None:
+        if self._recorder_controller is None:
+            raise RuntimeError(
+                "No recorder registered. Call register_recorder() first."
+            )
+        self._recorder_controller.start_episode(episode=episode, task=task)
+
+    def stop_recording_episode(self) -> int:
+        if self._recorder_controller is None:
+            raise RuntimeError(
+                "No recorder registered. Call register_recorder() first."
+            )
+        return self._recorder_controller.stop_episode()
+
+    def finalize_recorder(self) -> str:
+        if self._recorder_controller is None:
+            raise RuntimeError(
+                "No recorder registered. Call register_recorder() first."
+            )
+        return self._recorder_controller.finalize()
+
+    def set_recorder_action(
+        self, action: Any, language_instruction: Optional[str] = None
+    ) -> None:
+        if self._recorder_controller is None:
+            raise RuntimeError(
+                "No recorder registered. Call register_recorder() first."
+            )
+        self._recorder_controller.set_pending_action(
+            action=action,
+            language_instruction=language_instruction,
+        )
+
     def step(self, **kwargs: Any) -> None:
         """Run one step: clear external forces -> process Unity commands -> before callbacks -> engine step -> after callbacks. State sync is done inside wrapped scene.step."""
         scene = self._scene_manager.get_scene()
         # Clear external forces every step so they are not carried over (avoids constraint NaN from repeated application)
-        if self._backend is not None and scene is not None and hasattr(self._backend, "clear_scene_residual_state"):
+        if (
+            self._backend is not None
+            and scene is not None
+            and hasattr(self._backend, "clear_scene_residual_state")
+        ):
             self._backend.clear_scene_residual_state(scene)
         if self._unity_plugin is not None and scene is not None:
             entity_map = self._build_entity_map()

@@ -194,7 +194,9 @@ class MeshDataCollector:
         if normals is not None:
             if normals.ndim > 1:
                 normals = normals.reshape(-1, 3)
-            geom_data["normals"] = self._ensure_finite_values(normals.flatten().tolist())
+            geom_data["normals"] = self._ensure_finite_values(
+                normals.flatten().tolist()
+            )
 
         if uvs is not None:
             if uvs.ndim > 1:
@@ -233,8 +235,12 @@ class MeshDataCollector:
             init_quat = init_quat[0]
 
         return (
-            self._ensure_finite_values(init_pos.tolist() if hasattr(init_pos, "tolist") else list(init_pos)),
-            self._ensure_finite_values(init_quat.tolist() if hasattr(init_quat, "tolist") else list(init_quat)),
+            self._ensure_finite_values(
+                init_pos.tolist() if hasattr(init_pos, "tolist") else list(init_pos)
+            ),
+            self._ensure_finite_values(
+                init_quat.tolist() if hasattr(init_quat, "tolist") else list(init_quat)
+            ),
         )
 
     def _get_geom_color(self, vis_geom, entity, link) -> list:
@@ -325,7 +331,9 @@ class MeshDataCollector:
         if len(color) < 4:
             color = np.append(color[:3], [1.0])[:4]
 
-        return self._ensure_finite_values(color.tolist() if hasattr(color, "tolist") else list(color[:4]))
+        return self._ensure_finite_values(
+            color.tolist() if hasattr(color, "tolist") else list(color[:4])
+        )
 
     def save_to_file(
         self, mesh_data: Dict[str, Any], output_dir: Optional[str] = None

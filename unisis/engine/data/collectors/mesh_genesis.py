@@ -12,11 +12,11 @@ import numpy as np
 import torch
 
 from unisis.engine.data.collectors.base_collectors import IMeshCollector
+from unisis.engine.data.collectors.mesh_chunker import MeshChunker
 from unisis.engine.data.resolvers.texture import TextureResolver
 from unisis.engine.data.resolvers.urdf_material import URDFMaterialResolver
 from unisis.engine.entities.type import TypeRecognizer
 from unisis.engine.exceptions import FileOperationError, MeshExportError
-from unisis.engine.data.collectors.mesh_chunker import MeshChunker
 
 
 class GenesisMeshCollector(IMeshCollector):
@@ -26,8 +26,11 @@ class GenesisMeshCollector(IMeshCollector):
     """
 
     def __init__(
-        self, type_recognizer: TypeRecognizer, project_root: Optional[str] = None,
-        enable_mesh_chunking: bool = True, max_vertices_per_chunk: int = 60000
+        self,
+        type_recognizer: TypeRecognizer,
+        project_root: Optional[str] = None,
+        enable_mesh_chunking: bool = True,
+        max_vertices_per_chunk: int = 60000,
     ):
         """
         Initialize Mesh Data Collector
@@ -49,7 +52,9 @@ class GenesisMeshCollector(IMeshCollector):
         self.texture_resolver = TextureResolver(project_root)
         self.urdf_material_resolver = URDFMaterialResolver(project_root)
         self.enable_mesh_chunking = enable_mesh_chunking
-        self.mesh_chunker = MeshChunker(max_vertices_per_chunk) if enable_mesh_chunking else None
+        self.mesh_chunker = (
+            MeshChunker(max_vertices_per_chunk) if enable_mesh_chunking else None
+        )
 
     @property
     def project_root(self) -> str:
@@ -332,7 +337,9 @@ class GenesisMeshCollector(IMeshCollector):
         if normals is not None:
             if normals.ndim > 1:
                 normals = normals.reshape(-1, 3)
-            geom_data["normals"] = self._ensure_finite_values(normals.flatten().tolist())
+            geom_data["normals"] = self._ensure_finite_values(
+                normals.flatten().tolist()
+            )
 
         if uvs is not None:
             if uvs.ndim > 1:
@@ -344,67 +351,77 @@ class GenesisMeshCollector(IMeshCollector):
     def _chunk_geom_if_needed(self, geom_data: Dict[str, Any]) -> List[Dict[str, Any]]:
         """
         Check if geom needs chunking and split if necessary.
-        
+
         Returns:
             List of geom_data dicts (length 1 if no chunking needed)
         """
         vertex_count = len(geom_data["vertices"]) // 3
-        
+
         if not self.mesh_chunker.should_chunk(vertex_count):
             return [geom_data]
-        
+
         print(
             f"[MeshDataCollector] Auto-chunking geom {geom_data['geom_idx']} "
             f"(vertices={vertex_count} > {self.mesh_chunker.max_vertices})"
         )
-        
+
         # Prepare data for chunker
         vertices = np.array(geom_data["vertices"], dtype=np.float32).reshape(-1, 3)
         faces = np.array(geom_data["faces"], dtype=np.int32).reshape(-1, 3)
-        
+
         normals = None
         if "normals" in geom_data and geom_data["normals"]:
             normals = np.array(geom_data["normals"], dtype=np.float32).reshape(-1, 3)
-        
+
         uvs = None
         if "uvs" in geom_data and geom_data["uvs"]:
             uvs = np.array(geom_data["uvs"], dtype=np.float32).reshape(-1, 2)
-        
+
         # Chunk
         chunks = self.mesh_chunker.chunk_mesh(vertices, faces, normals, uvs)
-        
+
         # Build geom_data list
         result = []
         original_idx = geom_data["geom_idx"]
-        
+
         for i, chunk in enumerate(chunks):
             new_geom = geom_data.copy()
-            new_geom["vertices"] = self._ensure_finite_values(chunk["vertices"].flatten().tolist())
-            new_geom["faces"] = self._ensure_finite_values(chunk["faces"].flatten().tolist())
-            
+            new_geom["vertices"] = self._ensure_finite_values(
+                chunk["vertices"].flatten().tolist()
+            )
+            new_geom["faces"] = self._ensure_finite_values(
+                chunk["faces"].flatten().tolist()
+            )
+
             if chunk["normals"] is not None:
-                new_geom["normals"] = self._ensure_finite_values(chunk["normals"].flatten().tolist())
+                new_geom["normals"] = self._ensure_finite_values(
+                    chunk["normals"].flatten().tolist()
+                )
             else:
                 new_geom.pop("normals", None)
-            
+
             if chunk["uvs"] is not None:
-                new_geom["uvs"] = self._ensure_finite_values(chunk["uvs"].flatten().tolist())
+                new_geom["uvs"] = self._ensure_finite_values(
+                    chunk["uvs"].flatten().tolist()
+                )
             else:
                 new_geom.pop("uvs", None)
-            
+
             # Modify geom_idx to distinguish chunks
             if len(chunks) > 1:
-                new_geom["geom_idx"] = original_idx * 1000 + i  # e.g., 2 -> 2000, 2001, 2002...
-            
+                new_geom["geom_idx"] = (
+                    original_idx * 1000 + i
+                )  # e.g., 2 -> 2000, 2001, 2002...
+
             vcount = len(new_geom["vertices"]) // 3
             fcount = len(new_geom["faces"]) // 3
             print(
                 f"[MeshDataCollector]   Chunk {i}/{len(chunks)}: "
                 f"geom_idx={new_geom['geom_idx']}, vertices={vcount}, faces={fcount}"
             )
-            
+
             result.append(new_geom)
-        
+
         return result
 
     def _ensure_finite_values(self, values: list) -> list:
@@ -437,8 +454,12 @@ class GenesisMeshCollector(IMeshCollector):
             init_quat = init_quat[0]
 
         return (
-            self._ensure_finite_values(init_pos.tolist() if hasattr(init_pos, "tolist") else list(init_pos)),
-            self._ensure_finite_values(init_quat.tolist() if hasattr(init_quat, "tolist") else list(init_quat)),
+            self._ensure_finite_values(
+                init_pos.tolist() if hasattr(init_pos, "tolist") else list(init_pos)
+            ),
+            self._ensure_finite_values(
+                init_quat.tolist() if hasattr(init_quat, "tolist") else list(init_quat)
+            ),
         )
 
     def _get_geom_color(
@@ -542,7 +563,9 @@ class GenesisMeshCollector(IMeshCollector):
         if len(color) < 4:
             color = np.append(color[:3], [1.0])[:4]
 
-        return self._ensure_finite_values(color.tolist() if hasattr(color, "tolist") else list(color[:4]))
+        return self._ensure_finite_values(
+            color.tolist() if hasattr(color, "tolist") else list(color[:4])
+        )
 
     def save_to_file(
         self, mesh_data: Dict[str, Any], output_dir: Optional[str] = None

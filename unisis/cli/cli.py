@@ -13,8 +13,7 @@ from typing import Any, Dict, List, Optional
 
 from unisis import Unisis
 from unisis.engine.config import Device, load_default
-from unisis.engine.data.exporters import LerobotExporter
-from unisis.engine.data.recorder import DataRecorder
+from unisis.engine.data.recording import LegacyRecordingBackend
 
 
 def _apply_action_to_entities(
@@ -363,7 +362,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
             print(f"[Unisis] Using script language_instruction: {language_instruction}")
 
     # Setup recorder if enabled
-    recorder: Optional[DataRecorder] = None
+    recorder_backend: Optional[LegacyRecordingBackend] = None
     if args.record:
         # Validate repo-id format
         if not validate_repo_id(args.repo_id):
@@ -375,12 +374,11 @@ def cmd_eval(args: argparse.Namespace) -> int:
         print(f"[Unisis] Repo-id: {args.repo_id}")
 
         # Use a temporary directory for recording, will be exported to lerobot format
-        temp_dir = os.path.join(args.output, ".temp_recording")
-        recorder = DataRecorder(
-            output_dir=temp_dir,
+        recorder_backend = LegacyRecordingBackend(
+            output_dir=args.output,
+            repo_id=args.repo_id,
             max_frames=args.frames,
             language_instruction=language_instruction,
-            save_interval=999999,  # Disable auto-flush, only export at end
         )
         print(f"[Unisis] Recording enabled (language: {language_instruction})")
 
@@ -481,19 +479,13 @@ def cmd_eval(args: argparse.Namespace) -> int:
             return state
 
         # Start recording if enabled
-        if recorder:
-            recorder.set_state_callback(collect_state)
-            recorder.set_action_callback(lambda: [0.0] * 7)  # Placeholder
-            recorder.start(episode=args.episode)
+        if recorder_backend:
+            recorder_backend.start_episode(episode=args.episode)
 
         # Run episodes loop
         frame_interval = 1.0 / args.fps
         total_episodes = args.num_episodes
         starting_episode = args.episode
-
-        # Track actual FPS across all episodes for lerobot export
-        all_episode_elapsed = 0.0
-        all_episode_frames = 0
 
         # Determine policy function to use (remote server or script policy)
         if getattr(args, "remote_policy", None):
@@ -639,7 +631,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
                     _apply_action_to_entities(sim, action, frame_idx)
 
                 # Record frame if enabled
-                if recorder:
+                if recorder_backend:
                     has_images = "images" in obs
                     obs_copy = obs.copy()
                     obs_copy["images_keys"] = (
@@ -649,7 +641,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
                         print(
                             f"[Unisis] Frame {frame_idx}: obs keys={list(obs.keys())}, has_images={has_images}"
                         )
-                    recorder.record_frame(observation=obs, action=action)
+                    recorder_backend.record_step(observation=obs, action=action)
 
                 # Step simulation
                 sim.step_scene()
@@ -672,10 +664,6 @@ def cmd_eval(args: argparse.Namespace) -> int:
                     args.frames / episode_elapsed if episode_elapsed > 0 else args.fps
                 )
 
-                # Accumulate for overall FPS calculation
-                all_episode_elapsed += episode_elapsed
-                all_episode_frames += args.frames
-
                 print(f"[Unisis] Episode FPS: {actual_fps:.1f} (target: {args.fps})")
 
                 for camera_obj, cam_key in cameras:
@@ -694,22 +682,24 @@ def cmd_eval(args: argparse.Namespace) -> int:
                             )
 
             # Stop recorder for this episode
-            if recorder:
-                num_frames = recorder.stop()
+            if recorder_backend:
+                num_frames = recorder_backend.finish_episode()
                 print(
                     f"[Unisis] Episode {current_episode} complete: {num_frames} frames"
                 )
+                if cameras and args.record:
+                    recorder_backend.record_episode_timing(
+                        num_frames=args.frames,
+                        elapsed_seconds=episode_elapsed,
+                    )
 
             # Restart for next episode (except last)
-            if recorder and episode_idx < total_episodes - 1:
-                recorder.start(episode=current_episode + 1)
+            if recorder_backend and episode_idx < total_episodes - 1:
+                recorder_backend.start_episode(episode=current_episode + 1)
 
         # Export all episodes to lerobot format (each episode separately)
-        if recorder:
+        if recorder_backend:
             print(f"[Unisis] Exporting {total_episodes} episodes to lerobot format...")
-
-            # Get all episode directories
-            temp_dir = os.path.join(args.output, ".temp_recording")
 
             # Collect all video keys from cameras
             video_keys = (
@@ -717,79 +707,14 @@ def cmd_eval(args: argparse.Namespace) -> int:
                 if cameras
                 else ["observation.images"]
             )
-
-            total_episodes_so_far = 0
-            total_frames_so_far = 0
-
-            for ep_idx in range(starting_episode, starting_episode + total_episodes):
-                episode_dir = os.path.join(temp_dir, f"episode_{ep_idx}")
-                frames_file = os.path.join(episode_dir, "frames.jsonl")
-
-                if os.path.exists(frames_file):
-                    # Load frames from this episode
-                    import json
-
-                    episode_frames = []
-                    with open(frames_file, "r") as f:
-                        for line in f:
-                            line = line.strip()
-                            if line:
-                                episode_frames.append(json.loads(line))
-
-                    if episode_frames:
-                        # Find video paths for all cameras in this episode
-                        chunk_idx = ep_idx // 1000
-                        file_idx = ep_idx % 1000
-                        video_paths = {}
-
-                        for video_key in video_keys:
-                            vp = os.path.join(
-                                args.output,
-                                args.repo_id,
-                                "videos",
-                                video_key,
-                                f"chunk-{chunk_idx:03d}",
-                                f"file-{file_idx:03d}.mp4",
-                            )
-                            if os.path.exists(vp):
-                                video_paths[video_key] = vp
-
-                        # First episode is not append, subsequent ones are append
-                        is_append = ep_idx > starting_episode
-
-                        # Calculate overall actual FPS from all episodes so far
-                        overall_actual_fps = (
-                            all_episode_frames / all_episode_elapsed
-                            if all_episode_elapsed > 0
-                            else args.fps
-                        )
-
-                        exporter = LerobotExporter()
-                        exporter.export_multi_camera(
-                            episode_frames,
-                            output_dir=args.output,
-                            repo_id=args.repo_id,
-                            fps=overall_actual_fps,
-                            video_paths=video_paths,
-                            episode_index=ep_idx,
-                            append=is_append,
-                            total_episodes_so_far=total_episodes_so_far,
-                            total_frames_so_far=total_frames_so_far,
-                            camera_configs=camera_configs,
-                        )
-                        print(
-                            f"[Unisis] Exported episode {ep_idx} with {len(episode_frames)} frames"
-                        )
-
-                        total_episodes_so_far += 1
-                        total_frames_so_far += len(episode_frames)
-
-            # Clean up temporary recording directory
-            if os.path.exists(temp_dir):
-                import shutil
-
-                shutil.rmtree(temp_dir)
-                print("[Unisis] Cleaned up temporary recording directory")
+            recorder_backend.export_recordings(
+                starting_episode=starting_episode,
+                total_episodes=total_episodes,
+                video_keys=video_keys,
+                camera_configs=camera_configs,
+            )
+            recorder_backend.cleanup()
+            print("[Unisis] Cleaned up temporary recording directory")
 
             print(
                 f"[Unisis] Exported {total_episodes} episodes to {args.output}/{args.repo_id}"

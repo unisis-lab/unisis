@@ -701,9 +701,11 @@ class GenesisEngine(BaseEngine):
         except ImportError:
             return
         link_indices = []
-        entities = getattr(scene, "entities", None) or getattr(
-            scene, "entity_refs", None
-        ) or []
+        entities = (
+            getattr(scene, "entities", None)
+            or getattr(scene, "entity_refs", None)
+            or []
+        )
         for entity in entities:
             if not hasattr(entity, "links"):
                 continue

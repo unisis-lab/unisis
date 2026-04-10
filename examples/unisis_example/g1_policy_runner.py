@@ -180,9 +180,7 @@ class G1PolicyRunner:
         sim.register_reset_callback) so obs history, prev action, and last
         target do not carry over and cause inconsistent control after reset.
         """
-        self._obs_buffer = [
-            np.zeros(86, dtype=np.float32) for _ in range(OBS_FRAMES)
-        ]
+        self._obs_buffer = [np.zeros(86, dtype=np.float32) for _ in range(OBS_FRAMES)]
         self._prev_action_15 = np.zeros(15, dtype=np.float32)
         if self._last_target is not None and len(self._last_target) > 0:
             self._last_target.fill(0.0)
