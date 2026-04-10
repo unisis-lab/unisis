@@ -67,11 +67,35 @@ G1_POLICY_JOINT_ORDER = [
     "right_wrist_yaw",
 ]
 DEFAULT_ANGLES_29 = [
-    -0.1, 0.0, 0.0, 0.3, -0.2, 0.0,
-    -0.1, 0.0, 0.0, 0.3, -0.2, 0.0,
-    0.0, 0.0, 0.0,
-    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    -0.1,
+    0.0,
+    0.0,
+    0.3,
+    -0.2,
+    0.0,
+    -0.1,
+    0.0,
+    0.0,
+    0.3,
+    -0.2,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
 ]
 LEG_KP_STAND = 3000
 LEG_KV_STAND = 300
@@ -268,7 +292,9 @@ def main():
             "[G1] Scene camera added (third-person view); also shown as sub-view in Unity"
         )
     else:
-        print("[G1] Newton backend: scene/entity cameras are skipped (not implemented).")
+        print(
+            "[G1] Newton backend: scene/entity cameras are skipped (not implemented)."
+        )
 
     sim.build_scene(sync_entity_pose=True)
 
@@ -355,7 +381,8 @@ def main():
                                 import numpy as np
 
                                 np.save(
-                                    os.path.join(out_dir, "g1_entity_camera_rgb.npy"), rgb
+                                    os.path.join(out_dir, "g1_entity_camera_rgb.npy"),
+                                    rgb,
                                 )
                                 out_path = out_path.replace(".png", ".npy")
                             print(

@@ -26,7 +26,9 @@ def _normalize_mesh_scale(value: Any) -> Union[float, Tuple[float, float, float]
             "mesh scale must be a number or a sequence of 1 or 3 floats, "
             f"got length {n}"
         )
-    raise TypeError(f"mesh scale must be a number or sequence, got {type(value).__name__}")
+    raise TypeError(
+        f"mesh scale must be a number or sequence, got {type(value).__name__}"
+    )
 
 
 def _normalize_surface_color(value: Any) -> Optional[Tuple[float, float, float]]:
@@ -528,14 +530,18 @@ class GenesisEngine(BaseEngine):
 
             probe_local_pos = config.get("probe_local_pos")
             if probe_local_pos is None:
-                raise ValueError("layout='points' requires config['probe_local_pos'] (N, 3)")
+                raise ValueError(
+                    "layout='points' requires config['probe_local_pos'] (N, 3)"
+                )
             if hasattr(probe_local_pos, "cpu") and hasattr(probe_local_pos, "numpy"):
                 probe_local_pos = probe_local_pos.cpu().numpy()
             else:
                 probe_local_pos = np.asarray(probe_local_pos, dtype=np.float64)
             if probe_local_pos.ndim == 1 and len(probe_local_pos) == 3:
                 probe_local_pos = probe_local_pos.reshape(1, 3)
-            probe_local_normal = tuple(config.get("probe_local_normal", (0.0, 0.0, 1.0)))[:3]
+            probe_local_normal = tuple(
+                config.get("probe_local_normal", (0.0, 0.0, 1.0))
+            )[:3]
         else:
             raise ValueError(
                 f"tactile layout must be 'grid_on_plane', 'hemisphere', or 'points'; got '{layout}'"
@@ -570,7 +576,9 @@ class GenesisEngine(BaseEngine):
             import numpy as np
 
             data = backend_sensor.read()
-            disp = data if hasattr(data, "shape") else getattr(data, "displacement", data)
+            disp = (
+                data if hasattr(data, "shape") else getattr(data, "displacement", data)
+            )
             if hasattr(disp, "cpu"):
                 disp = disp.cpu()
             if hasattr(disp, "numpy"):

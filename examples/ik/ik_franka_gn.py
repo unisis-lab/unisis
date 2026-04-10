@@ -107,7 +107,9 @@ TARGET_Z_HIGH = 0.45
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Franka Unisis example (Genesis / Newton / PyBullet)")
+    parser = argparse.ArgumentParser(
+        description="Franka Unisis example (Genesis / Newton / PyBullet)"
+    )
     parser.add_argument("-v", "--vis", action="store_true", help="Show viewer")
     parser.add_argument("-c", "--cpu", action="store_true", help="Use CPU")
     parser.add_argument(
@@ -178,9 +180,7 @@ def main():
         show_viewer=args.vis,
         enable_unity_sync=args.client,
     )
-    ee_link = franka_entity.resolve_preferred_link_name(
-        EE_CANDIDATES_FR3, "fr3_link7"
-    )
+    ee_link = franka_entity.resolve_preferred_link_name(EE_CANDIDATES_FR3, "fr3_link7")
     sim.set_ee_tracking(franka_entity, target_entity, ee_link_name=ee_link)
     sensor_handle = sim.add_entity_sensor(
         franka_entity,
@@ -199,14 +199,18 @@ def main():
     if franka_entity.get_joint_count() == 0:
         raise RuntimeError("Franka entity has no joints after build (check model)")
     if franka_entity.get_link(ee_link) is None:
-        link_names_dbg = [ln.get("name") for ln in franka_entity.get_links() if ln.get("name")]
+        link_names_dbg = [
+            ln.get("name") for ln in franka_entity.get_links() if ln.get("name")
+        ]
         raise RuntimeError(
             f"Franka EE link '{ee_link}' not found after build (available: {link_names_dbg[:15]}...)"
         )
 
     motors_dof_idx = franka_entity.get_joint_indices(list(JOINTS_FR3))
     if not motors_dof_idx or len(motors_dof_idx) < 9:
-        raise RuntimeError("Franka arm/finger joints not found (expected FR3 FRANKA_URDF)")
+        raise RuntimeError(
+            "Franka arm/finger joints not found (expected FR3 FRANKA_URDF)"
+        )
 
     # Optional: franka_entity.set_joint_gains(kp, kv, motors_dof_idx)
 
@@ -277,18 +281,14 @@ def main():
                     os.makedirs(out_dir, exist_ok=True)
                     rgb = frame.get("rgb")
                     if rgb is not None:
-                        out_path = os.path.join(
-                            out_dir, "franka_entity_camera_rgb.png"
-                        )
+                        out_path = os.path.join(out_dir, "franka_entity_camera_rgb.png")
                         try:
                             import cv2
 
                             cv2.imwrite(out_path, rgb[..., ::-1])
                         except ImportError:
                             np.save(
-                                os.path.join(
-                                    out_dir, "franka_entity_camera_rgb.npy"
-                                ),
+                                os.path.join(out_dir, "franka_entity_camera_rgb.npy"),
                                 rgb,
                             )
                             out_path = out_path.replace(".png", ".npy")
@@ -296,12 +296,12 @@ def main():
                     depth = frame.get("depth")
                     if depth is not None:
                         np.save(
-                            os.path.join(
-                                out_dir, "franka_entity_camera_depth.npy"
-                            ),
+                            os.path.join(out_dir, "franka_entity_camera_depth.npy"),
                             depth,
                         )
-                        print("[Sensor] depth -> outputs/franka_entity_camera_depth.npy")
+                        print(
+                            "[Sensor] depth -> outputs/franka_entity_camera_depth.npy"
+                        )
                 except Exception as e:
                     print(f"[Sensor] capture failed: {e}")
             time.sleep(SIM_DT)

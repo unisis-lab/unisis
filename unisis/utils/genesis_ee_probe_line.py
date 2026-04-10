@@ -163,7 +163,11 @@ class GenesisEEProbeLine:
             return
 
         link = self._robot.get_link(self._ee_link_name)
-        if link is None or not hasattr(link, "get_pos") or not hasattr(link, "get_quat"):
+        if (
+            link is None
+            or not hasattr(link, "get_pos")
+            or not hasattr(link, "get_quat")
+        ):
             return
 
         start, end = ee_probe_segment_endpoints(

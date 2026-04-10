@@ -135,7 +135,9 @@ TELEOP_POSE_GAIN = 1.0
 # Transform T = R_x(-90°): X_mp→X_world, -Y_mp(up)→+Z_world(up), -Z_mp(toward-cam)→-Y_world
 # In quaternion form: q_T = [cos(-45°), sin(-45°), 0, 0] = [√2/2, -√2/2, 0, 0]
 # Flip TELEOP_FRAME_X_SIGN to -1 if forearm rotation spins the wrong direction.
-TELEOP_FRAME_X_SIGN = 1.0  # sign on the X component of q_T; flip to -1 to reverse forearm rotation
+TELEOP_FRAME_X_SIGN = (
+    1.0  # sign on the X component of q_T; flip to -1 to reverse forearm rotation
+)
 _INV_SQRT2 = 0.7071067811865476
 # If Genesis feels like Unity XY motion leaked into Z, try swapping quaternion x/y on set_rotation.
 TELEOP_SWAP_QUAT_XY = True
@@ -294,7 +296,9 @@ def _quat_from_axis_angle(axis_xyz, angle_rad):
         return [1.0, 0.0, 0.0, 0.0]
     half = 0.5 * float(angle_rad)
     s = math.sin(half)
-    q = np.array([math.cos(half), axis[0] * s, axis[1] * s, axis[2] * s], dtype=np.float64)
+    q = np.array(
+        [math.cos(half), axis[0] * s, axis[1] * s, axis[2] * s], dtype=np.float64
+    )
     n = float(np.linalg.norm(q))
     return (q / n).tolist() if n > 1e-9 else [1.0, 0.0, 0.0, 0.0]
 
@@ -335,7 +339,9 @@ def _palm_R_columns_from_landmarks(lm):
     return np.stack([x_axis, y_axis, z_axis], axis=1)
 
 
-def _draw_mediapipe_hand3d_inset(cv2_mod, frame, landmarks, hand_conn, inset_w, inset_h, pad):
+def _draw_mediapipe_hand3d_inset(
+    cv2_mod, frame, landmarks, hand_conn, inset_w, inset_h, pad
+):
     """
     Renders wrist-centered 3D hand (normalized MP x,y,z) with weak perspective into top-right ROI.
     Red/Green/Orange lines: palm x / y / z from the same orthonormal basis as teleop quaternion.
@@ -408,8 +414,12 @@ def _draw_mediapipe_hand3d_inset(cv2_mod, frame, landmarks, hand_conn, inset_w, 
                 cv2_mod.line(sub, p0, p1, (88, 210, 88), 2, cv2_mod.LINE_AA)
 
     for i in range(21):
-        cv2_mod.circle(sub, (int(uu[i]), int(vv[i])), 3, (60, 230, 255), -1, cv2_mod.LINE_AA)
-    cv2_mod.circle(sub, (int(uu[0]), int(vv[0])), 5, (100, 100, 255), -1, cv2_mod.LINE_AA)
+        cv2_mod.circle(
+            sub, (int(uu[i]), int(vv[i])), 3, (60, 230, 255), -1, cv2_mod.LINE_AA
+        )
+    cv2_mod.circle(
+        sub, (int(uu[0]), int(vv[0])), 5, (100, 100, 255), -1, cv2_mod.LINE_AA
+    )
 
     wrist = (int(uu[0]), int(vv[0]))
     axis_colors = [(40, 40, 255), (80, 255, 80), (0, 140, 255)]  # BGR: x, y, z palm
@@ -545,7 +555,9 @@ class OpenPoseHandTeleop:
             self.cv2.circle(frame, (x, y), 2, color, -1)
         if self.hand_conn is not None:
             for c in self.hand_conn:
-                si = int(getattr(c, "start", c[0] if isinstance(c, (tuple, list)) else 0))
+                si = int(
+                    getattr(c, "start", c[0] if isinstance(c, (tuple, list)) else 0)
+                )
                 ei = int(getattr(c, "end", c[1] if isinstance(c, (tuple, list)) else 0))
                 if 0 <= si < len(landmarks) and 0 <= ei < len(landmarks):
                     p0 = landmarks[si]
@@ -657,7 +669,9 @@ class OpenPoseHandTeleop:
         if self.use_legacy_solutions:
             result = self.hands.process(rgb)
             if result.multi_hand_landmarks and result.multi_handedness:
-                for hand_lm, handed in zip(result.multi_hand_landmarks, result.multi_handedness):
+                for hand_lm, handed in zip(
+                    result.multi_hand_landmarks, result.multi_handedness
+                ):
                     label = handed.classification[0].label.lower()
                     if label == self.hand_label:
                         chosen = hand_lm.landmark
@@ -952,11 +966,13 @@ def main():
         else:
             # Front view, camera height = hand entity Z (Genesis Z-up).
             _cam_z_ref = HAND_BASE_HEIGHT + TELEOP_CAMERA_POS[2]
-            _look_z_ref = HAND_BASE_HEIGHT * TELEOP_Z_CENTER_SCALE + TELEOP_CAMERA_LOOK_Z_OFFSET
+            _look_z_ref = (
+                HAND_BASE_HEIGHT * TELEOP_Z_CENTER_SCALE + TELEOP_CAMERA_LOOK_Z_OFFSET
+            )
             _ox, _oy = TELEOP_CAMERA_POS[0], TELEOP_CAMERA_POS[1]
             _oz = _cam_z_ref - _look_z_ref
-            _teleop_cam_dist = (
-                math.sqrt(_ox * _ox + _oy * _oy + _oz * _oz) * float(TELEOP_CAMERA_DIST_MULT)
+            _teleop_cam_dist = math.sqrt(_ox * _ox + _oy * _oy + _oz * _oz) * float(
+                TELEOP_CAMERA_DIST_MULT
             )
             z_eye = hand_root_z
             cam_pos = (
@@ -1138,8 +1154,16 @@ def main():
                             teleop_ref_quat = list(quat)
                             teleop_ref_sim_quat = list(smoothed_quat)
                         # Keep quaternion sign continuity to avoid sudden 180deg flips.
-                        if float(np.dot(np.asarray(quat), np.asarray(teleop_ref_quat))) < 0.0:
-                            quat = [-float(quat[0]), -float(quat[1]), -float(quat[2]), -float(quat[3])]
+                        if (
+                            float(np.dot(np.asarray(quat), np.asarray(teleop_ref_quat)))
+                            < 0.0
+                        ):
+                            quat = [
+                                -float(quat[0]),
+                                -float(quat[1]),
+                                -float(quat[2]),
+                                -float(quat[3]),
+                            ]
                         if TELEOP_LOCK_HAND_WORLD:
                             smoothed_pos = list(teleop_fixed_hand_pos)
                         else:
@@ -1164,7 +1188,9 @@ def main():
                                 teleop_z_center + TELEOP_Z_RANGE_UP,
                             )
                             # Per-frame speed clamp to suppress sudden jumps on re-detection.
-                            d = np.asarray(p, dtype=np.float64) - np.asarray(smoothed_pos, dtype=np.float64)
+                            d = np.asarray(p, dtype=np.float64) - np.asarray(
+                                smoothed_pos, dtype=np.float64
+                            )
                             dn = float(np.linalg.norm(d))
                             if dn > TELEOP_MAX_STEP_PER_FRAME and dn > 1e-9:
                                 p = (
@@ -1172,7 +1198,8 @@ def main():
                                     + d * (TELEOP_MAX_STEP_PER_FRAME / dn)
                                 ).tolist()
                             smoothed_pos = (
-                                (1.0 - POSE_ALPHA) * np.asarray(smoothed_pos, dtype=np.float64)
+                                (1.0 - POSE_ALPHA)
+                                * np.asarray(smoothed_pos, dtype=np.float64)
                                 + POSE_ALPHA * np.asarray(p, dtype=np.float64)
                             ).tolist()
                         # Relative rotation in MediaPipe frame.
@@ -1181,11 +1208,18 @@ def main():
                         # q_T = [√2/2, +sign*(+√2/2), 0, 0]
                         # Flip TELEOP_FRAME_X_SIGN to -1 if forearm rotation direction is wrong.
                         _qt = [_INV_SQRT2, TELEOP_FRAME_X_SIGN * _INV_SQRT2, 0.0, 0.0]
-                        _qt_inv = [_INV_SQRT2, TELEOP_FRAME_X_SIGN * (-_INV_SQRT2), 0.0, 0.0]
+                        _qt_inv = [
+                            _INV_SQRT2,
+                            TELEOP_FRAME_X_SIGN * (-_INV_SQRT2),
+                            0.0,
+                            0.0,
+                        ]
                         q_rel = _quat_mul(_qt, _quat_mul(q_rel_mp, _qt_inv))
                         # Optional global gain on relative pose (1.0 = raw).
                         if TELEOP_POSE_GAIN != 1.0:
-                            q_rel = _nlerp_quat([1.0, 0.0, 0.0, 0.0], q_rel, TELEOP_POSE_GAIN)
+                            q_rel = _nlerp_quat(
+                                [1.0, 0.0, 0.0, 0.0], q_rel, TELEOP_POSE_GAIN
+                            )
                         q_target = _quat_mul(q_rel, teleop_ref_sim_quat)
                         smoothed_quat = _nlerp_quat(smoothed_quat, q_target, POSE_ALPHA)
                         entity.set_position(smoothed_pos)
@@ -1214,7 +1248,13 @@ def main():
                         teleop_debug_last_t = now
                         q_now = None
                         try:
-                            q_now = np.asarray(entity.get_dof_positions(dof_idx), dtype=np.float64).flatten().tolist()
+                            q_now = (
+                                np.asarray(
+                                    entity.get_dof_positions(dof_idx), dtype=np.float64
+                                )
+                                .flatten()
+                                .tolist()
+                            )
                         except Exception:
                             q_now = None
                         q_t = smoothed_q[:4]
@@ -1230,8 +1270,8 @@ def main():
                             f"curl(FF/MF/RF/LF/TH)="
                             f"{curls['FF']:.2f}/{curls['MF']:.2f}/{curls['RF']:.2f}/{curls['LF']:.2f}/{curls['TH']:.2f} "
                             f"ctrl_dofs={len(dof_idx)} "
-                            f"q_tgt4={[round(v,3) for v in q_t]} "
-                            f"q_cur4={[round(v,3) for v in q_c] if q_c else 'n/a'} "
+                            f"q_tgt4={[round(v, 3) for v in q_t]} "
+                            f"q_cur4={[round(v, 3) for v in q_c] if q_c else 'n/a'} "
                             "pose_sync=frame_transform"
                         )
                 elif now - teleop_debug_last_t >= 1.0:
@@ -1247,7 +1287,11 @@ def main():
             else:
                 q = list(q0)
                 for i in range(min(n_control, len(FINGER_JOINT_NAMES))):
-                    name = controlled_joint_names[i] if i < len(controlled_joint_names) else FINGER_JOINT_NAMES[i]
+                    name = (
+                        controlled_joint_names[i]
+                        if i < len(controlled_joint_names)
+                        else FINGER_JOINT_NAMES[i]
+                    )
                     neutral, amp = _finger_neutral_amplitude(name)
                     phase = i * 0.4
                     q[i] = neutral + amp * math.sin(FINGER_OMEGA * t + phase)

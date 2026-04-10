@@ -59,10 +59,12 @@ def _build_scene(cpu: bool):
 
     labels = [str(x) for x in builder.joint_label]
     label_to_q = {
-        _norm_joint_name(lab): int(builder.joint_q_start[i]) for i, lab in enumerate(labels)
+        _norm_joint_name(lab): int(builder.joint_q_start[i])
+        for i, lab in enumerate(labels)
     }
     label_to_qd = {
-        _norm_joint_name(lab): int(builder.joint_qd_start[i]) for i, lab in enumerate(labels)
+        _norm_joint_name(lab): int(builder.joint_qd_start[i])
+        for i, lab in enumerate(labels)
     }
     for name, q_val in zip(H1_POLICY_JOINT_ORDER, DEFAULT_H1_LEG_10):
         key = _norm_joint_name(name)
@@ -101,8 +103,12 @@ def _leg_indices_for_policy(model):
     labels = [str(x) for x in model.joint_label]
     q_starts = model.joint_q_start.numpy()
     qd_starts = model.joint_qd_start.numpy()
-    label_to_q = {_norm_joint_name(lab): int(q_starts[i]) for i, lab in enumerate(labels)}
-    label_to_qd = {_norm_joint_name(lab): int(qd_starts[i]) for i, lab in enumerate(labels)}
+    label_to_q = {
+        _norm_joint_name(lab): int(q_starts[i]) for i, lab in enumerate(labels)
+    }
+    label_to_qd = {
+        _norm_joint_name(lab): int(qd_starts[i]) for i, lab in enumerate(labels)
+    }
     q_indices = []
     qd_indices = []
     for name in H1_POLICY_JOINT_ORDER:
@@ -133,7 +139,9 @@ H1_POLICY_LEG_KD = [2, 2, 2, 4, 2, 2, 2, 2, 4, 2]
 class NativeH1PolicyController:
     """Only constructed when --policy; sets PD on leg DOFs for position targets."""
 
-    def __init__(self, model, policy_path: str, q_indices, qd_indices, base_body_idx: int):
+    def __init__(
+        self, model, policy_path: str, q_indices, qd_indices, base_body_idx: int
+    ):
         import numpy as np
         from newton import JointTargetMode
 
@@ -161,7 +169,9 @@ class NativeH1PolicyController:
     def set_debug(self, frames: int) -> None:
         self.runner.set_debug(frames, label="newton-native")
 
-    def step(self, model, state, control, cmd_vx: float, cmd_vy: float, cmd_yaw: float) -> None:
+    def step(
+        self, model, state, control, cmd_vx: float, cmd_vy: float, cmd_yaw: float
+    ) -> None:
         import numpy as np
         import torch
 
@@ -240,9 +250,7 @@ class NativeH1PolicyController:
             print(
                 f"[H1PolicyDebug][newton-native] dof_vel={self.runner._fmt(dof_vel_10)}"
             )
-            print(
-                f"[H1PolicyDebug][newton-native] action={self.runner._fmt(action)}"
-            )
+            print(f"[H1PolicyDebug][newton-native] action={self.runner._fmt(action)}")
             print(
                 f"[H1PolicyDebug][newton-native] target={self.runner._fmt(target_10)} "
                 f"midx={self.qd_indices[:10].tolist()}"
@@ -264,7 +272,9 @@ def main():
     parser.add_argument("--cmd-vy", type=float, default=0.0)
     parser.add_argument("--cmd-yaw", type=float, default=0.0)
     parser.add_argument("--debug-policy-frames", type=int, default=0)
-    parser.add_argument("--dt", type=float, default=0.02, help="Simulation timestep (seconds).")
+    parser.add_argument(
+        "--dt", type=float, default=0.02, help="Simulation timestep (seconds)."
+    )
     parser.add_argument(
         "--push-step",
         type=int,
@@ -324,11 +334,7 @@ def main():
                     cmd_yaw=args.cmd_yaw,
                 )
             state_0.clear_forces()
-            if (
-                not push_applied
-                and args.push_step > 0
-                and step_i == args.push_step - 1
-            ):
+            if not push_applied and args.push_step > 0 and step_i == args.push_step - 1:
                 bqd = state_0.body_qd.numpy().copy()
                 # spatial_vector: first 3 = linear vel, last 3 = angular vel (world).
                 bqd[pelvis_body_idx, 0] += float(args.push_dvx)
@@ -347,11 +353,15 @@ def main():
                     bf[pelvis_body_idx, 2] += float(args.push_fz)
                     state_0.body_f.assign(bf)
                 push_applied = True
-                imp = float(args.dt) * (
-                    float(args.push_fx) ** 2
-                    + float(args.push_fy) ** 2
-                    + float(args.push_fz) ** 2
-                ) ** 0.5
+                imp = (
+                    float(args.dt)
+                    * (
+                        float(args.push_fx) ** 2
+                        + float(args.push_fy) ** 2
+                        + float(args.push_fz) ** 2
+                    )
+                    ** 0.5
+                )
                 print(
                     "[INFO] One-shot push: body "
                     f"{pelvis_body_idx} ({model.body_label[pelvis_body_idx]}), "

@@ -371,9 +371,7 @@ class H1PolicyRunner:
             print(
                 f"[H1PolicyDebug][{self._debug_label}] dof_vel={self._fmt(dof_vel_10)}"
             )
-            print(
-                f"[H1PolicyDebug][{self._debug_label}] action={self._fmt(action)}"
-            )
+            print(f"[H1PolicyDebug][{self._debug_label}] action={self._fmt(action)}")
             print(
                 f"[H1PolicyDebug][{self._debug_label}] target={self._fmt(target_ordered)} "
                 f"midx={midx}"

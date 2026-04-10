@@ -30,9 +30,13 @@ class SignalRegistry:
         if name.startswith("step.scalar:"):
             key = name.split(":", 1)[1].strip()
             if not key:
-                raise KeyError("step.scalar requires a field name, e.g. step.scalar:my_field")
+                raise KeyError(
+                    "step.scalar requires a field name, e.g. step.scalar:my_field"
+                )
 
-            def _scalar(step: Dict[str, Any], ctx: Dict[str, Any], _k: str = key) -> float:
+            def _scalar(
+                step: Dict[str, Any], ctx: Dict[str, Any], _k: str = key
+            ) -> float:
                 v = step.get(_k)
                 if v is None:
                     return float("nan")
@@ -47,9 +51,13 @@ class SignalRegistry:
         if name.startswith("step.pos_z:"):
             key = name.split(":", 1)[1].strip()
             if not key:
-                raise KeyError("step.pos_z requires a field name, e.g. step.pos_z:object_pos")
+                raise KeyError(
+                    "step.pos_z requires a field name, e.g. step.pos_z:object_pos"
+                )
 
-            def _pos_z(step: Dict[str, Any], ctx: Dict[str, Any], _k: str = key) -> float:
+            def _pos_z(
+                step: Dict[str, Any], ctx: Dict[str, Any], _k: str = key
+            ) -> float:
                 v = step.get(_k)
                 if v is None or not hasattr(v, "__len__") or len(v) < 3:
                     return float("nan")
@@ -78,9 +86,7 @@ def _object_track_mismatch(step: Dict[str, Any], ctx: Dict[str, Any]) -> bool:
     expected = ctx.get("tracked_entity_id")
     step_tid = step.get("tracked_entity_id")
     return (
-        expected is not None
-        and step_tid is not None
-        and str(step_tid) != str(expected)
+        expected is not None and step_tid is not None and str(step_tid) != str(expected)
     )
 
 

@@ -18,7 +18,9 @@ import sys
 
 import numpy as np
 
-_PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+_PROJECT_ROOT = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "..")
+)
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
@@ -40,21 +42,31 @@ OBJ_DENSITY = 300
 OBJ_SIZE = 0.04
 CUBE_INIT_XY = (0.6, 0.2)
 SPHERE_INIT_XY = (0.4, -0.2)
-ROBOT_INIT_HEIGHT = 0.18  # Genesis tactile_elastomer_franka.py (was raised for tray/scissors)
+ROBOT_INIT_HEIGHT = (
+    0.18  # Genesis tactile_elastomer_franka.py (was raised for tray/scissors)
+)
 DPOS = 0.005
 DROT = 0.04
 PROBE_GRID_LO = (-0.006, 0.0, 0.04)
 PROBE_GRID_HI = (0.008, 0.0, 0.05)
 PROBE_NORMAL = (0.0, -1.0, 0.0)
-PROBE_NX, PROBE_NY = 16, 16  # denser than Genesis 8x8; same plane extent and probe_radius
+PROBE_NX, PROBE_NY = (
+    16,
+    16,
+)  # denser than Genesis 8x8; same plane extent and probe_radius
 EE_LINK = "hand"
 LEFT_FINGER, RIGHT_FINGER = "left_finger", "right_finger"
 
 
 def main():
     import argparse
-    parser = argparse.ArgumentParser(description="Unisis Franka tactile demo (Genesis port)")
-    parser.add_argument("-v", "--vis", action="store_true", help="Show viewer and keyboard control")
+
+    parser = argparse.ArgumentParser(
+        description="Unisis Franka tactile demo (Genesis port)"
+    )
+    parser.add_argument(
+        "-v", "--vis", action="store_true", help="Show viewer and keyboard control"
+    )
     parser.add_argument("-c", "--cpu", action="store_true", help="Use CPU")
     parser.add_argument(
         "--no-client",
@@ -68,8 +80,14 @@ def main():
     cfg = load_default()
     service = cfg["service"] if args.client else None
     if not args.client:
-        print("[Unity] Sync disabled with --no-client; Unity will not receive tactile data.")
-    sim = Unisis(backend="genesis", service=service, device=Device.CPU if args.cpu else Device.GPU)
+        print(
+            "[Unity] Sync disabled with --no-client; Unity will not receive tactile data."
+        )
+    sim = Unisis(
+        backend="genesis",
+        service=service,
+        device=Device.CPU if args.cpu else Device.GPU,
+    )
     sim.initialize()
     sim.start_sync()
 
@@ -83,25 +101,31 @@ def main():
 
     sim.add_entity({"type": "plane", "position": [0, 0, 0]})
 
-    franka_entity = sim.add_entity({
-        "type": franka_type,
-        "file": franka_path,
-        "position": [0, 0, 0],
-        "rotation": [1, 0, 0, 0],
-        "use_fixed_base": True,
-    })
-    cube_entity = sim.add_entity({
-        "type": "box",
-        "size": [OBJ_SIZE, OBJ_SIZE, OBJ_SIZE],
-        "position": [CUBE_INIT_XY[0], CUBE_INIT_XY[1], OBJ_SIZE / 2],
-        "surface_color": [0.5, 1.0, 0.5],
-    })
-    sphere_entity = sim.add_entity({
-        "type": "sphere",
-        "radius": OBJ_SIZE / 2,
-        "position": [SPHERE_INIT_XY[0], SPHERE_INIT_XY[1], OBJ_SIZE / 2],
-        "surface_color": [1.0, 0.5, 0.5],
-    })
+    franka_entity = sim.add_entity(
+        {
+            "type": franka_type,
+            "file": franka_path,
+            "position": [0, 0, 0],
+            "rotation": [1, 0, 0, 0],
+            "use_fixed_base": True,
+        }
+    )
+    cube_entity = sim.add_entity(
+        {
+            "type": "box",
+            "size": [OBJ_SIZE, OBJ_SIZE, OBJ_SIZE],
+            "position": [CUBE_INIT_XY[0], CUBE_INIT_XY[1], OBJ_SIZE / 2],
+            "surface_color": [0.5, 1.0, 0.5],
+        }
+    )
+    sphere_entity = sim.add_entity(
+        {
+            "type": "sphere",
+            "radius": OBJ_SIZE / 2,
+            "position": [SPHERE_INIT_XY[0], SPHERE_INIT_XY[1], OBJ_SIZE / 2],
+            "surface_color": [1.0, 0.5, 0.5],
+        }
+    )
 
     sim.create_scene(
         auto_build=False,
@@ -138,8 +162,12 @@ def main():
         "twist_coefficient": 1e-2,
         "draw_debug": args.vis,
     }
-    left_handle = sim.add_entity_sensor(franka_entity, {"link": LEFT_FINGER, **tactile_cfg})
-    right_handle = sim.add_entity_sensor(franka_entity, {"link": RIGHT_FINGER, **tactile_cfg})
+    left_handle = sim.add_entity_sensor(
+        franka_entity, {"link": LEFT_FINGER, **tactile_cfg}
+    )
+    right_handle = sim.add_entity_sensor(
+        franka_entity, {"link": RIGHT_FINGER, **tactile_cfg}
+    )
 
     sim.build_scene(sync_entity_pose=True)
 
@@ -150,7 +178,9 @@ def main():
     fingers_dof_idx = list(range(n_dofs - 2, n_dofs))
 
     # Initial target pose (same as Genesis)
-    target_init_pos = np.array([SPHERE_INIT_XY[0], SPHERE_INIT_XY[1], ROBOT_INIT_HEIGHT], dtype=np.float64)
+    target_init_pos = np.array(
+        [SPHERE_INIT_XY[0], SPHERE_INIT_XY[1], ROBOT_INIT_HEIGHT], dtype=np.float64
+    )
     target_init_quat = _euler_deg_to_quat(0.0, 180.0, 0.0)
     target_pos = target_init_pos.copy()
     target_quat = target_init_quat.copy()
@@ -202,12 +232,16 @@ def main():
             cur = np.asarray(cur).flatten() if cur is not None else None
             p_ik = _ik_target_pos_clamped(target_pos)
             result = franka_entity.inverse_kinematics(
-                p_ik.tolist(), EE_LINK, target_quat=target_quat.tolist(),
+                p_ik.tolist(),
+                EE_LINK,
+                target_quat=target_quat.tolist(),
                 init_qpos=cur if cur is not None and len(cur) >= 7 else None,
             )
             q = np.asarray(result[0], dtype=np.float64).flatten()
             if len(q) >= 7:
-                franka_entity.control_joint_positions(q[:7].tolist(), joint_indices=motor_dofs_idx)
+                franka_entity.control_joint_positions(
+                    q[:7].tolist(), joint_indices=motor_dofs_idx
+                )
         except Exception:
             pass
         toggle_gripper(False)
@@ -224,60 +258,138 @@ def main():
         nonlocal is_running
         is_running = False
 
-    if args.vis and scene is not None and hasattr(scene, "viewer") and scene.viewer is not None:
+    if (
+        args.vis
+        and scene is not None
+        and hasattr(scene, "viewer")
+        and scene.viewer is not None
+    ):
         from genesis.vis.keybindings import Key, KeyAction, Keybind
+
         scene.viewer.register_keybinds(
-            Keybind("move_forward", Key.UP, KeyAction.HOLD, callback=move, args=((-DPOS, 0, 0),)),
-            Keybind("move_back", Key.DOWN, KeyAction.HOLD, callback=move, args=((DPOS, 0, 0),)),
-            Keybind("move_left", Key.LEFT, KeyAction.HOLD, callback=move, args=((0, -DPOS, 0),)),
-            Keybind("move_right", Key.RIGHT, KeyAction.HOLD, callback=move, args=((0, DPOS, 0),)),
-            Keybind("move_up", Key.N, KeyAction.HOLD, callback=move, args=((0, 0, DPOS),)),
-            Keybind("move_down", Key.M, KeyAction.HOLD, callback=move, args=((0, 0, -DPOS),)),
+            Keybind(
+                "move_forward",
+                Key.UP,
+                KeyAction.HOLD,
+                callback=move,
+                args=((-DPOS, 0, 0),),
+            ),
+            Keybind(
+                "move_back",
+                Key.DOWN,
+                KeyAction.HOLD,
+                callback=move,
+                args=((DPOS, 0, 0),),
+            ),
+            Keybind(
+                "move_left",
+                Key.LEFT,
+                KeyAction.HOLD,
+                callback=move,
+                args=((0, -DPOS, 0),),
+            ),
+            Keybind(
+                "move_right",
+                Key.RIGHT,
+                KeyAction.HOLD,
+                callback=move,
+                args=((0, DPOS, 0),),
+            ),
+            Keybind(
+                "move_up", Key.N, KeyAction.HOLD, callback=move, args=((0, 0, DPOS),)
+            ),
+            Keybind(
+                "move_down", Key.M, KeyAction.HOLD, callback=move, args=((0, 0, -DPOS),)
+            ),
             Keybind("rotate_ccw", Key.J, KeyAction.HOLD, callback=rotate, args=(DROT,)),
             Keybind("rotate_cw", Key.K, KeyAction.HOLD, callback=rotate, args=(-DROT,)),
             Keybind("reset_scene", Key.G, KeyAction.HOLD, callback=reset_robot),
-            Keybind("close_gripper", Key.SPACE, KeyAction.PRESS, callback=toggle_gripper, args=(True,)),
-            Keybind("open_gripper", Key.SPACE, KeyAction.RELEASE, callback=toggle_gripper, args=(False,)),
+            Keybind(
+                "close_gripper",
+                Key.SPACE,
+                KeyAction.PRESS,
+                callback=toggle_gripper,
+                args=(True,),
+            ),
+            Keybind(
+                "open_gripper",
+                Key.SPACE,
+                KeyAction.RELEASE,
+                callback=toggle_gripper,
+                args=(False,),
+            ),
             Keybind("quit", Key.ESCAPE, KeyAction.PRESS, callback=stop),
         )
-        print("[Franka tactile] Keys: Arrows move, J/K rotate, N/M up/down, SPACE gripper, G reset, ESC quit")
+        print(
+            "[Franka tactile] Keys: Arrows move, J/K rotate, N/M up/down, SPACE gripper, G reset, ESC quit"
+        )
 
     # Optional: Unisis tactile plot windows (engine-agnostic; matplotlib GUI backend required)
     plotter_left = plotter_right = None
     if args.vis:
         from unisis.sensors.tactile import grid_on_plane
-        from unisis.sensors.tactile_plot import TactileDisplacementPlot, is_matplotlib_available
+        from unisis.sensors.tactile_plot import (
+            TactileDisplacementPlot,
+            is_matplotlib_available,
+        )
+
         if is_matplotlib_available():
-            pos = grid_on_plane(PROBE_GRID_LO, PROBE_GRID_HI, PROBE_NORMAL, PROBE_NX, PROBE_NY)
+            pos = grid_on_plane(
+                PROBE_GRID_LO, PROBE_GRID_HI, PROBE_NORMAL, PROBE_NX, PROBE_NY
+            )
             if pos.ndim == 3:
                 pos = pos.reshape(-1, 3)
-            plotter_left = TactileDisplacementPlot(pos, PROBE_NORMAL, title="Tactile Displacement (Left)", max_magnitude=1e-2)
-            plotter_right = TactileDisplacementPlot(pos, PROBE_NORMAL, title="Tactile Displacement (Right)", max_magnitude=1e-2)
+            plotter_left = TactileDisplacementPlot(
+                pos,
+                PROBE_NORMAL,
+                title="Tactile Displacement (Left)",
+                max_magnitude=1e-2,
+            )
+            plotter_right = TactileDisplacementPlot(
+                pos,
+                PROBE_NORMAL,
+                title="Tactile Displacement (Right)",
+                max_magnitude=1e-2,
+            )
             if not plotter_left.build():
-                print("[franka_demo] Left tactile plot window failed (no working matplotlib GUI backend).")
+                print(
+                    "[franka_demo] Left tactile plot window failed (no working matplotlib GUI backend)."
+                )
                 plotter_left = None
             if not plotter_right.build():
-                print("[franka_demo] Right tactile plot window failed (no working matplotlib GUI backend).")
+                print(
+                    "[franka_demo] Right tactile plot window failed (no working matplotlib GUI backend)."
+                )
                 plotter_right = None
         else:
-            print("[franka_demo] matplotlib not installed; skipping tactile displacement plot windows.")
+            print(
+                "[franka_demo] matplotlib not installed; skipping tactile displacement plot windows."
+            )
 
     try:
         while is_running:
             p_ik = _ik_target_pos_clamped(target_pos)
-            if scene is not None and target_ik is not None and hasattr(scene, "visualizer"):
+            if (
+                scene is not None
+                and target_ik is not None
+                and hasattr(scene, "visualizer")
+            ):
                 pose = _trans_quat_to_T(p_ik, target_quat)
                 scene.visualizer.context.update_debug_objects((target_ik,), (pose,))
             try:
                 cur = franka_entity.get_dof_positions(motor_dofs_idx)
                 cur = np.asarray(cur).flatten() if cur is not None else None
                 result = franka_entity.inverse_kinematics(
-                    p_ik.tolist(), EE_LINK, target_quat=target_quat.tolist(),
+                    p_ik.tolist(),
+                    EE_LINK,
+                    target_quat=target_quat.tolist(),
                     init_qpos=cur if cur is not None and len(cur) >= 7 else None,
                 )
                 q = np.asarray(result[0], dtype=np.float64).flatten()
                 if len(q) >= 7:
-                    franka_entity.control_joint_positions(q[:7].tolist(), joint_indices=motor_dofs_idx)
+                    franka_entity.control_joint_positions(
+                        q[:7].tolist(), joint_indices=motor_dofs_idx
+                    )
             except Exception:
                 pass
             sim.step()
@@ -322,22 +434,28 @@ def _euler_to_quat(ex, ey, ez):
 def _quat_mul(q1, q2):
     w1, x1, y1, z1 = q1
     w2, x2, y2, z2 = q2
-    return np.array([
-        w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
-        w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
-        w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
-        w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
-    ], dtype=np.float64)
+    return np.array(
+        [
+            w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+            w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+            w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+            w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+        ],
+        dtype=np.float64,
+    )
 
 
 def _trans_quat_to_T(pos, quat):
     """4x4 transform from position and quat (w,x,y,z)."""
     w, x, y, z = quat
-    R = np.array([
-        [1 - 2*(y*y + z*z), 2*(x*y - w*z), 2*(x*z + w*y)],
-        [2*(x*y + w*z), 1 - 2*(x*x + z*z), 2*(y*z - w*x)],
-        [2*(x*z - w*y), 2*(y*z + w*x), 1 - 2*(x*x + y*y)],
-    ], dtype=np.float64)
+    R = np.array(
+        [
+            [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+            [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+            [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
+        ],
+        dtype=np.float64,
+    )
     T = np.eye(4, dtype=np.float64)
     T[:3, :3] = R
     T[:3, 3] = np.asarray(pos, dtype=np.float64).ravel()[:3]

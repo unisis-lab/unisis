@@ -110,7 +110,9 @@ def main():
         description="Manual teleop + stacked blocks grasp validation (tray scene)"
     )
     parser.add_argument("-c", "--cpu", action="store_true", help="CPU backend")
-    parser.add_argument("-v", "--vis", action="store_true", help="Show Genesis viewer + key control")
+    parser.add_argument(
+        "-v", "--vis", action="store_true", help="Show Genesis viewer + key control"
+    )
     parser.add_argument(
         "--client",
         dest="client",
@@ -118,15 +120,15 @@ def main():
         default=False,
         help="Enable Unity sync",
     )
-    parser.add_argument("--no-client", dest="client", action="store_false", help="Disable Unity sync")
+    parser.add_argument(
+        "--no-client", dest="client", action="store_false", help="Disable Unity sync"
+    )
     parser.set_defaults(client=False)
     parser.add_argument(
         "--track",
         choices=TRACK_CHOICES,
         default="brick_tower_top",
-        help=(
-            "brick_tower_* tower layers or brick_spare_on_tray (spare on tray)"
-        ),
+        help=("brick_tower_* tower layers or brick_spare_on_tray (spare on tray)"),
     )
     parser.add_argument(
         "--steps",
@@ -148,7 +150,9 @@ def main():
     args = parser.parse_args()
     track_id = args.track
 
-    yaml_path = os.path.join(os.path.dirname(__file__), "tasks", "franka_blocks_bundle.yaml")
+    yaml_path = os.path.join(
+        os.path.dirname(__file__), "tasks", "franka_blocks_bundle.yaml"
+    )
     engine = ValidationEngine.from_yaml(yaml_path)
     sim_step_limit = (
         args.steps if args.steps is not None else engine.task.termination.max_steps
@@ -286,7 +290,9 @@ def main():
             q = np.asarray(result[0], dtype=np.float64)
             q = q.flatten()
             if len(q) >= 7:
-                franka.control_joint_positions(q[:7].tolist(), joint_indices=motor_dofs_idx)
+                franka.control_joint_positions(
+                    q[:7].tolist(), joint_indices=motor_dofs_idx
+                )
         except Exception:
             pass
 
@@ -298,26 +304,69 @@ def main():
     if args.close_at_start:
         toggle_gripper(True)
 
-    if args.vis and scene is not None and hasattr(scene, "viewer") and scene.viewer is not None:
+    if (
+        args.vis
+        and scene is not None
+        and hasattr(scene, "viewer")
+        and scene.viewer is not None
+    ):
         from genesis.vis.keybindings import Key, KeyAction, Keybind
 
         scene.viewer.register_keybinds(
-            Keybind("move_forward", Key.UP, KeyAction.HOLD, callback=move, args=((-DPOS, 0, 0),)),
-            Keybind("move_back", Key.DOWN, KeyAction.HOLD, callback=move, args=((DPOS, 0, 0),)),
-            Keybind("move_left", Key.LEFT, KeyAction.HOLD, callback=move, args=((0, -DPOS, 0),)),
-            Keybind("move_right", Key.RIGHT, KeyAction.HOLD, callback=move, args=((0, DPOS, 0),)),
-            Keybind("move_up", Key.N, KeyAction.HOLD, callback=move, args=((0, 0, DPOS),)),
-            Keybind("move_down", Key.M, KeyAction.HOLD, callback=move, args=((0, 0, -DPOS),)),
+            Keybind(
+                "move_forward",
+                Key.UP,
+                KeyAction.HOLD,
+                callback=move,
+                args=((-DPOS, 0, 0),),
+            ),
+            Keybind(
+                "move_back",
+                Key.DOWN,
+                KeyAction.HOLD,
+                callback=move,
+                args=((DPOS, 0, 0),),
+            ),
+            Keybind(
+                "move_left",
+                Key.LEFT,
+                KeyAction.HOLD,
+                callback=move,
+                args=((0, -DPOS, 0),),
+            ),
+            Keybind(
+                "move_right",
+                Key.RIGHT,
+                KeyAction.HOLD,
+                callback=move,
+                args=((0, DPOS, 0),),
+            ),
+            Keybind(
+                "move_up", Key.N, KeyAction.HOLD, callback=move, args=((0, 0, DPOS),)
+            ),
+            Keybind(
+                "move_down", Key.M, KeyAction.HOLD, callback=move, args=((0, 0, -DPOS),)
+            ),
             Keybind("rotate_ccw", Key.J, KeyAction.HOLD, callback=rotate, args=(DROT,)),
             Keybind("rotate_cw", Key.K, KeyAction.HOLD, callback=rotate, args=(-DROT,)),
             Keybind("reset_scene", Key.G, KeyAction.HOLD, callback=reset_scene),
-            Keybind("close_gripper", Key.SPACE, KeyAction.PRESS, callback=toggle_gripper, args=(True,)),
-            Keybind("open_gripper", Key.SPACE, KeyAction.RELEASE, callback=toggle_gripper, args=(False,)),
+            Keybind(
+                "close_gripper",
+                Key.SPACE,
+                KeyAction.PRESS,
+                callback=toggle_gripper,
+                args=(True,),
+            ),
+            Keybind(
+                "open_gripper",
+                Key.SPACE,
+                KeyAction.RELEASE,
+                callback=toggle_gripper,
+                args=(False,),
+            ),
             Keybind("quit", Key.ESCAPE, KeyAction.PRESS, callback=stop),
         )
-        print(
-            f"{LOG_PREFIX} Keys: Arrows, J/K, N/M, SPACE, G, ESC | track={track_id}"
-        )
+        print(f"{LOG_PREFIX} Keys: Arrows, J/K, N/M, SPACE, G, ESC | track={track_id}")
 
     def extra_gripper(_s: Unisis):
         try:
@@ -341,8 +390,14 @@ def main():
     if not args.no_record:
         sim.enable_trajectory_recording(
             TrajectoryConfig(
-                entities=[TrajectoryEntityBinding(entity_id=track_id, key="object_pos")],
-                tactile={k: tactile_aliases[k] for k in ("left", "right") if k in tactile_aliases},
+                entities=[
+                    TrajectoryEntityBinding(entity_id=track_id, key="object_pos")
+                ],
+                tactile={
+                    k: tactile_aliases[k]
+                    for k in ("left", "right")
+                    if k in tactile_aliases
+                },
                 output_dir=output_dir,
                 filename_prefix=traj_prefix,
                 every_n_steps=1,
@@ -357,7 +412,11 @@ def main():
     try:
         while is_running and steps_done < sim_step_limit:
             p_ik = _ik_target_pos_clamped(target_pos)
-            if scene is not None and target_ik is not None and hasattr(scene, "visualizer"):
+            if (
+                scene is not None
+                and target_ik is not None
+                and hasattr(scene, "visualizer")
+            ):
                 pose = _trans_quat_to_T(p_ik, target_quat)
                 scene.visualizer.context.update_debug_objects((target_ik,), (pose,))
             try:
@@ -371,14 +430,18 @@ def main():
                 )
                 q = np.asarray(result[0], dtype=np.float64).flatten()
                 if len(q) >= 7:
-                    franka.control_joint_positions(q[:7].tolist(), joint_indices=motor_dofs_idx)
+                    franka.control_joint_positions(
+                        q[:7].tolist(), joint_indices=motor_dofs_idx
+                    )
             except Exception:
                 pass
             sim.step()
             if ee_probe_line is not None:
                 ee_probe_line.update()
             steps_done += 1
-            if args.print_every > 0 and (steps_done == 1 or steps_done % args.print_every == 0):
+            if args.print_every > 0 and (
+                steps_done == 1 or steps_done % args.print_every == 0
+            ):
                 try:
                     track_e.update_from_backend()
                 except Exception:
@@ -394,7 +457,9 @@ def main():
             steps = sim.get_trajectory_steps()
             result = engine.evaluate_trajectory(steps)
             ts = int(time.time())
-            eval_path = os.path.join(eval_dir, f"blocks_teleop_{track_id}_eval_{ts}.json")
+            eval_path = os.path.join(
+                eval_dir, f"blocks_teleop_{track_id}_eval_{ts}.json"
+            )
             meta_path = None
             if steps:
                 try:

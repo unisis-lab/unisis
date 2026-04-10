@@ -26,7 +26,9 @@ class NewtonNoopEntityCameraSensor:
     unisis_noop_sensor: bool = True
 
 
-def _euler_degrees_to_quat_wxyz(euler: Tuple[float, float, float]) -> Tuple[float, float, float, float]:
+def _euler_degrees_to_quat_wxyz(
+    euler: Tuple[float, float, float],
+) -> Tuple[float, float, float, float]:
     """Intrinsic XYZ Euler in degrees -> quaternion [w, x, y, z]."""
     rx, ry, rz = [math.radians(float(x)) for x in euler]
     cx, sx = math.cos(rx * 0.5), math.sin(rx * 0.5)
@@ -75,7 +77,9 @@ def _pose_from_entity_config(entity_config: dict) -> Any:
     return wp.transform(p, wp.quat(q[1], q[2], q[3], q[0]))
 
 
-def _read_body_pos_quat_wxyz(state: Any, body_index: int) -> Tuple[List[float], List[float]]:
+def _read_body_pos_quat_wxyz(
+    state: Any, body_index: int
+) -> Tuple[List[float], List[float]]:
     """Read world position and quaternion [w,x,y,z] from Newton state.body_q."""
     import warp as wp
 
@@ -156,7 +160,9 @@ class NewtonBackendBody:
         if self.is_static_plane:
             if self.config.get("euler") is not None:
                 eu = self.config["euler"]
-                q = _euler_degrees_to_quat_wxyz((float(eu[0]), float(eu[1]), float(eu[2])))
+                q = _euler_degrees_to_quat_wxyz(
+                    (float(eu[0]), float(eu[1]), float(eu[2]))
+                )
             else:
                 rot = self.config.get("rotation") or [1.0, 0.0, 0.0, 0.0]
                 q = (float(rot[0]), float(rot[1]), float(rot[2]), float(rot[3]))
@@ -389,7 +395,9 @@ class NewtonScene:
         self.sync_state_from_model()
         # Match example_robot_policy.Example.__init__: viewer.set_model before eval_fk (lines 268–273).
         self._init_newton_viewer()
-        newton.eval_fk(self.model, self.state_0.joint_q, self.state_0.joint_qd, self.state_0)
+        newton.eval_fk(
+            self.model, self.state_0.joint_q, self.state_0.joint_qd, self.state_0
+        )
         if self.show_viewer and self._viewer is not None:
             self._viewer_present(0.0)
 
@@ -424,7 +432,9 @@ class NewtonScene:
         elif has_mjcf:
             self.solver = newton.solvers.SolverMuJoCo(self.model, njmax=300, nconmax=80)
         else:
-            raise RuntimeError("_recreate_mujoco_solver_and_contacts: no usd/mjcf entity")
+            raise RuntimeError(
+                "_recreate_mujoco_solver_and_contacts: no usd/mjcf entity"
+            )
         self.contacts = newton.Contacts(self.solver.get_max_contact_count(), 0)
 
     def _init_newton_viewer(self) -> None:
@@ -605,9 +615,13 @@ class NewtonScene:
                 self.state_0.joint_qd.assign(self._joint_qd_snapshot)
             if self.state_1 is not None and self.state_1.joint_qd is not None:
                 self.state_1.joint_qd.assign(self._joint_qd_snapshot)
-        newton.eval_fk(self.model, self.model.joint_q, self.model.joint_qd, self.state_0)
+        newton.eval_fk(
+            self.model, self.model.joint_q, self.model.joint_qd, self.state_0
+        )
         if self.state_1 is not None:
-            newton.eval_fk(self.model, self.model.joint_q, self.model.joint_qd, self.state_1)
+            newton.eval_fk(
+                self.model, self.model.joint_q, self.model.joint_qd, self.state_1
+            )
 
     def _array_is_finite(self, arr: Any) -> bool:
         if arr is None:
@@ -626,9 +640,13 @@ class NewtonScene:
             # Snapshot state_0 joints so NaN restore is correct even when sync-to-model is off.
             if self._use_mujoco_solver:
                 if self.state_0.joint_q is not None:
-                    snap["s0_joint_q"] = np.array(self.state_0.joint_q.numpy(), copy=True)
+                    snap["s0_joint_q"] = np.array(
+                        self.state_0.joint_q.numpy(), copy=True
+                    )
                 if self.state_0.joint_qd is not None:
-                    snap["s0_joint_qd"] = np.array(self.state_0.joint_qd.numpy(), copy=True)
+                    snap["s0_joint_qd"] = np.array(
+                        self.state_0.joint_qd.numpy(), copy=True
+                    )
             else:
                 if self.model.joint_q is not None:
                     snap["joint_q"] = np.array(self.model.joint_q.numpy(), copy=True)
@@ -637,7 +655,9 @@ class NewtonScene:
             if self.state_0.body_q is not None:
                 snap["state0_body_q"] = np.array(self.state_0.body_q.numpy(), copy=True)
             if self.state_0.body_qd is not None:
-                snap["state0_body_qd"] = np.array(self.state_0.body_qd.numpy(), copy=True)
+                snap["state0_body_qd"] = np.array(
+                    self.state_0.body_qd.numpy(), copy=True
+                )
         except Exception:
             return None
         return snap
@@ -698,16 +718,29 @@ class NewtonScene:
             self.restore_initial_joints()
         else:
             if snap is not None and "s0_joint_q" in snap:
-                newton.eval_fk(self.model, self.state_0.joint_q, self.state_0.joint_qd, self.state_0)
+                newton.eval_fk(
+                    self.model,
+                    self.state_0.joint_q,
+                    self.state_0.joint_qd,
+                    self.state_0,
+                )
                 if self.state_1 is not None:
                     newton.eval_fk(
-                        self.model, self.state_0.joint_q, self.state_0.joint_qd, self.state_1
+                        self.model,
+                        self.state_0.joint_q,
+                        self.state_0.joint_qd,
+                        self.state_1,
                     )
             else:
-                newton.eval_fk(self.model, self.model.joint_q, self.model.joint_qd, self.state_0)
+                newton.eval_fk(
+                    self.model, self.model.joint_q, self.model.joint_qd, self.state_0
+                )
                 if self.state_1 is not None:
                     newton.eval_fk(
-                        self.model, self.model.joint_q, self.model.joint_qd, self.state_1
+                        self.model,
+                        self.model.joint_q,
+                        self.model.joint_qd,
+                        self.state_1,
                     )
         try:
             self.state_0.clear_forces()
@@ -743,9 +776,7 @@ class NewtonScene:
                         v.apply_forces(self.state_0)
                     except Exception:
                         pass
-                self.solver.step(
-                    self.state_0, self.state_1, self.control, None, sim_dt
-                )
+                self.solver.step(self.state_0, self.state_1, self.control, None, sim_dt)
                 self.state_0, self.state_1 = self.state_1, self.state_0
             else:
                 self._viewer_pump_events_only()
@@ -899,7 +930,9 @@ class NewtonEngine(BaseEngine):
         et = entity_config.get("type", "box")
         idx = len(scene.entity_refs)
         eid = str(entity_config.get("id", f"entity_{idx}"))
-        be = NewtonBackendBody(idx=idx, entity_id=eid, entity_type=et, config=dict(entity_config))
+        be = NewtonBackendBody(
+            idx=idx, entity_id=eid, entity_type=et, config=dict(entity_config)
+        )
 
         b = scene.builder
         start_b = b.body_count
@@ -917,8 +950,14 @@ class NewtonEngine(BaseEngine):
             be.body_end = start_b
         elif et == "box":
             size = entity_config.get("size", [1.0, 1.0, 1.0])
-            hx, hy, hz = float(size[0]) * 0.5, float(size[1]) * 0.5, float(size[2]) * 0.5
-            rho = float(entity_config.get("density") or entity_config.get("rho") or 300.0)
+            hx, hy, hz = (
+                float(size[0]) * 0.5,
+                float(size[1]) * 0.5,
+                float(size[2]) * 0.5,
+            )
+            rho = float(
+                entity_config.get("density") or entity_config.get("rho") or 300.0
+            )
             mass = rho * (2 * hx) * (2 * hy) * (2 * hz)
             link = b.add_body(
                 xform=_pose_from_entity_config(entity_config),
@@ -933,7 +972,9 @@ class NewtonEngine(BaseEngine):
                 be.kinematic_joint_q_start = int(b.joint_q_start[jf])
         elif et == "sphere":
             r = float(entity_config.get("radius", 0.5))
-            rho = float(entity_config.get("density") or entity_config.get("rho") or 300.0)
+            rho = float(
+                entity_config.get("density") or entity_config.get("rho") or 300.0
+            )
             mass = rho * (4.0 / 3.0) * math.pi * (r**3)
             link = b.add_body(
                 xform=_pose_from_entity_config(entity_config),
@@ -949,7 +990,9 @@ class NewtonEngine(BaseEngine):
         elif et == "cylinder":
             r = float(entity_config.get("radius", 0.5))
             hh = float(entity_config.get("height", 1.0)) * 0.5
-            rho = float(entity_config.get("density") or entity_config.get("rho") or 300.0)
+            rho = float(
+                entity_config.get("density") or entity_config.get("rho") or 300.0
+            )
             mass = rho * math.pi * r * r * (2 * hh)
             link = b.add_body(
                 xform=_pose_from_entity_config(entity_config),
@@ -968,13 +1011,17 @@ class NewtonEngine(BaseEngine):
                 raise ValueError("urdf entity requires 'file'")
             kwargs_u = {
                 "xform": _pose_from_entity_config(entity_config),
-                "enable_self_collisions": bool(entity_config.get("enable_self_collisions", True)),
+                "enable_self_collisions": bool(
+                    entity_config.get("enable_self_collisions", True)
+                ),
             }
             if entity_config.get("floating") is not None:
                 kwargs_u["floating"] = bool(entity_config["floating"])
             else:
                 # Match PyBullet URDF default (use_fixed_base=False => floating base).
-                kwargs_u["floating"] = not bool(entity_config.get("use_fixed_base", False))
+                kwargs_u["floating"] = not bool(
+                    entity_config.get("use_fixed_base", False)
+                )
             if entity_config.get("ignore_inertial_definitions") is not False:
                 kwargs_u["ignore_inertial_definitions"] = True
             b.add_urdf(os.fspath(path), **kwargs_u)
@@ -1008,13 +1055,21 @@ class NewtonEngine(BaseEngine):
             b.default_shape_cfg.mu = float(entity_config.get("usd_mu", 0.75))
             u_kwargs = {
                 "xform": _pose_from_entity_config(entity_config),
-                "collapse_fixed_joints": bool(entity_config.get("collapse_fixed_joints", False)),
-                "enable_self_collisions": bool(entity_config.get("enable_self_collisions", False)),
+                "collapse_fixed_joints": bool(
+                    entity_config.get("collapse_fixed_joints", False)
+                ),
+                "enable_self_collisions": bool(
+                    entity_config.get("enable_self_collisions", False)
+                ),
                 "joint_ordering": str(entity_config.get("joint_ordering", "dfs")),
-                "hide_collision_shapes": bool(entity_config.get("hide_collision_shapes", True)),
+                "hide_collision_shapes": bool(
+                    entity_config.get("hide_collision_shapes", True)
+                ),
             }
             if "skip_mesh_approximation" in entity_config:
-                u_kwargs["skip_mesh_approximation"] = bool(entity_config["skip_mesh_approximation"])
+                u_kwargs["skip_mesh_approximation"] = bool(
+                    entity_config["skip_mesh_approximation"]
+                )
             b.add_usd(os.fspath(path), **u_kwargs)
             approx = entity_config.get("approximate_meshes", "convex_hull")
             if approx:
@@ -1031,7 +1086,9 @@ class NewtonEngine(BaseEngine):
                 os.fspath(path),
                 ignore_names=ignore,
                 xform=_pose_from_entity_config(entity_config),
-                collapse_fixed_joints=bool(entity_config.get("collapse_fixed_joints", False)),
+                collapse_fixed_joints=bool(
+                    entity_config.get("collapse_fixed_joints", False)
+                ),
             )
         elif et == "mesh":
             path = entity_config.get("file")
@@ -1044,7 +1101,9 @@ class NewtonEngine(BaseEngine):
                 sc = (float(scale), float(scale), float(scale))
             else:
                 sc = (float(scale[0]), float(scale[1]), float(scale[2]))
-            meshes = load_meshes_from_file(os.fspath(path), scale=np.array(sc, dtype=np.float64))
+            meshes = load_meshes_from_file(
+                os.fspath(path), scale=np.array(sc, dtype=np.float64)
+            )
             link = b.add_body(
                 xform=_pose_from_entity_config(entity_config),
                 mass=1.0,
@@ -1156,5 +1215,3 @@ class NewtonEngine(BaseEngine):
         # simulate(); Unisis.step() would otherwise double-clear with NewtonScene.step.
         # Genesis uses this hook to drop stale external forces from commands.
         return
-
-

@@ -100,7 +100,9 @@ def write_mesh_wire_capture(
     idx = mesh_data.get("entity_idx", 0)
     uid = mesh_data.get("entity_uid", "0")
 
-    with open(os.path.join(out_dir, "mesh_file_message.json"), "w", encoding="utf-8") as f:
+    with open(
+        os.path.join(out_dir, "mesh_file_message.json"), "w", encoding="utf-8"
+    ) as f:
         json.dump(file_msg, f, ensure_ascii=False, indent=2)
 
     sem = semantic_mesh_for_diff(mesh_data)
@@ -115,8 +117,7 @@ def write_mesh_wire_capture(
         f.write(tcp_json_line if tcp_json_line.endswith("\n") else tcp_json_line + "\n")
 
     print(
-        f"[WireCompare] Captured mesh wire → {out_dir} "
-        f"(file_msg + semantic + tcp line)"
+        f"[WireCompare] Captured mesh wire → {out_dir} (file_msg + semantic + tcp line)"
     )
     return out_dir
 
@@ -134,7 +135,9 @@ def write_state_wire_capture(
     try:
         state = json.loads(json_str.strip())
     except json.JSONDecodeError:
-        with open(os.path.join(out_dir, f"state_wire_raw_{seq}.txt"), "w", encoding="utf-8") as f:
+        with open(
+            os.path.join(out_dir, f"state_wire_raw_{seq}.txt"), "w", encoding="utf-8"
+        ) as f:
             f.write(json_str)
         return
 
@@ -171,7 +174,9 @@ def write_state_wire_capture(
         json.dump(slim, f, ensure_ascii=False, indent=2)
 
     # Full state for deep diff (can be large)
-    with open(os.path.join(out_dir, f"state_full_wire_{seq:04d}.json"), "w", encoding="utf-8") as f:
+    with open(
+        os.path.join(out_dir, f"state_full_wire_{seq:04d}.json"), "w", encoding="utf-8"
+    ) as f:
         json.dump(state, f, ensure_ascii=False, indent=2)
 
     print(f"[WireCompare] Captured state wire → {path}")

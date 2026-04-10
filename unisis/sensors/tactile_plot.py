@@ -42,7 +42,9 @@ def _project_to_plane(normal: np.ndarray, *arrays: np.ndarray) -> tuple:
     normal = np.asarray(normal, dtype=np.float64).ravel()[:3]
     normal = normal / np.linalg.norm(normal)
     uv = np.stack(_orthogonals(normal), axis=1)
-    return tuple(np.asarray(arr, dtype=np.float64).reshape(-1, 3) @ uv for arr in arrays)
+    return tuple(
+        np.asarray(arr, dtype=np.float64).reshape(-1, 3) @ uv for arr in arrays
+    )
 
 
 class TactileDisplacementPlot:
@@ -191,7 +193,9 @@ class TactileDisplacementPlot:
         self._scatter.set_offsets(xy)
         self._scatter.set_array(magnitudes)
         self._quiver.set_offsets(xy)
-        self._quiver.set_UVC(uv[:, 0] * self._scale_factor, uv[:, 1] * self._scale_factor)
+        self._quiver.set_UVC(
+            uv[:, 0] * self._scale_factor, uv[:, 1] * self._scale_factor
+        )
         self._quiver.set_array(magnitudes)
         try:
             self._fig.canvas.draw_idle()
@@ -204,6 +208,7 @@ class TactileDisplacementPlot:
         if self._fig is not None:
             try:
                 import matplotlib.pyplot as plt
+
                 plt.close(self._fig)
             except Exception:
                 pass
@@ -217,6 +222,7 @@ def is_matplotlib_available() -> bool:
     """Return True if matplotlib is available for tactile plotting."""
     try:
         import matplotlib  # noqa: F401
+
         return True
     except ImportError:
         return False

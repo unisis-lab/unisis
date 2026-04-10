@@ -29,7 +29,9 @@ import sys
 
 import numpy as np
 
-_PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+_PROJECT_ROOT = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "..")
+)
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
@@ -77,7 +79,9 @@ def main():
     cfg = load_default()
     service = cfg["service"] if args.client else None
     if not args.client:
-        print("[Unity] Sync disabled with --no-client; Unity will not receive tactile data.")
+        print(
+            "[Unity] Sync disabled with --no-client; Unity will not receive tactile data."
+        )
     sim = Unisis(
         backend="genesis",
         service=service,
@@ -142,7 +146,11 @@ def main():
     plotter = None
     if args.vis:
         from unisis.sensors.tactile import grid_on_plane
-        from unisis.sensors.tactile_plot import TactileDisplacementPlot, is_matplotlib_available
+        from unisis.sensors.tactile_plot import (
+            TactileDisplacementPlot,
+            is_matplotlib_available,
+        )
+
         if is_matplotlib_available():
             pos = grid_on_plane(GRID_LO, GRID_HI, NORMAL, NX, NY)
             plotter = TactileDisplacementPlot(

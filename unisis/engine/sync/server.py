@@ -274,8 +274,12 @@ class UnitySyncServer:
         self._on_mesh_sent_callback = (
             None  # Optional: call after mesh file sent (e.g. re-send camera_sensors)
         )
-        self._state_enricher = None  # Optional: (state dict) -> state dict, e.g. add tactile data
-        self._wire_compare_state_count = 0  # UNISIS_WIRE_COMPARE: state snapshots written
+        self._state_enricher = (
+            None  # Optional: (state dict) -> state dict, e.g. add tactile data
+        )
+        self._wire_compare_state_count = (
+            0  # UNISIS_WIRE_COMPARE: state snapshots written
+        )
 
         # Create command router and register default handlers
         self.command_router = Router()
@@ -539,9 +543,10 @@ class UnitySyncServer:
                 except ValueError:
                     max_s = 5
                 if self._wire_compare_state_count < max_s:
-                    root = getattr(
-                        self.mesh_data_collector, "project_root", None
-                    ) or os.getcwd()
+                    root = (
+                        getattr(self.mesh_data_collector, "project_root", None)
+                        or os.getcwd()
+                    )
                     write_state_wire_capture(
                         root,
                         wire_compare_backend_tag(self.mesh_data_collector),
@@ -745,7 +750,9 @@ class UnitySyncServer:
         file_json = json.dumps(file_msg) + "\n"
 
         if wire_compare_enabled():
-            root = getattr(self.mesh_data_collector, "project_root", None) or os.getcwd()
+            root = (
+                getattr(self.mesh_data_collector, "project_root", None) or os.getcwd()
+            )
             write_mesh_wire_capture(
                 root,
                 wire_compare_backend_tag(self.mesh_data_collector),

@@ -89,7 +89,6 @@ class Unisis:
 
         self._recorder_controller: Optional[RecorderController] = None
 
-
     def initialize(self, **kwargs) -> None:
         """Initialize the engine. Device is set at construction; pass other engine kwargs here."""
         if not self._backend:
@@ -193,7 +192,9 @@ class Unisis:
         overrides: Dict = {}
         if self._unity_plugin is not None:
             collector = self._unity_plugin.server.mesh_data_collector
-            overrides = getattr(self._unity_plugin.server, "link_color_overrides", None) or {}
+            overrides = (
+                getattr(self._unity_plugin.server, "link_color_overrides", None) or {}
+            )
         else:
             collector = self._backend.get_mesh_collector()
         if collector is None:
@@ -522,7 +523,9 @@ class Unisis:
             # Re-send camera_sensors (and tactile_sensors) after each mesh send
             def _reapply_sensors():
                 if self._sensor_handles:
-                    self._unity_plugin.send_camera_sensors(self._get_camera_sensors_for_sync())
+                    self._unity_plugin.send_camera_sensors(
+                        self._get_camera_sensors_for_sync()
+                    )
                 tl = self._get_tactile_sensors_for_sync()
                 if tl:
                     self._unity_plugin.send_tactile_sensors(tl)
@@ -559,8 +562,10 @@ class Unisis:
             entity.restore_initial_state()
             entity.sync_to_backend()
         scene = self._scene_manager.get_scene()
-        if scene is not None and self._backend is not None and hasattr(
-            self._backend, "on_reset_scene"
+        if (
+            scene is not None
+            and self._backend is not None
+            and hasattr(self._backend, "on_reset_scene")
         ):
             try:
                 self._backend.on_reset_scene(scene)
@@ -990,6 +995,7 @@ class Unisis:
             try:
                 from unisis.sensors.tactile import grid_on_plane, hemisphere
                 import numpy as np
+
                 if layout == "grid_on_plane":
                     grid_lo = tuple(config.get("grid_lo", (-0.01, -0.01, 0.0)))[:3]
                     grid_hi = tuple(config.get("grid_hi", (0.01, 0.01, 0.0)))[:3]
@@ -1017,15 +1023,19 @@ class Unisis:
                 probe_positions = pos.flatten().tolist()
             except Exception:
                 continue
-            out.append({
-                "handle_id": handle_id,
-                "entity_idx": int(entity_idx) if entity_idx is not None else -1,
-                "link_name": link_name,
-                "link_idx_local": int(link_idx_local) if link_idx_local is not None else -1,
-                "probe_positions": probe_positions,
-                "normal": normal,
-                "max_magnitude": max_magnitude,
-            })
+            out.append(
+                {
+                    "handle_id": handle_id,
+                    "entity_idx": int(entity_idx) if entity_idx is not None else -1,
+                    "link_name": link_name,
+                    "link_idx_local": int(link_idx_local)
+                    if link_idx_local is not None
+                    else -1,
+                    "probe_positions": probe_positions,
+                    "normal": normal,
+                    "max_magnitude": max_magnitude,
+                }
+            )
         return out
 
     def _enrich_state_with_tactile(self, state: Dict[str, Any]) -> Dict[str, Any]:
@@ -1043,10 +1053,16 @@ class Unisis:
                 disp = out.get("displacement")
                 if disp is not None:
                     import numpy as np
+
                     disp = np.asarray(disp)
                     if disp.ndim == 3:
                         disp = disp[0]
-                    tactile_list.append({"handle_id": handle_id, "displacement": disp.flatten().tolist()})
+                    tactile_list.append(
+                        {
+                            "handle_id": handle_id,
+                            "displacement": disp.flatten().tolist(),
+                        }
+                    )
             except Exception:
                 continue
         if tactile_list:
@@ -1138,7 +1154,9 @@ class Unisis:
         """Current step index."""
         return self._step_count
 
-    def enable_trajectory_recording(self, config: Optional[TrajectoryConfig] = None) -> None:
+    def enable_trajectory_recording(
+        self, config: Optional[TrajectoryConfig] = None
+    ) -> None:
         """
         Enable per-step trajectory recording (default off at construction).
 

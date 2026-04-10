@@ -218,14 +218,18 @@ def run_franka_cube_trajectory(
     sim.create_scene(
         auto_build=False,
         camera=_camera,
-        sim_options=SimOptionsConfig(dt=PHYS_STEP_DT, substeps=PHYS_SUBSTEPS, gravity=GRAVITY),
+        sim_options=SimOptionsConfig(
+            dt=PHYS_STEP_DT, substeps=PHYS_SUBSTEPS, gravity=GRAVITY
+        ),
         rigid_options=_rigid,
         show_viewer=args.vis,
         enable_unity_sync=args.client,
     )
 
     if backend != "genesis":
-        ee_link = franka_entity.resolve_preferred_link_name(EE_CANDIDATES_FR3, "fr3_hand")
+        ee_link = franka_entity.resolve_preferred_link_name(
+            EE_CANDIDATES_FR3, "fr3_hand"
+        )
 
     sim.build_scene(sync_entity_pose=True)
 
@@ -315,7 +319,9 @@ def run_franka_cube_trajectory(
         finder_pos = FINDER_POS
         for i in range(GRASP_STEPS):
             print("grasp", i)
-            franka_entity.control_joint_positions(qpos[:7].tolist(), joint_indices=motors_7)
+            franka_entity.control_joint_positions(
+                qpos[:7].tolist(), joint_indices=motors_7
+            )
             franka_entity.control_joint_positions(
                 [finder_pos, finder_pos], joint_indices=fingers_2
             )
@@ -337,7 +343,9 @@ def run_franka_cube_trajectory(
 
         for i in range(LIFT_STEPS):
             print("lift", i)
-            franka_entity.control_joint_positions(q_lift[:7].tolist(), joint_indices=motors_7)
+            franka_entity.control_joint_positions(
+                q_lift[:7].tolist(), joint_indices=motors_7
+            )
             franka_entity.control_joint_positions(
                 [finder_pos, finder_pos], joint_indices=fingers_2
             )

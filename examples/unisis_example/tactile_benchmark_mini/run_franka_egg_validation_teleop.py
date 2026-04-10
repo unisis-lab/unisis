@@ -301,7 +301,9 @@ def main():
             q = np.asarray(result[0], dtype=np.float64)
             q = q.flatten()
             if len(q) >= 7:
-                franka.control_joint_positions(q[:7].tolist(), joint_indices=motor_dofs_idx)
+                franka.control_joint_positions(
+                    q[:7].tolist(), joint_indices=motor_dofs_idx
+                )
         except Exception:
             pass
 
@@ -313,7 +315,12 @@ def main():
     if args.close_at_start:
         toggle_gripper(True)
 
-    if args.vis and scene is not None and hasattr(scene, "viewer") and scene.viewer is not None:
+    if (
+        args.vis
+        and scene is not None
+        and hasattr(scene, "viewer")
+        and scene.viewer is not None
+    ):
         from genesis.vis.keybindings import Key, KeyAction, Keybind
 
         scene.viewer.register_keybinds(
@@ -426,7 +433,11 @@ def main():
                         key="object_pos",
                     )
                 ],
-                tactile={k: tactile_aliases[k] for k in ("left", "right") if k in tactile_aliases},
+                tactile={
+                    k: tactile_aliases[k]
+                    for k in ("left", "right")
+                    if k in tactile_aliases
+                },
                 output_dir=output_dir,
                 filename_prefix="egg_teleop",
                 every_n_steps=1,
@@ -442,7 +453,11 @@ def main():
     try:
         while is_running and steps_done < sim_step_limit:
             p_ik = _ik_target_pos_clamped(target_pos)
-            if scene is not None and target_ik is not None and hasattr(scene, "visualizer"):
+            if (
+                scene is not None
+                and target_ik is not None
+                and hasattr(scene, "visualizer")
+            ):
                 pose = _trans_quat_to_T(p_ik, target_quat)
                 scene.visualizer.context.update_debug_objects((target_ik,), (pose,))
             try:
@@ -456,23 +471,26 @@ def main():
                 )
                 q = np.asarray(result[0], dtype=np.float64).flatten()
                 if len(q) >= 7:
-                    franka.control_joint_positions(q[:7].tolist(), joint_indices=motor_dofs_idx)
+                    franka.control_joint_positions(
+                        q[:7].tolist(), joint_indices=motor_dofs_idx
+                    )
             except Exception:
                 pass
             sim.step()
             if ee_probe_line is not None:
                 ee_probe_line.update()
             steps_done += 1
-            if (
-                args.print_every > 0
-                and (steps_done == 1 or steps_done % args.print_every == 0)
+            if args.print_every > 0 and (
+                steps_done == 1 or steps_done % args.print_every == 0
             ):
                 try:
                     egg.update_from_backend()
                 except Exception:
                     pass
                 egg_h = float(getattr(egg, "position", [0.0, 0.0, 0.0])[2])
-                print(f"[egg teleop] step={steps_done}/{sim_step_limit} egg_height={egg_h:.4f}")
+                print(
+                    f"[egg teleop] step={steps_done}/{sim_step_limit} egg_height={egg_h:.4f}"
+                )
     except KeyboardInterrupt:
         pass
     finally:
@@ -513,4 +531,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

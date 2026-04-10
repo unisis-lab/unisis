@@ -130,7 +130,9 @@ def _quat_wxyz_to_rpy_urdf(qw: float, qx: float, qy: float, qz: float) -> str:
     return _fmt_xyz([roll, pitch, yaw], 3)
 
 
-def _mjcf_joint_origin_xyz_rpy(body: ET.Element, joint_elem: Optional[ET.Element] = None) -> Tuple[str, str]:
+def _mjcf_joint_origin_xyz_rpy(
+    body: ET.Element, joint_elem: Optional[ET.Element] = None
+) -> Tuple[str, str]:
     """
     URDF <joint> origin from MJCF child body pose: body pos/quat express child frame w.r.t. parent.
     Optional joint pos is in the child body frame (rotate by body quat, then add to body pos).

@@ -65,7 +65,9 @@ def main() -> None:
     t_a = task_from_dict(copy.deepcopy(base))
     r_a = evaluate_trajectory(t_a, traj)
     print("=== A: stage when 'h > 0.02 for 1 steps', success_hold_steps=1 ===")
-    print(f"    success={r_a.success} reason={r_a.termination_reason} step={r_a.termination_step}")
+    print(
+        f"    success={r_a.success} reason={r_a.termination_reason} step={r_a.termination_step}"
+    )
     print(f"    reached_stages={r_a.reached_stages}\n")
 
     # B: require 5 consecutive frames for stage — spike is only 1 frame → no stage.
@@ -74,7 +76,9 @@ def main() -> None:
     t_b = task_from_dict(b)
     r_b = evaluate_trajectory(t_b, traj)
     print("=== B: stage when 'h > 0.02 for 5 steps' (same one-frame spike) ===")
-    print(f"    success={r_b.success} reason={r_b.termination_reason} step={r_b.termination_step}")
+    print(
+        f"    success={r_b.success} reason={r_b.termination_reason} step={r_b.termination_step}"
+    )
     print(f"    reached_stages={r_b.reached_stages}\n")
 
     # C: stage/success for 1 step, but need 5 consecutive success frames — streak resets each gap.
@@ -83,7 +87,9 @@ def main() -> None:
     t_c = task_from_dict(c)
     r_c = evaluate_trajectory(t_c, traj)
     print("=== C: same as A but termination.success_hold_steps=5 ===")
-    print(f"    success={r_c.success} reason={r_c.termination_reason} step={r_c.termination_step}")
+    print(
+        f"    success={r_c.success} reason={r_c.termination_reason} step={r_c.termination_step}"
+    )
     print(f"    reached_stages={r_c.reached_stages}\n")
 
     print(

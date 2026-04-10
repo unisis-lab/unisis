@@ -727,7 +727,6 @@ class PyBulletEntity(BaseEntity):
             )
         import pybullet as p
 
-
         return_error = bool(kwargs.get("return_error", False))
 
         ee_idx = be._link_name_to_index.get(ee_link_name, -1)

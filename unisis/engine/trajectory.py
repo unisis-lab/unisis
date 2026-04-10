@@ -112,7 +112,9 @@ class TrajectoryRecorder:
                     tactile_out[side] = {"displacement": arr.tolist()}
                 else:
                     tactile_out[side] = {
-                        "mean_norm": float(np.linalg.norm(arr.reshape(-1, 3), axis=-1).mean())
+                        "mean_norm": float(
+                            np.linalg.norm(arr.reshape(-1, 3), axis=-1).mean()
+                        )
                     }
             except Exception:
                 continue
@@ -152,8 +154,17 @@ class TrajectoryRecorder:
                 entry["tactile"] = t
             serializable.append(entry)
         with open(meta_path, "w", encoding="utf-8") as f:
-            json.dump({"format": "unisis_trajectory_v1", "n_steps": len(serializable), "steps": serializable}, f)
-        np.savez_compressed(path, n_steps=len(serializable), meta_path=os.path.basename(meta_path))
+            json.dump(
+                {
+                    "format": "unisis_trajectory_v1",
+                    "n_steps": len(serializable),
+                    "steps": serializable,
+                },
+                f,
+            )
+        np.savez_compressed(
+            path, n_steps=len(serializable), meta_path=os.path.basename(meta_path)
+        )
         return meta_path
 
     def default_path(self) -> str:

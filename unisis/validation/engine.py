@@ -17,7 +17,9 @@ from unisis.validation.scene import materialize_scene
 from unisis.validation.spec import SceneSpec, TaskSpec, load_bundle, load_task_yaml
 
 
-def _validate_bundle_tracked_entities(scene: Optional[SceneSpec], task: TaskSpec) -> None:
+def _validate_bundle_tracked_entities(
+    scene: Optional[SceneSpec], task: TaskSpec
+) -> None:
     if scene is None or not task.tracked_entity_allowlist:
         return
     raw = scene.raw.get("entities") or []
@@ -76,7 +78,9 @@ class ValidationEngine:
         tactile_fallback: bool = True,
     ) -> Tuple[Dict[str, BaseEntity], Dict[str, str]]:
         if self.scene is None:
-            raise RuntimeError("No scene: block in YAML; use a combined task+scene file")
+            raise RuntimeError(
+                "No scene: block in YAML; use a combined task+scene file"
+            )
         pr = project_root
         if pr is None and self.source_path is not None:
             pr = str(self.source_path.parent)
@@ -90,5 +94,7 @@ class ValidationEngine:
             tactile_fallback=tactile_fallback,
         )
 
-    def evaluate_trajectory(self, steps: List[Dict[str, Any]]) -> EpisodeEvaluationResult:
+    def evaluate_trajectory(
+        self, steps: List[Dict[str, Any]]
+    ) -> EpisodeEvaluationResult:
         return evaluate_trajectory(self.task, steps)

@@ -38,7 +38,13 @@ def quat_rotate_inverse(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     a = v * (2.0 * q_w**2 - 1.0).unsqueeze(-1)
     b = torch.cross(q_vec, v, dim=-1) * q_w.unsqueeze(-1) * 2.0
     if q_vec.dim() == 2:
-        c = q_vec * torch.bmm(q_vec.view(q.shape[0], 1, 3), v.view(q.shape[0], 3, 1)).squeeze(-1) * 2.0
+        c = (
+            q_vec
+            * torch.bmm(q_vec.view(q.shape[0], 1, 3), v.view(q.shape[0], 3, 1)).squeeze(
+                -1
+            )
+            * 2.0
+        )
     else:
         c = q_vec * torch.einsum("...i,...i->...", q_vec, v).unsqueeze(-1) * 2.0
     return a - b + c
@@ -79,20 +85,40 @@ def compute_obs(
     ):
         jqn = np.asarray(jq_w.numpy(), dtype=np.float64)
         jqdn = np.asarray(jqd_w.numpy(), dtype=np.float64)
-        root_quat_w = torch.tensor(jqn[3:7], device=device, dtype=torch.float32).unsqueeze(0)
-        root_lin_vel_w = torch.tensor(jqdn[:3], device=device, dtype=torch.float32).unsqueeze(0)
-        root_ang_vel_w = torch.tensor(jqdn[3:6], device=device, dtype=torch.float32).unsqueeze(0)
-        joint_pos_current = torch.tensor(jqn[7:], device=device, dtype=torch.float32).unsqueeze(0)
-        joint_vel_current = torch.tensor(jqdn[6:], device=device, dtype=torch.float32).unsqueeze(0)
+        root_quat_w = torch.tensor(
+            jqn[3:7], device=device, dtype=torch.float32
+        ).unsqueeze(0)
+        root_lin_vel_w = torch.tensor(
+            jqdn[:3], device=device, dtype=torch.float32
+        ).unsqueeze(0)
+        root_ang_vel_w = torch.tensor(
+            jqdn[3:6], device=device, dtype=torch.float32
+        ).unsqueeze(0)
+        joint_pos_current = torch.tensor(
+            jqn[7:], device=device, dtype=torch.float32
+        ).unsqueeze(0)
+        joint_vel_current = torch.tensor(
+            jqdn[6:], device=device, dtype=torch.float32
+        ).unsqueeze(0)
     else:
         joint_q = _joint_coord_list(jq_w)
         joint_qd = _joint_coord_list(jqd_w)
 
-        root_quat_w = torch.tensor(joint_q[3:7], device=device, dtype=torch.float32).unsqueeze(0)
-        root_lin_vel_w = torch.tensor(joint_qd[:3], device=device, dtype=torch.float32).unsqueeze(0)
-        root_ang_vel_w = torch.tensor(joint_qd[3:6], device=device, dtype=torch.float32).unsqueeze(0)
-        joint_pos_current = torch.tensor(joint_q[7:], device=device, dtype=torch.float32).unsqueeze(0)
-        joint_vel_current = torch.tensor(joint_qd[6:], device=device, dtype=torch.float32).unsqueeze(0)
+        root_quat_w = torch.tensor(
+            joint_q[3:7], device=device, dtype=torch.float32
+        ).unsqueeze(0)
+        root_lin_vel_w = torch.tensor(
+            joint_qd[:3], device=device, dtype=torch.float32
+        ).unsqueeze(0)
+        root_ang_vel_w = torch.tensor(
+            joint_qd[3:6], device=device, dtype=torch.float32
+        ).unsqueeze(0)
+        joint_pos_current = torch.tensor(
+            joint_q[7:], device=device, dtype=torch.float32
+        ).unsqueeze(0)
+        joint_vel_current = torch.tensor(
+            joint_qd[6:], device=device, dtype=torch.float32
+        ).unsqueeze(0)
 
     vel_b = quat_rotate_inverse(root_quat_w, root_lin_vel_w)
     a_vel_b = quat_rotate_inverse(root_quat_w, root_ang_vel_w)
@@ -102,7 +128,15 @@ def compute_obs(
     rearranged_joint_pos_rel = torch.index_select(joint_pos_rel, 1, indices)
     rearranged_joint_vel_rel = torch.index_select(joint_vel_rel, 1, indices)
     obs = torch.cat(
-        [vel_b, a_vel_b, grav, command, rearranged_joint_pos_rel, rearranged_joint_vel_rel, actions],
+        [
+            vel_b,
+            a_vel_b,
+            grav,
+            command,
+            rearranged_joint_pos_rel,
+            rearranged_joint_vel_rel,
+            actions,
+        ],
         dim=1,
     )
     return obs
@@ -115,7 +149,13 @@ def _normalize_name(n: str) -> str:
 class G1IsaacPolicyRunner:
     """Loads ``yaml_path`` + ``policy_path`` (e.g. g1_23dof bundle); one RL step per call."""
 
-    def __init__(self, asset_dir: str, policy_path: str, yaml_path: str, device: Optional[str] = None):
+    def __init__(
+        self,
+        asset_dir: str,
+        policy_path: str,
+        yaml_path: str,
+        device: Optional[str] = None,
+    ):
         self.asset_dir = os.path.abspath(asset_dir)
         self.policy_path = policy_path
         with open(yaml_path, encoding="utf-8") as f:
@@ -124,11 +164,19 @@ class G1IsaacPolicyRunner:
         self.torch_device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         print(f"[G1 Isaac policy] Loading {policy_path} on {self.torch_device}")
         self.policy = torch.jit.load(policy_path, map_location=self.torch_device)
-        self.physx_to_mjc_indices = torch.arange(self.num_dofs, device=self.torch_device, dtype=torch.long)
-        self.mjc_to_physx_indices = torch.arange(self.num_dofs, device=self.torch_device, dtype=torch.long)
+        self.physx_to_mjc_indices = torch.arange(
+            self.num_dofs, device=self.torch_device, dtype=torch.long
+        )
+        self.mjc_to_physx_indices = torch.arange(
+            self.num_dofs, device=self.torch_device, dtype=torch.long
+        )
         # Match example_robot_policy.Example: unsqueeze(0) on 1d gravity vector.
-        self.gravity_vec = torch.tensor([0.0, 0.0, -1.0], device=self.torch_device, dtype=torch.float32).unsqueeze(0)
-        self.command = torch.zeros((1, 3), device=self.torch_device, dtype=torch.float32)
+        self.gravity_vec = torch.tensor(
+            [0.0, 0.0, -1.0], device=self.torch_device, dtype=torch.float32
+        ).unsqueeze(0)
+        self.command = torch.zeros(
+            (1, 3), device=self.torch_device, dtype=torch.float32
+        )
         self.act: Optional[torch.Tensor] = None
         self.joint_pos_initial: Optional[torch.Tensor] = None
         self._genesis_joint_indices: Optional[List[int]] = None
@@ -137,7 +185,9 @@ class G1IsaacPolicyRunner:
         self._last_act: Optional[torch.Tensor] = None
 
     def reset_action_state(self) -> None:
-        self.act = torch.zeros(1, self.num_dofs, device=self.torch_device, dtype=torch.float32)
+        self.act = torch.zeros(
+            1, self.num_dofs, device=self.torch_device, dtype=torch.float32
+        )
 
     def set_command(self, fwd: float, lat: float, yaw: float) -> None:
         self.command[0, 0] = float(fwd)
@@ -193,7 +243,9 @@ class G1IsaacPolicyRunner:
                 f"joint_q tail len {len(tail)} != yaml num_dofs {n}; policy/obs layout would diverge from native."
             )
         self.joint_pos_initial = (
-            torch.tensor(tail, device=self.torch_device, dtype=torch.float32).unsqueeze(0).clone()
+            torch.tensor(tail, device=self.torch_device, dtype=torch.float32)
+            .unsqueeze(0)
+            .clone()
         )
         self.reset_action_state()
         # Native load_policy_and_setup_tensors does not copy joint_target_pos; first Example.step() does.
@@ -208,7 +260,9 @@ class G1IsaacPolicyRunner:
         obs = self._last_obs
         act = self._last_act
         obs_n = float(torch.norm(obs).item()) if obs is not None else float("nan")
-        act_m = float(torch.max(torch.abs(act)).item()) if act is not None else float("nan")
+        act_m = (
+            float(torch.max(torch.abs(act)).item()) if act is not None else float("nan")
+        )
         print(
             f"[g1 Newton dbg] step={policy_step_index} root_z={jq[2]:.5f} "
             f"max|q_dof|={np.max(np.abs(tail)):.5f} max|qd|={np.max(np.abs(jqd)):.5f} "
@@ -248,7 +302,9 @@ class G1IsaacPolicyRunner:
                         found = int(joint.dofs_idx_local[0])
                         break
             if found is None:
-                raise RuntimeError(f"Genesis entity: no joint matching yaml name {yn!r}")
+                raise RuntimeError(
+                    f"Genesis entity: no joint matching yaml name {yn!r}"
+                )
             indices.append(found)
         self._genesis_joint_indices = indices
         self._genesis_name_map = yaml_names
@@ -266,13 +322,15 @@ class G1IsaacPolicyRunner:
         entity.set_rotation([0.7071, 0.0, 0.0, 0.7071])
         entity.set_dofs_position(q0.tolist(), idxs)
         be = getattr(entity, "_backend_entity", None)
-        if be is not None and hasattr(be, "set_dofs_velocity") and hasattr(be, "n_dofs"):
+        if (
+            be is not None
+            and hasattr(be, "set_dofs_velocity")
+            and hasattr(be, "n_dofs")
+        ):
             nd = int(be.n_dofs)
             try:
                 if nd >= 6:
-                    be.set_dofs_velocity(
-                        [0.0] * 6, dofs_idx_local=[0, 1, 2, 3, 4, 5]
-                    )
+                    be.set_dofs_velocity([0.0] * 6, dofs_idx_local=[0, 1, 2, 3, 4, 5])
                 elif nd >= 3:
                     be.set_dofs_velocity([0.0] * 3, dofs_idx_local=[0, 1, 2])
             except Exception:
@@ -282,7 +340,11 @@ class G1IsaacPolicyRunner:
     def capture_genesis_joint_pos_initial(self, entity: Any) -> None:
         idxs = self._genesis_joint_indices or []
         pos = np.asarray(entity.get_dof_positions(idxs), dtype=np.float64).flatten()
-        self.joint_pos_initial = torch.tensor(pos, device=self.torch_device, dtype=torch.float32).unsqueeze(0).clone()
+        self.joint_pos_initial = (
+            torch.tensor(pos, device=self.torch_device, dtype=torch.float32)
+            .unsqueeze(0)
+            .clone()
+        )
         self.reset_action_state()
 
     def _genesis_state_like_newton(self, entity: Any) -> Any:

@@ -8,7 +8,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from unisis.validation.conditions import ConditionNode, parse_condition_node, parse_root_condition
+from unisis.validation.conditions import (
+    ConditionNode,
+    parse_condition_node,
+    parse_root_condition,
+)
 
 try:
     import yaml  # type: ignore
@@ -115,7 +119,9 @@ def task_from_dict(doc: Dict[str, Any], default_name: str = "task") -> TaskSpec:
     allowlist: Optional[List[str]] = None
     if allow_raw is not None:
         if not isinstance(allow_raw, list):
-            raise ValueError("tracked_entity_allowlist must be a list of entity id strings")
+            raise ValueError(
+                "tracked_entity_allowlist must be a list of entity id strings"
+            )
         allowlist = [str(x) for x in allow_raw]
     if uses_object_signal:
         if not track_id:
@@ -188,7 +194,9 @@ def load_bundle(path: str | Path) -> tuple[Optional[SceneSpec], TaskSpec]:
         task_doc = doc["task"]
         if not isinstance(task_doc, dict):
             raise ValueError("'task' must be a mapping")
-        task = task_from_dict(task_doc, default_name=str(task_doc.get("name", path.stem)))
+        task = task_from_dict(
+            task_doc, default_name=str(task_doc.get("name", path.stem))
+        )
         return scene_spec, task
 
     if "success" in doc:
@@ -197,5 +205,7 @@ def load_bundle(path: str | Path) -> tuple[Optional[SceneSpec], TaskSpec]:
         return scene_spec, task
 
     if scene_spec is not None:
-        raise ValueError("YAML has scene: but no task: or success: — add task definition")
+        raise ValueError(
+            "YAML has scene: but no task: or success: — add task definition"
+        )
     return None, load_task_yaml(path)

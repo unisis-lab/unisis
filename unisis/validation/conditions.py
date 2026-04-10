@@ -10,7 +10,15 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Union
 
-_OP_MAP = {">": "gt", ">=": "ge", "<": "lt", "<=": "le", "==": "eq", "=": "eq", "!=": "ne"}
+_OP_MAP = {
+    ">": "gt",
+    ">=": "ge",
+    "<": "lt",
+    "<=": "le",
+    "==": "eq",
+    "=": "eq",
+    "!=": "ne",
+}
 
 
 @dataclass
@@ -79,11 +87,13 @@ def eval_predicate_at(
     if isinstance(node, LogicGroup):
         if node.kind == "all":
             return all(
-                eval_predicate_at(ch, step_idx, signals, stage_reached) for ch in node.items
+                eval_predicate_at(ch, step_idx, signals, stage_reached)
+                for ch in node.items
             )
         if node.kind == "any":
             return any(
-                eval_predicate_at(ch, step_idx, signals, stage_reached) for ch in node.items
+                eval_predicate_at(ch, step_idx, signals, stage_reached)
+                for ch in node.items
             )
         raise ValueError(f"Unknown logic kind {node.kind}")
     raise TypeError(type(node))
@@ -126,9 +136,7 @@ def parse_condition_node(data: Any) -> ConditionNode:
     raise ValueError(f"Unrecognized condition dict: {data}")
 
 
-_TAIL = re.compile(
-    r"^\s*([<>=!]+)\s*([-+eE0-9.]+)\s*(?:for\s+(\d+)\s+steps)?\s*$"
-)
+_TAIL = re.compile(r"^\s*([<>=!]+)\s*([-+eE0-9.]+)\s*(?:for\s+(\d+)\s+steps)?\s*$")
 
 
 def _parse_string_leaf(s: str) -> ScalarPredicate:
@@ -154,10 +162,14 @@ def _parse_string_leaf(s: str) -> ScalarPredicate:
 
 
 def parse_root_condition(data: Any) -> ConditionNode:
-    if isinstance(data, dict) and ("all" in data or "any" in data or "stage.reached" in data):
+    if isinstance(data, dict) and (
+        "all" in data or "any" in data or "stage.reached" in data
+    ):
         return parse_condition_node(data)
     if isinstance(data, dict) and "signal" in data:
         return parse_condition_node(data)
     if isinstance(data, str):
         return parse_condition_node(data)
-    raise ValueError(f"Root success/safety must be all/any group or scalar dict or string, got {data!r}")
+    raise ValueError(
+        f"Root success/safety must be all/any group or scalar dict or string, got {data!r}"
+    )

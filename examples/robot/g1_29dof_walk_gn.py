@@ -22,7 +22,13 @@ if _NEWTON_REPO_ROOT not in sys.path:
     sys.path.insert(0, _NEWTON_REPO_ROOT)
 
 from unisis import PolicyStepSchedule, Unisis, simulation_substep
-from unisis.engine.config import CameraConfig, Device, RigidOptionsConfig, SimOptionsConfig, load_default
+from unisis.engine.config import (
+    CameraConfig,
+    Device,
+    RigidOptionsConfig,
+    SimOptionsConfig,
+    load_default,
+)
 from unisis.utils import get_example_root
 
 _root = get_example_root(__file__)
@@ -111,7 +117,9 @@ def main() -> None:
         description="G1 g1_23dof policy: Unisis + Genesis USD or Unisis + Newton (MuJoCo)."
     )
     parser.add_argument("-v", "--vis", action="store_true", help="Show viewer")
-    parser.add_argument("-c", "--cpu", action="store_true", help="Use CPU (Warp device)")
+    parser.add_argument(
+        "-c", "--cpu", action="store_true", help="Use CPU (Warp device)"
+    )
     parser.add_argument(
         "-b",
         "--backend",
@@ -152,7 +160,9 @@ def main() -> None:
         )
 
     # Resolves cache under ~/Library/Caches/newton/...; may call git ls-remote / clone (no log until done).
-    print("[g1_29dof] Resolving unitree_g1 assets (git/network can take 30s+ on first run or slow links)...")
+    print(
+        "[g1_29dof] Resolving unitree_g1 assets (git/network can take 30s+ on first run or slow links)..."
+    )
     asset_dir = str(newton_utils.download_asset("unitree_g1"))
     usd_path = os.path.join(asset_dir, *G1_USD_REL)
     yaml_path = os.path.join(asset_dir, G1_YAML_REL)

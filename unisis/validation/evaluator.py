@@ -64,7 +64,9 @@ def _build_signal_matrix(
     return series
 
 
-def evaluate_trajectory(task: TaskSpec, trajectory: List[Dict[str, Any]]) -> EpisodeEvaluationResult:
+def evaluate_trajectory(
+    task: TaskSpec, trajectory: List[Dict[str, Any]]
+) -> EpisodeEvaluationResult:
     if not trajectory:
         return EpisodeEvaluationResult(
             success=False,

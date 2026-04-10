@@ -60,11 +60,7 @@ def materialize_scene(
         if preset:
             cfg["file"] = resolve_asset_path_preset(str(preset), project_root=pr)
         fp = cfg.get("file")
-        if (
-            isinstance(fp, str)
-            and bundle_dir is not None
-            and not os.path.isabs(fp)
-        ):
+        if isinstance(fp, str) and bundle_dir is not None and not os.path.isabs(fp):
             cfg["file"] = str((bundle_dir / fp).resolve())
         if cfg.get("type") == "mjcf" and "file" not in cfg and preset is None:
             raise ValueError(f"Entity {cfg.get('id')}: mjcf needs file or file_preset")
@@ -107,8 +103,10 @@ def materialize_scene(
                 tactile_aliases[str(alias)] = hid
         except RuntimeError as e:
             err = str(e)
-            if tactile_fallback and cfg.get("type") == "tactile" and (
-                "Tactile" in err or "Elastomer" in err
+            if (
+                tactile_fallback
+                and cfg.get("type") == "tactile"
+                and ("Tactile" in err or "Elastomer" in err)
             ):
                 warnings.warn(
                     "Tactile sensors skipped (no ElastomerDisplacement in this Genesis build). "

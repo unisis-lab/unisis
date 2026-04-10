@@ -229,9 +229,7 @@ def main():
             enable_joint_limit=True,
             max_collision_pairs=50,
         )
-        sim_options = SimOptionsConfig(
-            dt=SIM_DT, substeps=1, gravity=(0.0, 0.0, -9.81)
-        )
+        sim_options = SimOptionsConfig(dt=SIM_DT, substeps=1, gravity=(0.0, 0.0, -9.81))
         cam_max_fps = max(30, min(90, int(1.0 / SIM_DT)))
     elif backend == "genesis":
         rigid = RigidOptionsConfig(
@@ -417,7 +415,6 @@ def main():
         )
     else:
         print("[H1] Demo started: continuous run without auto reset (Ctrl+C to exit)")
-
 
     try:
         while True:

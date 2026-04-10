@@ -87,9 +87,7 @@ class NewtonEntity(BaseEntity):
             try:
                 root = ET.parse(fp).getroot()
                 names = [
-                    ln.get("name")
-                    for ln in root.findall("link")
-                    if ln.get("name")
+                    ln.get("name") for ln in root.findall("link") if ln.get("name")
                 ]
                 self._all_link_names = list(names)
                 for i, n in enumerate(names):
@@ -157,8 +155,10 @@ class NewtonEntity(BaseEntity):
 
     def _get_links_impl(self) -> List[Dict[str, Any]]:
         be = self._backend_entity
-        if be is not None and getattr(be, "_scene", None) is not None and getattr(
-            be, "_link_names", None
+        if (
+            be is not None
+            and getattr(be, "_scene", None) is not None
+            and getattr(be, "_link_names", None)
         ):
             out: List[Dict[str, Any]] = []
             for i, name in enumerate(be._link_names):
@@ -201,8 +201,16 @@ class NewtonEntity(BaseEntity):
         ):
             return []
         st = be._scene.state_0
-        jq = st.joint_q.numpy() if st is not None and st.joint_q is not None else np.array([])
-        jqd = st.joint_qd.numpy() if st is not None and st.joint_qd is not None else np.array([])
+        jq = (
+            st.joint_q.numpy()
+            if st is not None and st.joint_q is not None
+            else np.array([])
+        )
+        jqd = (
+            st.joint_qd.numpy()
+            if st is not None and st.joint_qd is not None
+            else np.array([])
+        )
         out: List[Dict[str, Any]] = []
         for local_i, name in enumerate(be._joint_name_per_dof):
             qi = be._global_q_coord_indices[local_i]
@@ -427,7 +435,9 @@ class NewtonEntity(BaseEntity):
         m_ke = m.joint_target_ke.numpy()
         m_kd = m.joint_target_kd.numpy()
         m_vel = m.joint_target_vel.numpy()
-        c_vel = ctl.joint_target_vel.numpy() if ctl.joint_target_vel is not None else None
+        c_vel = (
+            ctl.joint_target_vel.numpy() if ctl.joint_target_vel is not None else None
+        )
         has_mode = m.joint_target_mode is not None
         if has_mode:
             m_mode = m.joint_target_mode.numpy()
@@ -483,7 +493,9 @@ class NewtonEntity(BaseEntity):
                 return bi
         return -1
 
-    def _ensure_newton_ik_solver(self, ee_body: int, use_rot: bool, link_off_wp: Any) -> None:
+    def _ensure_newton_ik_solver(
+        self, ee_body: int, use_rot: bool, link_off_wp: Any
+    ) -> None:
         import warp as wp
 
         import newton.ik as ik
@@ -563,18 +575,24 @@ class NewtonEntity(BaseEntity):
 
         be = self._backend_entity
         if be is None or not self._backend_built():
-            raise NotImplementedError("inverse_kinematics requires a built Newton scene")
+            raise NotImplementedError(
+                "inverse_kinematics requires a built Newton scene"
+            )
         if not getattr(be, "expose_joints", False) or not be._joint_name_per_dof:
             raise NotImplementedError(
                 "inverse_kinematics is only supported for articulated Newton entities (urdf / mjcf)"
             )
         coord_keep = set(getattr(be, "_entity_joint_coord_indices", []) or [])
         if not coord_keep:
-            raise RuntimeError("Entity has no joint coordinates on the Newton model (cannot IK)")
+            raise RuntimeError(
+                "Entity has no joint coordinates on the Newton model (cannot IK)"
+            )
 
         ee_body = self._resolve_newton_ee_body_index(ee_link_name)
         if ee_body < 0:
-            raise ValueError(f"Link '{ee_link_name}' not found for this entity on the Newton model")
+            raise ValueError(
+                f"Link '{ee_link_name}' not found for this entity on the Newton model"
+            )
 
         import warp as wp
 
@@ -704,12 +722,7 @@ class NewtonEntity(BaseEntity):
         be = self._backend_entity
         scene = getattr(be, "_scene", None) if be is not None else None
         st = getattr(scene, "state_0", None) if scene is not None else None
-        if (
-            be is None
-            or not self._backend_built()
-            or st is None
-            or st.body_qd is None
-        ):
+        if be is None or not self._backend_built() or st is None or st.body_qd is None:
             return np.zeros(3, dtype=np.float32)
         bi = self._link_local_to_body_index(idx_loc)
         if bi < 0:
