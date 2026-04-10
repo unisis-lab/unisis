@@ -26,20 +26,18 @@ unisis = "unisis.cli.cli:main"
 url = "https://mirrors.ustc.edu.cn/pypi/simple"
 default = true
 
-# Vendored Newton physics (same repo); optional extra `newton` pulls this instead of PyPI.
-[tool.uv.sources]
-newton = { path = "newton", editable = true }
-
 [project.optional-dependencies]
 dev = ["ruff>=0.14", "grpcio-tools>=1.78.0"]
 # Go2 quadruped demo (go2_policy_runner / OnPolicyRunner); lightweight vs. full train stack
 go2 = ["rsl-rl-lib==2.2.4"]
-# Local Newton engine (./newton) + Warp; use: uv sync --extra newton
+# Newton (PyPI) + Warp; use: uv sync --extra newton
+# imgui-bundle: Newton ViewerGL UI (without it the window may hang / warn)
 # usd-core: pxr for Newton USD import (add_usd) and Genesis gs.morphs.USD
 # mujoco-warp + mujoco: required by Newton SolverMuJoCo (same as newton[sim])
 newton = [
     "warp-lang>=1.12.0",
     "newton",
+    "imgui-bundle>=1.92.0",
     "usd-core>=25.5",
     "mujoco-warp>=3.5.0.2; python_version < '3.14'",
     "mujoco>=3.5.0; python_version < '3.14'",
