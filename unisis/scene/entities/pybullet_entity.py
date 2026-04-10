@@ -665,6 +665,8 @@ class PyBulletEntity(BaseEntity):
         if be._body_id is None or be._client_id is None:
             raise NotImplementedError("inverse_kinematics not implemented for PyBullet entity")
         import pybullet as p
+
+        return_error = bool(kwargs.get("return_error", False))
         ee_idx = be._link_name_to_index.get(ee_link_name, -1)
         if ee_idx < 0:
             raise ValueError(f"Link '{ee_link_name}' not found")
@@ -712,7 +714,9 @@ class PyBulletEntity(BaseEntity):
             ik_kwargs["targetOrientation"] = _quat_unisis_to_pb(target_quat)
 
         q = p.calculateInverseKinematics(**ik_kwargs)
-        q_arr = np.asarray(q).flatten()
+        q_arr = np.asarray(q, dtype=np.float64).flatten()
         if len(q_arr) >= len(be._joint_indices):
             q_arr = q_arr[: len(be._joint_indices)]
-        return (q_arr, 0.0)
+        if return_error:
+            return (q_arr, 0.0)
+        return (q_arr,)

@@ -206,6 +206,34 @@ public class JointVisualizer : MonoBehaviour
     public float leftCameraViewSpacing = 10f;
     [Tooltip("Offset from top-left corner (pixels)")]
     public Vector2 leftCameraViewOffset = new Vector2(20, -20);
+
+    // Tactile sensors (right-side overlay with 2D grid + displacement arrows + heatmap)
+    private class TactileOverlayInfo
+    {
+        public string handleId;
+        public string displayName;
+        public Texture2D texture;
+        public RawImage rawImage;
+        public Texture2D heatmapTexture;
+        public RawImage heatmapRawImage;
+        public GameObject container;
+        public Vector2[] probePos2D;
+        public Vector3 ortho1, ortho2;
+        public float maxMagnitude;
+        public int texWidth = 256;
+        public int texHeight = 256;
+        public float margin;
+        public float scaleU, scaleV;
+        public float minU, minV;
+    }
+    private List<TactileOverlayInfo> tactileOverlays = new List<TactileOverlayInfo>();
+    private Canvas rightSideTactileCanvas = null;
+    [Tooltip("Size of each tactile view on right side (in 640x480 reference); large so displacement arrows are readable")]
+    public Vector2 rightTactileViewSize = new Vector2(160, 120);
+    [Tooltip("Spacing between tactile views on right side (pixels)")]
+    public float rightTactileViewSpacing = 10f;
+    [Tooltip("Offset from top-right corner (pixels)")]
+    public Vector2 rightTactileViewOffset = new Vector2(-20, -20);
     
     [Header("Rotation Ring Settings")]
     [Tooltip("Rotation ring radius (relative to joint sphere, unit: meters)")]
@@ -859,6 +887,402 @@ public class JointVisualizer : MonoBehaviour
         
         if (showDebugLog)
             Debug.Log($"[JointVisualizer] Created {builtInSensorCameras.Count} built-in camera view(s) on left");
+    }
+
+    /// <summary>
+    /// Two orthonormal vectors in the plane perpendicular to normal (for 2D projection of tactile data).
+    /// </summary>
+    static void Orthogonals(Vector3 normal, out Vector3 ortho1, out Vector3 ortho2)
+    {
+        Vector3 n = normal.normalized;
+        if (Mathf.Abs(n.y) < 0.5f)
+        {
+            ortho1 = new Vector3(-n.x * n.y, 1f - n.y * n.y, -n.z * n.y);
+        }
+        else
+        {
+            ortho1 = new Vector3(-n.x * n.z, -n.y * n.z, 1f - n.z * n.z);
+        }
+        ortho1 = ortho1.normalized;
+        ortho2 = Vector3.Cross(n, ortho1);
+    }
+
+    void CreateOrGetRightSideTactileCanvas()
+    {
+        if (rightSideTactileCanvas != null) return;
+        GameObject canvasObj = new GameObject("RightSideTactileCanvas");
+        canvasObj.transform.SetParent(transform, false);
+        canvasObj.SetActive(true);
+        rightSideTactileCanvas = canvasObj.AddComponent<Canvas>();
+        rightSideTactileCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        rightSideTactileCanvas.sortingOrder = 60;
+        rightSideTactileCanvas.enabled = true;
+        CanvasScaler scaler = canvasObj.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(640, 480);
+        scaler.matchWidthOrHeight = 0.5f;
+        canvasObj.AddComponent<GraphicRaycaster>();
+        // Globally shrink the right-side tactile canvas so panels appear smaller on screen.
+        RectTransform rt = canvasObj.GetComponent<RectTransform>();
+        if (rt != null)
+        {
+            rt.localScale = new Vector3(0.33f, 0.33f, 1f);
+        }
+        if (showDebugLog)
+            Debug.Log("[JointVisualizer] Created right side tactile canvas");
+    }
+
+    /// <summary>
+    /// Called by Sync when tactile_sensors message is received. Creates right-side overlay panels.
+    /// </summary>
+    public void OnTactileSensorsReceived(Sync.TactileSensorsMessage message)
+    {
+        if (message == null || message.sensors == null || message.sensors.Length == 0)
+            return;
+        foreach (var info in tactileOverlays)
+        {
+            if (info.container != null)
+                Destroy(info.container);
+            if (info.texture != null)
+                Destroy(info.texture);
+        }
+        tactileOverlays.Clear();
+        CreateOrGetRightSideTactileCanvas();
+        if (rightSideTactileCanvas != null)
+        {
+            rightSideTactileCanvas.gameObject.SetActive(true);
+            rightSideTactileCanvas.enabled = true;
+        }
+        for (int i = 0; i < message.sensors.Length; i++)
+        {
+            var s = message.sensors[i];
+            if (s.probe_positions == null || s.probe_positions.Length < 3 || s.normal == null || s.normal.Length < 3)
+                continue;
+            Vector3 normal = new Vector3(s.normal[0], s.normal[2], -s.normal[1]);
+            Orthogonals(normal, out Vector3 ortho1, out Vector3 ortho2);
+            int n = s.probe_positions.Length / 3;
+            Vector2[] pos2D = new Vector2[n];
+            float minU = float.MaxValue, maxU = float.MinValue, minV = float.MaxValue, maxV = float.MinValue;
+            for (int k = 0; k < n; k++)
+            {
+                float x = s.probe_positions[k * 3];
+                float y = s.probe_positions[k * 3 + 1];
+                float z = s.probe_positions[k * 3 + 2];
+                Vector3 p = new Vector3(x, z, -y);
+                float u = Vector3.Dot(p, ortho1);
+                float v = Vector3.Dot(p, ortho2);
+                pos2D[k] = new Vector2(u, v);
+                if (u < minU) minU = u; if (u > maxU) maxU = u;
+                if (v < minV) minV = v; if (v > maxV) maxV = v;
+            }
+            float rangeU = Mathf.Max(maxU - minU, 1e-6f);
+            float rangeV = Mathf.Max(maxV - minV, 1e-6f);
+            float margin = 0.1f * Mathf.Max(rangeU, rangeV);
+            int texW = 512;
+            int texH = 512;
+            float scaleU = (texW - 1) / (rangeU + 2f * margin);
+            float scaleV = (texH - 1) / (rangeV + 2f * margin);
+            Texture2D tex = new Texture2D(texW, texH);
+            tex.filterMode = FilterMode.Bilinear;
+            var info = new TactileOverlayInfo
+            {
+                handleId = s.handle_id ?? ("tactile_" + i),
+                displayName = (s.link_name != null && s.link_name.Length > 0) ? s.link_name : ("Tactile " + (i + 1)),
+                texture = tex,
+                heatmapTexture = new Texture2D(texW, texH, TextureFormat.RGBA32, false),
+                probePos2D = pos2D,
+                ortho1 = ortho1,
+                ortho2 = ortho2,
+                maxMagnitude = s.max_magnitude > 0 ? s.max_magnitude : 1e-4f,
+                texWidth = texW,
+                texHeight = texH,
+                margin = margin,
+                scaleU = scaleU,
+                scaleV = scaleV,
+                minU = minU - margin,
+                minV = minV - margin
+            };
+
+            // Each tactile sensor now uses two stacked views (vector field + heatmap),
+            // so the vertical stride is 2 * viewHeight + spacing.
+            float strideY = (rightTactileViewSize.y * 2.0f) + rightTactileViewSpacing;
+            float yOffset = rightTactileViewOffset.y - (i * strideY);
+            GameObject container = new GameObject($"TactilePanel_{info.handleId}");
+            container.transform.SetParent(rightSideTactileCanvas.transform, false);
+            RectTransform containerRt = container.AddComponent<RectTransform>();
+            containerRt.anchorMin = new Vector2(1, 1);
+            containerRt.anchorMax = new Vector2(1, 1);
+            containerRt.pivot = new Vector2(1, 1);
+            containerRt.sizeDelta = new Vector2(rightTactileViewSize.x + 4, rightTactileViewSize.y * 2.0f + 4);
+            containerRt.anchoredPosition = new Vector2(rightTactileViewOffset.x, yOffset);
+
+            // Top: vector field (existing view)
+            GameObject rawImageObj = new GameObject("TactileVectorView");
+            rawImageObj.transform.SetParent(container.transform, false);
+            RawImage rawImage = rawImageObj.AddComponent<RawImage>();
+            rawImage.color = Color.white;
+            RectTransform imgRt = rawImageObj.GetComponent<RectTransform>();
+            imgRt.anchorMin = new Vector2(1, 0);
+            imgRt.anchorMax = new Vector2(1, 0);
+            imgRt.pivot = new Vector2(1, 0);
+            imgRt.anchoredPosition = new Vector2(0, rightTactileViewSize.y);
+            imgRt.sizeDelta = rightTactileViewSize;
+            info.rawImage = rawImage;
+            rawImage.texture = tex;
+
+            // Bottom: heatmap view (same size)
+            GameObject heatmapObj = new GameObject("TactileHeatmapView");
+            heatmapObj.transform.SetParent(container.transform, false);
+            RawImage heatmapImage = heatmapObj.AddComponent<RawImage>();
+            heatmapImage.color = Color.white;
+            RectTransform heatmapRt = heatmapObj.GetComponent<RectTransform>();
+            heatmapRt.anchorMin = new Vector2(1, 0);
+            heatmapRt.anchorMax = new Vector2(1, 0);
+            heatmapRt.pivot = new Vector2(1, 0);
+            heatmapRt.anchoredPosition = Vector2.zero;
+            heatmapRt.sizeDelta = rightTactileViewSize;
+            info.heatmapRawImage = heatmapImage;
+            info.heatmapRawImage.texture = info.heatmapTexture;
+
+            info.container = container;
+            tactileOverlays.Add(info);
+        }
+        if (showDebugLog)
+            Debug.Log($"[JointVisualizer] Created {tactileOverlays.Count} tactile overlay(s) on right");
+    }
+
+    /// <summary>
+    /// Called by Sync when state contains tactile displacement data. Updates arrow visualization.
+    /// </summary>
+    public void OnTactileDataReceived(Sync.TactileDataEntry[] entries)
+    {
+        if (entries == null) return;
+        foreach (var entry in entries)
+        {
+            if (entry.displacement == null || entry.displacement.Length < 3) continue;
+            TactileOverlayInfo info = null;
+            foreach (var o in tactileOverlays)
+            {
+                if (o.handleId == entry.handle_id) { info = o; break; }
+            }
+            if (info == null || info.texture == null) continue;
+            int n = info.probePos2D.Length;
+            int dispLen = entry.displacement.Length / 3;
+            if (dispLen != n) continue;
+            DrawTactileToTexture(info, entry.displacement);
+            DrawTactileHeatmapToTexture(info, entry.displacement);
+        }
+    }
+
+    /// <summary>Plasma-like colormap (dark purple -> magenta -> orange -> yellow) for magnitude, matching Python tactile_plot.</summary>
+    static Color MagnitudeToPlasmaColor(float t)
+    {
+        t = Mathf.Clamp01(t);
+        if (t <= 0.25f)
+        {
+            float s = t / 0.25f;
+            return Color.Lerp(new Color(0.05f, 0.03f, 0.53f), new Color(0.28f, 0.02f, 0.72f), s);
+        }
+        if (t <= 0.5f)
+        {
+            float s = (t - 0.25f) / 0.25f;
+            return Color.Lerp(new Color(0.28f, 0.02f, 0.72f), new Color(0.77f, 0.11f, 0.49f), s);
+        }
+        if (t <= 0.75f)
+        {
+            float s = (t - 0.5f) / 0.25f;
+            return Color.Lerp(new Color(0.77f, 0.11f, 0.49f), new Color(0.98f, 0.44f, 0.17f), s);
+        }
+        float u = (t - 0.75f) / 0.25f;
+        return Color.Lerp(new Color(0.98f, 0.44f, 0.17f), new Color(0.94f, 0.98f, 0.13f), u);
+    }
+
+    void DrawTactileToTexture(TactileOverlayInfo info, float[] displacement)
+    {
+        Texture2D tex = info.texture;
+        int w = info.texWidth;
+        int h = info.texHeight;
+        Color bg = new Color(0.08f, 0.06f, 0.12f, 1f);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                tex.SetPixel(x, y, bg);
+        int n = info.probePos2D.Length;
+        float maxLenPixels = 0.11f * Mathf.Min(w, h);
+        float scaleFactor = info.maxMagnitude > 1e-12f ? (maxLenPixels / info.maxMagnitude) : 0f;
+        const int dotRadius = 4;
+        const int arrowThickness = 3;
+        const float arrowHeadLen = 12f;
+        const float arrowHeadHalfWidth = 5f;
+        for (int i = 0; i < n; i++)
+        {
+            float dx = displacement[i * 3];
+            float dy = displacement[i * 3 + 1];
+            float dz = displacement[i * 3 + 2];
+            Vector3 disp = new Vector3(dx, dz, -dy);
+            float u = info.probePos2D[i].x;
+            float v = info.probePos2D[i].y;
+            float px = (u - info.minU) * info.scaleU;
+            float py = (v - info.minV) * info.scaleV;
+            int ix = Mathf.Clamp(Mathf.RoundToInt(px), 0, w - 1);
+            int iy = Mathf.Clamp(Mathf.RoundToInt(py), 0, h - 1);
+            float mag = disp.magnitude;
+            float t = info.maxMagnitude > 0 ? Mathf.Clamp01(mag / info.maxMagnitude) : 0f;
+            Color color = MagnitudeToPlasmaColor(t);
+            DrawCircle(tex, ix, iy, dotRadius, color, w, h);
+            if (mag > 1e-9f)
+            {
+                float du = Vector3.Dot(disp, info.ortho1);
+                float dv = Vector3.Dot(disp, info.ortho2);
+                float lenPx = Mathf.Min(maxLenPixels, scaleFactor * mag);
+                if (lenPx < 4f) lenPx = 4f;
+                float dirLen = Mathf.Sqrt(du * du + dv * dv);
+                if (dirLen < 1e-9f) continue;
+                float ex = px + (du / dirLen) * lenPx;
+                float ey = py + (dv / dirLen) * lenPx;
+                int endIx = Mathf.RoundToInt(ex);
+                int endIy = Mathf.RoundToInt(ey);
+                DrawThickLine(tex, ix, iy, endIx, endIy, arrowThickness, color, w, h);
+                float tipIx = ex;
+                float tipIy = ey;
+                float backIx = ex - (du / dirLen) * arrowHeadLen;
+                float backIy = ey - (dv / dirLen) * arrowHeadLen;
+                float perpX = -dv / dirLen;
+                float perpY = du / dirLen;
+                float leftIx = backIx + perpX * arrowHeadHalfWidth;
+                float leftIy = backIy + perpY * arrowHeadHalfWidth;
+                float rightIx = backIx - perpX * arrowHeadHalfWidth;
+                float rightIy = backIy - perpY * arrowHeadHalfWidth;
+                DrawFilledTriangle(tex, (int)tipIx, (int)tipIy, (int)leftIx, (int)leftIy, (int)rightIx, (int)rightIy, color, w, h);
+            }
+        }
+        tex.Apply();
+    }
+
+    /// <summary>
+    /// Heatmap rendering: fill heatmapTexture using nearest-probe magnitude (simple Voronoi-like shading).
+    /// </summary>
+    void DrawTactileHeatmapToTexture(TactileOverlayInfo info, float[] displacement)
+    {
+        if (info.heatmapTexture == null) return;
+        Texture2D tex = info.heatmapTexture;
+        int w = info.texWidth;
+        int h = info.texHeight;
+
+        int n = info.probePos2D.Length;
+        if (n == 0) return;
+
+        // Precompute probe pixel coordinates and magnitudes
+        Vector2[] probePixels = new Vector2[n];
+        float[] mags = new float[n];
+        float maxMag = 0f;
+        for (int i = 0; i < n; i++)
+        {
+            float dx = displacement[i * 3];
+            float dy = displacement[i * 3 + 1];
+            float dz = displacement[i * 3 + 2];
+            Vector3 disp = new Vector3(dx, dz, -dy);
+
+            float u = info.probePos2D[i].x;
+            float v = info.probePos2D[i].y;
+            float px = (u - info.minU) * info.scaleU;
+            float py = (v - info.minV) * info.scaleV;
+            int ix = Mathf.Clamp(Mathf.RoundToInt(px), 0, w - 1);
+            int iy = Mathf.Clamp(Mathf.RoundToInt(py), 0, h - 1);
+            probePixels[i] = new Vector2(ix, iy);
+
+            float m = disp.magnitude;
+            mags[i] = m;
+            if (m > maxMag) maxMag = m;
+        }
+
+        // If nothing is happening, just clear to dark background.
+        if (maxMag <= 0f)
+        {
+            Color bg = new Color(0.0f, 0.0f, 0.0f, 1f);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    tex.SetPixel(x, y, bg);
+            tex.Apply();
+            return;
+        }
+
+        // Fill each pixel with color based on nearest probe's magnitude.
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                float bestDistSq = float.MaxValue;
+                float bestMag = 0f;
+                for (int i = 0; i < n; i++)
+                {
+                    float dx = x - probePixels[i].x;
+                    float dy = y - probePixels[i].y;
+                    float d2 = dx * dx + dy * dy;
+                    if (d2 < bestDistSq)
+                    {
+                        bestDistSq = d2;
+                        bestMag = mags[i];
+                    }
+                }
+                float t = info.maxMagnitude > 0f ? Mathf.Clamp01(bestMag / info.maxMagnitude) : 0f;
+                Color c = MagnitudeToPlasmaColor(t);
+                tex.SetPixel(x, y, c);
+            }
+        }
+        tex.Apply();
+    }
+
+    static void DrawCircle(Texture2D tex, int cx, int cy, int r, Color c, int w, int h)
+    {
+        int r2 = r * r;
+        for (int dy = -r; dy <= r; dy++)
+            for (int dx = -r; dx <= r; dx++)
+                if (dx * dx + dy * dy <= r2)
+                {
+                    int x = cx + dx;
+                    int y = cy + dy;
+                    if (x >= 0 && x < w && y >= 0 && y < h)
+                        tex.SetPixel(x, y, c);
+                }
+    }
+
+    static void DrawThickLine(Texture2D tex, int x0, int y0, int x1, int y1, int thickness, Color c, int w, int h)
+    {
+        int steps = Mathf.Max(Mathf.Abs(x1 - x0), Mathf.Abs(y1 - y0), 1) * 2;
+        int half = thickness / 2;
+        for (int i = 0; i <= steps; i++)
+        {
+            float t = (float)i / steps;
+            int cx = Mathf.RoundToInt(Mathf.Lerp(x0, x1, t));
+            int cy = Mathf.RoundToInt(Mathf.Lerp(y0, y1, t));
+            for (int oy = -half; oy <= half; oy++)
+                for (int ox = -half; ox <= half; ox++)
+                {
+                    int x = cx + ox;
+                    int y = cy + oy;
+                    if (x >= 0 && x < w && y >= 0 && y < h)
+                        tex.SetPixel(x, y, c);
+                }
+        }
+    }
+
+    static void DrawFilledTriangle(Texture2D tex, int x0, int y0, int x1, int y1, int x2, int y2, Color c, int w, int h)
+    {
+        int minX = Mathf.Clamp(Mathf.Min(x0, x1, x2), 0, w - 1);
+        int maxX = Mathf.Clamp(Mathf.Max(x0, x1, x2), 0, w - 1);
+        int minY = Mathf.Clamp(Mathf.Min(y0, y1, y2), 0, h - 1);
+        int maxY = Mathf.Clamp(Mathf.Max(y0, y1, y2), 0, h - 1);
+        float denom = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+        if (Mathf.Abs(denom) < 1e-6f) return;
+        float invDenom = 1f / denom;
+        for (int y = minY; y <= maxY; y++)
+            for (int x = minX; x <= maxX; x++)
+            {
+                float s = ((y2 - y0) * (x - x0) - (x2 - x0) * (y - y0)) * invDenom;
+                float t = ((x1 - x0) * (y - y0) - (y1 - y0) * (x - x0)) * invDenom;
+                if (s >= -0.02f && t >= -0.02f && (s + t) <= 1.02f)
+                    tex.SetPixel(x, y, c);
+            }
     }
     
     /// <summary>

@@ -1,0 +1,29 @@
+# Unisis Sync configuration (copy this file to config.yaml and edit)
+# Loaded from runtime root on startup; overrides Inspector defaults on the Sync component.
+#
+# Where to place config.yaml:
+# - Build: same folder as the .exe (Windows) or inside .app/Contents (Mac)
+# - Editor: project root (parent of Assets folder)
+
+# Connection mode: "local" or "remote"
+connection_mode: local
+
+# Local connection (e.g. Python/Genesis on same machine)
+local_host: "127.0.0.1"
+local_port: 8888
+
+# Remote connection (e.g. IP of machine running Python/Genesis)
+remote_host: ""
+remote_port: 8888
+
+# Display: show FPS in top-right corner (true/false, 1/0, yes/no)
+show_fps: true
+
+# Debug: show extra sync logs (true/false, 1/0, yes/no)
+show_debug_log: true
+
+# Interaction mode: "interaction" (drag/IK/UI), "joint" (joint debug), "force" (click to apply force)
+interaction_control_mode: interaction
+
+# Show default grid floor at y=0 (true/false)
+show_default_floor: false

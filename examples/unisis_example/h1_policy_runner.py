@@ -88,7 +88,23 @@ class H1PolicyRunner:
         self._n_motors: int = 0
         self._last_actions = np.zeros(10, dtype=np.float32)
         self._step_count = 0
+        self._debug_frames_remaining = 0
+        self._debug_label = "policy"
         self._load_policy()
+
+    def set_debug(self, frames: int, label: str = "policy") -> None:
+        self._debug_frames_remaining = max(0, int(frames))
+        self._debug_label = str(label or "policy")
+
+    @staticmethod
+    def _fmt(arr: np.ndarray, precision: int = 4) -> str:
+        return np.array2string(
+            np.asarray(arr, dtype=np.float32),
+            precision=precision,
+            suppress_small=False,
+            separator=", ",
+            max_line_width=1000,
+        )
 
     def _load_policy(self) -> None:
         if torch is None:
@@ -339,5 +355,29 @@ class H1PolicyRunner:
             return
         target_ordered = np.asarray(target_10[:n], dtype=np.float64)
         midx = self._motors_dof_idx[:n]
+        if self._debug_frames_remaining > 0:
+            print(
+                f"[H1PolicyDebug][{self._debug_label}] step={self._step_count - 1} "
+                f"cmd={self._fmt(commands[:3], precision=3)} "
+                f"phase={phase:.4f}"
+            )
+            print(
+                f"[H1PolicyDebug][{self._debug_label}] gravity={self._fmt(gravity)} "
+                f"ang_vel={self._fmt(ang_vel)}"
+            )
+            print(
+                f"[H1PolicyDebug][{self._debug_label}] dof_pos={self._fmt(dof_pos_10)}"
+            )
+            print(
+                f"[H1PolicyDebug][{self._debug_label}] dof_vel={self._fmt(dof_vel_10)}"
+            )
+            print(
+                f"[H1PolicyDebug][{self._debug_label}] action={self._fmt(action)}"
+            )
+            print(
+                f"[H1PolicyDebug][{self._debug_label}] target={self._fmt(target_ordered)} "
+                f"midx={midx}"
+            )
+            self._debug_frames_remaining -= 1
         # Only send PD targets, don't set_dofs_position every step, otherwise teleportation every frame creates artifacts and prone to fall backwards
         entity.control_joint_positions(target_ordered, midx)

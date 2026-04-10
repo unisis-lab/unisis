@@ -137,7 +137,7 @@ def main():
 
     cfg = load_default()
     sim = Unisis(
-        backend="pybullet",
+        backend="genesis",
         service=cfg["service"] if args.client else None,
         device=Device.CPU if args.cpu else Device.GPU,
     )
@@ -344,11 +344,7 @@ def main():
                         dofs_idx_local=list(arm_dof_idx),
                         init_qpos=init_q,
                     )
-                    q_full = np.asarray(
-                        result[0]
-                        if isinstance(result, (tuple, list)) and len(result) >= 1
-                        else result
-                    ).flatten()
+                    q_full = np.asarray(result[0], dtype=np.float64).flatten()
                     if len(q_full) >= n_total:
                         q_arm = [float(q_full[i]) for i in arm_dof_idx]
                     elif len(q_full) >= n_arm:

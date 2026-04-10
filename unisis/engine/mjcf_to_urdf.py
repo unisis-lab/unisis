@@ -6,6 +6,7 @@ PyBullet loads the same asset with the same link/joint names (e.g. "hand").
 No separate asset; one resource (MJCF), one naming convention.
 """
 
+import math
 import os
 import re
 import tempfile
@@ -79,8 +80,66 @@ def _parse_pos(elem: ET.Element) -> List[float]:
 
 
 def _parse_quat(elem: ET.Element) -> List[float]:
-    # MJCF quat is w,x,y,z
-    return _parse_vec(elem.get("quat"), 4, 1.0 if not elem.get("quat") else 0.0)
+    # MJCF quat is w,x,y,z; omitting quat means identity.
+    raw = elem.get("quat")
+    if not raw or not str(raw).strip():
+        return [1.0, 0.0, 0.0, 0.0]
+    return _parse_vec(raw, 4, 0.0)
+
+
+def _normalize_quat_wxyz(q: List[float]) -> Tuple[float, float, float, float]:
+    qw, qx, qy, qz = [float(q[i]) if i < len(q) else 0.0 for i in range(4)]
+    n = math.sqrt(qw * qw + qx * qx + qy * qy + qz * qz)
+    if n < 1e-12:
+        return (1.0, 0.0, 0.0, 0.0)
+    return (qw / n, qx / n, qy / n, qz / n)
+
+
+def _rotate_vec_by_quat_wxyz(
+    v: List[float], qw: float, qx: float, qy: float, qz: float
+) -> List[float]:
+    """Rotate vector v by unit quaternion (w,x,y,z)."""
+    vx, vy, vz = float(v[0]), float(v[1]), float(v[2])
+    tx = 2.0 * (qy * vz - qz * vy)
+    ty = 2.0 * (qz * vx - qx * vz)
+    tz = 2.0 * (qx * vy - qy * vx)
+    return [
+        vx + qw * tx + qy * tz - qz * ty,
+        vy + qw * ty + qz * tx - qx * tz,
+        vz + qw * tz + qx * ty - qy * tx,
+    ]
+
+
+def _quat_wxyz_to_rpy_urdf(qw: float, qx: float, qy: float, qz: float) -> str:
+    """URDF joint origin rpy (fixed-axis roll, pitch, yaw) from unit quaternion w,x,y,z."""
+    sinr_cosp = 2.0 * (qw * qx + qy * qz)
+    cosr_cosp = 1.0 - 2.0 * (qx * qx + qy * qy)
+    roll = math.atan2(sinr_cosp, cosr_cosp)
+    sinp = 2.0 * (qw * qy - qz * qx)
+    if abs(sinp) >= 1.0:
+        pitch = math.copysign(math.pi / 2.0, sinp)
+    else:
+        pitch = math.asin(sinp)
+    siny_cosp = 2.0 * (qw * qz + qx * qy)
+    cosy_cosp = 1.0 - 2.0 * (qy * qy + qz * qz)
+    yaw = math.atan2(siny_cosp, cosy_cosp)
+    return _fmt_xyz([roll, pitch, yaw], 3)
+
+
+def _mjcf_joint_origin_xyz_rpy(body: ET.Element, joint_elem: Optional[ET.Element] = None) -> Tuple[str, str]:
+    """
+    URDF <joint> origin from MJCF child body pose: body pos/quat express child frame w.r.t. parent.
+    Optional joint pos is in the child body frame (rotate by body quat, then add to body pos).
+    """
+    bpos = _parse_pos(body)
+    qw, qx, qy, qz = _normalize_quat_wxyz(_parse_quat(body))
+    jloc = _parse_pos(joint_elem) if joint_elem is not None else [0.0, 0.0, 0.0]
+    rj = _rotate_vec_by_quat_wxyz(jloc, qw, qx, qy, qz)
+    ox = bpos[0] + rj[0]
+    oy = bpos[1] + rj[1]
+    oz = bpos[2] + rj[2]
+    rpy = _quat_wxyz_to_rpy_urdf(qw, qx, qy, qz)
+    return _fmt_xyz([ox, oy, oz], 3), rpy
 
 
 def _parse_size(elem: ET.Element) -> List[float]:
@@ -228,7 +287,6 @@ def _body_to_urdf(
 
     # Joint(s) on this body connect parent_link -> this link (MJCF: one joint per body to parent)
     joint_elems = body.findall("joint")
-    jpos = _parse_pos(body)  # body pos as default joint origin
     this_link_as_parent = link_name
     if joint_elems:
         j = joint_elems[0]
@@ -236,7 +294,6 @@ def _body_to_urdf(
         jname = jname.replace(" ", "_")
         jtype = (j.get("type") or "hinge").lower()
         axis = _parse_joint_axis(j, jtype)
-        jpos_j = _parse_pos(j)
         limit_lo, limit_hi = -3.14159, 3.14159
         if j.get("range"):
             parts = j.get("range", "").strip().split()
@@ -250,7 +307,8 @@ def _body_to_urdf(
         joint = ET.Element("joint", name=jname, type=urdf_type)
         ET.SubElement(joint, "parent", link=parent_link)
         ET.SubElement(joint, "child", link=link_name)
-        ET.SubElement(joint, "origin", xyz=_fmt_xyz(jpos_j), rpy="0 0 0")
+        ox, rpy = _mjcf_joint_origin_xyz_rpy(body, j)
+        ET.SubElement(joint, "origin", xyz=ox, rpy=rpy)
         ET.SubElement(joint, "axis", xyz=_fmt_xyz(axis))
         if urdf_type in ("revolute", "prismatic"):
             ET.SubElement(joint, "limit", lower=str(limit_lo), upper=str(limit_hi), effort="1000", velocity="2.0")
@@ -261,7 +319,8 @@ def _body_to_urdf(
         joint = ET.Element("joint", name=jname, type="fixed")
         ET.SubElement(joint, "parent", link=parent_link)
         ET.SubElement(joint, "child", link=link_name)
-        ET.SubElement(joint, "origin", xyz=_fmt_xyz(jpos), rpy="0 0 0")
+        ox, rpy = _mjcf_joint_origin_xyz_rpy(body, None)
+        ET.SubElement(joint, "origin", xyz=ox, rpy=rpy)
         joints.append(joint)
 
     for child in body.findall("body"):

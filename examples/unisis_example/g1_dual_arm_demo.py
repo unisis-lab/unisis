@@ -255,12 +255,7 @@ def main():
                         dofs_idx_local=right_arm_dof_indices,
                         init_qpos=current_qpos[:n] if len(current_qpos) >= n else None,
                     )
-                    q = (
-                        result[0]
-                        if isinstance(result, (tuple, list)) and len(result) >= 1
-                        else result
-                    )
-                    q = np.asarray(q).flatten()
+                    q = np.asarray(result[0], dtype=np.float64).flatten()
                     if len(q) >= n:
                         entity.control_joint_positions(q[:n].tolist(), motors_dof_idx)
                     else:

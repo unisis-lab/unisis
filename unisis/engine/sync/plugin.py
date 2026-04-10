@@ -211,13 +211,11 @@ class UnitySyncPlugin:
         self._original_step = scene.step
         self._step_count = 0
 
-        def wrapped_step():
+        def wrapped_step(*args, **kwargs):
             """Wrapped step method"""
-            # Call original step method
-            self._original_step()
+            self._original_step(*args, **kwargs)
             self._step_count += 1
 
-            # Periodically sync to Unity
             if self._step_count % sync_interval == 0:
                 self.server.send_state(scene)
 
@@ -327,6 +325,23 @@ class UnitySyncPlugin:
         if not self.server:
             return False
         return self.server.send_camera_sensors(sensors_list)
+
+    def send_tactile_sensors(self, sensors_list: list) -> bool:
+        """
+        Send tactile sensor definitions to Unity (for right-side overlay).
+        sensors_list: from Unisis._get_tactile_sensors_for_sync().
+        """
+        if not self.server:
+            return False
+        return self.server.send_tactile_sensors(sensors_list)
+
+    def set_state_enricher(self, enricher):
+        """
+        Set callback to enrich state dict before sending (e.g. add tactile displacement).
+        enricher: callable(state_dict) -> state_dict.
+        """
+        if self.server:
+            self.server.set_state_enricher(enricher)
 
     def set_on_mesh_sent(self, callback):
         """

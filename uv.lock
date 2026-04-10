@@ -879,7 +879,7 @@ http = [
 
 [[package]]
 name = "genesis-world"
-version = "0.4.1"
+version = "0.4.3"
 source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }
 dependencies = [
     { name = "coacd" },
@@ -914,7 +914,7 @@ dependencies = [
     { name = "z3-solver" },
 ]
 wheels = [
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/81/6d/ac2b6b78bbf08567c75d80143d3cf7761c7cd6404d8cf4dc901bb2321431/genesis_world-0.4.1-py3-none-any.whl", hash = "sha256:958b20cc0b94a3432f67c59217933dacb6c901039d2d101ccc33df632d61ef90", size = 82508088, upload-time = "2026-03-06T13:53:00.415Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/25/eb/e201975cce0e9936416804c5e82eeba7383f23c987fbf5f66e53816c2257/genesis_world-0.4.3-py3-none-any.whl", hash = "sha256:fb244185483af3ee53425661e7eb9789a3c2ad037037e637786696d4c2721f77", size = 82547749, upload-time = "2026-03-16T17:00:48.263Z" },
 ]
 
 [[package]]
@@ -963,6 +963,14 @@ wheels = [
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/5a/3f/efeb7c6801c46e11bd666a5180f0d615f74f72264212f74f39586c6fda9d/glfw-2.10.0-py2.py27.py3.py30.py31.py32.py33.py34.py35.py36.py37.py38.py39.py310.py311.py312.py313.py314-none-manylinux_2_28_x86_64.whl", hash = "sha256:ce6724bb7cb3d0543dcba17206dce909f94176e68220b8eafee72e9f92bcf542", size = 243522, upload-time = "2026-01-28T05:58:03.517Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/cf/b9/b04c3aa0aad2870cfe799f32f8b59789c98e1816bbce9e83f4823c5b840b/glfw-2.10.0-py2.py27.py3.py30.py31.py32.py33.py34.py35.py36.py37.py38.py39.py310.py311.py312.py313.py314-none-win32.whl", hash = "sha256:fca724a21a372731edb290841edd28a9fb1ee490f833392752844ac807c0086a", size = 552682, upload-time = "2026-01-28T05:58:05.649Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/bd/e1/6d6816b296a529ac9b897ad228b1e084eb1f92319e96371880eebdc874a6/glfw-2.10.0-py2.py27.py3.py30.py31.py32.py33.py34.py35.py36.py37.py38.py39.py310.py311.py312.py313.py314-none-win_amd64.whl", hash = "sha256:823c0bd7770977d4b10e0ed0aef2f3682276b7c88b8b65cfc540afce5951392f", size = 559464, upload-time = "2026-01-28T05:58:07.261Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/8c/a8/d4dab8a58fc2e6981fc7a58c4e56ba9d777fb24931cec6a22152edbb3540/glfw-2.10.0-py2.py3-none-macosx_10_6_intel.whl", hash = "sha256:a0d1f29f206219cc291edfb6cace663a86da2470632551c998e3db82d48ea177", size = 105288, upload-time = "2026-03-10T17:21:19.929Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/14/61/68d35e001872a7705112418da236fa2418d4f2e5419f8b2837f9b81bb3da/glfw-2.10.0-py2.py3-none-macosx_11_0_arm64.whl", hash = "sha256:d28d6f3ef217e64e35dc6fd0a7acb4cec9bfe7cd14dd9b35a7228a87002de154", size = 102139, upload-time = "2026-03-10T17:21:21.645Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/4e/e1/ca5984081aaae07c9d371cb11dc4e4ff603510678ed9b73e58b6c351fe63/glfw-2.10.0-py2.py3-none-manylinux2014_aarch64.whl", hash = "sha256:f968b522bb6a0e04aaf4dcac30a476d7229308bb2bac406a60587debb5a61e29", size = 229998, upload-time = "2026-03-10T17:21:23.549Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/fa/c4/82ac75fdcfba2896da7a573c0fc7f8ceb8f77ead6866d500d06c32f1c464/glfw-2.10.0-py2.py3-none-manylinux2014_x86_64.whl", hash = "sha256:68cf3752bdadb6f4bc0a876247c28c88c7251ac39f8af076ed938fdfd71e72dd", size = 241944, upload-time = "2026-03-10T17:21:26.102Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/e3/96/9f691823cca5eb6a08f346bd0ff03b78032db9370b509a1e9c8976fb20a5/glfw-2.10.0-py2.py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:44d98de5dbf8f727e0cb29f9b29d29528ea7570f2e6f42f8430a69df05f12b48", size = 231009, upload-time = "2026-03-10T17:21:28.481Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/3f/93/977b9e679e356871d428ae7a1139ec767dd5177bed58a6344b4d2199e00f/glfw-2.10.0-py2.py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:cca5158d62189e08792b1ae54f92307a282921a0e7783315b467e21b0a381c88", size = 243480, upload-time = "2026-03-10T17:21:30.538Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/f9/bd/cea9569c8f2188b0a104472951420434a3e1f5cf26f5836ef9d7227a1a30/glfw-2.10.0-py2.py3-none-win32.whl", hash = "sha256:5e024509989740e8e7b86cc4aab508195495f79879072b0e1f68bd036a2916ad", size = 552641, upload-time = "2026-03-10T17:21:32.653Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/cc/9b/4366ad3e1c0688146c70aa6143584d6a8d88583b9390f106250e25a3d5cd/glfw-2.10.0-py2.py3-none-win_amd64.whl", hash = "sha256:7f787ee8645781f10e8800438ce4357ab38c573ffb191aba380c1e72eba6311c", size = 559423, upload-time = "2026-03-10T17:21:34.766Z" },
 ]
 
 [[package]]
@@ -1623,6 +1631,24 @@ wheels = [
 ]
 
 [[package]]
+name = "mediapipe"
+version = "0.10.33"
+source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }
+dependencies = [
+    { name = "absl-py" },
+    { name = "flatbuffers" },
+    { name = "matplotlib" },
+    { name = "numpy" },
+    { name = "opencv-contrib-python" },
+    { name = "sounddevice" },
+]
+wheels = [
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/a7/10/593aa6429e6e2dc309b19761804b7992d61a0ef485339435f164b83c2759/mediapipe-0.10.33-py3-none-macosx_11_0_arm64.whl", hash = "sha256:f8dd00affe7d02479cb2e5af8ca5899d2618d6cbc316507a56d41cf62cdbc4d2", size = 29397266, upload-time = "2026-03-18T22:15:58.627Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/7b/bc/0695a2af4e35a8cbeaf0957eb2342acc1541ab363f36e8b51018193e05df/mediapipe-0.10.33-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:410e796215d9eb2cf1fdd6aecbf416abab6e74a5eea5572f4b6da94658c764d9", size = 11377495, upload-time = "2026-03-18T22:16:01.08Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/a3/e9/c11a67dfffc2e2d9f9e68e790fc1f1342962669a0d8546c9a479a18c07a2/mediapipe-0.10.33-py3-none-win_amd64.whl", hash = "sha256:25c336c1697d51dddde99dd4568f2a22a1ac46f3f28f5a5bf583a4edf55a282d", size = 10574424, upload-time = "2026-03-18T22:16:03.087Z" },
+]
+
+[[package]]
 name = "mergedeep"
 version = "1.3.4"
 source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }
@@ -1717,6 +1743,22 @@ wheels = [
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/cd/46/34b49e5cfcc6a25ad8af669e170c00b77cfaae99fca12c6586ed4e6cedb7/mujoco-3.5.0-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:7b591ed76e800713cd485dd38ec681b3065bde253b25350cfbe708e43a8a7bda", size = 6678488, upload-time = "2026-02-13T01:02:45.702Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/16/47/93c7ac3a9630b49c55d76b0d02aa565543e2f62cecd885f8f574f5c745e7/mujoco-3.5.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:a956520adb275ce8e878da29e2586eac3affc7b7ac772065ef01f2380a9e8784", size = 7171277, upload-time = "2026-02-13T01:02:47.59Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/ab/53/54a0815d43c83e1074cfc7da98a3dea88d7dda48c03edfd225a387a3767b/mujoco-3.5.0-cp313-cp313-win_amd64.whl", hash = "sha256:646b26f545cfdd60ae65ee90d44f63f50fc7ea5b8242777964ef0148830e72df", size = 5721537, upload-time = "2026-02-13T01:02:49.636Z" },
+]
+
+[[package]]
+name = "mujoco-warp"
+version = "3.6.0"
+source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }
+dependencies = [
+    { name = "absl-py", marker = "python_full_version < '3.14'" },
+    { name = "etils", extra = ["epath"], marker = "python_full_version < '3.14'" },
+    { name = "mujoco", marker = "python_full_version < '3.14'" },
+    { name = "numpy", marker = "python_full_version < '3.14'" },
+    { name = "warp-lang", marker = "python_full_version < '3.14'" },
+]
+sdist = { url = "https://mirrors.ustc.edu.cn/pypi/packages/0e/de/b853418268e9777cad2792ee3a145c8397e3d4517d136499645847ffd7f2/mujoco_warp-3.6.0.tar.gz", hash = "sha256:3c4111a4e13dc61268ddac52593ac5032c05a7d80f0c5e3c98bf5881e32b5d06", size = 1887269, upload-time = "2026-03-11T01:11:44.343Z" }
+wheels = [
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/a3/b5/06c1e23c0cc4a06da268aa5f0fe05348d89c9ecbd3ecfb4c6d2b14ea23b2/mujoco_warp-3.6.0-py3-none-any.whl", hash = "sha256:371a405b186332cbfaa9630aabf35967405ef847cb7ea7c018ec67426a2ea160", size = 1965960, upload-time = "2026-03-11T01:11:42.527Z" },
 ]
 
 [[package]]
@@ -1851,6 +1893,180 @@ sdist = { url = "https://mirrors.ustc.edu.cn/pypi/packages/6a/51/63fe664f3908c97
 wheels = [
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/9e/c9/b2622292ea83fbb4ec318f5b9ab867d0a28ab43c5717bb85b0a5f6b3b0a4/networkx-3.6.1-py3-none-any.whl", hash = "sha256:d47fbf302e7d9cbbb9e2555a0d267983d2aa476bac30e90dfbe5669bd57f3762", size = 2068504, upload-time = "2025-12-08T17:02:38.159Z" },
 ]
+
+[[package]]
+name = "newton"
+source = { editable = "newton" }
+dependencies = [
+    { name = "warp-lang" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "alphashape", marker = "extra == 'dev'", specifier = ">=1.3.1" },
+    { name = "alphashape", marker = "extra == 'docs'", specifier = ">=1.3.1" },
+    { name = "alphashape", marker = "extra == 'examples'", specifier = ">=1.3.1" },
+    { name = "alphashape", marker = "extra == 'importers'", specifier = ">=1.3.1" },
+    { name = "alphashape", marker = "extra == 'notebook'", specifier = ">=1.3.1" },
+    { name = "alphashape", marker = "extra == 'torch-cu12'", specifier = ">=1.3.1" },
+    { name = "alphashape", marker = "extra == 'torch-cu13'", specifier = ">=1.3.1" },
+    { name = "cbor2", marker = "extra == 'dev'", specifier = ">=5.7.0" },
+    { name = "cbor2", marker = "extra == 'examples'", specifier = ">=5.7.0" },
+    { name = "cbor2", marker = "extra == 'notebook'", specifier = ">=5.7.0" },
+    { name = "cbor2", marker = "extra == 'torch-cu12'", specifier = ">=5.7.0" },
+    { name = "cbor2", marker = "extra == 'torch-cu13'", specifier = ">=5.7.0" },
+    { name = "coacd", marker = "python_full_version < '3.14' and extra == 'dev'", specifier = ">=1.0.7" },
+    { name = "coacd", marker = "python_full_version < '3.14' and extra == 'docs'", specifier = ">=1.0.7" },
+    { name = "coacd", marker = "python_full_version < '3.14' and extra == 'examples'", specifier = ">=1.0.7" },
+    { name = "coacd", marker = "python_full_version < '3.14' and extra == 'importers'", specifier = ">=1.0.7" },
+    { name = "coacd", marker = "python_full_version < '3.14' and extra == 'notebook'", specifier = ">=1.0.7" },
+    { name = "coacd", marker = "python_full_version < '3.14' and extra == 'torch-cu12'", specifier = ">=1.0.7" },
+    { name = "coacd", marker = "python_full_version < '3.14' and extra == 'torch-cu13'", specifier = ">=1.0.7" },
+    { name = "coverage", extras = ["toml"], marker = "extra == 'dev'", specifier = ">=7.8.0" },
+    { name = "fast-simplification", marker = "extra == 'dev'", specifier = ">=0.1.11" },
+    { name = "fast-simplification", marker = "extra == 'docs'", specifier = ">=0.1.11" },
+    { name = "fast-simplification", marker = "extra == 'examples'", specifier = ">=0.1.11" },
+    { name = "fast-simplification", marker = "extra == 'importers'", specifier = ">=0.1.11" },
+    { name = "fast-simplification", marker = "extra == 'notebook'", specifier = ">=0.1.11" },
+    { name = "fast-simplification", marker = "extra == 'torch-cu12'", specifier = ">=0.1.11" },
+    { name = "fast-simplification", marker = "extra == 'torch-cu13'", specifier = ">=0.1.11" },
+    { name = "gitpython", marker = "extra == 'dev'", specifier = ">=3.1.44" },
+    { name = "gitpython", marker = "extra == 'examples'", specifier = ">=3.1.44" },
+    { name = "gitpython", marker = "extra == 'notebook'", specifier = ">=3.1.44" },
+    { name = "gitpython", marker = "extra == 'torch-cu12'", specifier = ">=3.1.44" },
+    { name = "gitpython", marker = "extra == 'torch-cu13'", specifier = ">=3.1.44" },
+    { name = "imgui-bundle", marker = "extra == 'dev'", specifier = ">=1.92.0" },
+    { name = "imgui-bundle", marker = "extra == 'examples'", specifier = ">=1.92.0" },
+    { name = "imgui-bundle", marker = "extra == 'notebook'", specifier = ">=1.92.0" },
+    { name = "imgui-bundle", marker = "extra == 'torch-cu12'", specifier = ">=1.92.0" },
+    { name = "imgui-bundle", marker = "extra == 'torch-cu13'", specifier = ">=1.92.0" },
+    { name = "ipykernel", marker = "extra == 'docs'", specifier = ">=6.0.0,<7.0.0" },
+    { name = "jupyterlab", marker = "extra == 'notebook'", specifier = ">=4.4.10" },
+    { name = "meshio", marker = "extra == 'dev'", specifier = ">=5.3.0" },
+    { name = "meshio", marker = "extra == 'docs'", specifier = ">=5.3.0" },
+    { name = "meshio", marker = "extra == 'examples'", specifier = ">=5.3.0" },
+    { name = "meshio", marker = "extra == 'importers'", specifier = ">=5.3.0" },
+    { name = "meshio", marker = "extra == 'notebook'", specifier = ">=5.3.0" },
+    { name = "meshio", marker = "extra == 'torch-cu12'", specifier = ">=5.3.0" },
+    { name = "meshio", marker = "extra == 'torch-cu13'", specifier = ">=5.3.0" },
+    { name = "mujoco", marker = "python_full_version < '3.14' and extra == 'dev'", specifier = ">=3.5.0" },
+    { name = "mujoco", marker = "python_full_version < '3.14' and extra == 'examples'", specifier = ">=3.5.0" },
+    { name = "mujoco", marker = "python_full_version < '3.14' and extra == 'notebook'", specifier = ">=3.5.0" },
+    { name = "mujoco", marker = "python_full_version < '3.14' and extra == 'sim'", specifier = ">=3.5.0" },
+    { name = "mujoco", marker = "python_full_version < '3.14' and extra == 'torch-cu12'", specifier = ">=3.5.0" },
+    { name = "mujoco", marker = "python_full_version < '3.14' and extra == 'torch-cu13'", specifier = ">=3.5.0" },
+    { name = "mujoco-warp", marker = "python_full_version < '3.14' and extra == 'dev'", specifier = ">=3.5.0.2" },
+    { name = "mujoco-warp", marker = "python_full_version < '3.14' and extra == 'examples'", specifier = ">=3.5.0.2" },
+    { name = "mujoco-warp", marker = "python_full_version < '3.14' and extra == 'notebook'", specifier = ">=3.5.0.2" },
+    { name = "mujoco-warp", marker = "python_full_version < '3.14' and extra == 'sim'", specifier = ">=3.5.0.2" },
+    { name = "mujoco-warp", marker = "python_full_version < '3.14' and extra == 'torch-cu12'", specifier = ">=3.5.0.2" },
+    { name = "mujoco-warp", marker = "python_full_version < '3.14' and extra == 'torch-cu13'", specifier = ">=3.5.0.2" },
+    { name = "myst-parser", marker = "extra == 'docs'", specifier = ">=3.0.1" },
+    { name = "nbsphinx", marker = "extra == 'docs'", specifier = ">=0.9.0" },
+    { name = "newton-actuators", marker = "extra == 'dev'", specifier = ">=0.1.0" },
+    { name = "newton-actuators", marker = "extra == 'examples'", specifier = ">=0.1.0" },
+    { name = "newton-actuators", marker = "extra == 'notebook'", specifier = ">=0.1.0" },
+    { name = "newton-actuators", marker = "extra == 'sim'", specifier = ">=0.1.0" },
+    { name = "newton-actuators", marker = "extra == 'torch-cu12'", specifier = ">=0.1.0" },
+    { name = "newton-actuators", marker = "extra == 'torch-cu13'", specifier = ">=0.1.0" },
+    { name = "newton-usd-schemas", marker = "extra == 'dev'", specifier = ">=0.1.0" },
+    { name = "newton-usd-schemas", marker = "extra == 'docs'", specifier = ">=0.1.0" },
+    { name = "newton-usd-schemas", marker = "extra == 'examples'", specifier = ">=0.1.0" },
+    { name = "newton-usd-schemas", marker = "extra == 'importers'", specifier = ">=0.1.0" },
+    { name = "newton-usd-schemas", marker = "extra == 'notebook'", specifier = ">=0.1.0" },
+    { name = "newton-usd-schemas", marker = "extra == 'torch-cu12'", specifier = ">=0.1.0" },
+    { name = "newton-usd-schemas", marker = "extra == 'torch-cu13'", specifier = ">=0.1.0" },
+    { name = "open3d", marker = "(python_full_version < '3.13' and platform_machine != 'aarch64' and extra == 'dev') or (python_full_version < '3.13' and sys_platform != 'linux' and extra == 'dev')", specifier = ">=0.18.0" },
+    { name = "open3d", marker = "(python_full_version < '3.13' and platform_machine != 'aarch64' and extra == 'docs') or (python_full_version < '3.13' and sys_platform != 'linux' and extra == 'docs')", specifier = ">=0.18.0" },
+    { name = "open3d", marker = "(python_full_version < '3.13' and platform_machine != 'aarch64' and extra == 'examples') or (python_full_version < '3.13' and sys_platform != 'linux' and extra == 'examples')", specifier = ">=0.18.0" },
+    { name = "open3d", marker = "(python_full_version < '3.13' and platform_machine != 'aarch64' and extra == 'importers') or (python_full_version < '3.13' and sys_platform != 'linux' and extra == 'importers')", specifier = ">=0.18.0" },
+    { name = "open3d", marker = "(python_full_version < '3.13' and platform_machine != 'aarch64' and extra == 'notebook') or (python_full_version < '3.13' and sys_platform != 'linux' and extra == 'notebook')", specifier = ">=0.18.0" },
+    { name = "open3d", marker = "(python_full_version < '3.13' and platform_machine != 'aarch64' and extra == 'remesh') or (python_full_version < '3.13' and sys_platform != 'linux' and extra == 'remesh')", specifier = ">=0.18.0" },
+    { name = "open3d", marker = "(python_full_version < '3.13' and platform_machine != 'aarch64' and extra == 'torch-cu12') or (python_full_version < '3.13' and sys_platform != 'linux' and extra == 'torch-cu12')", specifier = ">=0.18.0" },
+    { name = "open3d", marker = "(python_full_version < '3.13' and platform_machine != 'aarch64' and extra == 'torch-cu13') or (python_full_version < '3.13' and sys_platform != 'linux' and extra == 'torch-cu13')", specifier = ">=0.18.0" },
+    { name = "pillow", marker = "extra == 'dev'", specifier = ">=9.0.0" },
+    { name = "pillow", marker = "extra == 'examples'", specifier = ">=9.0.0" },
+    { name = "pillow", marker = "extra == 'notebook'", specifier = ">=9.0.0" },
+    { name = "pillow", marker = "extra == 'torch-cu12'", specifier = ">=9.0.0" },
+    { name = "pillow", marker = "extra == 'torch-cu13'", specifier = ">=9.0.0" },
+    { name = "pycollada", marker = "extra == 'dev'", specifier = ">=0.9" },
+    { name = "pycollada", marker = "extra == 'docs'", specifier = ">=0.9" },
+    { name = "pycollada", marker = "extra == 'examples'", specifier = ">=0.9" },
+    { name = "pycollada", marker = "extra == 'importers'", specifier = ">=0.9" },
+    { name = "pycollada", marker = "extra == 'notebook'", specifier = ">=0.9" },
+    { name = "pycollada", marker = "extra == 'torch-cu12'", specifier = ">=0.9" },
+    { name = "pycollada", marker = "extra == 'torch-cu13'", specifier = ">=0.9" },
+    { name = "pydata-sphinx-theme", marker = "extra == 'docs'", specifier = ">=0.16.1" },
+    { name = "pyfqmr", marker = "extra == 'remesh'", specifier = ">=0.5.0" },
+    { name = "pyglet", marker = "extra == 'dev'", specifier = ">=2.1.6,<3" },
+    { name = "pyglet", marker = "extra == 'examples'", specifier = ">=2.1.6,<3" },
+    { name = "pyglet", marker = "extra == 'notebook'", specifier = ">=2.1.6,<3" },
+    { name = "pyglet", marker = "extra == 'torch-cu12'", specifier = ">=2.1.6,<3" },
+    { name = "pyglet", marker = "extra == 'torch-cu13'", specifier = ">=2.1.6,<3" },
+    { name = "pypandoc", marker = "extra == 'docs'", specifier = ">=1.11" },
+    { name = "pypandoc-binary", marker = "extra == 'docs'", specifier = ">=1.11" },
+    { name = "pyyaml", marker = "extra == 'dev'", specifier = ">=6.0.2" },
+    { name = "pyyaml", marker = "extra == 'examples'", specifier = ">=6.0.2" },
+    { name = "pyyaml", marker = "extra == 'notebook'", specifier = ">=6.0.2" },
+    { name = "pyyaml", marker = "extra == 'torch-cu12'", specifier = ">=6.0.2" },
+    { name = "pyyaml", marker = "extra == 'torch-cu13'", specifier = ">=6.0.2" },
+    { name = "requests", marker = "extra == 'dev'", specifier = ">=2.25.0" },
+    { name = "requests", marker = "extra == 'docs'", specifier = ">=2.25.0" },
+    { name = "requests", marker = "extra == 'examples'", specifier = ">=2.25.0" },
+    { name = "requests", marker = "extra == 'importers'", specifier = ">=2.25.0" },
+    { name = "requests", marker = "extra == 'notebook'", specifier = ">=2.25.0" },
+    { name = "requests", marker = "extra == 'torch-cu12'", specifier = ">=2.25.0" },
+    { name = "requests", marker = "extra == 'torch-cu13'", specifier = ">=2.25.0" },
+    { name = "rerun-sdk", extras = ["notebook"], marker = "python_full_version < '3.14' and extra == 'notebook'", specifier = ">=0.27.1" },
+    { name = "resolve-robotics-uri-py", marker = "extra == 'dev'", specifier = ">=0.4.0" },
+    { name = "resolve-robotics-uri-py", marker = "extra == 'docs'", specifier = ">=0.4.0" },
+    { name = "resolve-robotics-uri-py", marker = "extra == 'examples'", specifier = ">=0.4.0" },
+    { name = "resolve-robotics-uri-py", marker = "extra == 'importers'", specifier = ">=0.4.0" },
+    { name = "resolve-robotics-uri-py", marker = "extra == 'notebook'", specifier = ">=0.4.0" },
+    { name = "resolve-robotics-uri-py", marker = "extra == 'torch-cu12'", specifier = ">=0.4.0" },
+    { name = "resolve-robotics-uri-py", marker = "extra == 'torch-cu13'", specifier = ">=0.4.0" },
+    { name = "scipy", marker = "extra == 'dev'", specifier = ">=1.11.0" },
+    { name = "scipy", marker = "extra == 'docs'", specifier = ">=1.11.0" },
+    { name = "scipy", marker = "extra == 'examples'", specifier = ">=1.11.0" },
+    { name = "scipy", marker = "extra == 'importers'", specifier = ">=1.11.0" },
+    { name = "scipy", marker = "extra == 'notebook'", specifier = ">=1.11.0" },
+    { name = "scipy", marker = "extra == 'torch-cu12'", specifier = ">=1.11.0" },
+    { name = "scipy", marker = "extra == 'torch-cu13'", specifier = ">=1.11.0" },
+    { name = "sphinx", marker = "extra == 'docs'", specifier = ">=7.4.7" },
+    { name = "sphinx-copybutton", marker = "extra == 'docs'", specifier = ">=0.5.0" },
+    { name = "sphinx-design", marker = "extra == 'docs'", specifier = ">=0.5.0,<=0.6.1" },
+    { name = "sphinx-tabs", marker = "extra == 'docs'", specifier = ">=3.3.0" },
+    { name = "sphinxcontrib-mermaid", marker = "extra == 'docs'", specifier = ">=1.0.0" },
+    { name = "torch", marker = "extra == 'torch-cu12'", specifier = ">=2.7.0", index = "https://download.pytorch.org/whl/cu128", conflict = { package = "newton", extra = "torch-cu12" } },
+    { name = "torch", marker = "extra == 'torch-cu13'", specifier = ">=2.10.0", index = "https://download.pytorch.org/whl/cu130", conflict = { package = "newton", extra = "torch-cu13" } },
+    { name = "trimesh", marker = "extra == 'dev'", specifier = ">=4.6.8" },
+    { name = "trimesh", marker = "extra == 'docs'", specifier = ">=4.6.8" },
+    { name = "trimesh", marker = "extra == 'examples'", specifier = ">=4.6.8" },
+    { name = "trimesh", marker = "extra == 'importers'", specifier = ">=4.6.8" },
+    { name = "trimesh", marker = "extra == 'notebook'", specifier = ">=4.6.8" },
+    { name = "trimesh", marker = "extra == 'torch-cu12'", specifier = ">=4.6.8" },
+    { name = "trimesh", marker = "extra == 'torch-cu13'", specifier = ">=4.6.8" },
+    { name = "usd-core", marker = "python_full_version < '3.14' and platform_machine != 'aarch64' and extra == 'dev'", specifier = ">=25.5" },
+    { name = "usd-core", marker = "python_full_version < '3.14' and platform_machine != 'aarch64' and extra == 'docs'", specifier = ">=25.5" },
+    { name = "usd-core", marker = "python_full_version < '3.14' and platform_machine != 'aarch64' and extra == 'examples'", specifier = ">=25.5" },
+    { name = "usd-core", marker = "python_full_version < '3.14' and platform_machine != 'aarch64' and extra == 'importers'", specifier = ">=25.5" },
+    { name = "usd-core", marker = "python_full_version < '3.14' and platform_machine != 'aarch64' and extra == 'notebook'", specifier = ">=25.5" },
+    { name = "usd-core", marker = "python_full_version < '3.14' and platform_machine != 'aarch64' and extra == 'torch-cu12'", specifier = ">=25.5" },
+    { name = "usd-core", marker = "python_full_version < '3.14' and platform_machine != 'aarch64' and extra == 'torch-cu13'", specifier = ">=25.5" },
+    { name = "usd-exchange", marker = "python_full_version < '3.13' and platform_machine == 'aarch64' and extra == 'dev'", specifier = ">=2.2.0" },
+    { name = "usd-exchange", marker = "python_full_version < '3.13' and platform_machine == 'aarch64' and extra == 'docs'", specifier = ">=2.2.0" },
+    { name = "usd-exchange", marker = "python_full_version < '3.13' and platform_machine == 'aarch64' and extra == 'examples'", specifier = ">=2.2.0" },
+    { name = "usd-exchange", marker = "python_full_version < '3.13' and platform_machine == 'aarch64' and extra == 'importers'", specifier = ">=2.2.0" },
+    { name = "usd-exchange", marker = "python_full_version < '3.13' and platform_machine == 'aarch64' and extra == 'notebook'", specifier = ">=2.2.0" },
+    { name = "usd-exchange", marker = "python_full_version < '3.13' and platform_machine == 'aarch64' and extra == 'torch-cu12'", specifier = ">=2.2.0" },
+    { name = "usd-exchange", marker = "python_full_version < '3.13' and platform_machine == 'aarch64' and extra == 'torch-cu13'", specifier = ">=2.2.0" },
+    { name = "viser", marker = "extra == 'docs'", specifier = ">=1.0.16" },
+    { name = "warp-lang", specifier = ">=1.12.0", index = "https://pypi.nvidia.com/" },
+]
+provides-extras = ["dev", "docs", "examples", "importers", "notebook", "remesh", "sim", "torch-cu12", "torch-cu13"]
+
+[package.metadata.requires-dev]
+dev = [{ name = "asv", specifier = ">=0.6.4" }]
 
 [[package]]
 name = "num2words"
@@ -2139,6 +2355,24 @@ wheels = [
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/6d/eb/6b154dd61cac410cacf27a9f53bbf49f4dbfe5b3982f3f5b0247c7bf7b78/onnxruntime-1.24.2-cp314-cp314-win_arm64.whl", hash = "sha256:6c501aaaaa674e689aaac501e26eb96aba908ebc067fe761fbcbed868bd694a6", size = 12491892, upload-time = "2026-02-19T17:14:54.584Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/6f/84/14e5e804836476d3ef6ac07afe3ed6bdf01b69f8ef3ce6ae82c6c80b6d62/onnxruntime-1.24.2-cp314-cp314t-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:5360d3fd9c08ce17fff757759ce4b152852be14d597130f41174d8271f954630", size = 15036834, upload-time = "2026-02-19T17:13:33.65Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/3a/27/ecdd3ae7d49d9f54820ededce2d88ddc3333b9ac9bb5f1d0d6aa3148c686/onnxruntime-1.24.2-cp314-cp314t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:05a2792b5ef9278a89415a1f39d0a22192a872168257100503a5157165a38e7b", size = 17117770, upload-time = "2026-02-19T17:14:20.048Z" },
+]
+
+[[package]]
+name = "opencv-contrib-python"
+version = "4.13.0.92"
+source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+wheels = [
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/7e/4c/a45c96b9fe90b2c48ee604f5176eb7deb46ce7c2e87c8d819d2945dbcab6/opencv_contrib_python-4.13.0.92-cp37-abi3-macosx_13_0_arm64.whl", hash = "sha256:53c8ab81376210dda5836307eb6bda7266f39a3820a9a070c7131510ba815fe1", size = 52041546, upload-time = "2026-02-05T07:01:29.918Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/8b/6c/ba1f3177927deeb3002b62fb8db89daea3b5dc732d61de5bf4c73ed6ebf7/opencv_contrib_python-4.13.0.92-cp37-abi3-macosx_14_0_x86_64.whl", hash = "sha256:1973d0fc773873f9d1b5bf0d1b65895da2f47b06ba033b7d58393f5c28ba0778", size = 38830319, upload-time = "2026-02-05T07:01:47.222Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/ff/7a/fe87eaf109b454af4a2579f46958b3cafb0f804b9c788c108760723a9bb7/opencv_contrib_python-4.13.0.92-cp37-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:5f9cb522dd9e465dfca3536c15288f7936b9827432fb9c885eaf94dc5f88c2a3", size = 53339457, upload-time = "2026-02-05T10:09:02.332Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/b6/27/3665ca4b75ddfd218f9ab139f0463d9571e87aaf59391d3c4f5546c08df7/opencv_contrib_python-4.13.0.92-cp37-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:f9ceec5886419860a31b518991a99e978e5a6a78dca1470103ad4ede0155f156", size = 76591184, upload-time = "2026-02-05T10:11:51.298Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/f3/11/10c46e9527c4591d5264117debd8fe0e21bb23dbf378ce760add6b1e85b6/opencv_contrib_python-4.13.0.92-cp37-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:a3c54377c5cf9c45d9b1a207df26dc8fe4f1042d07036cb17d80930c04b25d97", size = 52544155, upload-time = "2026-02-05T10:13:32.068Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/ba/f6/3c645c21358079097201090de7c30d110f5ec3fa01008e3ee81b0a77a354/opencv_contrib_python-4.13.0.92-cp37-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:fc5ee50e2be9d40e913536f7f20cc6f87f25d8e413ebb32a3335ab6edf245d3e", size = 79150872, upload-time = "2026-02-05T10:16:03.465Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/90/d7/bf4622e0ed8a93f5a685c76933e287477cf185a160c66478cf144fece489/opencv_contrib_python-4.13.0.92-cp37-abi3-win32.whl", hash = "sha256:f5d02357f4d5575c300eab3ec1c7ecfed3a9a53e55a76927bab7cfc9e0a67b68", size = 36829959, upload-time = "2026-02-05T07:02:22.25Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/d9/98/a03f69ff6fb86a67d584ecc990d85a95e6930b96e3f39ad1f8e019cb8ada/opencv_contrib_python-4.13.0.92-cp37-abi3-win_amd64.whl", hash = "sha256:cb694dcf76bb2c8d7fa573fc1a99339e8b6640194d7778381e74cc3445369e45", size = 46486178, upload-time = "2026-02-05T07:02:19.551Z" },
 ]
 
 [[package]]
@@ -2996,7 +3230,7 @@ wheels = [
 
 [[package]]
 name = "quadrants"
-version = "0.4.3"
+version = "0.4.4"
 source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }
 dependencies = [
     { name = "cffi" },
@@ -3008,14 +3242,14 @@ dependencies = [
     { name = "setuptools" },
 ]
 wheels = [
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/18/ed/18b9525392547a624892f17d52b7305ef680e437db601ff2573b7657d54c/quadrants-0.4.3-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:8141d6fa512d9693afc97a34474c059c84ac2ddf15894253673926222b00ab29", size = 30460907, upload-time = "2026-03-04T16:36:06.87Z" },
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/06/f4/4159b1406345f04272d306aca1df39473df45e8e85665c8c3d984da2afea/quadrants-0.4.3-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_34_aarch64.whl", hash = "sha256:d730519e6c737d6102b9e1219f918f2ecc18b6a199ad7443050b3b79e64b0a7b", size = 41709503, upload-time = "2026-03-04T16:44:59.627Z" },
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/7f/55/9f4db5fa8a37982bd1d63a96357b89de66aa90eb3bd1cefab3677cf6ae3d/quadrants-0.4.3-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:fe90439aa23a3ec5c9323df7c9869edf59e3441350ecf23de623e77bade974b1", size = 44705799, upload-time = "2026-03-04T16:44:55.043Z" },
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/b1/67/7981cfe185fa8805b148f9a71655c030543690fd2df5bacfb7ba039e000b/quadrants-0.4.3-cp312-cp312-win_amd64.whl", hash = "sha256:5990b2c6472777b1cfbc7a01e452cec6a1d9387364b8f6cbf283877d59e050fd", size = 53410690, upload-time = "2026-03-04T16:34:39.503Z" },
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/cf/d0/9fbe3794ca60b1ebc5e38c99f90dc37515698c39097c4081a42720b0fd8d/quadrants-0.4.3-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:f206928ac4b87f1b74383727215d2e194b71771dbc3e680c12b3f85af1507d73", size = 30463008, upload-time = "2026-03-04T16:36:12.651Z" },
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/66/34/5e8df306819891d3a5445d53c8c3a6d038cece330a05648cb46a22d1dca2/quadrants-0.4.3-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_34_aarch64.whl", hash = "sha256:fd97a1738e9f374c7d9387dac8288c3685f59bf2c44057d9ae265708165a877a", size = 41708414, upload-time = "2026-03-04T16:45:01.609Z" },
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/8e/58/a7fb47cda09474a6cff4880225fa70239efe65e74a141232473fea0b431b/quadrants-0.4.3-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:53b0ae3d6efc35b1a2553db7ca58dbc37a47c1c5be0c5df0401e2e260b2792b3", size = 44706826, upload-time = "2026-03-04T16:44:48.748Z" },
-    { url = "https://mirrors.ustc.edu.cn/pypi/packages/ef/75/886911b715fe49ee94399875e97cfe5fd1a6eddf438f13e31fd92698d275/quadrants-0.4.3-cp313-cp313-win_amd64.whl", hash = "sha256:6be44195d9c93897f8fbe5f545b58f8b4a800710c38436ad1b46d95c5282338c", size = 53411987, upload-time = "2026-03-04T16:34:27.856Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/63/3e/6f7181579acdec210cab79ef7f8a16843d7f0018417eb0cdc9571c8efdd5/quadrants-0.4.4-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:233de98608a921b96032f59cbd52550f44e9581f7c81e9767169b7dd3324beee", size = 30469020, upload-time = "2026-03-10T18:59:27.287Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/c9/ed/3288d9a44703c037791498e03fa9fbb744c6834345a6d700ef8e9f235c01/quadrants-0.4.4-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_34_aarch64.whl", hash = "sha256:64b15ce840d2b6ca5001e86a6cdfd81e7a5a075ff0462ec87a3904a13bea6f56", size = 41713736, upload-time = "2026-03-10T19:08:33.023Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/b2/a7/1baeaf04b4af09efa35804d9109004173840e8e77d8e5a33ee423a47b84a/quadrants-0.4.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:9703c7299834238851ff8361e3c2ccaa3bc5eeaf859688138a673bfc23d9aaa0", size = 44709745, upload-time = "2026-03-10T19:08:25.8Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/41/a2/b2052b53501bf294a856a0673934db743146a4bcebe038d263eaf02614b2/quadrants-0.4.4-cp312-cp312-win_amd64.whl", hash = "sha256:8333172e7e9438cf3772d640eaf3e05f3f80c4171bb3509298bdd7f9eb9807d1", size = 53414700, upload-time = "2026-03-10T18:56:20.577Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/54/23/560847e891656c8019752d1b2af30b4b161a0eb9611d6f8ec4b7b9b307dc/quadrants-0.4.4-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:4683b589de44a9c11838d68fe27939c61ab3368c7d0785aa167173299f386e6e", size = 30468597, upload-time = "2026-03-10T18:59:25.728Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/d3/2a/5f8c42291a9620d9fe2a4db4b9a8ec3c015d9530c20180a0ae617c93dff6/quadrants-0.4.4-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_34_aarch64.whl", hash = "sha256:512c77fdad6e2eb2627d64317889151cf999df1e627cd427f5aad1480df609b7", size = 41713786, upload-time = "2026-03-10T19:08:25.531Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/47/20/73e997355c2dec178a72c247383e5ffb58de35b35863dae764687ec5db9c/quadrants-0.4.4-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:00cbcb05198077acb6e1b51544c84993d7a664d9d54fc343805cf199bd94a1cb", size = 44712685, upload-time = "2026-03-10T19:08:31.33Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/31/b4/a4773d0225aa529f6870a3feda7ceaaca4b3bf8e708540fd27de7874c296/quadrants-0.4.4-cp313-cp313-win_amd64.whl", hash = "sha256:a49275c1e297d9d9bb59228e5b55a7f2d7e2523ac2200ea180edef1f241ddc91", size = 53415408, upload-time = "2026-03-10T18:55:57.037Z" },
 ]
 
 [[package]]
@@ -3392,6 +3626,22 @@ wheels = [
 ]
 
 [[package]]
+name = "sounddevice"
+version = "0.5.5"
+source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }
+dependencies = [
+    { name = "cffi" },
+]
+sdist = { url = "https://mirrors.ustc.edu.cn/pypi/packages/2a/f9/2592608737553638fca98e21e54bfec40bf577bb98a61b2770c912aab25e/sounddevice-0.5.5.tar.gz", hash = "sha256:22487b65198cb5bf2208755105b524f78ad173e5ab6b445bdab1c989f6698df3", size = 143191, upload-time = "2026-01-23T18:36:43.529Z" }
+wheels = [
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/1e/0a/478e441fd049002cf308520c0d62dd8333e7c6cc8d997f0dda07b9fbcc46/sounddevice-0.5.5-py3-none-any.whl", hash = "sha256:30ff99f6c107f49d25ad16a45cacd8d91c25a1bcdd3e81a206b921a3a6405b1f", size = 32807, upload-time = "2026-01-23T18:36:35.649Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/56/f9/c037c35f6d0b6bc3bc7bfb314f1d6f1f9a341328ef47cd63fc4f850a7b27/sounddevice-0.5.5-py3-none-macosx_10_6_x86_64.macosx_10_6_universal2.whl", hash = "sha256:05eb9fd6c54c38d67741441c19164c0dae8ce80453af2d8c4ad2e7823d15b722", size = 108557, upload-time = "2026-01-23T18:36:37.41Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/88/a1/d19dd9889cd4bce2e233c4fac007cd8daaf5b9fe6e6a5d432cf17be0b807/sounddevice-0.5.5-py3-none-win32.whl", hash = "sha256:1234cc9b4c9df97b6cbe748146ae0ec64dd7d6e44739e8e42eaa5b595313a103", size = 317765, upload-time = "2026-01-23T18:36:39.047Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/c3/0e/002ed7c4c1c2ab69031f78989d3b789fee3a7fba9e586eb2b81688bf4961/sounddevice-0.5.5-py3-none-win_amd64.whl", hash = "sha256:cfc6b2c49fb7f555591c78cb8ecf48d6a637fd5b6e1db5fec6ed9365d64b3519", size = 365324, upload-time = "2026-01-23T18:36:40.496Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/4e/39/a61d4b83a7746b70d23d9173be688c0c6bfc7173772344b7442c2c155497/sounddevice-0.5.5-py3-none-win_arm64.whl", hash = "sha256:3861901ddd8230d2e0e8ae62ac320cdd4c688d81df89da036dcb812f757bb3e6", size = 317115, upload-time = "2026-01-23T18:36:42.235Z" },
+]
+
+[[package]]
 name = "sympy"
 version = "1.14.0"
 source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }
@@ -3547,6 +3797,11 @@ dependencies = [
 wheels = [
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/d3/54/a2ba279afcca44bbd320d4e73675b282fcee3d81400ea1b53934efca6462/torch-2.10.0-2-cp312-none-macosx_11_0_arm64.whl", hash = "sha256:13ec4add8c3faaed8d13e0574f5cd4a323c11655546f91fbe6afa77b57423574", size = 79498202, upload-time = "2026-02-10T21:44:52.603Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/ec/23/2c9fe0c9c27f7f6cb865abcea8a4568f29f00acaeadfc6a37f6801f84cb4/torch-2.10.0-2-cp313-none-macosx_11_0_arm64.whl", hash = "sha256:e521c9f030a3774ed770a9c011751fb47c4d12029a3d6522116e48431f2ff89e", size = 79498254, upload-time = "2026-02-10T21:44:44.095Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/b3/7a/abada41517ce0011775f0f4eacc79659bc9bc6c361e6bfe6f7052a6b9363/torch-2.10.0-3-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:98c01b8bb5e3240426dcde1446eed6f40c778091c8544767ef1168fc663a05a6", size = 915622781, upload-time = "2026-03-11T14:17:11.354Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/ab/c6/4dfe238342ffdcec5aef1c96c457548762d33c40b45a1ab7033bb26d2ff2/torch-2.10.0-3-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:80b1b5bfe38eb0e9f5ff09f206dcac0a87aadd084230d4a36eea5ec5232c115b", size = 915627275, upload-time = "2026-03-11T14:16:11.325Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/d8/f0/72bf18847f58f877a6a8acf60614b14935e2f156d942483af1ffc081aea0/torch-2.10.0-3-cp313-cp313t-manylinux_2_28_x86_64.whl", hash = "sha256:46b3574d93a2a8134b3f5475cfb98e2eb46771794c57015f6ad1fb795ec25e49", size = 915523474, upload-time = "2026-03-11T14:17:44.422Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/f4/39/590742415c3030551944edc2ddc273ea1fdfe8ffb2780992e824f1ebee98/torch-2.10.0-3-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:b1d5e2aba4eb7f8e87fbe04f86442887f9167a35f092afe4c237dfcaaef6e328", size = 915632474, upload-time = "2026-03-11T14:15:13.666Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/b6/8e/34949484f764dde5b222b7fe3fede43e4a6f0da9d7f8c370bb617d629ee2/torch-2.10.0-3-cp314-cp314t-manylinux_2_28_x86_64.whl", hash = "sha256:0228d20b06701c05a8f978357f657817a4a63984b0c90745def81c18aedfa591", size = 915523882, upload-time = "2026-03-11T14:14:46.311Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/cc/af/758e242e9102e9988969b5e621d41f36b8f258bb4a099109b7a4b4b50ea4/torch-2.10.0-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:5fd4117d89ffd47e3dcc71e71a22efac24828ad781c7e46aaaf56bf7f2796acf", size = 145996088, upload-time = "2026-01-21T16:24:44.171Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/23/8e/3c74db5e53bff7ed9e34c8123e6a8bfef718b2450c35eefab85bb4a7e270/torch-2.10.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:787124e7db3b379d4f1ed54dd12ae7c741c16a4d29b49c0226a89bea50923ffb", size = 915711952, upload-time = "2026-01-21T16:23:53.503Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/6e/01/624c4324ca01f66ae4c7cd1b74eb16fb52596dce66dbe51eff95ef9e7a4c/torch-2.10.0-cp312-cp312-win_amd64.whl", hash = "sha256:2c66c61f44c5f903046cc696d088e21062644cbe541c7f1c4eaae88b2ad23547", size = 113757972, upload-time = "2026-01-21T16:24:39.516Z" },
@@ -3722,7 +3977,9 @@ dependencies = [
     { name = "genesis-world" },
     { name = "grpcio" },
     { name = "lerobot" },
+    { name = "mediapipe" },
     { name = "numpy" },
+    { name = "opencv-python" },
     { name = "pyyaml" },
     { name = "torch" },
 ]
@@ -3731,6 +3988,16 @@ dependencies = [
 dev = [
     { name = "grpcio-tools" },
     { name = "ruff" },
+]
+go2 = [
+    { name = "rsl-rl-lib" },
+]
+newton = [
+    { name = "mujoco", marker = "python_full_version < '3.14'" },
+    { name = "mujoco-warp", marker = "python_full_version < '3.14'" },
+    { name = "newton" },
+    { name = "usd-core" },
+    { name = "warp-lang" },
 ]
 pybullet = [
     { name = "pybullet" },
@@ -3749,16 +4016,24 @@ requires-dist = [
     { name = "grpcio-tools", marker = "extra == 'dev'", specifier = ">=1.76.0" },
     { name = "lerobot", specifier = ">=0.4.4" },
     { name = "lerobot", extras = ["smolvla"], marker = "extra == 'train'", specifier = ">=0.3.2" },
+    { name = "mediapipe", specifier = ">=0.10.33" },
+    { name = "mujoco", marker = "python_full_version < '3.14' and extra == 'newton'", specifier = ">=3.5.0" },
+    { name = "mujoco-warp", marker = "python_full_version < '3.14' and extra == 'newton'", specifier = ">=3.5.0.2" },
+    { name = "newton", marker = "extra == 'newton'", editable = "newton" },
     { name = "numpy", specifier = ">=2.4.0" },
     { name = "onnxruntime", marker = "extra == 'train'", specifier = ">=1.24.2" },
+    { name = "opencv-python", specifier = ">=4.13.0.92" },
     { name = "pybullet", marker = "extra == 'pybullet'" },
     { name = "pyyaml", specifier = ">=6.0" },
+    { name = "rsl-rl-lib", marker = "extra == 'go2'", specifier = "==2.2.4" },
     { name = "rsl-rl-lib", marker = "extra == 'train'", specifier = "==2.2.4" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.14" },
     { name = "tensorboard", marker = "extra == 'train'", specifier = ">=2.20.0" },
     { name = "torch", specifier = ">=2.8" },
+    { name = "usd-core", marker = "extra == 'newton'", specifier = ">=25.5" },
+    { name = "warp-lang", marker = "extra == 'newton'", specifier = ">=1.12.0" },
 ]
-provides-extras = ["dev", "train", "pybullet"]
+provides-extras = ["dev", "go2", "newton", "train", "pybullet"]
 
 [[package]]
 name = "urllib3"
@@ -3767,6 +4042,19 @@ source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }
 sdist = { url = "https://mirrors.ustc.edu.cn/pypi/packages/c7/24/5f1b3bdffd70275f6661c76461e25f024d5a38a46f04aaca912426a2b1d3/urllib3-2.6.3.tar.gz", hash = "sha256:1b62b6884944a57dbe321509ab94fd4d3b307075e0c2eae991ac71ee15ad38ed", size = 435556, upload-time = "2026-01-07T16:24:43.925Z" }
 wheels = [
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/39/08/aaaad47bc4e9dc8c725e68f9d04865dbcb2052843ff09c97b08904852d84/urllib3-2.6.3-py3-none-any.whl", hash = "sha256:bf272323e553dfb2e87d9bfd225ca7b0f467b919d7bbd355436d3fd37cb0acd4", size = 131584, upload-time = "2026-01-07T16:24:42.685Z" },
+]
+
+[[package]]
+name = "usd-core"
+version = "26.3"
+source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }
+wheels = [
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/a9/aa/817cb9873b10cc21d3666499823cee008fb62c0b832ae13ba4c771ddd758/usd_core-26.3-cp312-none-macosx_10_15_universal2.whl", hash = "sha256:23864f61b7ec9cc4ed04cc46c006190d6930f3663d6e324bd0b8b5ca85bdcc22", size = 39402081, upload-time = "2026-02-24T23:05:51.935Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/e1/90/bc0310887ce7d2d821a672ecaabb85f9c453c0f2dd180a9c27b6d4bdf963/usd_core-26.3-cp312-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:132433bb28f47f29907a41a90d36a3a7126189885088dd87d72dde9649991efa", size = 28468800, upload-time = "2026-02-24T23:05:54.731Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/34/21/e2a51a872dbf9af30dfd1a023f764c2171a453ce7327b966344b76d764ca/usd_core-26.3-cp312-none-win_amd64.whl", hash = "sha256:c436aef60e9e60e391dcd93f94565dda81137c6c91330aabed26653106cf0a35", size = 13396142, upload-time = "2026-02-24T23:05:57.545Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/05/51/003cae380540b6319b97b76404565daed917410c63a88224882a827670c7/usd_core-26.3-cp313-none-macosx_10_15_universal2.whl", hash = "sha256:8cad17c9649589b9113f1b3a03dc0497228e289c3852c4c13945ae13d7686a0e", size = 39402266, upload-time = "2026-02-24T23:06:00.343Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/6d/75/4c4c57f544acffa77743afc5c515bbe18e50d5262f7b9b5531028e252bce/usd_core-26.3-cp313-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:28d7003859cd98f6d9b0349198458c81f4caad204783fbc50c648669ac2c3041", size = 28469105, upload-time = "2026-02-24T23:06:03.761Z" },
+    { url = "https://mirrors.ustc.edu.cn/pypi/packages/5d/8d/85893369128deafccabcf45006fa94e2d6c806a6332d0ac43c1af092625b/usd_core-26.3-cp313-none-win_amd64.whl", hash = "sha256:e2195e1782f7673ba31d861602df8a6444cfe8425f1f3806c03702eea5047cf0", size = 13396170, upload-time = "2026-02-24T23:06:06.31Z" },
 ]
 
 [[package]]
@@ -3823,6 +4111,20 @@ wheels = [
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/f6/6e/1ad011da4a5c860fdb88645c738a2dae914b1eea2249aa606659ccd1443f/wandb-0.24.2-py3-none-win32.whl", hash = "sha256:70db8680e8d7edb5bd60dfb7f31aeb5af30b31ad72498c47e1aba7471c337bb2", size = 22295643, upload-time = "2026-02-05T00:12:09.85Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/38/8b/721c77616bd1fca8963bffef309da09cdff71002f9d4201dfd5bd370591a/wandb-0.24.2-py3-none-win_amd64.whl", hash = "sha256:a78ac1fa116b196cd33250b3d80f4a5c05c141ad949175515c007ec9826e49a6", size = 22295646, upload-time = "2026-02-05T00:12:11.898Z" },
     { url = "https://mirrors.ustc.edu.cn/pypi/packages/3a/9a/f3919d7ee7ba99dabf0aac7e299c6c328f5eae94f9f6b28c76005f882d5d/wandb-0.24.2-py3-none-win_arm64.whl", hash = "sha256:b42614b99f8b9af69f88c15a84283a973c8cd5750e9c4752aa3ce21f13dbac9a", size = 20268261, upload-time = "2026-02-05T00:12:14.353Z" },
+]
+
+[[package]]
+name = "warp-lang"
+version = "1.12.0"
+source = { registry = "https://pypi.nvidia.com/" }
+dependencies = [
+    { name = "numpy" },
+]
+wheels = [
+    { url = "https://pypi.nvidia.com/warp-lang/warp_lang-1.12.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:c78c3701d5cad86c30ef5017410d294ec46a396bb0d502ee1c98743494f3a62f" },
+    { url = "https://pypi.nvidia.com/warp-lang/warp_lang-1.12.0-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:a1436f60a1881cd94f787e751a83fc0987626be2d3e2b4e74c64a6947c6d1266" },
+    { url = "https://pypi.nvidia.com/warp-lang/warp_lang-1.12.0-py3-none-manylinux_2_34_aarch64.whl", hash = "sha256:a2d6decba693aba5b828573c4414fd6a3f4c4a934db9c322736ef2b3fa99fe76" },
+    { url = "https://pypi.nvidia.com/warp-lang/warp_lang-1.12.0-py3-none-win_amd64.whl", hash = "sha256:697248edd2f1e2952f50e3db33b214af76173641a8894aacc467bed6dc247f8a" },
 ]
 
 [[package]]

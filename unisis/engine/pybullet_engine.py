@@ -445,6 +445,10 @@ class PyBulletEngine(BaseEngine):
         return PyBulletMeshCollector(project_root=project_root)
 
     def add_entity_sensor(self, scene: Any, entity: Any, config: Dict[str, Any]) -> Any:
+        if config.get("type") == "tactile":
+            raise NotImplementedError(
+                "Tactile sensor (type='tactile') is only supported with Genesis backend. Use backend='genesis'."
+            )
         return {
             "kind": "entity",
             "entity": entity,

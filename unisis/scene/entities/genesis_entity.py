@@ -1359,16 +1359,18 @@ class GenesisEntity(BaseEntity):
                     self._backend_entity.set_qpos(merged)
                 else:
                     self._backend_entity.set_qpos(saved_qpos)
+                dof_out = np.asarray(dof_pos, dtype=np.float64).reshape(-1)
                 if return_error:
-                    return (dof_pos, result[1])
-                return (dof_pos,)
+                    return (dof_out, result[1])
+                return (dof_out,)
             except Exception:
                 self._backend_entity.set_qpos(saved_qpos)
                 raise
 
+        q_out = np.asarray(qpos_ik, dtype=np.float64).reshape(-1)
         if return_error:
-            return result
-        return result
+            return (q_out, result[1])
+        return (q_out,)
 
     def get_link(self, link_name: str) -> Optional[Any]:
         if self._backend_entity is None or not hasattr(

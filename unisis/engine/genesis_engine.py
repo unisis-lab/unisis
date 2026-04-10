@@ -2,10 +2,48 @@
 Genesis Backend implementation.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple, Union
 
 from unisis.engine.base_engine import BaseEngine
 from unisis.engine.config import Device
+
+
+def _normalize_mesh_scale(value: Any) -> Union[float, Tuple[float, float, float]]:
+    """
+    Parse ``scale`` for mesh entities from YAML/config.
+
+    Accepts a uniform scalar or per-axis ``[sx, sy, sz]`` (or length-1 sequence).
+    """
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, (list, tuple)):
+        n = len(value)
+        if n == 1:
+            return float(value[0])
+        if n == 3:
+            return (float(value[0]), float(value[1]), float(value[2]))
+        raise ValueError(
+            "mesh scale must be a number or a sequence of 1 or 3 floats, "
+            f"got length {n}"
+        )
+    raise TypeError(f"mesh scale must be a number or sequence, got {type(value).__name__}")
+
+
+def _normalize_surface_color(value: Any) -> Optional[Tuple[float, float, float]]:
+    """
+    Parse entity ``surface_color`` from YAML/config.
+
+    Returns ``None`` when the key is absent, null, or invalid so Genesis can keep
+    embedded GLB/GLTF PBR materials (a preset solid color would override them).
+    """
+    if value is None:
+        return None
+    if not isinstance(value, (list, tuple)) or len(value) != 3:
+        return None
+    try:
+        return (float(value[0]), float(value[1]), float(value[2]))
+    except (TypeError, ValueError):
+        return None
 
 
 class GenesisEngine(BaseEngine):
@@ -91,13 +129,17 @@ class GenesisEngine(BaseEngine):
         Args:
             scene: Genesis scene object
             entity_config: Entity configuration dictionary
-                - type: Entity type ('plane', 'box', 'sphere', 'cylinder', 'mjcf', 'urdf')
+                - type: Entity type ('plane', 'box', 'sphere', 'cylinder', 'mesh', 'mjcf', 'urdf', 'usd')
                 - size: Size (only valid for box)
                 - radius: Radius (only valid for sphere/cylinder)
                 - height: Height (only valid for cylinder)
                 - position: Initial position [x, y, z]
                 - rotation: Initial rotation (quaternion) [w, x, y, z]
-                - file: File path (only valid for mjcf/urdf)
+                - file: File path (mjcf/urdf/mesh: .obj, .stl, .glb, .gltf)
+                - surface_color: Optional RGB ``[r, g, b]`` (0–1). If omitted or invalid, mesh/box uses
+                  ``gs.surfaces.Default()`` without a preset diffuse so GLB/GLTF embedded materials apply.
+                - scale (mesh only): uniform number, or ``[sx, sy, sz]`` for non-uniform scaling.
+                - rho / density: Rigid-body density; optional, defaults when using material branch.
                 - Any other custom parameters will be passed to gs.morphs constructors
             set_pose: Whether to set position and rotation immediately (requires scene to be built)
 
@@ -125,9 +167,18 @@ class GenesisEngine(BaseEngine):
             "density",
             "rho",
             "use_fixed_base",  # PyBullet/Unisis convention; Genesis URDF morph does not accept it
+            # gs.morphs.Mesh optional kwargs (passed when type == mesh)
+            "scale",
+            "fixed",
+            "decimate",
+            "convexify",
+            "decimate_face_num",
+            "file_meshes_are_zup",
+            "merge_submeshes_for_collision",
+            "decompose_object_error_threshold",
         }
         gravity_compensation = entity_config.get("gravity_compensation")
-        surface_color = entity_config.get("surface_color")
+        surface_color = _normalize_surface_color(entity_config.get("surface_color"))
 
         # Extract position and rotation (if present) - these are converted to pos/quat
         # Genesis does not allow both euler and quat; use only one (euler takes precedence)
@@ -195,12 +246,74 @@ class GenesisEngine(BaseEngine):
             morph_kwargs["file"] = file_path
             _apply_pose(morph_kwargs)
             morph = gs.morphs.URDF(**morph_kwargs)
+        elif entity_type == "usd":
+            file_path = entity_config.get("file")
+            if not file_path:
+                raise ValueError("usd entity requires 'file' in config")
+            morph_kwargs = custom_params.copy()
+            morph_kwargs["file"] = file_path
+            # Same keys as gs.morphs.Mesh: these live in standard_params so they are not in custom_params.
+            # If omitted, Genesis USD defaults apply (e.g. decimate=True for RigidEntity), which can destroy
+            # thin collision geometry and look like "no ground contact" / sinking under gravity.
+            for key in (
+                "scale",
+                "decimate",
+                "convexify",
+                "decimate_face_num",
+                "decimate_aggressiveness",
+                "file_meshes_are_zup",
+                "decompose_object_error_threshold",
+                "decompose_robot_error_threshold",
+                "recompute_inertia",
+                "visualization",
+                "collision",
+                "prim_path",
+                "visual_mesh_prim_patterns",
+                "collision_mesh_prim_patterns",
+            ):
+                if key in entity_config:
+                    if key == "scale":
+                        morph_kwargs[key] = _normalize_mesh_scale(entity_config[key])
+                    else:
+                        morph_kwargs[key] = entity_config[key]
+            # Isaac/Omniverse often uses a prim named "visuals"; Genesis default ^([vV]isual).* matches it and
+            # marks the subtree as visual-only (no collision). Empty tuple disables name-based visual-only rules.
+            if "visual_mesh_prim_patterns" not in entity_config:
+                morph_kwargs["visual_mesh_prim_patterns"] = ()
+            _apply_pose(morph_kwargs)
+            morph = gs.morphs.USD(**morph_kwargs)
+        elif entity_type == "mesh":
+            file_path = entity_config.get("file")
+            if not file_path:
+                raise ValueError("mesh entity requires 'file' in config")
+            morph_kwargs = custom_params.copy()
+            morph_kwargs["file"] = file_path
+            for key in (
+                "scale",
+                "fixed",
+                "decimate",
+                "convexify",
+                "decimate_face_num",
+                "file_meshes_are_zup",
+                "merge_submeshes_for_collision",
+                "decompose_object_error_threshold",
+            ):
+                if key in entity_config:
+                    if key == "scale":
+                        morph_kwargs[key] = _normalize_mesh_scale(entity_config[key])
+                    else:
+                        morph_kwargs[key] = entity_config[key]
+            _apply_pose(morph_kwargs)
+            morph = gs.morphs.Mesh(**morph_kwargs)
         else:
             raise ValueError(f"Unsupported entity type: {entity_type}")
 
-        # Add entity to scene (box may use material/surface, e.g. target cube with gravity_compensation)
-        if entity_type == "box" and (
-            gravity_compensation is not None or surface_color is not None
+        # Add entity to scene (box/mesh may use material/surface, e.g. target cube with gravity_compensation)
+        if entity_type in ("box", "mesh") and (
+            gravity_compensation is not None
+            or surface_color is not None
+            or entity_config.get("density") is not None
+            or entity_config.get("rho") is not None
         ):
             # Support custom density (rho), default 300, can be set via density or rho parameters
             default_rho = 300
@@ -295,6 +408,10 @@ class GenesisEngine(BaseEngine):
                 rigid_kw["enable_joint_limit"] = rigid_options.enable_joint_limit
             if getattr(rigid_options, "max_collision_pairs", None) is not None:
                 rigid_kw["max_collision_pairs"] = rigid_options.max_collision_pairs
+            if getattr(rigid_options, "use_gjk_collision", None) is not None:
+                rigid_kw["use_gjk_collision"] = rigid_options.use_gjk_collision
+            if getattr(rigid_options, "box_box_detection", None) is not None:
+                rigid_kw["box_box_detection"] = rigid_options.box_box_detection
             out["rigid_options"] = gs.options.RigidOptions(**rigid_kw)
         out["show_viewer"] = show_viewer
         # Disable Genesis underlying FPS flooding logs (Running at X.XX FPS)
@@ -316,7 +433,7 @@ class GenesisEngine(BaseEngine):
         return GenesisMeshCollector(TypeRecognizer(), project_root=project_root)
 
     def add_entity_sensor(self, scene: Any, entity: Any, config: Dict[str, Any]) -> Any:
-        """Add camera sensor attached to entity link. entity is Unisis BaseEntity with backend_entity set."""
+        """Add camera or tactile sensor attached to entity link. entity is Unisis BaseEntity with backend_entity set."""
         gs = self._get_genesis_module()
         be = getattr(entity, "backend_entity", None) or getattr(
             entity, "_backend_entity", None
@@ -343,6 +460,13 @@ class GenesisEngine(BaseEngine):
         )
         if link_idx_local is None:
             raise ValueError(f"Link '{link_name}' has no index_local")
+
+        if config.get("type") == "tactile":
+            return self._add_tactile_sensor(
+                scene, entity_idx, link_idx_local, config, gs
+            )
+
+        # Camera sensor (default)
         pos = tuple(config.get("pos", (0.05, 0.0, 0.02)))[:3]
         lookat = tuple(config.get("lookat", (0.2, 0.0, 0.0)))[:3]
         res = config.get("res", (320, 240))
@@ -366,10 +490,98 @@ class GenesisEngine(BaseEngine):
         sensor = scene.add_sensor(opts)
         return sensor
 
+    def _add_tactile_sensor(
+        self,
+        scene: Any,
+        entity_idx: int,
+        link_idx_local: int,
+        config: Dict[str, Any],
+        gs: Any,
+    ) -> Any:
+        """Add ElastomerDisplacement (FLOT) tactile sensor. Resolves layout and builds Genesis sensor."""
+        from unisis.sensors.tactile import grid_on_plane, hemisphere
+
+        layout = config.get("layout", "grid_on_plane")
+        probe_radius = float(config.get("probe_radius", 0.002))
+        dilate_coefficient = float(config.get("dilate_coefficient", 1e1))
+        shear_coefficient = float(config.get("shear_coefficient", 1e-2))
+        twist_coefficient = float(config.get("twist_coefficient", 1e-2))
+        draw_debug = bool(config.get("draw_debug", False))
+
+        if layout == "grid_on_plane":
+            grid_lo = tuple(config.get("grid_lo", (-0.006, 0.0, 0.04)))[:3]
+            grid_hi = tuple(config.get("grid_hi", (0.008, 0.0, 0.05)))[:3]
+            normal = tuple(config.get("normal", (0.0, -1.0, 0.0)))[:3]
+            nx = int(config.get("nx", 8))
+            ny = int(config.get("ny", 8))
+            grid = grid_on_plane(grid_lo, grid_hi, normal, nx, ny)
+            probe_local_pos = grid
+            probe_local_normal = normal
+        elif layout == "hemisphere":
+            radius = float(config.get("radius", 0.1))
+            n_theta = int(config.get("n_theta", 4))
+            n_phi = int(config.get("n_phi", 12))
+            probe_local_pos = hemisphere(radius, n_theta, n_phi, lower=True)
+            probe_local_normal = tuple(config.get("normal", (0.0, 0.0, -1.0)))[:3]
+        elif layout == "points":
+            import numpy as np
+
+            probe_local_pos = config.get("probe_local_pos")
+            if probe_local_pos is None:
+                raise ValueError("layout='points' requires config['probe_local_pos'] (N, 3)")
+            if hasattr(probe_local_pos, "cpu") and hasattr(probe_local_pos, "numpy"):
+                probe_local_pos = probe_local_pos.cpu().numpy()
+            else:
+                probe_local_pos = np.asarray(probe_local_pos, dtype=np.float64)
+            if probe_local_pos.ndim == 1 and len(probe_local_pos) == 3:
+                probe_local_pos = probe_local_pos.reshape(1, 3)
+            probe_local_normal = tuple(config.get("probe_local_normal", (0.0, 0.0, 1.0)))[:3]
+        else:
+            raise ValueError(
+                f"tactile layout must be 'grid_on_plane', 'hemisphere', or 'points'; got '{layout}'"
+            )
+
+        ElastomerDisplacementOpts = getattr(gs.sensors, "ElastomerDisplacement", None)
+        if ElastomerDisplacementOpts is None:
+            raise RuntimeError(
+                "Tactile sensor (ElastomerDisplacement) is not available in this Genesis build. "
+                "Use a Genesis version that includes FLOT/elastomer tactile sensors (e.g. from source or a release that exports gs.sensors.ElastomerDisplacement)."
+            )
+
+        opts = ElastomerDisplacementOpts(
+            entity_idx=entity_idx,
+            link_idx_local=link_idx_local,
+            probe_local_pos=probe_local_pos,
+            probe_local_normal=probe_local_normal,
+            probe_radius=probe_radius,
+            dilate_coefficient=dilate_coefficient,
+            shear_coefficient=shear_coefficient,
+            twist_coefficient=twist_coefficient,
+            draw_debug=draw_debug,
+        )
+        sensor = scene.add_sensor(opts)
+        return sensor
+
     def get_sensor_output(
         self, scene: Any, backend_sensor: Any, config: Dict[str, Any]
     ) -> Dict[str, Any]:
-        """Return current frame: rgb (H,W,3) and optionally depth (H,W)."""
+        """Return current frame: for camera rgb/depth; for tactile displacement (N,3) and n_probes."""
+        if config.get("type") == "tactile":
+            import numpy as np
+
+            data = backend_sensor.read()
+            disp = data if hasattr(data, "shape") else getattr(data, "displacement", data)
+            if hasattr(disp, "cpu"):
+                disp = disp.cpu()
+            if hasattr(disp, "numpy"):
+                disp = disp.numpy()
+            disp = np.asarray(disp, dtype=np.float64)
+            if disp.ndim == 3:
+                disp = disp[0]
+            n_probes = int(disp.shape[0]) if disp.ndim >= 1 else 0
+            return {"displacement": disp, "n_probes": n_probes}
+
+        # Camera sensor
         data = backend_sensor.read()
         rgb = data.rgb if hasattr(data, "rgb") else None
         if rgb is not None:

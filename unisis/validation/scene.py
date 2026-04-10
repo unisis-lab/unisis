@@ -1,0 +1,123 @@
+"""
+Materialize a scene description (YAML `scene:` block) on an Unisis instance.
+"""
+
+from __future__ import annotations
+
+import os
+import warnings
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple, Union
+
+from unisis import Unisis
+from unisis.engine.config import (
+    _dict_to_camera_config,
+    _dict_to_rigid_options_config,
+    _dict_to_sim_options_config,
+)
+from unisis.scene.entities import BaseEntity
+from unisis.utils import resolve_asset_path_preset
+
+from unisis.validation.spec import SceneSpec
+
+
+def materialize_scene(
+    sim: Unisis,
+    scene: SceneSpec,
+    *,
+    project_root: Optional[str] = None,
+    bundle_path: Optional[Union[str, Path]] = None,
+    show_viewer: Optional[bool] = None,
+    enable_unity_sync: Optional[bool] = None,
+    tactile_fallback: bool = True,
+) -> Tuple[Dict[str, BaseEntity], Dict[str, str]]:
+    """
+    Add entities, create_scene, add sensors, build_scene.
+
+    Args:
+        show_viewer: If set, overrides YAML ``create_scene.show_viewer`` (e.g. CLI ``-v``).
+        enable_unity_sync: If set, overrides YAML ``create_scene.enable_unity_sync``.
+        tactile_fallback: If True, skip tactile sensors when this Genesis build has no
+            ElastomerDisplacement, still call ``build_scene`` so the demo runs like ``franka_demo``.
+        bundle_path: Path to the loaded YAML file (e.g. ``ValidationEngine.source_path``).
+            Non-absolute entity ``file:`` paths are resolved relative to this file's parent directory.
+
+    Returns:
+        (entities_by_id, tactile_handle_aliases) — aliases from sensor entry `alias: left` etc.
+    """
+    raw = scene.raw
+    pr = project_root or raw.get("project_root")
+    bundle_dir: Optional[Path] = None
+    if bundle_path is not None:
+        bundle_dir = Path(bundle_path).expanduser().resolve().parent
+
+    entities_out: Dict[str, BaseEntity] = {}
+    tactile_aliases: Dict[str, str] = {}
+
+    for ent in raw.get("entities", []):
+        cfg = dict(ent)
+        preset = cfg.pop("file_preset", None)
+        if preset:
+            cfg["file"] = resolve_asset_path_preset(str(preset), project_root=pr)
+        fp = cfg.get("file")
+        if (
+            isinstance(fp, str)
+            and bundle_dir is not None
+            and not os.path.isabs(fp)
+        ):
+            cfg["file"] = str((bundle_dir / fp).resolve())
+        if cfg.get("type") == "mjcf" and "file" not in cfg and preset is None:
+            raise ValueError(f"Entity {cfg.get('id')}: mjcf needs file or file_preset")
+        e = sim.add_entity(cfg)
+        entities_out[e.id] = e
+
+    cam_cfg = _dict_to_camera_config(raw.get("camera"))
+    sim_opt = _dict_to_sim_options_config(raw.get("sim_options"))
+    rigid_opt = _dict_to_rigid_options_config(raw.get("rigid_options"))
+
+    create_kwargs = dict(raw.get("create_scene") or {})
+    show_viewer_flag = bool(create_kwargs.pop("show_viewer", False))
+    if show_viewer is not None:
+        show_viewer_flag = bool(show_viewer)
+    enable_unity_flag = bool(create_kwargs.pop("enable_unity_sync", False))
+    if enable_unity_sync is not None:
+        enable_unity_flag = bool(enable_unity_sync)
+    auto_build = bool(create_kwargs.pop("auto_build", False))
+
+    sim.create_scene(
+        auto_build=False,
+        camera=cam_cfg,
+        sim_options=sim_opt,
+        rigid_options=rigid_opt,
+        show_viewer=show_viewer_flag,
+        enable_unity_sync=enable_unity_flag,
+        **create_kwargs,
+    )
+
+    for sensor in raw.get("sensors", []):
+        entity_id = sensor["entity_id"]
+        cfg = dict(sensor["config"])
+        alias = sensor.get("alias")
+        ent = sim.get_entity(entity_id)
+        if ent is None:
+            raise ValueError(f"Sensor references unknown entity_id {entity_id!r}")
+        try:
+            hid = sim.add_entity_sensor(ent, cfg)
+            if alias:
+                tactile_aliases[str(alias)] = hid
+        except RuntimeError as e:
+            err = str(e)
+            if tactile_fallback and cfg.get("type") == "tactile" and (
+                "Tactile" in err or "Elastomer" in err
+            ):
+                warnings.warn(
+                    "Tactile sensors skipped (no ElastomerDisplacement in this Genesis build). "
+                    "Scene still builds; use a tactile-enabled Genesis for full egg validation.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+                continue
+            raise
+
+    sim.build_scene(sync_entity_pose=bool(raw.get("sync_entity_pose", True)))
+    return entities_out, tactile_aliases

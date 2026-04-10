@@ -60,6 +60,98 @@ class GenesisMeshCollector(IMeshCollector):
         """Check if entity is mesh type"""
         return self.type_recognizer.is_mesh_entity(entity)
 
+    def _collect_usd_mesh_aligning_physics(
+        self, entity
+    ) -> Optional[Dict[str, Any]]:
+        """
+        For ``gs.morphs.USD``, Unity sync uses the same USD stage walk as Newton
+        (``mesh_newton._collect_usd_mesh_from_file``): Genesis ``vgeoms`` after
+        convexify/decimate can omit limbs or differ in materials; file-based extraction
+        matches Isaac sidecars (Materials.usda, structured stage) and full visuals.
+        """
+        morph = getattr(entity, "_morph", None)
+        if morph is None:
+            return None
+        try:
+            import genesis as gs
+        except ImportError:
+            return None
+        if not isinstance(morph, gs.morphs.USD):
+            return None
+        raw_path = getattr(morph, "file", None)
+        if not raw_path:
+            return None
+        path = os.fspath(raw_path)
+        if not os.path.isfile(path):
+            return None
+        try:
+            from unisis.engine.data.collectors.mesh_newton import (
+                _collect_usd_mesh_from_file,
+                _reorder_mesh_links_by_backend_order,
+                newton_usd_link_names_for_unity,
+            )
+        except ImportError:
+            return None
+
+        idx = int(getattr(entity, "idx", 0))
+        uid = str(getattr(entity, "uid", "0"))
+        md = _collect_usd_mesh_from_file(path, idx, uid)
+        links = md.get("links") or []
+        total_geoms = sum(len(ln.get("geoms") or []) for ln in links)
+        if total_geoms == 0:
+            return None
+
+        # Same link order and link_idx / link_idx_local as Newton USD mesh (Newton ModelBuilder body
+        # labels). Unity protocol is fixed; Genesis must not use a different idx_local scheme.
+        backend_link_names: Optional[List[str]] = newton_usd_link_names_for_unity(path)
+        if not backend_link_names and hasattr(entity, "links") and entity.links:
+            sorted_links = sorted(
+                list(entity.links),
+                key=lambda L: (
+                    int(getattr(L, "idx_local", 0)),
+                    int(getattr(L, "idx", 0)),
+                ),
+            )
+            backend_link_names = [
+                (
+                    link.name
+                    if hasattr(link, "name")
+                    else f"Link_{getattr(link, 'idx', 0)}"
+                )
+                for link in sorted_links
+            ]
+            print(
+                "[GenesisMeshCollector] WARNING: newton_usd_link_names_for_unity failed; "
+                "using Genesis idx_local order (Unity parity not guaranteed)."
+            )
+
+        md = _reorder_mesh_links_by_backend_order(md, backend_link_names)
+        n_links = len(md.get("links") or [])
+        n_geoms = sum(
+            len(ln.get("geoms") or []) for ln in (md.get("links") or [])
+        )
+        print(
+            f"[GenesisMeshCollector] USD → Unity mesh (Newton link order / idx protocol): "
+            f"{os.path.basename(path)}, links={n_links}, geoms={n_geoms}"
+        )
+        return md
+
+    def _apply_chunking_to_mesh_data(
+        self, mesh_data: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Apply the same large-mesh chunking as vgeom path (UInt32 / Unity limits)."""
+        out = dict(mesh_data)
+        new_links: List[Dict[str, Any]] = []
+        for link in mesh_data.get("links") or []:
+            link_copy = dict(link)
+            geoms_out: List[Dict[str, Any]] = []
+            for g in link.get("geoms") or []:
+                geoms_out.extend(self._chunk_geom_if_needed(g))
+            link_copy["geoms"] = geoms_out
+            new_links.append(link_copy)
+        out["links"] = new_links
+        return out
+
     def collect_mesh_data(
         self,
         entity,
@@ -80,6 +172,11 @@ class GenesisMeshCollector(IMeshCollector):
             MeshExportError: Raised when collection fails
         """
         try:
+            usd_mesh = self._collect_usd_mesh_aligning_physics(entity)
+            if usd_mesh is not None:
+                # Match Newton USD path: no geom chunking (Unity + Newton proven contract).
+                return usd_mesh
+
             mesh_data = {
                 "type": "mesh_data",
                 "entity_idx": entity.idx,

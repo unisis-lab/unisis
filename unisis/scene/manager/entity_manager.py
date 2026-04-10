@@ -34,7 +34,7 @@ class EntityManager:
         Args:
             entity_config: Entity configuration dictionary
                 - id: Entity unique identifier (optional, auto-generated if not provided)
-                - type: Entity type ('plane', 'box', 'sphere', 'cylinder')
+                - type: Entity type ('plane', 'box', 'sphere', 'cylinder', 'mesh', 'mjcf', 'urdf')
                 - size: Size [x, y, z] (only valid for box)
                 - euler: Initial rotation in Euler angles [rx, ry, rz] (degrees), optional;
                          forwarded to backends that support it (e.g. Genesis morphs)
@@ -82,6 +82,36 @@ class EntityManager:
         # Add to EntityManager
         self._entities[entity.id] = entity
 
+        return entity
+
+    def prepend_entity(self, entity_config: Dict[str, Any]) -> BaseEntity:
+        """
+        Same as add_entity, but the new entity is inserted first in iteration order
+        (e.g. default ground plane before robots for backends sensitive to entity order).
+        """
+        if "id" not in entity_config:
+            entity_config = {**entity_config, "id": "__unisis_default_ground"}
+        entity_id = entity_config["id"]
+        if self.has_entity(entity_id):
+            raise ValueError(f"Entity with id '{entity_id}' already exists")
+
+        if self._entity_class is None:
+            raise ValueError(
+                "EntityManager requires entity_class (e.g. from registry by backend)"
+            )
+        entity = self._entity_class(
+            entity_id=entity_id,
+            entity_type=entity_config.get("type", "box"),
+            position=entity_config.get("position", [0.0, 0.0, 0.0]),
+            rotation=entity_config.get("rotation", [1.0, 0.0, 0.0, 0.0]),
+            velocity=entity_config.get("velocity", [0.0, 0.0, 0.0]),
+            config={
+                k: v
+                for k, v in entity_config.items()
+                if k not in ["id", "type", "position", "rotation", "velocity"]
+            },
+        )
+        self._entities = {entity.id: entity, **self._entities}
         return entity
 
     def remove_entity(self, entity_id: str) -> None:

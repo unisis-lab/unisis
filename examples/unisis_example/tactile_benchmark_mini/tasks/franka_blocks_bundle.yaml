@@ -1,0 +1,192 @@
+# Franka + 托盘 + 六层砖塔 + 托盘边缘备用砖。标称砖高 scale [0.1,0.1,0.1] 时层间距约 0.046m，可按仿真穿模/悬浮微调。
+# Teleop: --track 可在 brick_tower_* / brick_spare_on_tray 间切换，决定每步 object_pos 对应实体。
+schema: unisis.validation/v1 # 协议版本；须与 load_bundle/task_from_dict 一致，否则解析报错
+
+scene:
+  camera:
+    camera_pos: [1.5, 0.0, 0.7] # 相机世界坐标 [x,y,z]
+    camera_lookat: [0.2, 0.0, 0.1] # 观察目标点
+    camera_fov: 40 # 垂直视场角（度）
+    max_FPS: 60 # 渲染/同步上限帧率
+  sim_options:
+    dt: 0.002 # 仿真时间步长（秒）
+    gravity: [0.0, 0.0, -9.81] # 重力向量 [gx,gy,gz]
+  rigid_options: # Genesis 刚体约束/求解迭代（与 README 中说明一致）
+    iterations: 100
+    ls_iterations: 100
+    noslip_iterations: 5
+    constraint_timeconst: 0.01
+    tolerance: 1.0e-6
+  create_scene:
+    show_viewer: false # 默认不开可视化；CLI -v 等可覆盖
+    enable_unity_sync: false # 默认不对 Unity；--client 可覆盖
+    auto_build: false # 是否由引擎自动 build
+  entities:
+    - id: env_floor # 全局唯一 id，供传感器/tracked 引用
+      type: plane # 实体类型：plane / mjcf / mesh / sphere …
+      position: [0, 0, 0] # 平移 [x,y,z]
+    - id: robot_franka
+      type: mjcf
+      file_preset: franka # 项目内预设资产名，非本文件相对路径
+      position: [0, 0, 0]
+      rotation: [1, 0, 0, 0] # 四元数 [w,x,y,z]
+      use_fixed_base: true # 基座固定
+    - id: prop_table_tray
+      type: mesh
+      file: ../assets/tray.glb # 相对本 YAML 所在目录；绝对路径亦可
+      position: [0.55, 0.18, 0.1]
+      rotation: [1, 0, 0, 0]
+      scale: [1.0, 1.0, 1.0]
+      fixed: true # kinematic：不参与动力学自由下落
+      rho: 800 # 密度（仿真用）
+    # 六层松叠砖：仅极小 Y 错开；Z 间距略大以减少凸包重叠
+    - id: brick_tower_bottom
+      type: mesh
+      file: ../assets/block_yellow.glb
+      position: [0.55, 0.175, 0.078]
+      rotation: [1, 0, 0, 0]
+      scale: [0.1, 0.1, 0.1]
+      fixed: false # 动力学刚体
+      rho: 400
+      surface_color: [0.9, 0.25, 0.22] # 可视化 RGB ∈ [0,1]
+    - id: brick_tower_low
+      type: mesh
+      file: ../assets/block_yellow.glb
+      position: [0.55, 0.176, 0.126]
+      rotation: [1, 0, 0, 0]
+      scale: [0.1, 0.1, 0.1]
+      fixed: false
+      rho: 400
+      surface_color: [0.95, 0.82, 0.18]
+    - id: brick_tower_mid_low
+      type: mesh
+      file: ../assets/block_yellow.glb
+      position: [0.55, 0.174, 0.174]
+      rotation: [1, 0, 0, 0]
+      scale: [0.1, 0.1, 0.1]
+      fixed: false
+      rho: 400
+      surface_color: [0.22, 0.45, 0.92]
+    - id: brick_tower_mid_high
+      type: mesh
+      file: ../assets/block_yellow.glb
+      position: [0.554, 0.177, 0.222]
+      rotation: [1, 0, 0, 0]
+      scale: [0.1, 0.1, 0.1]
+      fixed: false
+      rho: 400
+      surface_color: [0.28, 0.78, 0.38]
+    - id: brick_tower_high
+      type: mesh
+      file: ../assets/block_yellow.glb
+      position: [0.55, 0.173, 0.270]
+      rotation: [1, 0, 0, 0]
+      scale: [0.1, 0.1, 0.1]
+      fixed: false
+      rho: 400
+      surface_color: [0.72, 0.32, 0.82]
+    - id: brick_tower_top
+      type: mesh
+      file: ../assets/block_yellow.glb
+      position: [0.55, 0.176, 0.318]
+      rotation: [1, 0, 0, 0]
+      scale: [0.1, 0.1, 0.1]
+      fixed: false
+      rho: 400
+      surface_color: [0.95, 0.52, 0.18]
+    # 备用砖：与最底层同托盘高度附近，-Y 靠托盘近边；若与盘沿穿模可微调 XY
+    - id: brick_spare_on_tray
+      type: mesh
+      file: ../assets/block_yellow.glb
+      position: [0.55, -0.108, 0.135]
+      rotation: [1, 0, 0, 0]
+      scale: [0.1, 0.1, 0.1]
+      fixed: false
+      rho: 400
+      surface_color: [0.55, 0.55, 0.58]
+  sensors:
+    - entity_id: robot_franka # 触觉挂在此实体的 link 上
+      alias: left # 轨迹里 step["tactile"]["left"]；与 signals 无直接键名，由原语读位移
+      config:
+        type: tactile
+        link: left_finger # URDF/MJCF 连杆名
+        layout: grid_on_plane # 传感器布局类型
+        grid_lo: [-0.006, 0.0, 0.04] # 采样平面角点之一（连杆局部）
+        grid_hi: [0.008, 0.0, 0.05]
+        normal: [0.0, -1.0, 0.0] # 传感面法向
+        nx: 16 # 栅格分辨率
+        ny: 16
+        probe_radius: 0.002 # 接触探测半径
+        dilate_coefficient: 10.0 # 触觉模型参数
+        shear_coefficient: 0.01
+        twist_coefficient: 0.01
+        draw_debug: false # true 时在仿真中画调试几何
+    - entity_id: robot_franka
+      alias: right
+      config:
+        type: tactile
+        link: right_finger
+        layout: grid_on_plane
+        grid_lo: [-0.006, 0.0, 0.04]
+        grid_hi: [0.008, 0.0, 0.05]
+        normal: [0.0, -1.0, 0.0]
+        nx: 16
+        ny: 16
+        probe_radius: 0.002
+        dilate_coefficient: 10.0
+        shear_coefficient: 0.01
+        twist_coefficient: 0.01
+        draw_debug: false
+
+task:
+  name: franka_blocks_grasp # 任务名，仅元数据/默认 stem
+  tracked_entity_id: brick_tower_top # 使用 object.* 原语时必填；与评测 ctx.tracked_entity_id 默认一致
+  tracked_entity_allowlist: # 轨迹每步的 tracked_entity_id 须一致且在此列表；允许多物体 teleop 切换记录
+    - brick_tower_bottom
+    - brick_tower_low
+    - brick_tower_mid_low
+    - brick_tower_mid_high
+    - brick_tower_high
+    - brick_tower_top
+    - brick_spare_on_tray
+  description: |
+    Grasp a brick on the tray (tactile safety). Tower: brick_tower_bottom…brick_tower_top. Spare brick_spare_on_tray
+    sits beside the tower for a follow-on pick-and-stack task; teleop --track selects which id is logged on each step.
+
+  termination:
+    max_steps: 5000000 # evaluate_trajectory 最多扫描的步数上限（同时受轨迹长度截断）
+    stop_on_unsafe: true # 任一 fail_if 在本步为真且为首次触发 unsafe 时立即返回 termination_reason=unsafe
+    success_hold_steps: 100 # 根 success 条件须「连续」满足如此多仿真步才判成功（与单条条件的 for N steps 不同）
+
+  signals: # 左：轨迹别名；右：原语名（见 unisis/validation/signals.py）
+    obj_height: object.height # step.object_pos 的世界 z；若 step.tracked_entity_id≠ctx 则结果为 nan
+    mean_press_left: tactile.mean_norm_left # 左手指位移范数均值；无触觉则为 nan（比较为假，避免误触发）
+    mean_press_right: tactile.mean_norm_right
+    mean_combined: tactile.mean_norm_combined # 左右均值再平均
+    grip_balance: tactile.balance_lr # |mean_left - mean_right|
+    max_press_any: tactile.max_norm_any # 左右所有感应点最大范数；无任一侧则为 nan
+    gripper_closure: gripper.closure # 夹爪闭合度 proxy，见原语实现
+
+  stages: # 每步先更新 stage：when 一旦满足则该 stage 名恒为 reached（粘性）
+    - name: gentle_contact
+      when: # 支持 all:/any: 嵌套，或字符串标量条件
+        all:
+          - "mean_press_left: > 1e-06" # 语法："别名: 运算符 数值"；运算符支持 > >= < <= == = !=
+          - "mean_press_right: > 1e-06"
+          - "max_press_any: < 0.0015"
+    - name: safe_grasp
+      when:
+        all:
+          - "mean_press_left: > 1e-06"
+          - "mean_press_right: > 1e-06"
+          - "max_press_any: < 0.0025"
+          - "grip_balance: < 0.00015 for 3 steps" # 含当前步在内最近 3 步均须满足（conditions.py hold_steps）
+
+  success: # 根条件须整体为真，且连续 success_hold_steps 步为真才算 episode 成功
+    all:
+      - stage.reached: safe_grasp # 字典形式：曾被标记到达过 safe_grasp
+      - "obj_height: > 0.02" # 被追踪物体高度阈值（默认塔顶砖）
+
+  safety:
+    fail_if: # 列表中任一谓词为真 → unsafe（本文件 stop_on_unsafe=true 会立刻结束评测）
+      - "max_press_any: > 0.0035"

@@ -12,7 +12,8 @@ try:
     from rsl_rl.runners import OnPolicyRunner
 except ImportError as e:
     raise ImportError(
-        "Go2 walking policy requires rsl-rl-lib. Install: pip install rsl-rl-lib==2.2.4 or uv add rsl-rl-lib==2.2.4"
+        "Go2 walking policy requires rsl-rl-lib. Install with uv: "
+        "uv sync --extra go2   (or: uv sync --extra train)"
     ) from e
 
 

@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from typing import List, Optional
+from typing import Any, List, Optional, Tuple
 
 
 def _kill_processes_on_port(port: int) -> bool:
@@ -79,6 +79,12 @@ from unisis.engine.exceptions import (
     StateCollectionError,
 )
 from unisis.engine.transports import Transport
+from unisis.engine.sync.wire_compare import (
+    wire_compare_backend_tag,
+    wire_compare_enabled,
+    write_mesh_wire_capture,
+    write_state_wire_capture,
+)
 
 
 def _log_sync_error(msg: str):
@@ -90,6 +96,96 @@ def _log_sync_error(msg: str):
         sys.stderr.flush()
     except Exception:
         pass
+
+
+def attach_scene_to_backend_for_mesh(scene: Any, backend_entity: Any) -> None:
+    """Attach scene.model/data to backend entity (same as mesh send path; Newton USD MJ fallback)."""
+    if scene is not None and hasattr(scene, "model"):
+        backend_entity._model = scene.model
+        backend_entity._data = getattr(scene, "data", None)
+
+
+def build_mesh_compare_summary(
+    mesh_data: dict,
+    backend_entity: Any,
+    backend_tag: str,
+    mesh_collector: Any,
+) -> dict:
+    """Compact JSON for diffing Newton vs Genesis (per-link geom/vertex counts, backend link list)."""
+    links_out: List[dict] = []
+    for ld in mesh_data.get("links") or []:
+        geoms = ld.get("geoms") or []
+        n_verts = 0
+        for g in geoms:
+            v = g.get("vertices")
+            if isinstance(v, list):
+                n_verts += len(v) // 3
+        links_out.append(
+            {
+                "link_name": ld.get("link_name"),
+                "link_idx": ld.get("link_idx"),
+                "link_idx_local": ld.get("link_idx_local"),
+                "n_geoms": len(geoms),
+                "n_vertices": n_verts,
+            }
+        )
+    backend_links: List[dict] = []
+    for link in getattr(backend_entity, "links", None) or []:
+        backend_links.append(
+            {
+                "name": getattr(link, "name", None),
+                "idx": getattr(link, "idx", None),
+                "idx_local": getattr(link, "idx_local", None),
+            }
+        )
+    total_geoms = sum(x["n_geoms"] for x in links_out)
+    total_verts = sum(x["n_vertices"] for x in links_out)
+    return {
+        "backend_tag": backend_tag,
+        "mesh_collector_class": type(mesh_collector).__name__,
+        "entity_idx": mesh_data.get("entity_idx"),
+        "entity_uid": mesh_data.get("entity_uid"),
+        "entity_name": mesh_data.get("entity_name"),
+        "total_links_mesh": len(links_out),
+        "total_geoms": total_geoms,
+        "total_vertices": total_verts,
+        "links": links_out,
+        "backend_entity_links": backend_links,
+    }
+
+
+def export_mesh_compare_artifacts(
+    mesh_data: dict,
+    src_file_path: str,
+    project_root: str,
+    backend_tag: str,
+    backend_entity: Any,
+    mesh_collector: Any,
+) -> Tuple[str, str]:
+    """
+    Copy full mesh JSON to ``project_root/unisis_mesh_compare/<backend_tag>/`` and write a summary JSON
+    for side-by-side Newton vs Genesis comparison (hands/feet = rows with n_vertices or n_geoms mismatch).
+    """
+    safe_tag = backend_tag.strip().replace(os.sep, "_") or "unknown"
+    out_dir = os.path.join(project_root, "unisis_mesh_compare", safe_tag)
+    os.makedirs(out_dir, exist_ok=True)
+    base = os.path.basename(src_file_path)
+    dest_mesh = os.path.join(out_dir, base)
+    shutil.copy2(src_file_path, dest_mesh)
+    idx = mesh_data.get("entity_idx", 0)
+    uid = mesh_data.get("entity_uid", "0")
+    summary_name = f"mesh_summary_entity_{idx}_{uid}.json"
+    dest_summary = os.path.join(out_dir, summary_name)
+    summary = build_mesh_compare_summary(
+        mesh_data, backend_entity, safe_tag, mesh_collector
+    )
+    with open(dest_summary, "w", encoding="utf-8") as f:
+        json.dump(summary, f, ensure_ascii=False, indent=2)
+    print(
+        f"[UnitySync] Mesh compare: copied full mesh → {dest_mesh}\n"
+        f"[UnitySync] Mesh compare: summary → {dest_summary}"
+    )
+    return dest_mesh, dest_summary
 
 
 def _make_mesh_file_handler(mesh_dir: str):
@@ -177,6 +273,8 @@ class UnitySyncServer:
         self._on_mesh_sent_callback = (
             None  # Optional: call after mesh file sent (e.g. re-send camera_sensors)
         )
+        self._state_enricher = None  # Optional: (state dict) -> state dict, e.g. add tactile data
+        self._wire_compare_state_count = 0  # UNISIS_WIRE_COMPARE: state snapshots written
 
         # Create command router and register default handlers
         self.command_router = Router()
@@ -411,6 +509,8 @@ class UnitySyncServer:
                 entity_tags_map=self.entity_tags,
                 entity_names_map=self.entity_names,
             )
+            if self._state_enricher is not None:
+                state = self._state_enricher(state)
 
             # Only serialize and send in background thread (no scene/backend access)
             threading.Thread(
@@ -430,6 +530,22 @@ class UnitySyncServer:
         """
         try:
             json_str = self.state_data_collector.serialize(state)
+            if wire_compare_enabled():
+                try:
+                    max_s = int(os.environ.get("UNISIS_WIRE_COMPARE_STATE_MAX", "5"))
+                except ValueError:
+                    max_s = 5
+                if self._wire_compare_state_count < max_s:
+                    root = getattr(
+                        self.mesh_data_collector, "project_root", None
+                    ) or os.getcwd()
+                    write_state_wire_capture(
+                        root,
+                        wire_compare_backend_tag(self.mesh_data_collector),
+                        json_str,
+                        self._wire_compare_state_count,
+                    )
+                    self._wire_compare_state_count += 1
             if not self.transport.send(json_str):
                 try:
                     reason = (
@@ -485,6 +601,13 @@ class UnitySyncServer:
             except Exception:
                 pass
 
+    def set_state_enricher(self, enricher):
+        """
+        Set optional state enricher: callable(state_dict) -> state_dict.
+        Called after collect_state before serialize (e.g. to add tactile displacement data).
+        """
+        self._state_enricher = enricher
+
     def send_camera_sensors(self, sensors_list: list) -> bool:
         """
         Send camera sensor definitions to Unity for left-side camera view display.
@@ -497,6 +620,20 @@ class UnitySyncServer:
         if not self.transport.send(json_str):
             return False
         print(f"[UnitySync] Sent {len(sensors_list)} camera sensor(s) to Unity")
+        return True
+
+    def send_tactile_sensors(self, sensors_list: list) -> bool:
+        """
+        Send tactile sensor definitions to Unity for right-side overlay (probe positions, normal, etc.).
+        sensors_list: list of dicts from Unisis._get_tactile_sensors_for_sync().
+        """
+        if not sensors_list or not self.transport.is_connected():
+            return False
+        msg = {"type": "tactile_sensors", "sensors": sensors_list}
+        json_str = json.dumps(msg) + "\n"
+        if not self.transport.send(json_str):
+            return False
+        print(f"[UnitySync] Sent {len(sensors_list)} tactile sensor(s) to Unity")
         return True
 
     def _is_mesh_entity(self, entity):
@@ -535,11 +672,11 @@ class UnitySyncServer:
             self.mesh_sending_map[idx] = True
 
         try:
-            # For mjcf/urdf types, force sending mesh, remove all checks
+            # For mjcf/urdf/usd types, force sending mesh, remove all checks
             et = (
                 getattr(be, "type", None) or getattr(be, "entity_type", None) or ""
             ).lower()
-            if et in ("mjcf", "urdf", "robot"):
+            if et in ("mjcf", "urdf", "robot", "usd"):
                 return self._send_mesh_data_via_file(entity, be, idx)
 
             # Other types follow original logic
@@ -605,6 +742,16 @@ class UnitySyncServer:
             file_msg["mesh_url"] = f"{self.mesh_base_url}/mesh/{filename}"
             print(f"[UnitySync] Mesh URL: {file_msg['mesh_url']}")
         file_json = json.dumps(file_msg) + "\n"
+
+        if wire_compare_enabled():
+            root = getattr(self.mesh_data_collector, "project_root", None) or os.getcwd()
+            write_mesh_wire_capture(
+                root,
+                wire_compare_backend_tag(self.mesh_data_collector),
+                mesh_data,
+                dict(file_msg),
+                file_json,
+            )
 
         if not self.transport.send(file_json):
             try:
