@@ -216,7 +216,9 @@ __marimo__/
 AGENTS.md
 
 logs
-outputs
+
+output
+
 unisis/synthesis/generated/
 
 models/

@@ -56,7 +56,7 @@ class DataRecorder:
 
     def __init__(
         self,
-        output_dir: str = "outputs",
+        output_dir: str = "output",
         max_frames: Optional[int] = None,
         language_instruction: str = "",
         save_interval: int = 100,
