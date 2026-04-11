@@ -10,12 +10,11 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "torch>=2.8",
-    "pyyaml>=6.0",
-    "lerobot>=0.4.4",
+    "pyyaml>=6.0.3",
     "mediapipe>=0.10.33",
     "opencv-python>=4.13.0.92",
-    "grpcio>=1.78.0",
-    "openai>=1.50.0",
+    "grpcio>=1.80.0",
+    "openai>=2.31.0",
     "genesis-world>=0.4.5",
     "lerobot>=0.5.1",
 ]
@@ -28,7 +27,7 @@ url = "https://mirrors.ustc.edu.cn/pypi/simple"
 default = true
 
 [project.optional-dependencies]
-dev = ["ruff>=0.14", "grpcio-tools>=1.78.0"]
+dev = ["ruff>=0.14", "grpcio-tools>=1.80.0"]
 # Go2 quadruped demo (go2_policy_runner / OnPolicyRunner); lightweight vs. full train stack
 go2 = ["rsl-rl-lib==2.2.4"]
 # Newton (PyPI) + Warp; use: uv sync --extra newton
