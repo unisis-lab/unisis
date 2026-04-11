@@ -13,11 +13,10 @@ import argparse
 import os
 import sys
 
-import numpy as np
-import warp as wp
-
 import newton
 import newton.viewer as nv
+import numpy as np
+import warp as wp
 
 _PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if _PROJECT_ROOT not in sys.path:

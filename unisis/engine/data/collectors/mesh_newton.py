@@ -127,7 +127,9 @@ def _parse_rpy_to_quat_wxyz(rpy: Optional[str]) -> List[float]:
     return [float(w), float(x), float(y), float(z)]
 
 
-def _collect_urdf_mesh(urdf_path: str, entity_idx: int, entity_uid: str) -> Dict[str, Any]:
+def _collect_urdf_mesh(
+    urdf_path: str, entity_idx: int, entity_uid: str
+) -> Dict[str, Any]:
     mesh_data: Dict[str, Any] = {
         "type": "mesh_data",
         "entity_idx": entity_idx,
@@ -148,7 +150,9 @@ def _collect_urdf_mesh(urdf_path: str, entity_idx: int, entity_uid: str) -> Dict
         for visual in link_el.findall("visual"):
             origin = visual.find("origin")
             ip = _parse_xyz(origin.get("xyz") if origin is not None else None)
-            iq = _parse_rpy_to_quat_wxyz(origin.get("rpy") if origin is not None else None)
+            iq = _parse_rpy_to_quat_wxyz(
+                origin.get("rpy") if origin is not None else None
+            )
             geom = visual.find("geometry")
             if geom is None:
                 continue
@@ -335,9 +339,7 @@ _USD_LINK_SKIP_NAMES = frozenset(
 )
 
 
-def _triangulate_usd_face_indices(
-    fvi: Any, fvc: Any
-) -> Tuple[List[int], int]:
+def _triangulate_usd_face_indices(fvi: Any, fvc: Any) -> Tuple[List[int], int]:
     """USD faceVertexIndices + faceVertexCounts -> flat triangle indices (0-based)."""
     if fvi is None or fvc is None:
         return [], 0
@@ -571,7 +573,9 @@ def _usd_get_cached_structured_stage(structured_usda_path: str) -> Any:
     return st
 
 
-def _usd_rgba_from_tag_materials_on_stage(stage: Any, tag: str) -> Optional[List[float]]:
+def _usd_rgba_from_tag_materials_on_stage(
+    stage: Any, tag: str
+) -> Optional[List[float]]:
     """Resolve ``Materials/black`` or ``Materials/metal`` on a composed stage (e.g. structured usda)."""
     if stage is None:
         return None
@@ -783,7 +787,10 @@ def _usd_rgba_for_geom_prim(
                             except Exception:
                                 pass
                     return _usd_maybe_sidecar_mesh_material_rgba(
-                        prim, [rgb[0], rgb[1], rgb[2], a], mesh_material_map, source_usd_path
+                        prim,
+                        [rgb[0], rgb[1], rgb[2], a],
+                        mesh_material_map,
+                        source_usd_path,
                     )
     except Exception:
         pass
@@ -1090,9 +1097,7 @@ class NewtonMeshCollector(IMeshCollector):
 
     def is_mesh_entity(self, entity: Any) -> bool:
         et = (
-            getattr(entity, "type", None)
-            or getattr(entity, "entity_type", None)
-            or ""
+            getattr(entity, "type", None) or getattr(entity, "entity_type", None) or ""
         ).lower()
         return et in ("urdf", "mjcf", "robot", "usd")
 

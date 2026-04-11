@@ -229,9 +229,8 @@ class NewtonScene:
         show_viewer: bool,
         xpbd_iterations: int = 8,
     ):
-        import warp as wp
-
         import newton
+        import warp as wp
 
         if device:
             wp.set_device(device)
@@ -860,9 +859,8 @@ class NewtonEngine(BaseEngine):
 
     def _ensure_newton(self):
         if self._newton is None:
-            import warp as wp
-
             import newton
+            import warp as wp
 
             self._newton = newton
             self._wp = wp

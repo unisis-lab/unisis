@@ -33,7 +33,6 @@ from unisis.engine.trajectory import TrajectoryConfig, TrajectoryEntityBinding
 from unisis.utils.genesis_ee_probe_line import GenesisEEProbeLine
 from unisis.validation import ValidationEngine
 
-
 EE_LINK = "hand"
 LEFT_FINGER, RIGHT_FINGER = "left_finger", "right_finger"
 # Default EE height (m) above the table — keep high enough to avoid slamming into props on reset.

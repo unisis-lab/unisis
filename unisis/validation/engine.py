@@ -11,7 +11,6 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from unisis import Unisis
 from unisis.scene.entities import BaseEntity
-
 from unisis.validation.evaluator import EpisodeEvaluationResult, evaluate_trajectory
 from unisis.validation.scene import materialize_scene
 from unisis.validation.spec import SceneSpec, TaskSpec, load_bundle, load_task_yaml

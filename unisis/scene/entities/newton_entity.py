@@ -551,9 +551,8 @@ class NewtonEntity(BaseEntity):
     def _ensure_newton_ik_solver(
         self, ee_body: int, use_rot: bool, link_off_wp: Any
     ) -> None:
-        import warp as wp
-
         import newton.ik as ik
+        import warp as wp
 
         be = self._backend_entity
         m = be._scene.model

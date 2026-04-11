@@ -15,19 +15,16 @@ from unisis.engine.config import (
     ServiceConfig,
     SimOptionsConfig,
 )
-
-from unisis.engine.registry import SUPPORTED_ENGINES, get_engine_class, get_entity_class
-
 from unisis.engine.data.recording import (
     DefaultObservationCollector,
     LegacyRecordingBackend,
     LeRobotDatasetBackend,
     RecorderController,
 )
-
+from unisis.engine.registry import SUPPORTED_ENGINES, get_engine_class, get_entity_class
+from unisis.engine.trajectory import TrajectoryConfig, TrajectoryRecorder
 from unisis.scene.entities import BaseEntity
 from unisis.scene.manager import EntityManager, SceneManager
-from unisis.engine.trajectory import TrajectoryConfig, TrajectoryRecorder
 
 
 class Unisis:
@@ -1082,8 +1079,9 @@ class Unisis:
             normal = list(config.get("normal", (0.0, 0.0, -1.0)))[:3]
             max_magnitude = float(config.get("max_magnitude", 1.0e-4))
             try:
-                from unisis.sensors.tactile import grid_on_plane, hemisphere
                 import numpy as np
+
+                from unisis.sensors.tactile import grid_on_plane, hemisphere
 
                 if layout == "grid_on_plane":
                     grid_lo = tuple(config.get("grid_lo", (-0.01, -0.01, 0.0)))[:3]

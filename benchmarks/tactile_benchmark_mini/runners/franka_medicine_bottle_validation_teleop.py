@@ -33,7 +33,6 @@ from unisis.engine.trajectory import TrajectoryConfig, TrajectoryEntityBinding
 from unisis.utils.genesis_ee_probe_line import GenesisEEProbeLine
 from unisis.validation import ValidationEngine
 
-
 EE_LINK = "hand"
 ROBOT_INIT_HEIGHT = 0.35
 EE_CLEARANCE_ABOVE_OBJECT = 0.20

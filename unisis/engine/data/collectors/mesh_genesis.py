@@ -65,9 +65,7 @@ class GenesisMeshCollector(IMeshCollector):
         """Check if entity is mesh type"""
         return self.type_recognizer.is_mesh_entity(entity)
 
-    def _collect_usd_mesh_aligning_physics(
-        self, entity
-    ) -> Optional[Dict[str, Any]]:
+    def _collect_usd_mesh_aligning_physics(self, entity) -> Optional[Dict[str, Any]]:
         """
         For ``gs.morphs.USD``, Unity sync uses the same USD stage walk as Newton
         (``mesh_newton._collect_usd_mesh_from_file``): Genesis ``vgeoms`` after
@@ -132,18 +130,14 @@ class GenesisMeshCollector(IMeshCollector):
 
         md = _reorder_mesh_links_by_backend_order(md, backend_link_names)
         n_links = len(md.get("links") or [])
-        n_geoms = sum(
-            len(ln.get("geoms") or []) for ln in (md.get("links") or [])
-        )
+        n_geoms = sum(len(ln.get("geoms") or []) for ln in (md.get("links") or []))
         print(
             f"[GenesisMeshCollector] USD → Unity mesh (Newton link order / idx protocol): "
             f"{os.path.basename(path)}, links={n_links}, geoms={n_geoms}"
         )
         return md
 
-    def _apply_chunking_to_mesh_data(
-        self, mesh_data: Dict[str, Any]
-    ) -> Dict[str, Any]:
+    def _apply_chunking_to_mesh_data(self, mesh_data: Dict[str, Any]) -> Dict[str, Any]:
         """Apply the same large-mesh chunking as vgeom path (UInt32 / Unity limits)."""
         out = dict(mesh_data)
         new_links: List[Dict[str, Any]] = []

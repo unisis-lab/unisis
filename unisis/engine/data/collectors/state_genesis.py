@@ -231,7 +231,9 @@ class GenesisStateCollector(IStateCollector):
         by_loose: Dict[str, Any] = {}
         for link in links:
             nm = (
-                link.name if hasattr(link, "name") else f"Link_{getattr(link, 'idx', 0)}"
+                link.name
+                if hasattr(link, "name")
+                else f"Link_{getattr(link, 'idx', 0)}"
             )
             kn = _normalize_link_name(nm)
             if kn:
@@ -268,9 +270,7 @@ class GenesisStateCollector(IStateCollector):
                     }
                 )
             except Exception as e:
-                print(
-                    f"[GenesisStateCollector] Failed link state for {name!r}: {e}"
-                )
+                print(f"[GenesisStateCollector] Failed link state for {name!r}: {e}")
                 continue
         return link_states
 

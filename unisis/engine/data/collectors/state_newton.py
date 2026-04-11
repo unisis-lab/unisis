@@ -27,7 +27,9 @@ class NewtonStateCollector(IStateCollector):
 
     def _shape_info(self, entity: Any) -> Dict[str, Any]:
         cfg = getattr(entity, "config", None) or {}
-        et = (getattr(entity, "type", None) or getattr(entity, "entity_type", "") or "").lower()
+        et = (
+            getattr(entity, "type", None) or getattr(entity, "entity_type", "") or ""
+        ).lower()
         if et in ("urdf", "mjcf", "usd"):
             return {
                 "shape_type": ShapeType.ROBOT,
@@ -122,8 +124,8 @@ class NewtonStateCollector(IStateCollector):
         quat_list = [float(quat[0]), float(quat[1]), float(quat[2]), float(quat[3])]
 
         display_name = (
-            (entity_names_map.get(idx) if entity_names_map else None) or f"Entity_{idx}"
-        )
+            entity_names_map.get(idx) if entity_names_map else None
+        ) or f"Entity_{idx}"
         tags_list = list(entity_tags_map.get(idx, [])) if entity_tags_map else []
         if entity_names_map and idx in entity_names_map and entity_names_map[idx]:
             tags_list = [entity_names_map[idx]] + tags_list

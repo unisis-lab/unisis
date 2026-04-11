@@ -33,7 +33,6 @@ from unisis.engine.trajectory import TrajectoryConfig, TrajectoryEntityBinding
 from unisis.utils.genesis_ee_probe_line import GenesisEEProbeLine
 from unisis.validation import ValidationEngine
 
-
 EE_LINK = "hand"
 # Floor for initial EE height; mesh props also use object_z + EE_CLEARANCE_ABOVE_OBJECT.
 ROBOT_INIT_HEIGHT = 0.35

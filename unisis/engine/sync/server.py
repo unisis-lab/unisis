@@ -80,13 +80,13 @@ from unisis.engine.exceptions import (
     SendDataError,
     StateCollectionError,
 )
-from unisis.engine.transports import Transport
 from unisis.engine.sync.wire_compare import (
     wire_compare_backend_tag,
     wire_compare_enabled,
     write_mesh_wire_capture,
     write_state_wire_capture,
 )
+from unisis.engine.transports import Transport
 
 
 def _log_sync_error(msg: str):

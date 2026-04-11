@@ -81,6 +81,40 @@ def rotmat_to_quat_wxyz(rotmat) -> np.ndarray:
     return quat
 
 
+def euler_deg_to_quat_wxyz(euler_xyz_deg) -> np.ndarray:
+    euler_xyz_deg = np.asarray(euler_xyz_deg, dtype=np.float64).reshape(-1)
+    if euler_xyz_deg.shape != (3,):
+        raise ValueError("Euler angles must have shape (3,) in degrees.")
+
+    rx, ry, rz = np.deg2rad(euler_xyz_deg)
+    cx, sx = np.cos(rx * 0.5), np.sin(rx * 0.5)
+    cy, sy = np.cos(ry * 0.5), np.sin(ry * 0.5)
+    cz, sz = np.cos(rz * 0.5), np.sin(rz * 0.5)
+
+    qx = np.array([cx, sx, 0.0, 0.0], dtype=np.float64)
+    qy = np.array([cy, 0.0, sy, 0.0], dtype=np.float64)
+    qz = np.array([cz, 0.0, 0.0, sz], dtype=np.float64)
+    return quat_multiply_wxyz(quat_multiply_wxyz(qx, qy), qz)
+
+
+def quat_multiply_wxyz(q1, q2) -> np.ndarray:
+    w1, x1, y1, z1 = to_numpy(q1).astype(np.float64)
+    w2, x2, y2, z2 = to_numpy(q2).astype(np.float64)
+    quat = np.array(
+        [
+            w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+            w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+            w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+            w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+        ],
+        dtype=np.float64,
+    )
+    quat /= np.linalg.norm(quat)
+    if quat[0] < 0.0:
+        quat *= -1.0
+    return quat
+
+
 def build_hand_rotmat(approach_axis, close_axis) -> np.ndarray:
     approach_axis = normalize(approach_axis)
     close_axis = normalize(

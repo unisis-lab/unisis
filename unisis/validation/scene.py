@@ -17,7 +17,6 @@ from unisis.engine.config import (
 )
 from unisis.scene.entities import BaseEntity
 from unisis.utils import resolve_asset_path_preset
-
 from unisis.validation.spec import SceneSpec
 
 
