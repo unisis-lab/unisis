@@ -43,13 +43,13 @@ sim.disable_trajectory_recording()
 ```python
 from unisis.validation import ValidationEngine
 
-engine = ValidationEngine.from_yaml("tasks/franka_egg_bundle.yaml")
+engine = ValidationEngine.from_yaml("bundles/franka_egg_bundle.yaml")
 result = engine.evaluate_trajectory(sim.get_trajectory_steps())
 ```
 
 ## 手动摇操示例（推荐你现在用）
 
-用 `run_franka_egg_validation_teleop.py`：
+用 `runners/franka_egg_validation_teleop.py`：
 
 1. 先开 viewer（保证能按键操控）
 2. 操作完按 `ESC` 退出

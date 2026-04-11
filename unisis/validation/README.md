@@ -52,7 +52,7 @@ Trajectory steps should copy the same string into **`tracked_entity_id`** (via `
 
 ## Tactile signal units (Genesis `ElastomerDisplacement`)
 
-Primitive names like `tactile.max_norm_any` are **not** Newtons or Pascals. Genesis exposes per-probe **`displacement`** `(N,3)` in the **link-local frame**, built from contact geometry and **penetration depths on the order of meters** inside the Elastomer model (see Genesis `ElastomerDisplacement` / FOTS formulation). Validation uses **Euclidean norm per row**, then mean/max — a **sim-internal “contact strength” index**. There is **no built-in SI conversion** to real force; align thresholds to hardware using events + a cheap proxy (e.g. motor current) as described in `examples/unisis_example/tactile_benchmark_mini/README.zh-CN.md` §7.1–7.2.
+Primitive names like `tactile.max_norm_any` are **not** Newtons or Pascals. Genesis exposes per-probe **`displacement`** `(N,3)` in the **link-local frame**, built from contact geometry and **penetration depths on the order of meters** inside the Elastomer model (see Genesis `ElastomerDisplacement` / FOTS formulation). Validation uses **Euclidean norm per row**, then mean/max — a **sim-internal “contact strength” index**. There is **no built-in SI conversion** to real force; align thresholds to hardware using events + a cheap proxy (e.g. motor current) as described in `benchmarks/tactile_benchmark_mini/README.zh-CN.md` §7.1–7.2.
 
 ## Scene YAML (`scene:` block)
 
@@ -60,4 +60,4 @@ Primitive names like `tactile.max_norm_any` are **not** Newtons or Pascals. Gene
 - `sensors`: `entity_id`, optional `alias` (`left`/`right`), `config` for `add_entity_sensor`
 - `camera`, `sim_options`, `rigid_options`, `create_scene` flags
 
-See `examples/unisis_example/tactile_benchmark_mini/tasks/`.
+See `benchmarks/tactile_benchmark_mini/bundles/`.

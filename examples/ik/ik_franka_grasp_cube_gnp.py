@@ -2,6 +2,7 @@
 Franka cube grasp demo.
 
 Usage:
+  Same Franka trajectory across backends: physics and IK can differ a lot; that is expected because solvers differ—tune per engine if you need a closer match.
   uv run python examples/ik/ik_franka_grasp_cube_gn.py -b g --cpu -v   # Genesis
   uv run python examples/ik/ik_franka_grasp_cube_gn.py -b n --cpu -v   # Newton
   uv run python examples/ik/ik_franka_grasp_cube_gn.py -b p --cpu -v   # PyBullet
@@ -35,11 +36,6 @@ FR3_URDF = os.path.abspath(
     os.path.join(_root, "assets", "franka_emika_panda", "urdf", "fr3_franka_hand.urdf")
 )
 
-# --- Literal copy from Genesis/examples/rigid/franka_cube.py (MJCF Panda) ---
-GENESIS_QPOS0 = np.array(
-    [-1.0124, 1.5559, 1.3662, -1.6878, -1.5799, 1.7757, 1.4602, 0.04, 0.04],
-    dtype=np.float64,
-)
 CUBE_POS = [0.65, 0.0, 0.02]
 CUBE_SIZE = [0.04, 0.04, 0.04]
 APPROACH_POS = [0.65, 0.0, 0.135]
@@ -62,16 +58,7 @@ GRAVITY = (0.0, 0.0, -9.81)
 # “Newton needs a different dt” by default.
 STEP_PROFILE_WINDOW_SEC = 10.0
 
-# Genesis ViewerOptions (same file)
-SCENE_CAMERA_GENESIS = CameraConfig(
-    camera_pos=(3.0, -1.0, 1.5),
-    camera_lookat=(0.0, 0.0, 0.5),
-    camera_fov=30.0,
-    max_FPS=60,
-    res=(960, 640),
-)
-
-# Cross-engine fallback camera (unchanged from previous demo style)
+# Shared camera for all backends (same FR3 scene).
 SCENE_CAMERA_DEFAULT = CameraConfig(
     camera_pos=(1.2, -1.2, 0.9),
     camera_lookat=(0.55, 0.0, 0.15),
@@ -108,14 +95,6 @@ _FR3_READY_ARM = (
     0.7853981633974483,
 )
 FR3_INITIAL_POSE = list(_FR3_READY_ARM) + [0.04, 0.04]
-
-
-def _genesis_panda_mjcf_path() -> str:
-    import genesis as gs
-
-    return os.path.join(
-        os.path.dirname(gs.__file__), "assets", "xml", "franka_emika_panda", "panda.xml"
-    )
 
 
 def _physics_step(sim: Unisis, backend: str) -> None:
@@ -164,47 +143,32 @@ def run_franka_cube_trajectory(
     """One control sequence; Unisis entity API only. Scene wiring differs by backend."""
     sim.add_entity({"type": "plane", "position": [0, 0, 0]})
 
-    if backend == "genesis":
-        mjcf = _genesis_panda_mjcf_path()
-        if not os.path.isfile(mjcf):
-            raise FileNotFoundError(f"Genesis Panda MJCF not found: {mjcf}")
-        franka_entity = sim.add_entity(
-            {
-                "type": "mjcf",
-                "file": mjcf,
-                "position": [0, 0, 0],
-                "rotation": [1, 0, 0, 0],
-            }
-        )
-        initial_pose = [float(x) for x in GENESIS_QPOS0]
-        ee_link = "hand"
-        _camera = SCENE_CAMERA_GENESIS
-        _rigid = RigidOptionsConfig(box_box_detection=True)
-    else:
-        franka_cfg: dict = {
+    if not os.path.isfile(FR3_URDF):
+        raise FileNotFoundError(f"FR3 URDF not found: {FR3_URDF}")
+
+    franka_entity = sim.add_entity(
+        {
             "type": "urdf",
             "file": FR3_URDF,
             "position": [0, 0, 0],
             "rotation": [1, 0, 0, 0],
             "use_fixed_base": True,
         }
-        if backend == "newton":
-            franka_cfg["approximate_meshes"] = "convex_hull"
-        franka_entity = sim.add_entity(franka_cfg)
-        initial_pose = list(FR3_INITIAL_POSE)
-        ee_link = ""
-        _camera = SCENE_CAMERA_DEFAULT
-        _rigid = RigidOptionsConfig(
-            iterations=100,
-            ls_iterations=100,
-            noslip_iterations=5,
-            constraint_timeconst=0.01,
-            tolerance=1e-6,
-            dt=PHYS_STEP_DT,
-            enable_collision=True,
-            enable_joint_limit=True,
-            max_collision_pairs=1024,
-        )
+    )
+    initial_pose = list(FR3_INITIAL_POSE)
+    _camera = SCENE_CAMERA_DEFAULT
+    _rigid = RigidOptionsConfig(
+        iterations=100,
+        ls_iterations=100,
+        noslip_iterations=5,
+        constraint_timeconst=0.01,
+        tolerance=1e-6,
+        dt=PHYS_STEP_DT,
+        enable_collision=True,
+        enable_joint_limit=True,
+        max_collision_pairs=1024,
+        box_box_detection=True if backend == "genesis" else None,
+    )
 
     cube_entity = sim.add_entity(
         {
@@ -226,24 +190,15 @@ def run_franka_cube_trajectory(
         enable_unity_sync=args.client,
     )
 
-    if backend != "genesis":
-        ee_link = franka_entity.resolve_preferred_link_name(
-            EE_CANDIDATES_FR3, "fr3_hand"
-        )
+    ee_link = franka_entity.resolve_preferred_link_name(EE_CANDIDATES_FR3, "fr3_hand")
 
     sim.build_scene(sync_entity_pose=True)
 
-    if backend == "genesis":
-        motors_dof_idx = franka_entity.get_joint_indices(None)
-        if len(motors_dof_idx) < 9:
-            raise RuntimeError("Expected at least 9 DOFs for Panda MJCF")
-        motors_dof_idx = motors_dof_idx[:9]
-    else:
-        if franka_entity.get_joint_count() == 0:
-            raise RuntimeError("Franka has no joints after build")
-        motors_dof_idx = franka_entity.get_joint_indices(list(JOINTS_FR3))
-        if not motors_dof_idx or len(motors_dof_idx) < 9:
-            raise RuntimeError("Expected 9 FR3 joint DOFs")
+    if franka_entity.get_joint_count() == 0:
+        raise RuntimeError("Franka has no joints after build")
+    motors_dof_idx = franka_entity.get_joint_indices(list(JOINTS_FR3))
+    if not motors_dof_idx or len(motors_dof_idx) < 9:
+        raise RuntimeError("Expected 9 FR3 joint DOFs")
 
     motors_7 = motors_dof_idx[:7]
     fingers_2 = motors_dof_idx[7:9]
@@ -369,7 +324,7 @@ def main() -> None:
         choices=("g", "p", "n"),
         default="p",
         metavar="g|p|n",
-        help="g=Genesis (Panda MJCF), n=Newton, p=PyBullet (FR3 URDF)",
+        help="g=Genesis, n=Newton, p=PyBullet (all use FR3 URDF)",
     )
     parser.add_argument(
         "--no-client",

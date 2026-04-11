@@ -48,7 +48,7 @@ flowchart LR
 
 ## 3. Bundle YAML 顶层结构（`schema: unisis.validation/v1`）
 
-当前 `tasks/` 下示例均为 **bundle**：根级一行模式声明 + `scene:` + `task:`。
+当前 `bundles/` 下示例均为 **bundle**：根级一行模式声明 + `scene:` + `task:`。
 
 | 顶层键 | 含义 |
 |--------|------|
@@ -60,7 +60,7 @@ flowchart LR
 
 ---
 
-## 4. `scene:` 块语法规则（结合 `tasks/` 中全部示例）
+## 4. `scene:` 块语法规则（结合 `bundles/` 中全部示例）
 
 ### 4.1 通用子块
 
@@ -161,7 +161,7 @@ flowchart LR
 - **`<op>`**：`>`、`>=`、`<`、`<=`、`==`、`=`、`!=`。
 - **`for N steps`**：可选，表示含当前帧在内 **连续 N 帧** 都要满足该不等式（`N` 默认为 1）。
 
-示例（与 `tasks/*.yaml` 一致）：
+示例（与 `bundles/*.yaml` 一致）：
 
 ```yaml
 "mean_press_left: > 1e-06"
@@ -195,12 +195,12 @@ when:
 stage.reached: safe_grasp
 ```
 
-### 6.5 时间语义小结（与 `run_demo_temporal_semantics.py` 意图一致）
+### 6.5 时间语义小结（与 `demo_temporal_semantics.py` 意图一致）
 
 - **阶段 / 安全 / 成功** 的每一个标量条件都可带 **`for N steps`**，含义是 **向后看连续 N 个时间步**（含当前步）都满足。
 - **Episode 级成功** 额外要求：`success` 整体为真需 **连续** `success_hold_steps` 帧；和单条条件自己的 `for N steps` 是**两档计时**：一条管**这一条不等式**要连稳多久，另一条管**整段成功**要连稳多久。
 
-> **配套示例**：`run_demo_temporal_semantics.py` 读取 `tasks/demo_temporal_spike.yaml`（离线、无仿真），用于演示 `for N steps` 与 `success_hold_steps` 的差别。
+> **配套示例**：`runners/demo_temporal_semantics.py` 读取 `bundles/demo_temporal_spike.yaml`（离线、无仿真），用于演示 `for N steps` 与 `success_hold_steps` 的差别。
 
 ---
 
@@ -288,8 +288,8 @@ Genesis 里这类触觉叫 **`ElastomerDisplacement`**（弹性体、用接触�
 
 | 脚本 | Bundle YAML | 与 `object_pos` / 追踪对象 |
 |------|-------------|---------------------------|
-| `run_franka_egg_validation_teleop.py` | `franka_egg_bundle.yaml` | 固定 `fragile_egg` |
-| `run_franka_tray_scissors_validation_teleop.py` | `franka_tray_scissors_bundle.yaml` | 固定 `tool_scissors` |
+| `franka_egg_validation_teleop.py` | `franka_egg_bundle.yaml` | 固定 `fragile_egg` |
+| `franka_tray_scissors_validation_teleop.py` | `franka_tray_scissors_bundle.yaml` | 固定 `tool_scissors` |
 | `franka_medicine_bottle_validation_teleop.py` | `franka_medicine_bottle_bundle.yaml` | 固定 `prop_medicine_bottle` |
 | `franka_cups_validation_teleop.py` | `franka_cups_bundle.yaml` | `--track`：`cup_slim_stem` / `cup_stout_stem` / `cup_wide_bowl`（默认 `cup_wide_bowl`） |
 | `franka_blocks_teleop.py` | `franka_blocks_bundle.yaml` | `--track`：`brick_tower_*` 六层或 `brick_spare_on_tray`（默认 `brick_tower_top`） |
@@ -298,7 +298,7 @@ Genesis 里这类触觉叫 **`ElastomerDisplacement`**（弹性体、用接触�
 
 ---
 
-## 10. `tasks/` 下五个 bundle 速览
+## 10. `bundles/` 下五个 bundle 速览
 
 | 文件 | 场景要点 | 任务名 `task.name` |
 |------|-----------|-------------------|

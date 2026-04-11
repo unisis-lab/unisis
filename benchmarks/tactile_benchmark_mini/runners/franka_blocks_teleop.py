@@ -1,8 +1,11 @@
 """
 Manual teleop + validation: Franka grasps a block from a stacked tower on the tray.
 
-Keys (same as other tactile teleop scripts):
-  Arrow keys, N/M, J/K, SPACE gripper, G reset, ESC quit.
+Run (CPU + viewer):
+  uv run python benchmarks/tactile_benchmark_mini/runners/franka_blocks_teleop.py -c -v
+
+Keys (aligned with Genesis examples/keyboard_teleop.py):
+  Arrow keys, N/M, J/K, SPACE gripper (hold=close, release=open), G reset, ESC quit.
 
 Use --track for IK seed, trajectory object_pos, and height logging:
   brick_tower_bottom…brick_tower_top (tower) or brick_spare_on_tray (spare on tray to stack later).
@@ -18,9 +21,7 @@ import time
 
 import numpy as np
 
-_PROJECT_ROOT = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "..", "..")
-)
+_PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
@@ -30,7 +31,7 @@ from unisis.engine.trajectory import TrajectoryConfig, TrajectoryEntityBinding
 from unisis.utils.genesis_ee_probe_line import GenesisEEProbeLine
 from unisis.validation import ValidationEngine
 
-# Scene entity ids (stack bottom → top; readable names match tasks/franka_blocks_bundle.yaml)
+# Scene entity ids (stack bottom → top; readable names match bundles/franka_blocks_bundle.yaml)
 STACK_BLOCK_IDS = (
     "brick_tower_bottom",
     "brick_tower_low",
@@ -151,7 +152,7 @@ def main():
     track_id = args.track
 
     yaml_path = os.path.join(
-        os.path.dirname(__file__), "tasks", "franka_blocks_bundle.yaml"
+        os.path.dirname(__file__), "..", "bundles", "franka_blocks_bundle.yaml"
     )
     engine = ValidationEngine.from_yaml(yaml_path)
     sim_step_limit = (
@@ -235,6 +236,9 @@ def main():
             scene.viewer.update(force=True)
 
     is_running = True
+    # Gripper: same as Genesis examples/keyboard_teleop.py — motor force on finger
+    # DOFs (close: -1, open: +1), not position targets. Arm uses position+IK each step.
+    gripper_closed_flag = [False]
 
     def stop():
         nonlocal is_running
@@ -247,30 +251,28 @@ def main():
         dq = _euler_to_quat(0, 0, drot)
         target_quat[:] = _quat_mul(target_quat, dq)
 
+    def apply_gripper_force(close: bool) -> None:
+        mag = float(getattr(args, "max_gripper_closure", 1.0))
+        mag = max(0.0, min(1.0, mag))
+        # keyboard_teleop.py: -1.0 = close, +1.0 = open
+        v = (-1.0 * mag) if close else 1.0
+        franka.control_joint_forces([v, v], joint_indices=fingers_dof_idx)
+
     def toggle_gripper(close: bool):
-        open_pos = 0.04
-        closed_pos = -0.03
-        if close:
-            max_closure = float(getattr(args, "max_gripper_closure", 1.0))
-            max_closure = max(0.0, min(1.0, max_closure))
-            pos = open_pos - max_closure * (open_pos - closed_pos)
-            if args.debug_gripper_closure:
-                t = (open_pos - pos) / (open_pos - closed_pos)
-                print(
-                    f"{LOG_PREFIX} GRIPPER CLOSE: max_closure={max_closure:.3f} "
-                    f"target_joint={pos:.6f} (closure_ratio≈{t:.3f})"
-                )
-        else:
-            pos = open_pos
-            if args.debug_gripper_closure:
-                print(f"{LOG_PREFIX} GRIPPER OPEN: target_joint={pos:.6f}")
-        franka.control_joint_positions([pos, pos], joint_indices=fingers_dof_idx)
+        gripper_closed_flag[0] = bool(close)
+        apply_gripper_force(close)
+        if args.debug_gripper_closure:
+            print(
+                f"{LOG_PREFIX} GRIPPER intent: {'close' if close else 'open'} "
+                f"-> force={'-1..0' if close else '+1'} (scaled by max_gripper_closure)"
+            )
 
     def reset_scene():
         target_pos[:] = target_init_pos
         target_quat[:] = target_init_quat
+        gripper_closed_flag[0] = False
+        apply_gripper_force(False)
         try:
-            toggle_gripper(False)
             for bid in ALL_RESET_BLOCK_IDS:
                 entities[bid].set_position(block_init_pos[bid].tolist())
                 entities[bid].sync_to_backend()
@@ -366,7 +368,9 @@ def main():
             ),
             Keybind("quit", Key.ESCAPE, KeyAction.PRESS, callback=stop),
         )
-        print(f"{LOG_PREFIX} Keys: Arrows, J/K, N/M, SPACE, G, ESC | track={track_id}")
+        print(
+            f"{LOG_PREFIX} Keys: Arrows, J/K, N/M, SPACE (gripper), G, ESC | track={track_id}"
+        )
 
     def extra_gripper(_s: Unisis):
         try:

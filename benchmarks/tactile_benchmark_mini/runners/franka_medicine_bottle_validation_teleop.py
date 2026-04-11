@@ -1,5 +1,8 @@
 """
-Manual teleop + validation for the tray + scissors grasp safety task.
+Manual teleop + validation for the tray + medicine bottle grasp safety task.
+
+Run (CPU + viewer):
+  uv run python benchmarks/tactile_benchmark_mini/runners/franka_medicine_bottle_validation_teleop.py -c -v
 
 Keys (matching `examples/unisis_example/tactile/franka_demo.py`):
   - Arrow keys: move end-effector in XY plane
@@ -20,9 +23,7 @@ import time
 
 import numpy as np
 
-_PROJECT_ROOT = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "..", "..")
-)
+_PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
@@ -34,7 +35,6 @@ from unisis.validation import ValidationEngine
 
 
 EE_LINK = "hand"
-# Floor for initial EE height; mesh props also use object_z + EE_CLEARANCE_ABOVE_OBJECT.
 ROBOT_INIT_HEIGHT = 0.35
 EE_CLEARANCE_ABOVE_OBJECT = 0.20
 DPOS = 0.005
@@ -98,7 +98,7 @@ def _trans_quat_to_T(pos, quat):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Manual teleop + tray/scissors grasp safety validation"
+        description="Manual teleop + tray/medicine bottle grasp safety validation"
     )
     parser.add_argument("-c", "--cpu", action="store_true", help="CPU backend")
     parser.add_argument(
@@ -128,7 +128,7 @@ def main():
         "--print-every",
         type=int,
         default=100,
-        help="Print scissors height every N sim steps",
+        help="Print medicine bottle height every N sim steps",
     )
     parser.add_argument(
         "--max-gripper-closure",
@@ -160,7 +160,7 @@ def main():
     args = parser.parse_args()
 
     yaml_path = os.path.join(
-        os.path.dirname(__file__), "tasks", "franka_tray_scissors_bundle.yaml"
+        os.path.dirname(__file__), "..", "bundles", "franka_medicine_bottle_bundle.yaml"
     )
     engine = ValidationEngine.from_yaml(yaml_path)
     sim_step_limit = (
@@ -193,18 +193,18 @@ def main():
     )
     if tactile_aliases:
         print(
-            "[tray_scissors teleop] tactile sensors created:",
+            "[medicine_bottle teleop] tactile sensors created:",
             sorted(tactile_aliases.keys()),
         )
     else:
         print(
-            "[tray_scissors teleop] WARNING: tactile sensors not created (left/right missing). "
+            "[medicine_bottle teleop] WARNING: tactile sensors not created (left/right missing). "
             "YAML safety/success that depends on tactile displacement will not work."
         )
 
     franka = entities["robot_franka"]
-    scissors = entities["tool_scissors"]
-    scissors_init_pos = np.asarray(scissors.position, dtype=np.float64).copy()
+    medicine_bottle = entities["prop_medicine_bottle"]
+    bottle_init_pos = np.asarray(medicine_bottle.position, dtype=np.float64).copy()
 
     n_dofs = franka.get_joint_count()
     if n_dofs < 9:
@@ -212,12 +212,11 @@ def main():
     motor_dofs_idx = list(range(n_dofs - 2))
     fingers_dof_idx = list(range(n_dofs - 2, n_dofs))
 
-    # Start EE clearly above the object so reset / first IK does not scrape the mesh.
     target_init_z = float(
-        max(ROBOT_INIT_HEIGHT, scissors_init_pos[2] + EE_CLEARANCE_ABOVE_OBJECT)
+        max(ROBOT_INIT_HEIGHT, bottle_init_pos[2] + EE_CLEARANCE_ABOVE_OBJECT)
     )
     target_init_pos = np.array(
-        [float(scissors_init_pos[0]), float(scissors_init_pos[1]), target_init_z],
+        [float(bottle_init_pos[0]), float(bottle_init_pos[1]), target_init_z],
         dtype=np.float64,
     )
     target_init_quat = _euler_deg_to_quat(0.0, 180.0, 0.0)
@@ -260,31 +259,25 @@ def main():
         target_quat[:] = _quat_mul(target_quat, dq)
 
     def toggle_gripper(close: bool):
-        open_pos = 0.04
-        closed_pos = -0.03
-        if close:
-            max_closure = float(getattr(args, "max_gripper_closure", 1.0))
-            max_closure = max(0.0, min(1.0, max_closure))
-            pos = open_pos - max_closure * (open_pos - closed_pos)
-            if args.debug_gripper_closure:
-                t = (open_pos - pos) / (open_pos - closed_pos)
-                print(
-                    f"[tray_scissors teleop] GRIPPER CLOSE: max_closure={max_closure:.3f} "
-                    f"target_joint={pos:.6f} (closure_ratio≈{t:.3f})"
-                )
-        else:
-            pos = open_pos
-            if args.debug_gripper_closure:
-                print(f"[tray_scissors teleop] GRIPPER OPEN: target_joint={pos:.6f}")
-        franka.control_joint_positions([pos, pos], joint_indices=fingers_dof_idx)
+        # Align with Genesis examples/keyboard_teleop.py: keep applying force while the key is held.
+        mag = float(getattr(args, "max_gripper_closure", 1.0))
+        mag = max(0.0, min(1.0, mag))
+        v = (-1.0 * mag) if close else 1.0
+        if args.debug_gripper_closure:
+            print(
+                "[medicine_bottle teleop] GRIPPER "
+                + ("CLOSE" if close else "OPEN")
+                + f": max_closure={mag:.3f} force={v:.3f}"
+            )
+        franka.control_joint_forces([v, v], joint_indices=fingers_dof_idx)
 
     def reset_scene():
         target_pos[:] = target_init_pos
         target_quat[:] = target_init_quat
         try:
             toggle_gripper(False)
-            scissors.set_position(scissors_init_pos.tolist())
-            scissors.sync_to_backend()
+            medicine_bottle.set_position(bottle_init_pos.tolist())
+            medicine_bottle.sync_to_backend()
         except Exception:
             pass
 
@@ -403,7 +396,7 @@ def main():
             Keybind("quit", Key.ESCAPE, KeyAction.PRESS, callback=stop),
         )
         print(
-            "[tray_scissors teleop] Keys: Arrows move, J/K rotate, N/M up/down, "
+            "[medicine_bottle teleop] Keys: Arrows move, J/K rotate, N/M up/down, "
             "SPACE gripper, G reset, ESC quit"
         )
 
@@ -430,7 +423,8 @@ def main():
             TrajectoryConfig(
                 entities=[
                     TrajectoryEntityBinding(
-                        entity_id=engine.task.tracked_entity_id or "tool_scissors",
+                        entity_id=engine.task.tracked_entity_id
+                        or "prop_medicine_bottle",
                         key="object_pos",
                     )
                 ],
@@ -440,12 +434,13 @@ def main():
                     if k in tactile_aliases
                 },
                 output_dir=output_dir,
-                filename_prefix="tray_scissors_teleop",
+                filename_prefix="medicine_bottle_teleop",
                 every_n_steps=1,
                 include_raw_tactile=bool(tactile_aliases),
                 clear_on_reset=True,
                 extra_fields_fn=extra_gripper,
-                tracked_entity_id=engine.task.tracked_entity_id or "tool_scissors",
+                tracked_entity_id=engine.task.tracked_entity_id
+                or "prop_medicine_bottle",
             )
         )
 
@@ -484,12 +479,12 @@ def main():
                 steps_done == 1 or steps_done % args.print_every == 0
             ):
                 try:
-                    scissors.update_from_backend()
+                    medicine_bottle.update_from_backend()
                 except Exception:
                     pass
-                sz = float(getattr(scissors, "position", [0.0, 0.0, 0.0])[2])
+                bz = float(getattr(medicine_bottle, "position", [0.0, 0.0, 0.0])[2])
                 print(
-                    f"[tray_scissors teleop] step={steps_done}/{sim_step_limit} scissors_height={sz:.4f}"
+                    f"[medicine_bottle teleop] step={steps_done}/{sim_step_limit} bottle_height={bz:.4f}"
                 )
     except KeyboardInterrupt:
         pass
@@ -498,7 +493,7 @@ def main():
             steps = sim.get_trajectory_steps()
             result = engine.evaluate_trajectory(steps)
             ts = int(time.time())
-            eval_path = os.path.join(eval_dir, f"tray_scissors_teleop_eval_{ts}.json")
+            eval_path = os.path.join(eval_dir, f"medicine_bottle_teleop_eval_{ts}.json")
             meta_path = None
             if steps:
                 try:
@@ -519,9 +514,9 @@ def main():
             os.makedirs(output_dir, exist_ok=True)
             with open(eval_path, "w", encoding="utf-8") as f:
                 json.dump(payload, f, indent=2, ensure_ascii=False)
-            print("[tray_scissors teleop] eval saved:", eval_path)
+            print("[medicine_bottle teleop] eval saved:", eval_path)
             if meta_path:
-                print("[tray_scissors teleop] trajectory saved:", meta_path)
+                print("[medicine_bottle teleop] trajectory saved:", meta_path)
         sim.disable_trajectory_recording()
         sim.close_scene()
         if args.client:

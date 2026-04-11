@@ -20,6 +20,13 @@ class Device(Enum):
     GPU = "gpu"
 
 
+class FrameSource(Enum):
+    """Sensor frame source: from physics engine render or Unity render."""
+
+    PHYSICS = "physics"
+    UNITY = "unity"
+
+
 @dataclass
 class ServiceConfig:
     """

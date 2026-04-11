@@ -576,6 +576,19 @@ class BaseEntity(ABC):
             "control_joint_positions not implemented for this entity"
         )
 
+    def control_joint_forces(
+        self, f: Union[List[float], Any], joint_indices: Optional[List[int]] = None
+    ) -> None:
+        """
+        Command joint forces/torques (and optionally which DOFs).
+
+        Backends interpret this as force/torque control on the specified DOFs.
+        Override in robot entity.
+        """
+        raise NotImplementedError(
+            "control_joint_forces not implemented for this entity"
+        )
+
     def inverse_kinematics(
         self,
         target_pos: List[float],

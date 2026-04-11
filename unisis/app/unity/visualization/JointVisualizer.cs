@@ -193,12 +193,16 @@ public class JointVisualizer : MonoBehaviour
     // Built-in camera sensors from Unisis (synced from Python), displayed on left side
     private class BuiltInCameraInfo
     {
+        public string handleId;
         public Camera camera;
         public RenderTexture renderTexture;
         public RawImage rawImage;
         public GameObject cameraRoot; // For cleanup; may be child of link or scene
     }
     private List<BuiltInCameraInfo> builtInSensorCameras = new List<BuiltInCameraInfo>();
+    // Fast lookup for Sync camera frame requests
+    private Dictionary<string, RenderTexture> builtInSensorRenderTexturesByHandleId =
+        new Dictionary<string, RenderTexture>();
     private Canvas leftSideCameraCanvas = null;
     [Tooltip("Size of each camera view on left side (pixels, relative to 640x480 reference resolution)")]
     public Vector2 leftCameraViewSize = new Vector2(160, 120); // Reduced by half (was 320x240)
@@ -651,8 +655,8 @@ public class JointVisualizer : MonoBehaviour
         camera.nearClipPlane = 0.01f;
         camera.farClipPlane = 100f;
         camera.depth = 1; // Render after main camera but before picture-in-picture
-        camera.clearFlags = CameraClearFlags.SolidColor;
-        camera.backgroundColor = new Color(0.05f, 0.05f, 0.05f, 1f);
+        // Skybox matches main scene / environment; SolidColor would hide skybox in RT preview.
+        camera.clearFlags = CameraClearFlags.Skybox;
         
         // Camera should render main scene layers (not picture-in-picture layer)
         // Exclude picture-in-picture layer from camera culling mask
@@ -790,6 +794,7 @@ public class JointVisualizer : MonoBehaviour
                 Destroy(info.cameraRoot);
         }
         builtInSensorCameras.Clear();
+        builtInSensorRenderTexturesByHandleId.Clear();
         
         CreateOrGetLeftSideCameraCanvas();
         if (leftSideCameraCanvas != null)
@@ -820,8 +825,8 @@ public class JointVisualizer : MonoBehaviour
             cam.nearClipPlane = 0.01f;
             cam.farClipPlane = 100f;
             cam.depth = 1;
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.05f, 0.05f, 0.05f, 1f);
+            // Match scene environment (skybox) instead of flat dark fill.
+            cam.clearFlags = CameraClearFlags.Skybox;
             cam.cullingMask = ~(1 << pictureInPictureLayer);
             
             RenderTexture rt = new RenderTexture(resW, resH, 24);
@@ -866,11 +871,16 @@ public class JointVisualizer : MonoBehaviour
             
             builtInSensorCameras.Add(new BuiltInCameraInfo
             {
+                handleId = s.handle_id,
                 camera = cam,
                 renderTexture = rt,
                 rawImage = rawImage,
                 cameraRoot = camRoot
             });
+            if (!string.IsNullOrEmpty(s.handle_id))
+            {
+                builtInSensorRenderTexturesByHandleId[s.handle_id] = rt;
+            }
         }
         
         // Reposition click-camera RawImages so they appear below built-in cameras
@@ -887,6 +897,22 @@ public class JointVisualizer : MonoBehaviour
         
         if (showDebugLog)
             Debug.Log($"[JointVisualizer] Created {builtInSensorCameras.Count} built-in camera view(s) on left");
+    }
+
+    /// <summary>
+    /// Return the current RenderTexture for a built-in Unisis camera sensor by handle_id, or null if not found.
+    /// Used by Sync to serve on-demand camera frames back to Python.
+    /// </summary>
+    public RenderTexture GetBuiltInSensorRenderTexture(string handleId)
+    {
+        if (string.IsNullOrEmpty(handleId))
+            return null;
+        if (builtInSensorRenderTexturesByHandleId == null)
+            return null;
+        RenderTexture rt;
+        if (builtInSensorRenderTexturesByHandleId.TryGetValue(handleId, out rt))
+            return rt;
+        return null;
     }
 
     /// <summary>

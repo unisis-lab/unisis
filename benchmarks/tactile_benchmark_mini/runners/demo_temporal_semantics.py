@@ -7,8 +7,8 @@ Shows:
   - Stage when with for 5 steps: same spike never holds 5 consecutive frames → stage not reached.
   - success_hold_steps=5: success predicate may be true for one frame, but streak never reaches 5.
 
-Run from repo root or this directory:
-  uv run python examples/unisis_example/tactile_benchmark_mini/run_demo_temporal_semantics.py
+Run (offline, no sim / no viewer):
+  uv run python benchmarks/tactile_benchmark_mini/runners/demo_temporal_semantics.py
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import copy
 import sys
 from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parents[3]
+_ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
@@ -47,7 +47,9 @@ def _spike_trajectory(num_steps: int = 30, spike_at: int = 10) -> list[dict]:
 
 
 def _load_base_doc() -> dict:
-    task_path = Path(__file__).resolve().parent / "tasks" / "demo_temporal_spike.yaml"
+    task_path = (
+        Path(__file__).resolve().parent.parent / "bundles" / "demo_temporal_spike.yaml"
+    )
     if yaml is None:
         raise RuntimeError("PyYAML required: pip install pyyaml")
     with open(task_path, encoding="utf-8") as f:

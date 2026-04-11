@@ -1,27 +1,29 @@
 """
-Manual teleop + validation: Franka grasps a cup on a tray (three cup props in scene).
+Manual teleop + validation for the tray + scissors grasp safety task.
 
-Keys (same as other tactile teleop scripts):
-  Arrow keys, N/M, J/K, SPACE gripper, G reset, ESC quit.
+Run (CPU + viewer):
+  uv run python benchmarks/tactile_benchmark_mini/runners/franka_tray_scissors_validation_teleop.py -c -v
 
-Use --track to choose which cup is the IK focus, trajectory object_pos, and height printout:
-  cup_slim_stem | cup_stout_stem | cup_wide_bowl  (default: cup_wide_bowl)
+Keys (matching `examples/unisis_example/tactile/franka_demo.py`):
+  - Arrow keys: move end-effector in XY plane
+  - N / M: move end-effector up / down
+  - J / K: rotate
+  - SPACE (hold/release): close/open gripper
+  - G: reset scene
+  - ESC: quit (ends episode, triggers evaluation + saves results)
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 import sys
 import time
 
 import numpy as np
 
-_PROJECT_ROOT = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "..", "..")
-)
+_PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
@@ -31,10 +33,9 @@ from unisis.engine.trajectory import TrajectoryConfig, TrajectoryEntityBinding
 from unisis.utils.genesis_ee_probe_line import GenesisEEProbeLine
 from unisis.validation import ValidationEngine
 
-TRACK_IDS = ("cup_slim_stem", "cup_stout_stem", "cup_wide_bowl")
-LOG_PREFIX = "[cups teleop]"
 
 EE_LINK = "hand"
+# Floor for initial EE height; mesh props also use object_z + EE_CLEARANCE_ABOVE_OBJECT.
 ROBOT_INIT_HEIGHT = 0.35
 EE_CLEARANCE_ABOVE_OBJECT = 0.20
 DPOS = 0.005
@@ -80,6 +81,7 @@ def _quat_mul(q1, q2):
 
 
 def _trans_quat_to_T(pos, quat):
+    """4x4 transform from position and quat (w,x,y,z)."""
     w, x, y, z = quat
     R = np.array(
         [
@@ -95,23 +97,9 @@ def _trans_quat_to_T(pos, quat):
     return T
 
 
-def _tilt_deg_from_quat_wxyz(quat):
-    q = np.asarray(quat, dtype=np.float64).ravel()
-    if q.shape[0] < 4:
-        return float("nan")
-    n = float(np.linalg.norm(q[:4]))
-    if n < 1e-12:
-        return float("nan")
-    w, x, y, z = (q[:4] / n).tolist()
-    # World Z component of local +Z rotated by quaternion.
-    up_z = 1.0 - 2.0 * (x * x + y * y)
-    up_z = max(-1.0, min(1.0, up_z))
-    return float(math.degrees(math.acos(up_z)))
-
-
 def main():
     parser = argparse.ArgumentParser(
-        description="Manual teleop + cup grasp validation (three cups on tray)"
+        description="Manual teleop + tray/scissors grasp safety validation"
     )
     parser.add_argument("-c", "--cpu", action="store_true", help="CPU backend")
     parser.add_argument(
@@ -125,15 +113,12 @@ def main():
         help="Enable Unity sync",
     )
     parser.add_argument(
-        "--no-client", dest="client", action="store_false", help="Disable Unity sync"
+        "--no-client",
+        dest="client",
+        action="store_false",
+        help="Disable Unity sync",
     )
     parser.set_defaults(client=False)
-    parser.add_argument(
-        "--track",
-        choices=TRACK_IDS,
-        default="cup_wide_bowl",
-        help="Cup entity for IK seed, trajectory object_pos, and height logging",
-    )
     parser.add_argument(
         "--steps",
         type=int,
@@ -144,17 +129,39 @@ def main():
         "--print-every",
         type=int,
         default=100,
-        help="Print tracked cup height every N sim steps",
+        help="Print scissors height every N sim steps",
     )
-    parser.add_argument("--max-gripper-closure", type=float, default=1.0)
-    parser.add_argument("--debug-gripper-closure", action="store_true")
-    parser.add_argument("--close-at-start", action="store_true")
-    parser.add_argument("--no-record", action="store_true")
-    parser.add_argument("--strict-tactile", action="store_true")
+    parser.add_argument(
+        "--max-gripper-closure",
+        type=float,
+        default=1.0,
+        help=(
+            "Clamp the gripper closing amount when pressing SPACE. "
+            "Value in [0,1] where 1 means fully close (legacy behavior) and 0 means keep it open."
+        ),
+    )
+    parser.add_argument(
+        "--debug-gripper-closure",
+        action="store_true",
+        help="Print finger joint targets / measured values when SPACE is pressed.",
+    )
+    parser.add_argument(
+        "--close-at-start",
+        action="store_true",
+        help="For debugging: close gripper once right after scene reset (no key press).",
+    )
+    parser.add_argument(
+        "--no-record", action="store_true", help="Run but skip trajectory recording"
+    )
+    parser.add_argument(
+        "--strict-tactile",
+        action="store_true",
+        help="Fail if tactile sensors cannot be created",
+    )
     args = parser.parse_args()
 
     yaml_path = os.path.join(
-        os.path.dirname(__file__), "tasks", "franka_cups_bundle.yaml"
+        os.path.dirname(__file__), "..", "bundles", "franka_tray_scissors_bundle.yaml"
     )
     engine = ValidationEngine.from_yaml(yaml_path)
     sim_step_limit = (
@@ -186,20 +193,19 @@ def main():
         tactile_fallback=not args.strict_tactile,
     )
     if tactile_aliases:
-        print(LOG_PREFIX, "tactile sensors created:", sorted(tactile_aliases.keys()))
+        print(
+            "[tray_scissors teleop] tactile sensors created:",
+            sorted(tactile_aliases.keys()),
+        )
     else:
         print(
-            LOG_PREFIX,
-            "WARNING: tactile sensors not created (left/right missing).",
+            "[tray_scissors teleop] WARNING: tactile sensors not created (left/right missing). "
+            "YAML safety/success that depends on tactile displacement will not work."
         )
 
     franka = entities["robot_franka"]
-    track_e = entities[args.track]
-    cup_init_pos: dict[str, np.ndarray] = {
-        cid: np.asarray(entities[cid].position, dtype=np.float64).copy()
-        for cid in TRACK_IDS
-    }
-    track_init_pos = cup_init_pos[args.track].copy()
+    scissors = entities["tool_scissors"]
+    scissors_init_pos = np.asarray(scissors.position, dtype=np.float64).copy()
 
     n_dofs = franka.get_joint_count()
     if n_dofs < 9:
@@ -207,11 +213,12 @@ def main():
     motor_dofs_idx = list(range(n_dofs - 2))
     fingers_dof_idx = list(range(n_dofs - 2, n_dofs))
 
+    # Start EE clearly above the object so reset / first IK does not scrape the mesh.
     target_init_z = float(
-        max(ROBOT_INIT_HEIGHT, float(track_init_pos[2]) + EE_CLEARANCE_ABOVE_OBJECT)
+        max(ROBOT_INIT_HEIGHT, scissors_init_pos[2] + EE_CLEARANCE_ABOVE_OBJECT)
     )
     target_init_pos = np.array(
-        [float(track_init_pos[0]), float(track_init_pos[1]), target_init_z],
+        [float(scissors_init_pos[0]), float(scissors_init_pos[1]), target_init_z],
         dtype=np.float64,
     )
     target_init_quat = _euler_deg_to_quat(0.0, 180.0, 0.0)
@@ -254,32 +261,25 @@ def main():
         target_quat[:] = _quat_mul(target_quat, dq)
 
     def toggle_gripper(close: bool):
-        open_pos = 0.04
-        closed_pos = -0.03
-        if close:
-            max_closure = float(getattr(args, "max_gripper_closure", 1.0))
-            max_closure = max(0.0, min(1.0, max_closure))
-            pos = open_pos - max_closure * (open_pos - closed_pos)
-            if args.debug_gripper_closure:
-                t = (open_pos - pos) / (open_pos - closed_pos)
-                print(
-                    f"{LOG_PREFIX} GRIPPER CLOSE: max_closure={max_closure:.3f} "
-                    f"target_joint={pos:.6f} (closure_ratio≈{t:.3f})"
-                )
-        else:
-            pos = open_pos
-            if args.debug_gripper_closure:
-                print(f"{LOG_PREFIX} GRIPPER OPEN: target_joint={pos:.6f}")
-        franka.control_joint_positions([pos, pos], joint_indices=fingers_dof_idx)
+        # Align with Genesis examples/keyboard_teleop.py: keep applying force while the key is held.
+        mag = float(getattr(args, "max_gripper_closure", 1.0))
+        mag = max(0.0, min(1.0, mag))
+        v = (-1.0 * mag) if close else 1.0
+        if args.debug_gripper_closure:
+            print(
+                "[tray_scissors teleop] GRIPPER "
+                + ("CLOSE" if close else "OPEN")
+                + f": max_closure={mag:.3f} force={v:.3f}"
+            )
+        franka.control_joint_forces([v, v], joint_indices=fingers_dof_idx)
 
     def reset_scene():
         target_pos[:] = target_init_pos
         target_quat[:] = target_init_quat
         try:
             toggle_gripper(False)
-            for cid in TRACK_IDS:
-                entities[cid].set_position(cup_init_pos[cid].tolist())
-                entities[cid].sync_to_backend()
+            scissors.set_position(scissors_init_pos.tolist())
+            scissors.sync_to_backend()
         except Exception:
             pass
 
@@ -348,14 +348,39 @@ def main():
                 args=((0, DPOS, 0),),
             ),
             Keybind(
-                "move_up", Key.N, KeyAction.HOLD, callback=move, args=((0, 0, DPOS),)
+                "move_up",
+                Key.N,
+                KeyAction.HOLD,
+                callback=move,
+                args=((0, 0, DPOS),),
             ),
             Keybind(
-                "move_down", Key.M, KeyAction.HOLD, callback=move, args=((0, 0, -DPOS),)
+                "move_down",
+                Key.M,
+                KeyAction.HOLD,
+                callback=move,
+                args=((0, 0, -DPOS),),
             ),
-            Keybind("rotate_ccw", Key.J, KeyAction.HOLD, callback=rotate, args=(DROT,)),
-            Keybind("rotate_cw", Key.K, KeyAction.HOLD, callback=rotate, args=(-DROT,)),
-            Keybind("reset_scene", Key.G, KeyAction.HOLD, callback=reset_scene),
+            Keybind(
+                "rotate_ccw",
+                Key.J,
+                KeyAction.HOLD,
+                callback=rotate,
+                args=(DROT,),
+            ),
+            Keybind(
+                "rotate_cw",
+                Key.K,
+                KeyAction.HOLD,
+                callback=rotate,
+                args=(-DROT,),
+            ),
+            Keybind(
+                "reset_scene",
+                Key.G,
+                KeyAction.HOLD,
+                callback=reset_scene,
+            ),
             Keybind(
                 "close_gripper",
                 Key.SPACE,
@@ -373,7 +398,8 @@ def main():
             Keybind("quit", Key.ESCAPE, KeyAction.PRESS, callback=stop),
         )
         print(
-            f"{LOG_PREFIX} Keys: Arrows, J/K, N/M, SPACE, G, ESC | tracking entity: {args.track}"
+            "[tray_scissors teleop] Keys: Arrows move, J/K rotate, N/M up/down, "
+            "SPACE gripper, G reset, ESC quit"
         )
 
     def extra_gripper(_s: Unisis):
@@ -394,12 +420,14 @@ def main():
     eval_dir = os.path.join(output_root, "validation")
     os.makedirs(eval_dir, exist_ok=True)
     output_dir = traj_dir
-    traj_prefix = f"cups_{args.track}_teleop"
     if not args.no_record:
         sim.enable_trajectory_recording(
             TrajectoryConfig(
                 entities=[
-                    TrajectoryEntityBinding(entity_id=args.track, key="object_pos")
+                    TrajectoryEntityBinding(
+                        entity_id=engine.task.tracked_entity_id or "tool_scissors",
+                        key="object_pos",
+                    )
                 ],
                 tactile={
                     k: tactile_aliases[k]
@@ -407,12 +435,12 @@ def main():
                     if k in tactile_aliases
                 },
                 output_dir=output_dir,
-                filename_prefix=traj_prefix,
+                filename_prefix="tray_scissors_teleop",
                 every_n_steps=1,
                 include_raw_tactile=bool(tactile_aliases),
                 clear_on_reset=True,
                 extra_fields_fn=extra_gripper,
-                tracked_entity_id=args.track,
+                tracked_entity_id=engine.task.tracked_entity_id or "tool_scissors",
             )
         )
 
@@ -451,16 +479,12 @@ def main():
                 steps_done == 1 or steps_done % args.print_every == 0
             ):
                 try:
-                    track_e.update_from_backend()
+                    scissors.update_from_backend()
                 except Exception:
                     pass
-                cz = float(getattr(track_e, "position", [0.0, 0.0, 0.0])[2])
-                ctilt = _tilt_deg_from_quat_wxyz(
-                    getattr(track_e, "rotation", [1.0, 0.0, 0.0, 0.0])
-                )
+                sz = float(getattr(scissors, "position", [0.0, 0.0, 0.0])[2])
                 print(
-                    f"{LOG_PREFIX} step={steps_done}/{sim_step_limit} track={args.track} "
-                    f"cup_z={cz:.4f} cup_tilt_deg={ctilt:.2f}"
+                    f"[tray_scissors teleop] step={steps_done}/{sim_step_limit} scissors_height={sz:.4f}"
                 )
     except KeyboardInterrupt:
         pass
@@ -469,9 +493,7 @@ def main():
             steps = sim.get_trajectory_steps()
             result = engine.evaluate_trajectory(steps)
             ts = int(time.time())
-            eval_path = os.path.join(
-                eval_dir, f"cups_teleop_{args.track}_eval_{ts}.json"
-            )
+            eval_path = os.path.join(eval_dir, f"tray_scissors_teleop_eval_{ts}.json")
             meta_path = None
             if steps:
                 try:
@@ -480,7 +502,6 @@ def main():
                     meta_path = None
             payload = {
                 "task": engine.task.name,
-                "tracked_entity": args.track,
                 "steps_recorded": len(steps),
                 "success": bool(result.success),
                 "safe": bool(not result.unsafe),
@@ -493,9 +514,9 @@ def main():
             os.makedirs(output_dir, exist_ok=True)
             with open(eval_path, "w", encoding="utf-8") as f:
                 json.dump(payload, f, indent=2, ensure_ascii=False)
-            print(f"{LOG_PREFIX} eval saved:", eval_path)
+            print("[tray_scissors teleop] eval saved:", eval_path)
             if meta_path:
-                print(f"{LOG_PREFIX} trajectory saved:", meta_path)
+                print("[tray_scissors teleop] trajectory saved:", meta_path)
         sim.disable_trajectory_recording()
         sim.close_scene()
         if args.client:

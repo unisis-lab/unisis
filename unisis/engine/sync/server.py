@@ -8,6 +8,7 @@ Optionally runs an HTTP server to serve mesh JSON files by URL for remote Unity 
 
 import json
 import os
+import base64
 import shutil
 import socket
 import subprocess
@@ -281,6 +282,10 @@ class UnitySyncServer:
             0  # UNISIS_WIRE_COMPARE: state snapshots written
         )
 
+        # Camera frames pushed from Unity (on-demand). Keyed by handle_id.
+        self._camera_frame_lock = threading.Lock()
+        self._camera_frames = {}  # handle_id -> dict(payload)
+
         # Create command router and register default handlers
         self.command_router = Router()
         self.command_router.register_handler(ForceHandler())
@@ -448,8 +453,95 @@ class UnitySyncServer:
         Args:
             cmd: Parsed JSON dictionary
         """
+        # Unity -> Python: on-demand camera frame response
+        if isinstance(cmd, dict) and cmd.get("type") == "camera_frame":
+            handle_id = cmd.get("handle_id")
+            if isinstance(handle_id, str) and handle_id:
+                with self._camera_frame_lock:
+                    self._camera_frames[handle_id] = cmd
+            return
         # Route command using command router
         self.command_router.route(cmd)
+
+    def request_camera_frame(
+        self,
+        handle_id: str,
+        request_id: str,
+        *,
+        format: str = "rgb24",
+    ) -> bool:
+        """
+        Ask Unity to capture and return the latest frame for a given camera sensor handle_id.
+
+        Unity responds with {"type":"camera_frame", "handle_id":..., "request_id":..., ...}.
+        """
+        if not handle_id or not request_id or not self.transport.is_connected():
+            return False
+        msg = {
+            "type": "camera_frame_request",
+            "handle_id": handle_id,
+            "request_id": request_id,
+            "format": format,
+        }
+        json_str = json.dumps(msg) + "\n"
+        return bool(self.transport.send(json_str))
+
+    def pop_camera_frame(self, handle_id: str) -> Optional[dict]:
+        """Return and remove the latest cached camera_frame payload for handle_id."""
+        if not handle_id:
+            return None
+        with self._camera_frame_lock:
+            return self._camera_frames.pop(handle_id, None)
+
+    def take_camera_frame_if_request_matches(
+        self, handle_id: str, request_id: str
+    ) -> Optional[dict]:
+        """
+        If the cached camera_frame for handle_id matches request_id, pop and return it.
+        If a cached frame exists but request_id does not match, remove it (stale) and return None
+        so the waiter does not consume the wrong response.
+        """
+        if not handle_id or not request_id:
+            return None
+        with self._camera_frame_lock:
+            p = self._camera_frames.get(handle_id)
+            if not p:
+                return None
+            if p.get("request_id") == request_id:
+                return self._camera_frames.pop(handle_id, None)
+            # Drop stale payload (e.g. overwritten response or old request).
+            self._camera_frames.pop(handle_id, None)
+            return None
+
+    @staticmethod
+    def decode_camera_frame_rgb24(payload: dict):
+        """
+        Decode a Unity camera_frame payload in rgb24 base64 format.
+        Returns (rgb_np_uint8, (w,h)) on success, or (None, None) on failure.
+        """
+        try:
+            import numpy as np
+
+            if not isinstance(payload, dict):
+                return None, None
+            if payload.get("format") != "rgb24":
+                return None, None
+            w = int(payload.get("width"))
+            h = int(payload.get("height"))
+            c = int(payload.get("channels"))
+            if w <= 0 or h <= 0 or c != 3:
+                return None, None
+            data_b64 = payload.get("data_b64")
+            if not isinstance(data_b64, str) or not data_b64:
+                return None, None
+            raw = base64.b64decode(data_b64.encode("utf-8"), validate=False)
+            arr = np.frombuffer(raw, dtype=np.uint8)
+            if arr.size != (w * h * 3):
+                return None, None
+            rgb = arr.reshape((h, w, 3))
+            return rgb, (w, h)
+        except Exception:
+            return None, None
 
     def register_command_handler(self, handler):
         """

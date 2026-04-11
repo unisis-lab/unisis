@@ -1281,6 +1281,36 @@ class GenesisEntity(BaseEntity):
             else:
                 raise
 
+    def control_joint_forces(
+        self, f: Any, joint_indices: Optional[List[int]] = None
+    ) -> None:
+        if self._backend_entity is None or not hasattr(
+            self._backend_entity, "control_dofs_force"
+        ):
+            raise NotImplementedError("control_dofs_force not available")
+        import numpy as np
+        import torch
+
+        fv = np.asarray(f, dtype=np.float32).flatten()
+        if joint_indices is None:
+            joint_indices = self.get_joint_indices(None)
+        try:
+            import genesis as gs
+
+            ft = torch.as_tensor(fv, dtype=gs.tc_float, device=gs.device)
+        except Exception:
+            ft = torch.as_tensor(fv, dtype=torch.float32)
+        # Similar to position control: Genesis may accept 1D (n_dofs,) or 2D (1, n_dofs).
+        ft_2d = ft.unsqueeze(0)
+        try:
+            self._backend_entity.control_dofs_force(ft_2d, joint_indices)
+        except Exception as e:
+            err_msg = str(e)
+            if "at most 1D" in err_msg or "Expecting at most" in err_msg:
+                self._backend_entity.control_dofs_force(ft, joint_indices)
+            else:
+                raise
+
     def inverse_kinematics(
         self,
         target_pos: List[float],

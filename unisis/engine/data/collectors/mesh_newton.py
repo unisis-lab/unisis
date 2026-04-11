@@ -35,6 +35,75 @@ from unisis.engine.data.collectors.pybullet_mesh import _read_obj_mesh
 _structured_usd_stage_cache: Dict[str, Any] = {}
 
 
+def _resolve_package_uri(uri: str, base_dir: str) -> Optional[str]:
+    """
+    Resolve ROS-style URDF mesh URIs like ``package://<pkg>/<relpath>``.
+
+    This repo commonly lays out assets as:
+      - <base_dir>/../<pkg>/<relpath>
+      - <base_dir>/../../assets/<pkg>/<relpath>
+    """
+    if not uri or not uri.startswith("package://"):
+        return None
+    rest = uri[len("package://") :].lstrip("/")
+    parts = rest.split("/", 1)
+    if not parts or not parts[0]:
+        return None
+    pkg = parts[0]
+    rel = parts[1] if len(parts) > 1 else ""
+    candidates = [
+        # Common layout: package name equals the asset folder itself, so drop pkg segment.
+        os.path.normpath(os.path.join(base_dir, "..", rel)),
+        os.path.normpath(os.path.join(base_dir, "..", pkg, rel)),
+        os.path.normpath(os.path.join(base_dir, "..", "..", "assets", pkg, rel)),
+    ]
+    for p in candidates:
+        if p and os.path.isfile(p):
+            return os.path.abspath(p)
+    return None
+
+
+def _read_mesh_any(
+    path: str, scale: Tuple[float, float, float]
+) -> Tuple[List[float], List[int]]:
+    """
+    Read mesh file into flat vertices + faces lists.
+    - OBJ: uses the existing fast OBJ reader.
+    - Others (DAE/STL/PLY/GLB...): uses trimesh when available.
+    """
+    if not path or not os.path.isfile(path):
+        return ([], [])
+    sc = scale if scale != (0.0, 0.0, 0.0) else (1.0, 1.0, 1.0)
+    lp = path.lower()
+    if lp.endswith(".obj"):
+        return _read_obj_mesh(path, sc)
+    try:
+        import numpy as np
+        import trimesh
+
+        loaded = trimesh.load(path, force=None, process=False)
+        if loaded is None:
+            return ([], [])
+        if isinstance(loaded, trimesh.Scene):
+            meshes = tuple(loaded.dump())
+            if not meshes:
+                return ([], [])
+            loaded = trimesh.util.concatenate(meshes)
+        if not isinstance(loaded, trimesh.Trimesh):
+            return ([], [])
+        v = np.asarray(loaded.vertices, dtype=np.float64)
+        f = np.asarray(loaded.faces, dtype=np.int64)
+        if v.size == 0 or f.size == 0:
+            return ([], [])
+        v = v * np.asarray(sc, dtype=np.float64).reshape(1, 3)
+        return (
+            v.reshape(-1).astype(np.float64).tolist(),
+            f.reshape(-1).astype(int).tolist(),
+        )
+    except Exception:
+        return ([], [])
+
+
 def _parse_xyz(s: Optional[str]) -> Tuple[float, float, float]:
     if not s or not str(s).strip():
         return (0.0, 0.0, 0.0)
@@ -98,14 +167,23 @@ def _collect_urdf_mesh(urdf_path: str, entity_idx: int, entity_uid: str) -> Dict
                 vertices, faces = _cylinder_vertices_faces(r, h * 0.5)
             for mesh in geom.findall("mesh"):
                 fn = mesh.get("filename")
-                if not fn or fn.startswith("package://"):
+                if not fn:
                     continue
-                path = fn if os.path.isabs(fn) else os.path.normpath(os.path.join(base_dir, fn))
+                if fn.startswith("package://"):
+                    resolved = _resolve_package_uri(fn, base_dir=base_dir)
+                    if not resolved:
+                        continue
+                    path = resolved
+                else:
+                    path = (
+                        fn
+                        if os.path.isabs(fn)
+                        else os.path.normpath(os.path.join(base_dir, fn))
+                    )
                 sc = _parse_xyz(mesh.get("scale"))
                 if sc == (0.0, 0.0, 0.0):
                     sc = (1.0, 1.0, 1.0)
-                if path.lower().endswith(".obj") and os.path.isfile(path):
-                    vertices, faces = _read_obj_mesh(path, sc)
+                vertices, faces = _read_mesh_any(path, sc)
             if not vertices or not faces:
                 continue
             geoms.append(

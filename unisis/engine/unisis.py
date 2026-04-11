@@ -3,12 +3,14 @@ Unisis main class: physics engine platform, backend service, Unity bidirectional
 Public API uses only Unisis enums and config; no exposure of the underlying engine.
 """
 
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Tuple, Type
 
 from unisis.engine.base_engine import BaseEngine
 from unisis.engine.config import (
     CameraConfig,
     Device,
+    FrameSource,
     RigidOptionsConfig,
     ServiceConfig,
     SimOptionsConfig,
@@ -88,6 +90,15 @@ class Unisis:
         self._newton_viewer_was_running: bool = False
 
         self._recorder_controller: Optional[RecorderController] = None
+        # Background fetch for Unity-rendered camera frames (TCP wait; does not touch physics scene).
+        self._sensor_io_executor: Optional[ThreadPoolExecutor] = None
+
+    def _ensure_sensor_io_executor(self) -> ThreadPoolExecutor:
+        if self._sensor_io_executor is None:
+            self._sensor_io_executor = ThreadPoolExecutor(
+                max_workers=2, thread_name_prefix="unisis_sensor_io"
+            )
+        return self._sensor_io_executor
 
     def initialize(self, **kwargs) -> None:
         """Initialize the engine. Device is set at construction; pass other engine kwargs here."""
@@ -900,7 +911,63 @@ class Unisis:
             )
         return stored[0]
 
-    def get_sensor_output(self, handle_id: str) -> Dict[str, Any]:
+    def _fetch_unity_camera_frame_blocking(
+        self, handle_id: str, timeout_s: float
+    ) -> Dict[str, Any]:
+        """
+        Request and wait for a Unity-rendered RGB frame. Safe to run in a worker thread
+        (uses only TCP transport + numpy decode; does not call Genesis/physics APIs).
+        """
+        if handle_id not in self._sensor_handles:
+            raise KeyError(f"Unknown sensor handle: {handle_id}")
+        stored = self._sensor_handles[handle_id]
+        kind = stored[2] if len(stored) > 2 else "entity_sensor"
+        if kind == "tactile":
+            raise ValueError("Unity frame source is only supported for camera sensors.")
+        if (
+            self._unity_plugin is None
+            or not getattr(
+                self._unity_plugin.server.transport, "is_connected", lambda: False
+            )()
+        ):
+            raise RuntimeError(
+                "Unity is not connected; cannot fetch Unity-rendered frames."
+            )
+        import time
+        import uuid
+
+        request_id = str(uuid.uuid4())
+        ok = self._unity_plugin.server.request_camera_frame(
+            handle_id, request_id, format="rgb24"
+        )
+        if not ok:
+            raise RuntimeError("Failed to request camera frame from Unity.")
+        deadline = time.time() + max(0.0, float(timeout_s))
+        srv = self._unity_plugin.server
+        while time.time() < deadline:
+            payload = srv.take_camera_frame_if_request_matches(handle_id, request_id)
+            if payload is not None:
+                err = payload.get("error")
+                if err:
+                    raise RuntimeError(f"Unity camera frame error: {err}")
+                rgb, _wh = srv.decode_camera_frame_rgb24(payload)
+                if rgb is None:
+                    raise RuntimeError(
+                        "Unity camera frame decode failed (unexpected payload)."
+                    )
+                return {"rgb": rgb}
+            time.sleep(0.002)
+        raise TimeoutError(
+            f"Timed out waiting for Unity camera frame (handle_id={handle_id})."
+        )
+
+    def get_sensor_output(
+        self,
+        handle_id: str,
+        *,
+        source: FrameSource = FrameSource.PHYSICS,
+        timeout_s: float = 0.5,
+    ) -> Dict[str, Any]:
         """
         Get current output from an entity sensor or scene camera. Call any time (e.g. after step()).
         Camera: returns dict with "rgb" (H,W,3) and optionally "depth" (H,W).
@@ -914,9 +981,33 @@ class Unisis:
         stored = self._sensor_handles[handle_id]
         backend_obj, config = stored[0], stored[1]
         kind = stored[2] if len(stored) > 2 else "entity_sensor"
+        if source == FrameSource.UNITY:
+            return self._fetch_unity_camera_frame_blocking(handle_id, timeout_s)
         if kind == "scene_camera":
             return self._backend.get_scene_camera_output(scene, backend_obj, config)
         return self._backend.get_sensor_output(scene, backend_obj, config)
+
+    def get_sensor_output_async(
+        self,
+        handle_id: str,
+        *,
+        source: FrameSource = FrameSource.UNITY,
+        timeout_s: float = 0.5,
+    ) -> Future[Dict[str, Any]]:
+        """
+        Fetch a Unity-rendered camera frame on a **background thread** so the simulation loop
+        is not blocked by ``timeout_s`` waiting.
+
+        Only ``source=FrameSource.UNITY`` is supported. Physics-engine camera reads must stay on
+        the main thread (backend APIs are generally not thread-safe).
+        """
+        if source != FrameSource.UNITY:
+            raise ValueError(
+                "get_sensor_output_async only supports source=FrameSource.UNITY; "
+                "call get_sensor_output(..., source=FrameSource.PHYSICS) on the main thread."
+            )
+        ex = self._ensure_sensor_io_executor()
+        return ex.submit(self._fetch_unity_camera_frame_blocking, handle_id, timeout_s)
 
     def _get_camera_sensors_for_sync(self) -> List[Dict[str, Any]]:
         """
@@ -929,8 +1020,6 @@ class Unisis:
             backend_obj, config = stored[0], stored[1]
             kind = stored[2] if len(stored) > 2 else "entity_sensor"
             if kind == "tactile":
-                continue
-            if getattr(backend_obj, "unisis_noop_sensor", False):
                 continue
             pos = list(config.get("pos", (0.05, 0.0, 0.02)))[:3]
             lookat = list(config.get("lookat", (0.2, 0.0, 0.0)))[:3]
@@ -1094,6 +1183,9 @@ class Unisis:
         self._sensor_handles.clear()
         for entity in self._entity_manager.get_all_entities():
             entity.set_backend_entity(None)
+        if self._sensor_io_executor is not None:
+            self._sensor_io_executor.shutdown(wait=False, cancel_futures=True)
+            self._sensor_io_executor = None
 
     def get_scene(self) -> Optional[Any]:
         """Get current backend scene object."""

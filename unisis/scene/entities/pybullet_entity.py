@@ -606,6 +606,43 @@ class PyBulletEntity(BaseEntity):
             physicsClientId=be._client_id,
         )
 
+    def control_joint_forces(
+        self,
+        f: Union[List[float], np.ndarray],
+        joint_indices: Optional[List[int]] = None,
+    ) -> None:
+        be = self._robot_entity()
+        if be._body_id is None or be._client_id is None:
+            return
+        import pybullet as p
+
+        fv = np.asarray(f, dtype=np.float64).flatten()
+        indices = joint_indices if joint_indices is not None else be._joint_indices
+
+        active_indices = []
+        forces = []
+        for i, jidx in enumerate(indices):
+            if i >= len(fv):
+                break
+            slot = be._joint_index_to_slot.get(jidx)
+            if slot is None:
+                continue
+            active_indices.append(jidx)
+            # Clip to configured joint force range if available.
+            max_f = float(max(be._joint_max_forces[slot], 1e-3))
+            forces.append(float(np.clip(fv[i], -max_f, max_f)))
+
+        if not active_indices:
+            return
+
+        p.setJointMotorControlArray(
+            be._body_id,
+            active_indices,
+            p.TORQUE_CONTROL,
+            forces=forces,
+            physicsClientId=be._client_id,
+        )
+
     def set_joint_positions(
         self,
         q: Any,

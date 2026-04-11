@@ -21,14 +21,14 @@ Design philosophy:
 - **Trajectory recording:** `Unisis.enable_trajectory_recording` (default **off**). See `TRAJECTORY.md` and `unisis/validation/README.md`.
 - **Evaluation JSON** written by the example scripts uses **`safe`** (episode did **not** hit a `fail_if` hard safety), alongside `success`, `termination_reason`, etc.
 - **`task.termination.max_steps`:** caps **offline** trajectory length in `evaluate_trajectory`. Teleop scripts use `--steps` for sim length (ESC to quit earlier).
-- **Shared 3D assets:** `assets/` (next to `tasks/`). Bundles reference paths like `../assets/tray.glb`.
+- **Shared 3D assets:** `assets/` (next to `bundles/`). Bundles reference paths like `../assets/tray.glb`.
 - **Genesis visuals:** optional `surface_color` on mesh entities; omit to keep embedded GLB materials (see `unisis/engine/genesis_engine.py`).
 - **Teleop runners** (manual control + optional trajectory / eval; `-v` = keyboard + viewer):
-  - `run_franka_egg_validation_teleop.py` → `tasks/franka_egg_bundle.yaml`
-  - `run_franka_tray_scissors_validation_teleop.py` → `tasks/franka_tray_scissors_bundle.yaml`
-  - `run_franka_medicine_bottle_validation_teleop.py` → `tasks/franka_medicine_bottle_bundle.yaml`
-  - `run_franka_cups_validation_teleop.py` → `tasks/franka_cups_bundle.yaml`
-  - `franka_blocks_teleop.py` → `tasks/franka_blocks_bundle.yaml`
+  - `runners/franka_egg_validation_teleop.py` → `bundles/franka_egg_bundle.yaml`
+  - `runners/franka_tray_scissors_validation_teleop.py` → `bundles/franka_tray_scissors_bundle.yaml`
+  - `runners/franka_medicine_bottle_validation_teleop.py` → `bundles/franka_medicine_bottle_bundle.yaml`
+  - `runners/franka_cups_validation_teleop.py` → `bundles/franka_cups_bundle.yaml`
+  - `runners/franka_blocks_teleop.py` → `bundles/franka_blocks_bundle.yaml`
 - **Non-interactive smoke:** `run_franka_egg_validation_smoke.py`
 
 ---
@@ -55,7 +55,7 @@ Each task typically defines:
 - **`safety`**: `fail_if` (hard), optional `warn_if`
 - **`termination`**: e.g. `success_hold_steps`, `max_steps`, `stop_on_unsafe`
 
-**Authoritative examples:** `tasks/franka_egg_bundle.yaml`, `tasks/level3_safety_egg_grasp.yaml`.
+**Authoritative examples:** `bundles/franka_egg_bundle.yaml`, `bundles/level3_safety_egg_grasp.yaml`.
 
 The informal sketch below is illustrative; real tasks must use primitives that exist in `signals.py`:
 
@@ -88,7 +88,7 @@ See `unisis/validation/conditions.py` for exact semantics.
 
 ---
 
-## 3. Example tasks under `tasks/`
+## 3. Example bundles under `bundles/`
 
 - **Level 1 – Basic success:** `level1_simple_pick_and_place.yaml`
 - **Level 2 – Quality & efficiency:** `level2_quality_soft_block_lift.yaml`
@@ -113,7 +113,7 @@ See `unisis/validation/conditions.py` for exact semantics.
 
 ## 5. How to use this folder
 
-- Copy YAML from `tasks/`, adjust signals, success, safety.  
+- Copy YAML from `bundles/`, adjust signals, success, safety.  
 - Add primitives in `unisis/validation/signals.py` when you need new scalars.  
 - When the schema stabilizes, consider a dedicated package and larger datasets.
 

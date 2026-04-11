@@ -2,9 +2,10 @@
 Franka IK tracking demo.
 
 Usage:
-  uv run python examples/ik/ik_franka_gn.py -b g --cpu -v   # Genesis
-  uv run python examples/ik/ik_franka_gn.py -b n --cpu -v   # Newton
-  uv run python examples/ik/ik_franka_gn.py -b p --cpu -v   # PyBullet
+  Same Franka trajectory across backends: physics and IK can differ a lot; that is expected because solvers differ—tune per engine if you need a closer match.
+  uv run python examples/ik/ik_franka_gnp.py -b g --cpu -v   # Genesis
+  uv run python examples/ik/ik_franka_gnp.py -b n --cpu -v   # Newton
+  uv run python examples/ik/ik_franka_gnp.py -b p --cpu -v   # PyBullet
 """
 
 import argparse
@@ -23,6 +24,7 @@ from unisis import Unisis, simulation_substep
 from unisis.engine.config import (
     CameraConfig,
     Device,
+    FrameSource,
     RigidOptionsConfig,
     SimOptionsConfig,
     load_default,
@@ -215,6 +217,13 @@ def main():
     # Optional: franka_entity.set_joint_gains(kp, kv, motors_dof_idx)
 
     step_count = 0
+    unity_first_frame_captured = False
+    unity_last_frame_attempt_time = 0.0
+    unity_last_frame_error_print_time = 0.0
+    unity_capture_future = None
+
+    out_dir = os.path.join(_PROJECT_ROOT, "output", "images")
+    os.makedirs(out_dir, exist_ok=True)
     print(
         f"[Franka] {backend} | {os.path.basename(FRANKA_URDF)} | EE={ee_link} | "
         f"target X={TARGET_DISTANCE_X} Y=±{TARGET_AMP_Y} Z={TARGET_Z_LOW}~{TARGET_Z_HIGH} | Ctrl+C to exit"
@@ -238,10 +247,14 @@ def main():
                     current_qpos = np.asarray(current_qpos).flatten()
                 else:
                     current_qpos = np.array(POSE_FALLBACK)
+                # Genesis IK expects full-qpos init in some models; passing motor-only (9) can break.
+                ik_kwargs = {}
+                if backend != "genesis":
+                    ik_kwargs["init_qpos"] = (
+                        current_qpos if len(current_qpos) >= 9 else None
+                    )
                 result = franka_entity.inverse_kinematics(
-                    target_pos,
-                    ee_link,
-                    init_qpos=current_qpos if len(current_qpos) >= 9 else None,
+                    target_pos, ee_link, **ik_kwargs
                 )
                 q = np.asarray(result[0], dtype=np.float64).flatten()
                 n_motors = len(motors_dof_idx)
@@ -272,13 +285,50 @@ def main():
                 substep_index=0,
                 substeps_per_policy_frame=1,
             )
+            if args.client and (not unity_first_frame_captured):
+                try:
+                    connected = (
+                        sim._unity_plugin is not None
+                        and sim._unity_plugin.server.transport.is_connected()
+                    )
+                except Exception:
+                    connected = False
+                if connected:
+                    now = time.time()
+                    # Submit Unity frame fetch on a background thread (does not block sim step).
+                    if (
+                        unity_capture_future is None
+                        and now - unity_last_frame_attempt_time >= 0.5
+                    ):
+                        unity_last_frame_attempt_time = now
+                        unity_capture_future = sim.get_sensor_output_async(
+                            sensor_handle,
+                            source=FrameSource.UNITY,
+                            timeout_s=1.0,
+                        )
+                    if unity_capture_future is not None and unity_capture_future.done():
+                        try:
+                            unity_frame = unity_capture_future.result()
+                            unity_rgb = unity_frame.get("rgb")
+                            if unity_rgb is not None:
+                                unity_path = os.path.join(
+                                    out_dir, "franka_entity_camera_rgb_unity.png"
+                                )
+                                import cv2
+
+                                cv2.imwrite(unity_path, unity_rgb[..., ::-1])
+                                print(f"[Sensor] Unity RGB -> {unity_path}")
+                                unity_first_frame_captured = True
+                        except Exception as e:
+                            if now - unity_last_frame_error_print_time >= 1.0:
+                                unity_last_frame_error_print_time = now
+                                print(f"[Sensor] Unity capture failed: {e}")
+                        unity_capture_future = None
             # One sensor read on first step only: per-frame get_sensor_output is very slow on some
             # backends (e.g. Newton) and can freeze the UI.
             if step_count == 1:
                 try:
                     frame = sim.get_sensor_output(sensor_handle)
-                    out_dir = os.path.join(_root, "..", "..", "outputs")
-                    os.makedirs(out_dir, exist_ok=True)
                     rgb = frame.get("rgb")
                     if rgb is not None:
                         out_path = os.path.join(out_dir, "franka_entity_camera_rgb.png")
@@ -287,11 +337,9 @@ def main():
 
                             cv2.imwrite(out_path, rgb[..., ::-1])
                         except ImportError:
-                            np.save(
-                                os.path.join(out_dir, "franka_entity_camera_rgb.npy"),
-                                rgb,
+                            raise RuntimeError(
+                                "Saving PNG requires opencv-python (cv2), but it is not installed."
                             )
-                            out_path = out_path.replace(".png", ".npy")
                         print(f"[Sensor] RGB -> {out_path}")
                     depth = frame.get("depth")
                     if depth is not None:

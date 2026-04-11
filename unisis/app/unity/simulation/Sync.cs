@@ -507,10 +507,62 @@ public class Sync : MonoBehaviour
         public string type;   // "camera_sensors"
         public CameraSensorEntry[] sensors;
     }
+
+    [System.Serializable]
+    public class CameraFrameRequestMessage
+    {
+        public string type;       // "camera_frame_request"
+        public string handle_id;  // sensor handle_id from Unisis
+        public string request_id; // UUID from Python
+        public string format;     // "rgb24"
+    }
+
+    [System.Serializable]
+    public class CameraFrameResponseMessage
+    {
+        public string type;       // "camera_frame"
+        public string handle_id;
+        public string request_id;
+        public int width;
+        public int height;
+        public int channels;
+        public string format;     // "rgb24"
+        public string data_b64;   // base64 of raw rgb bytes
+        public string error;      // optional
+    }
+
+    // ---------- Tactile (kept for compatibility with JointVisualizer) ----------
+
+    [System.Serializable]
+    public class TactileSensorEntry
+    {
+        public string handle_id;
+        public int entity_idx;
+        public string link_name;
+        public int link_idx_local;
+        public float[] probe_positions; // flat [x,y,z,...] in Genesis/Unisis local frame
+        public float[] normal;          // [x,y,z]
+        public float max_magnitude;
+    }
+
+    [System.Serializable]
+    public class TactileSensorsMessage
+    {
+        public string type; // "tactile_sensors"
+        public TactileSensorEntry[] sensors;
+    }
+
+    [System.Serializable]
+    public class TactileDataEntry
+    {
+        public string handle_id;
+        public float[] displacement; // flat [dx,dy,dz,...]
+    }
     
     private EntityCreatedMessage latestEntityCreated = null;
     private CreateEntityLimitMessage latestCreateLimit = null;
     private CameraSensorsMessage latestCameraSensors = null;
+    private CameraFrameRequestMessage latestCameraFrameRequest = null;
     // Keep last camera_sensors so we can re-apply after mesh load (links may not exist when message first arrives)
     private CameraSensorsMessage storedCameraSensorsForReapply = null;
 
@@ -776,6 +828,21 @@ public class Sync : MonoBehaviour
                     jv.OnCameraSensorsReceived(cameraSensorsMsg);
                 else if (showDebugLog)
                     Debug.LogWarning("[Sync] JointVisualizer not found, cannot display camera sensors");
+            }
+
+            // Process on-demand camera frame requests (Python asks for Unity-rendered frame)
+            CameraFrameRequestMessage frameReq = null;
+            lock (stateLock)
+            {
+                if (latestCameraFrameRequest != null)
+                {
+                    frameReq = latestCameraFrameRequest;
+                    latestCameraFrameRequest = null;
+                }
+            }
+            if (frameReq != null)
+            {
+                CaptureAndSendCameraFrame(frameReq);
             }
         }
     }
@@ -1248,6 +1315,19 @@ public class Sync : MonoBehaviour
                                             }
                                             if (showDebugLog)
                                                 Debug.Log($"[Sync] Received camera_sensors: {camMsg.sensors.Length} sensor(s)");
+                                        }
+                                    }
+                                    else if (msg.Contains("\"type\":\"camera_frame_request\"") || msg.Contains("\"type\": \"camera_frame_request\""))
+                                    {
+                                        CameraFrameRequestMessage req = JsonUtility.FromJson<CameraFrameRequestMessage>(msg);
+                                        if (req != null && !string.IsNullOrEmpty(req.handle_id) && !string.IsNullOrEmpty(req.request_id))
+                                        {
+                                            lock (stateLock)
+                                            {
+                                                latestCameraFrameRequest = req;
+                                            }
+                                            if (showDebugLog)
+                                                Debug.Log($"[Sync] Received camera_frame_request: handle_id={req.handle_id}");
                                         }
                                     }
                                     else
@@ -2695,6 +2775,93 @@ public class Sync : MonoBehaviour
             lr.SetPosition(1, new Vector3(halfSize, 0.01f, z));
 
             lineCount++;
+        }
+    }
+
+    /// <summary>
+    /// Capture a Unity-rendered frame from the built-in sensor RenderTexture and send it back to Python.
+    /// The payload is raw RGB bytes base64-encoded (format="rgb24") so Python can reshape without image codecs.
+    /// </summary>
+    void CaptureAndSendCameraFrame(CameraFrameRequestMessage req)
+    {
+        if (req == null || string.IsNullOrEmpty(req.handle_id) || string.IsNullOrEmpty(req.request_id))
+            return;
+
+        CameraFrameResponseMessage resp = new CameraFrameResponseMessage();
+        resp.type = "camera_frame";
+        resp.handle_id = req.handle_id;
+        resp.request_id = req.request_id;
+        resp.format = string.IsNullOrEmpty(req.format) ? "rgb24" : req.format;
+
+        try
+        {
+            JointVisualizer jv = FindObjectOfType<JointVisualizer>();
+            if (jv == null)
+            {
+                resp.error = "joint_visualizer_not_found";
+                SendJsonLine(resp);
+                return;
+            }
+
+            RenderTexture rt = jv.GetBuiltInSensorRenderTexture(req.handle_id);
+            if (rt == null)
+            {
+                resp.error = "render_texture_not_found";
+                SendJsonLine(resp);
+                return;
+            }
+
+            int w = rt.width;
+            int h = rt.height;
+            if (w <= 0 || h <= 0)
+            {
+                resp.error = "invalid_render_texture_size";
+                SendJsonLine(resp);
+                return;
+            }
+
+            RenderTexture prev = RenderTexture.active;
+            RenderTexture.active = rt;
+
+            // RGB24, no mipmaps
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            tex.Apply(false, false);
+
+            byte[] raw = tex.GetRawTextureData();
+            resp.width = w;
+            resp.height = h;
+            resp.channels = 3;
+            resp.data_b64 = Convert.ToBase64String(raw);
+
+            RenderTexture.active = prev;
+            Destroy(tex);
+
+            SendJsonLine(resp);
+        }
+        catch (Exception e)
+        {
+            resp.error = "exception:" + e.GetType().Name;
+            SendJsonLine(resp);
+        }
+    }
+
+    void SendJsonLine(object obj)
+    {
+        if (!IsConnected() || stream == null)
+            return;
+        try
+        {
+            string json = JsonUtility.ToJson(obj);
+            byte[] data = System.Text.Encoding.UTF8.GetBytes(json + "\n");
+            lock (streamLock)
+            {
+                stream.Write(data, 0, data.Length);
+            }
+        }
+        catch (Exception)
+        {
+            // Ignore errors when sending response
         }
     }
 

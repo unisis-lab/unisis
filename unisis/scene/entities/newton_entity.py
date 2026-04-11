@@ -18,9 +18,11 @@ try:
     import newton
 
     _NEWTON_JOINT_TARGET_POSITION = int(newton.JointTargetMode.POSITION)
+    _NEWTON_JOINT_TARGET_FORCE = int(getattr(newton.JointTargetMode, "FORCE", 2))
 except Exception:  # pragma: no cover
     newton = None  # type: ignore
     _NEWTON_JOINT_TARGET_POSITION = 1
+    _NEWTON_JOINT_TARGET_FORCE = 2
 
 
 def _newton_joint_label_matches(requested: str, model_label: str) -> bool:
@@ -471,6 +473,59 @@ class NewtonEntity(BaseEntity):
         m.joint_target_vel.assign(m_vel)
         if c_vel is not None:
             ctl.joint_target_vel.assign(c_vel)
+        if m_mode is not None:
+            m.joint_target_mode.assign(m_mode)
+
+    def control_joint_forces(
+        self, f: Union[List[float], Any], joint_indices: Optional[List[int]] = None
+    ) -> None:
+        """
+        Force/torque control for Newton backend.
+
+        This uses model/control joint target force and sets the target mode to FORCE
+        when available.
+        """
+        be = self._backend_entity
+        if be is None or not self._backend_built() or not be._global_dof_indices:
+            return
+        m = be._scene.model
+        ctl = be._scene.control
+        if not hasattr(m, "joint_target_force") or not hasattr(
+            ctl, "joint_target_force"
+        ):
+            raise NotImplementedError(
+                "Newton backend has no joint_target_force/control joint_target_force"
+            )
+
+        fv = np.asarray(f, dtype=np.float64).flatten()
+        local = (
+            joint_indices
+            if joint_indices is not None
+            else list(range(len(be._global_dof_indices)))
+        )
+
+        m_force = m.joint_target_force.numpy()
+        c_force = ctl.joint_target_force.numpy()
+        has_mode = m.joint_target_mode is not None
+        if has_mode:
+            m_mode = m.joint_target_mode.numpy()
+        else:
+            m_mode = None
+
+        for i, li in enumerate(local):
+            if i >= len(fv) or li < 0 or li >= len(be._global_dof_indices):
+                continue
+            g = be._global_dof_indices[li]
+            if g >= len(m_force):
+                continue
+            tgt = float(fv[i])
+            m_force[g] = tgt
+            c_force[g] = tgt
+            if m_mode is not None and g < len(m_mode):
+                m_mode[g] = _NEWTON_JOINT_TARGET_FORCE
+
+        m.joint_target_force.assign(m_force)
+        ctl.joint_target_force.assign(c_force)
         if m_mode is not None:
             m.joint_target_mode.assign(m_mode)
 

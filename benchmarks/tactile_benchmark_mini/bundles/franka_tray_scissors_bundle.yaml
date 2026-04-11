@@ -1,5 +1,5 @@
 # 场景 + 任务：Franka、固定托盘、可抓剪刀网格（共享 ../assets/）。
-# mesh 的 file 相对本文件目录 tasks/ 解析。
+# mesh 的 file 相对本文件目录 bundles/ 解析。
 schema: unisis.validation/v1
 
 scene:

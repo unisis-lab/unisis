@@ -168,7 +168,7 @@ class GenesisEngine(BaseEngine):
             "surface_color",
             "density",
             "rho",
-            "use_fixed_base",  # PyBullet/Unisis convention; Genesis URDF morph does not accept it
+            "use_fixed_base",  # Mapped to gs.morphs.URDF ``fixed`` for type urdf (see below)
             # gs.morphs.Mesh optional kwargs (passed when type == mesh)
             "scale",
             "fixed",
@@ -247,6 +247,8 @@ class GenesisEngine(BaseEngine):
             morph_kwargs = custom_params.copy()
             morph_kwargs["file"] = file_path
             _apply_pose(morph_kwargs)
+            if entity_config.get("use_fixed_base"):
+                morph_kwargs["fixed"] = True
             morph = gs.morphs.URDF(**morph_kwargs)
         elif entity_type == "usd":
             file_path = entity_config.get("file")
