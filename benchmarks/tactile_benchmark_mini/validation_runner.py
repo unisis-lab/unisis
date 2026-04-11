@@ -5,6 +5,12 @@ Goal: load any task bundle YAML, materialize its scene, optionally record a traj
 and run the standard validation/evaluation pipeline.
 
 This runner intentionally does NOT implement teleop/IK control logic.
+
+Quick test (CPU + viewer; run from repo root; --yaml resolves under benchmarks/tactile_benchmark_mini/):
+  uv run python benchmarks/tactile_benchmark_mini/validation_runner.py --yaml bundles/franka_blocks_bundle.yaml -c -v
+
+Same idea with another bundle, e.g. scissors:
+  uv run python benchmarks/tactile_benchmark_mini/validation_runner.py --yaml bundles/franka_tray_scissors_bundle.yaml -c -v
 """
 
 from __future__ import annotations
