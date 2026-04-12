@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import warnings
 from typing import Any
 
 import numpy as np
@@ -205,51 +204,43 @@ class FrankaAdapter(RobotAdapter):
         )
         qpos_goal = to_numpy(qpos_goal).reshape(-1)
         qpos_goal[-2:] = open_width
-        first_error: Exception | None = None
+        # TODO: Revisit smoothed planning fallback.
+        # Genesis may leave internal planner state corrupted after a
+        # `smooth_path=True` failure, so a subsequent `smooth_path=False`
+        # fallback can produce sudden jumps. For now we skip smoothing and use
+        # the unsmoothed planner path as a stable debugging baseline.
+        #
+        # try:
+        #     path, is_valid = robot.plan_path(
+        #         qpos_goal=qpos_goal,
+        #         num_waypoints=num_waypoints,
+        #         smooth_path=True,
+        #         return_valid_mask=True,
+        #         ee_link_name=self.get_ee_link_name()
+        #         if attached_entity is not None
+        #         else None,
+        #         with_entity=attached_entity,
+        #     )
+        # except Exception:
+        #     pass
 
-        for smooth_path in (True, False):
-            try:
-                path, is_valid = robot.plan_path(
-                    qpos_goal=qpos_goal,
-                    num_waypoints=num_waypoints,
-                    smooth_path=smooth_path,
-                    return_valid_mask=True,
-                    ee_link_name=self.get_ee_link_name()
-                    if attached_entity is not None
-                    else None,
-                    with_entity=attached_entity,
-                )
-                valid = bool(to_numpy(is_valid).reshape(-1)[0])
-                if not valid:
-                    raise RuntimeError(
-                        f"Genesis motion planner returned no valid path (smooth_path={smooth_path})."
-                    )
+        path, is_valid = robot.plan_path(
+            qpos_goal=qpos_goal,
+            num_waypoints=num_waypoints,
+            smooth_path=False,
+            return_valid_mask=True,
+            ee_link_name=self.get_ee_link_name()
+            if attached_entity is not None
+            else None,
+            with_entity=attached_entity,
+        )
+        valid = bool(to_numpy(is_valid).reshape(-1)[0])
+        if not valid:
+            print("Genesis motion planner returned no valid path (smooth_path=False).")
 
-                waypoints = [to_numpy(waypoint).reshape(-1) for waypoint in path]
-                waypoints.append(qpos_goal)
-                return waypoints
-            except Exception as exc:
-                if smooth_path:
-                    warnings.warn(
-                        "Genesis smoothed motion planning failed; retrying with "
-                        f"`smooth_path=False`. Original error: {exc}",
-                        RuntimeWarning,
-                        stacklevel=2,
-                    )
-                    first_error = exc
-                    continue
-                message = (
-                    "Genesis motion planning failed for the requested pose. "
-                    f"target_pos={np.asarray(target_pos, dtype=np.float64).tolist()} "
-                    f"target_quat={np.asarray(target_quat, dtype=np.float64).tolist()} "
-                    "The initial smoothed planning attempt failed, and the "
-                    "`smooth_path=False` fallback also failed."
-                )
-                raise RuntimeError(message) from exc
-
-        raise RuntimeError(
-            "Genesis motion planning failed before any planning attempt completed."
-        ) from first_error
+        waypoints = [to_numpy(waypoint).reshape(-1) for waypoint in path]
+        waypoints.append(qpos_goal)
+        return waypoints
 
     def cartesian_push_to_pose(
         self,

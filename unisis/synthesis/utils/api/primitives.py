@@ -68,6 +68,7 @@ def move_to_pose(
         open_width=open_width,
         attached_entity=attached_entity,
     )
+    # env.step(1)
     execute_joint_path(env, path)
     env.step(50)
 

@@ -86,7 +86,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--genesis-log-level",
-        default="debug",
+        default="warning",
         choices=["debug", "info", "warning", "error", "critical", "none"],
         help="Genesis logging level. Use 'none' to disable Genesis logs.",
     )
@@ -101,6 +101,7 @@ def main() -> None:
         genesis_logging_level=genesis_logging_level,
     ) as env:
         env.step(100)
+        # move_to_pose(env, position=(0.5, 0.2, 0.5))
         grasp_object(env, "cube")
         close_gripper(env)
         # TODO: fix sudden jump in the first move_to_pose call, likely due to pathplan failure from the grasp pose
