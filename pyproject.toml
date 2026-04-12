@@ -15,7 +15,7 @@ dependencies = [
     "opencv-python>=4.13.0.92",
     "grpcio>=1.80.0",
     "openai>=2.31.0",
-    "genesis-world>=0.4.5",
+    "genesis-world==0.4.2",
     "lerobot>=0.5.1",
 ]
 
