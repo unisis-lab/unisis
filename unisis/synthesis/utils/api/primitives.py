@@ -8,12 +8,13 @@ from ..base_env import UnisisBaseEnv
 from ..debug_utils import update_grasp_debug_frames
 from ..grasp import (
     CenterUpGraspEngine,
-    GraspContext,
-    GraspEngine,
     OBBGraspEngine,
     SurfaceSamplingGraspEngine,
+    WorldCenterUpGraspEngine,
 )
+from ..grasp.base import BaseGraspEngine, GraspEngine
 from ..grasp.geometry import euler_deg_to_quat_wxyz, extract_entity_trimesh, to_numpy
+from ..grasp.models import GraspContext
 from .common import (
     candidate_to_finger_joint,
     execute_joint_path,
@@ -100,22 +101,28 @@ def grasp_object(env: UnisisBaseEnv, name: str) -> Any:
     hand_to_grasp_center_local = robot_adapter.get_hand_to_grasp_center_local()
     gripper_open_width = robot_adapter.get_default_open_width()
     grasp_budget = robot_adapter.get_grasp_budget()
+    target_pos = to_numpy(target_backend.get_pos()).reshape(-1)
+    target_quat = to_numpy(target_backend.get_quat()).reshape(-1)
 
     object_mesh_local = extract_entity_trimesh(target_backend, prefer_visual=True)
-    grasp_engine = GraspEngine(
-        [
-            # OBBGraspEngine(),
-            # SurfaceSamplingGraspEngine(),
-            CenterUpGraspEngine()
-        ]
+    engines: list[BaseGraspEngine] = [
+        # OBBGraspEngine(),
+        # SurfaceSamplingGraspEngine(),
+        # CenterUpGraspEngine(),
+        WorldCenterUpGraspEngine(),
+    ]
+    grasp_engine = GraspEngine(engines)
+    use_world_frame = any(
+        isinstance(engine, WorldCenterUpGraspEngine) for engine in engines
     )
-    # TODO: find better grasp Position
-    local_candidates = grasp_engine.run(
+    candidates = grasp_engine.run(
         object_mesh_local,
         GraspContext(
             budget=grasp_budget,
-            object_pos=np.zeros(3, dtype=np.float64),
-            object_quat_wxyz=np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64),
+            object_pos=target_pos if use_world_frame else np.zeros(3, dtype=np.float64),
+            object_quat_wxyz=target_quat
+            if use_world_frame
+            else np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64),
             pregrasp_offset=0.08,
             obb_surface_offset=0.012,
             surface_sample_count=200,
@@ -124,10 +131,10 @@ def grasp_object(env: UnisisBaseEnv, name: str) -> Any:
             random_seed=0,
         ),
     )
-    if not local_candidates:
+    if not candidates:
         raise RuntimeError(f"No grasp candidates generated for '{name}'.")
 
-    world_candidates = sync_candidates_to_world(local_candidates, target_backend)
+    world_candidates = sync_candidates_to_world(candidates, target_backend)
     candidate = world_candidates[0]
     hand_grasp_pos, hand_grasp_quat = grasp_center_to_hand_pose(
         candidate.pos,

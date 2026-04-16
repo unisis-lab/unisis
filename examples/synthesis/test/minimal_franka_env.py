@@ -58,13 +58,21 @@ class MinimalFrankaEnv(UnisisBaseEnv):
                 "surface_color": [0.35, 0.55, 0.85],
             }
         )
-        self.cube = self.add_entity(
+        # self.cube = self.add_entity(
+        #     {
+        #         "type": "box",
+        #         "name": "cube",
+        #         "size": [0.05, 0.05, 0.05],
+        #         "position": [0.3, 0.1, 0.35],
+        #         "surface_color": [0.95, 0.45, 0.15],
+        #     }
+        # )
+        self.tube = self.add_entity(
             {
-                "type": "box",
-                "name": "cube",
-                "size": [0.05, 0.05, 0.05],
+                "type": "mesh",
+                "name": "tube",
+                "file": "assets/mesh_resource/test_tube.glb",
                 "position": [0.3, 0.1, 0.35],
-                "surface_color": [0.95, 0.45, 0.15],
             }
         )
 
@@ -100,13 +108,13 @@ def main() -> None:
         show_viewer=not args.headless,
         genesis_logging_level=genesis_logging_level,
     ) as env:
-        env.step(100)
+        env.step(500)
         # move_to_pose(env, position=(0.5, 0.2, 0.5))
-        grasp_object(env, "cube")
+        grasp_object(env, "tube")
         close_gripper(env)
         # TODO: fix sudden jump in the first move_to_pose call, likely due to pathplan failure from the grasp pose
-        move_to_pose(env, position=(0.4, 0.2, 0.5), grasped_object_name="cube")
-        move_to_pose(env, position=(0.2, -0.2, 0.4), grasped_object_name="cube")
+        move_to_pose(env, position=(0.4, 0.2, 0.5), grasped_object_name="tube")
+        move_to_pose(env, position=(0.2, -0.2, 0.4), grasped_object_name="tube")
         env.step(args.steps)
 
 

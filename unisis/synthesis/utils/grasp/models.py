@@ -35,13 +35,14 @@ class GraspContext:
 
 @dataclass
 class GraspCandidate:
-    """Backend-agnostic grasp candidate in world coordinates."""
+    """Backend-agnostic grasp candidate."""
 
     pos: np.ndarray
     rot: np.ndarray
     width: float
     score: float
     source: str
+    is_world_frame: bool = False
     label: str = ""
     pregrasp_pos: np.ndarray | None = None
     approach_axis: np.ndarray | None = None

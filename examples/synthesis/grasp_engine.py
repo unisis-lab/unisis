@@ -120,6 +120,11 @@ def build_local_grasp_context():
 
 
 def sync_candidates_to_world(local_candidates, target_object):
+    if not local_candidates:
+        return []
+    if local_candidates[0].metadata.get("coordinate_frame") == "world":
+        return list(local_candidates)
+
     object_pos = to_numpy(target_object.get_pos()).reshape(-1)
     object_quat = to_numpy(target_object.get_quat()).reshape(-1)
     object_rot = quat_to_rotmat_wxyz(object_quat)

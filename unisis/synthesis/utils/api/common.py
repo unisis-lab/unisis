@@ -39,12 +39,19 @@ def grasp_center_to_hand_pose(
 def sync_candidates_to_world(
     local_candidates: list[Any], target_object: Any
 ) -> list[Any]:
+    if not local_candidates:
+        return []
+
     object_pos = to_numpy(target_object.get_pos()).reshape(-1)
     object_quat = to_numpy(target_object.get_quat()).reshape(-1)
     object_rot = quat_to_rotmat_wxyz(object_quat)
 
     world_candidates = []
     for local_candidate in local_candidates:
+        if bool(getattr(local_candidate, "is_world_frame", False)):
+            world_candidates.append(local_candidate)
+            continue
+
         world_candidates.append(
             type(local_candidate)(
                 pos=transform_point(object_pos, object_quat, local_candidate.pos),
@@ -52,6 +59,7 @@ def sync_candidates_to_world(
                 width=local_candidate.width,
                 score=local_candidate.score,
                 source=local_candidate.source,
+                is_world_frame=True,
                 label=local_candidate.label,
                 pregrasp_pos=transform_point(
                     object_pos,

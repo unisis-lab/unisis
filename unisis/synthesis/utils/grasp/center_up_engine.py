@@ -37,7 +37,7 @@ class CenterUpGraspEngine(BaseGraspEngine):
         center_z = local_center[2]
         # Relative position of the grasp point along the segment from center to
         # top surface. 0.0 stays at center, 1.0 reaches the top surface.
-        # 0.85 keeps the point near the top while still remaining inside.
+        # 0.65 keeps the point near the top while still remaining inside.
         grasp_ratio = 0.65
         local_grasp_center[2] = center_z + (top_surface_z - center_z) * grasp_ratio
 
