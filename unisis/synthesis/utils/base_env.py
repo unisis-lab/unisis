@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Type
 
 from unisis import Unisis
@@ -9,8 +10,12 @@ from unisis.engine.config import (
     Device,
     RigidOptionsConfig,
     SimOptionsConfig,
+    _dict_to_rigid_options_config,
+    _dict_to_sim_options_config,
     load_default,
 )
+from unisis.utils import resolve_asset_path_preset
+from unisis.validation.spec import load_scene_yaml
 
 
 @dataclass(slots=True)
@@ -52,6 +57,7 @@ class UnisisBaseEnv:
         self._scene_created = False
         self._scene_built = False
         self.entities_by_name: dict[str, Any] = {}
+        self.sensor_handles_by_name: dict[str, str] = {}
         self.robot_adapter: Any | None = None
         self.robots_by_name: dict[str, Any] = {}
         self.robot_adapters_by_name: dict[str, Any] = {}
@@ -69,7 +75,6 @@ class UnisisBaseEnv:
         """Create the scene, register robots/entities, and optionally build it."""
         if not self._initialized:
             self.initialize()
-
         if self.config.auto_add_ground:
             self.add_ground()
 
@@ -97,6 +102,187 @@ class UnisisBaseEnv:
         if auto_build:
             self.build_scene()
 
+    def _resolve_scene_entity_config(
+        self,
+        entity_config: dict[str, Any],
+        *,
+        bundle_dir: Path,
+        project_root: str | None,
+    ) -> dict[str, Any]:
+        resolved = dict(entity_config)
+        preset = resolved.pop("file_preset", None)
+        if preset:
+            resolved["file"] = resolve_asset_path_preset(
+                str(preset), project_root=project_root
+            )
+        file_path = resolved.get("file")
+        if isinstance(file_path, str):
+            candidate = Path(file_path).expanduser()
+            if not candidate.is_absolute():
+                bundle_candidate = (bundle_dir / candidate).resolve()
+                if bundle_candidate.exists():
+                    resolved["file"] = str(bundle_candidate)
+        if resolved.get("type") == "mjcf" and "file" not in resolved:
+            raise ValueError(
+                f"Entity {resolved.get('id') or resolved.get('name')}: "
+                "mjcf needs file or file_preset"
+            )
+        return resolved
+
+    def _strip_yaml_only_entity_fields(self, config: dict[str, Any]) -> dict[str, Any]:
+        yaml_only_keys = {"robot", "robot_adapter", "robot_adapter_kwargs"}
+        return {k: v for k, v in config.items() if k not in yaml_only_keys}
+
+    def _resolve_robot_adapter_cls(self, config: dict[str, Any]) -> Type[Any]:
+        from .adapter import FrankaAdapter
+
+        adapter_name = config.get("robot_adapter")
+        if adapter_name is not None:
+            adapter_key = str(adapter_name).strip().lower()
+            if adapter_key in {"franka", "panda"}:
+                return FrankaAdapter
+            raise ValueError(
+                f"Unsupported robot_adapter {adapter_name!r} for "
+                f"{config.get('id') or config.get('name')!r}"
+            )
+
+        candidates = [
+            str(config.get("id", "")),
+            str(config.get("name", "")),
+            str(config.get("file", "")),
+            str(config.get("file_preset", "")),
+        ]
+        marker = " ".join(candidates).lower()
+        if "franka" in marker or "panda" in marker:
+            return FrankaAdapter
+
+        raise ValueError(
+            "robot: true requires a known adapter. "
+            "Set robot_adapter: franka, or use an id/name/file containing "
+            "'franka' or 'panda'."
+        )
+
+    def _register_yaml_entity(self, entity_config: dict[str, Any]) -> Any:
+        if bool(entity_config.get("robot", False)):
+            adapter_cls = self._resolve_robot_adapter_cls(entity_config)
+            adapter_kwargs = entity_config.get("robot_adapter_kwargs")
+            if adapter_kwargs is not None and not isinstance(adapter_kwargs, dict):
+                raise ValueError("robot_adapter_kwargs must be a mapping when provided")
+            entity = self.add_robot(
+                self._strip_yaml_only_entity_fields(entity_config),
+                adapter_cls=adapter_cls,
+                adapter_kwargs=dict(adapter_kwargs or {}),
+                set_as_default=self.robot_adapter is None,
+            )
+        else:
+            entity = self.add_entity(self._strip_yaml_only_entity_fields(entity_config))
+        return entity
+
+    def _camera_config_from_yaml(self, raw: dict[str, Any]) -> CameraConfig:
+        camera_raw = raw.get("camera") or {}
+        return CameraConfig(
+            camera_pos=tuple(camera_raw.get("camera_pos", self.config.camera_pos))[:3],
+            camera_lookat=tuple(
+                camera_raw.get("camera_lookat", self.config.camera_lookat)
+            )[:3],
+            camera_fov=float(camera_raw.get("camera_fov", self.config.camera_fov)),
+            max_FPS=int(camera_raw.get("max_FPS", self.config.max_fps)),
+            res=tuple(camera_raw["res"])[:2]
+            if isinstance(camera_raw.get("res"), list) and len(camera_raw["res"]) == 2
+            else None,
+            show_fps=bool(camera_raw.get("show_fps", True)),
+        )
+
+    def _sim_options_config_from_yaml(self, raw: dict[str, Any]) -> SimOptionsConfig:
+        sim_raw = raw.get("sim_options") or {}
+        sim_cfg = _dict_to_sim_options_config(sim_raw)
+        sim_cfg.dt = float(sim_raw.get("dt", self.config.dt))
+        gravity = sim_raw.get("gravity", self.config.gravity)
+        sim_cfg.gravity = tuple(gravity)[:3]
+        return sim_cfg
+
+    def _rigid_options_config_from_yaml(
+        self, raw: dict[str, Any]
+    ) -> RigidOptionsConfig:
+        return _dict_to_rigid_options_config(raw.get("rigid_options"))
+
+    def load_scene_from_yaml(
+        self,
+        yaml_path: str | Path,
+        *,
+        auto_build: bool = True,
+        project_root: str | None = None,
+    ) -> tuple[dict[str, Any], dict[str, str]]:
+        """
+        Load a scene YAML, register entities, create the scene, attach sensors,
+        and optionally build it.
+
+        The YAML may be a pure scene document or a bundle containing a top-level
+        ``scene:`` block. Relative entity ``file`` paths are resolved against the
+        YAML file location; ``file_preset`` is resolved with ``project_root``.
+        """
+        if self._scene_created:
+            raise RuntimeError("Scene has already been created for this env.")
+        if not self._initialized:
+            self.initialize()
+
+        path = Path(yaml_path).expanduser().resolve()
+        scene_spec = load_scene_yaml(path)
+        raw = scene_spec.raw
+        pr = project_root or raw.get("project_root")
+
+        entities_by_id: dict[str, Any] = {}
+        has_ground = False
+        for entity_cfg in raw.get("entities", []):
+            resolved_cfg = self._resolve_scene_entity_config(
+                dict(entity_cfg), bundle_dir=path.parent, project_root=pr
+            )
+            entity = self._register_yaml_entity(resolved_cfg)
+            entities_by_id[entity.id] = entity
+            if entity.type == "plane":
+                has_ground = True
+
+        if self.config.auto_add_ground and not has_ground:
+            ground = self.add_ground()
+            entities_by_id[ground.id] = ground
+
+        create_kwargs = dict(raw.get("create_scene") or {})
+        create_kwargs.pop("auto_build", None)
+        yaml_show_viewer = bool(
+            create_kwargs.pop("show_viewer", self.config.show_viewer)
+        )
+        yaml_enable_unity = bool(
+            create_kwargs.pop("enable_unity_sync", self.config.enable_unity_sync)
+        )
+
+        self.sim.create_scene(
+            auto_build=False,
+            camera=self._camera_config_from_yaml(raw),
+            sim_options=self._sim_options_config_from_yaml(raw),
+            rigid_options=self._rigid_options_config_from_yaml(raw),
+            show_viewer=yaml_show_viewer,
+            enable_unity_sync=yaml_enable_unity,
+            **create_kwargs,
+        )
+        self._scene_created = True
+
+        sensor_handles: dict[str, str] = {}
+        for sensor in raw.get("sensors", []):
+            entity_id = str(sensor["entity_id"])
+            entity = self.sim.get_entity(entity_id)
+            if entity is None:
+                raise ValueError(f"Sensor references unknown entity_id {entity_id!r}")
+            handle = self.sim.add_entity_sensor(entity, dict(sensor["config"]))
+            alias = sensor.get("alias")
+            if alias is not None:
+                sensor_handles[str(alias)] = handle
+                self.sensor_handles_by_name[str(alias)] = handle
+
+        if auto_build:
+            self.build_scene(sync_entity_pose=bool(raw.get("sync_entity_pose", True)))
+
+        return entities_by_id, sensor_handles
+
     def setup_entities(self) -> None:
         """Override to add task objects, sensors, and other non-robot scene content."""
 
@@ -114,6 +300,9 @@ class UnisisBaseEnv:
         entity = self.sim.add_entity(config_without_name)
         if name:
             self.entities_by_name[str(name)] = entity
+        entity_id = config_without_name.get("id")
+        if entity_id and str(entity_id) not in self.entities_by_name:
+            self.entities_by_name[str(entity_id)] = entity
         return entity
 
     def get_entity(self, name: str) -> Any | None:
@@ -129,7 +318,12 @@ class UnisisBaseEnv:
     ) -> Any:
         """Register a robot entity, create its adapter, and optionally mark it as default."""
         robot_entity = self.add_entity(config)
-        name = str(config.get("name", f"robot_{len(self.robots_by_name)}"))
+        name = str(
+            config.get(
+                "name",
+                config.get("id", f"robot_{len(self.robots_by_name)}"),
+            )
+        )
         adapter = adapter_cls(robot_entity, **(adapter_kwargs or {}))
         self.robots_by_name[name] = robot_entity
         self.robot_adapters_by_name[name] = adapter
@@ -212,6 +406,9 @@ class UnisisBaseEnv:
         """Close the active scene and stop sync if it is enabled."""
         if self.sim.is_scene_open():
             self.sim.close_scene()
+        self._scene_created = False
+        self._scene_built = False
+        self.sensor_handles_by_name.clear()
         if self.config.enable_unity_sync:
             self.sim.stop_sync()
 
