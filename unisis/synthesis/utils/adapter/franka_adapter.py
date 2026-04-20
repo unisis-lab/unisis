@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import Any
 
 import numpy as np
@@ -35,6 +33,7 @@ class FrankaAdapter(RobotAdapter):
         joint_kv: Any | None = None,
         force_lower: Any | None = None,
         force_upper: Any | None = None,
+        grasp_force: Any | None = None,
         default_qpos: Any | None = None,
         joint_names: tuple[str, ...] | list[str] | None = None,
     ) -> None:
@@ -68,6 +67,11 @@ class FrankaAdapter(RobotAdapter):
             np.asarray(force_upper, dtype=np.float32)
             if force_upper is not None
             else np.array([87, 87, 87, 87, 12, 12, 12, 100, 100])
+        )
+        self.grasp_force = (
+            np.asarray(grasp_force, dtype=np.float32)
+            if grasp_force is not None
+            else np.array([-3.0, -3.0], dtype=np.float32)
         )
         self.default_qpos = (
             np.asarray(default_qpos, dtype=np.float32)
@@ -128,6 +132,17 @@ class FrankaAdapter(RobotAdapter):
     def close_gripper(self) -> None:
         self.get_backend_robot().control_dofs_position(
             np.array([0.0, 0.0], dtype=np.float32),
+            self.fingers_dof,
+        )
+
+    def apply_grasp_force(self, grasp_force: Any | None = None) -> None:
+        force = (
+            self.grasp_force
+            if grasp_force is None
+            else np.asarray(grasp_force, dtype=np.float32)
+        )
+        self.get_backend_robot().control_dofs_force(
+            force,
             self.fingers_dof,
         )
 
@@ -236,6 +251,9 @@ class FrankaAdapter(RobotAdapter):
         )
         valid = bool(to_numpy(is_valid).reshape(-1)[0])
         if not valid:
+            # TODO: OMPL planning can still fail for some contact/insertion targets
+            # even when IK returns a nominal qpos_goal. Revisit planner settings or
+            # add a more robust fallback strategy for assembly-style motions.
             print("Genesis motion planner returned no valid path (smooth_path=False).")
 
         waypoints = [to_numpy(waypoint).reshape(-1) for waypoint in path]

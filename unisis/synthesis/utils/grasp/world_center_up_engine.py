@@ -74,9 +74,11 @@ class WorldCenterUpGraspEngine(BaseGraspEngine):
             top_contact_world = np.asarray(nearest_points[0], dtype=np.float64)
 
         # Keep the grasp point strictly below the contacted top surface by a
-        # small inset. The inset scales with object height but is capped so the
-        # point does not move too deep into tall objects.
-        top_inset = min(max(world_extents[2] * 0.1, 0.005), 0.02)
+        # small inset. Allow callers to override the inset explicitly for
+        # special scenes; otherwise use a simple size-based heuristic.
+        top_inset = context.world_top_inset
+        if top_inset is None:
+            top_inset = min(max(world_extents[2] * 0.1, 0.005), 0.02)
         grasp_center_world = np.asarray(top_contact_world, dtype=np.float64).copy()
         grasp_center_world[2] -= top_inset
 

@@ -39,7 +39,7 @@ class MinimalFrankaYamlEnv(UnisisBaseEnv):
 
 
 def _default_scene_yaml() -> Path:
-    return Path(__file__).resolve().with_name("minimal_franka_scene.yaml")
+    return Path(__file__).resolve().with_name("franka_lab.yaml")
 
 
 def main() -> None:
@@ -61,7 +61,7 @@ def main() -> None:
         "--steps",
         type=int,
         default=1000,
-        help="Number of simulation steps to run after reset.",
+        help="Simulation time in milliseconds to run after reset.",
     )
     parser.add_argument(
         "--genesis-log-level",

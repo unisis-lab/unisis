@@ -58,23 +58,23 @@ class MinimalFrankaEnv(UnisisBaseEnv):
                 "surface_color": [0.35, 0.55, 0.85],
             }
         )
-        # self.cube = self.add_entity(
-        #     {
-        #         "type": "box",
-        #         "name": "cube",
-        #         "size": [0.05, 0.05, 0.05],
-        #         "position": [0.3, 0.1, 0.35],
-        #         "surface_color": [0.95, 0.45, 0.15],
-        #     }
-        # )
-        self.tube = self.add_entity(
+        self.cube = self.add_entity(
             {
-                "type": "mesh",
-                "name": "tube",
-                "file": "assets/mesh_resource/test_tube.glb",
+                "type": "box",
+                "name": "cube",
+                "size": [0.05, 0.05, 0.05],
                 "position": [0.3, 0.1, 0.35],
+                "surface_color": [0.95, 0.45, 0.15],
             }
         )
+        # self.tube = self.add_entity(
+        #     {
+        #         "type": "mesh",
+        #         "name": "tube",
+        #         "file": "assets/mesh_resource/test_tube.glb",
+        #         "position": [0.3, 0.1, 0.35],
+        #     }
+        # )
 
 
 def main() -> None:
@@ -90,7 +90,7 @@ def main() -> None:
         "--steps",
         type=int,
         default=1000,
-        help="Number of simulation steps to run after reset.",
+        help="Simulation time in milliseconds to run after reset.",
     )
     parser.add_argument(
         "--genesis-log-level",
@@ -110,11 +110,11 @@ def main() -> None:
     ) as env:
         env.step(500)
         # move_to_pose(env, position=(0.5, 0.2, 0.5))
-        grasp_object(env, "tube")
+        grasp_object(env, "cube")
         close_gripper(env)
         # TODO: fix sudden jump in the first move_to_pose call, likely due to pathplan failure from the grasp pose
-        move_to_pose(env, position=(0.4, 0.2, 0.5), grasped_object_name="tube")
-        move_to_pose(env, position=(0.2, -0.2, 0.4), grasped_object_name="tube")
+        move_to_pose(env, position=(0.4, 0.2, 0.5), grasped_object_name="cube")
+        move_to_pose(env, position=(0.2, -0.2, 0.4), grasped_object_name="cube")
         env.step(args.steps)
 
 

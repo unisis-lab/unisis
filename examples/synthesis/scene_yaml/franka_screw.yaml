@@ -1,0 +1,64 @@
+camera:
+  camera_pos: [ 3.5, 0.0, 2.5 ]
+  camera_lookat: [ 0.0, 0.0, 0.5 ]
+  camera_fov: 40
+  max_FPS: 60
+
+sim_options:
+  dt: 0.002
+#  substeps: 10
+#  gravity: [ 0.0, 0.0, -9.81 ]
+
+#rigid_options:
+#  iterations: 200
+#  ls_iterations: 200
+#  noslip_iterations: 20
+#  enable_collision: true
+#  max_collision_pairs: 4096
+#  use_gjk_collision: true
+
+create_scene:
+  show_viewer: true
+
+entities:
+  - id: franka
+    robot: true
+    robot_adapter: franka
+    robot_adapter_kwargs:
+      default_qpos: [ 0.0, -0.161, 0.0, -2.444, 0.0, 2.227, 0.785, 0.04, 0.04 ]
+#      grasp_force: [-5.0, -5.0]
+    type: mjcf
+    file: xml/franka_emika_panda/panda.xml
+    position: [ 0.0, 0.0, 0.0 ]
+  - id: table
+    type: box
+    size: [ 0.5, 0.8, 0.2 ]
+    position: [ 0.5, 0.0, 0.11 ]
+    surface_color: [ 0.35, 0.55, 0.85 ]
+  - id: screw
+    type: mesh
+    file: ../../../assets/mesh_resource/screw/screw-M8-30.obj
+    position: [ 0.45, -0.1, 0.25 ]
+    euler: [ 0,0,90 ]
+    scale: 0.001
+    surface_color: [ 0.72, 0.74, 0.78 ]
+    decimate: false
+    convexify: false
+#  - id: screw
+#    type: cylinder
+#    radius: 0.004
+#    height: 0.030
+#    position: [ 0.45, -0.1, 0.25 ]
+#    euler: [ 0,0,90 ]
+#    surface_color: [ 0.72, 0.74, 0.78 ]
+#    decimate: false
+#    convexify: false
+  - id: rack
+    type: mesh
+    file: ../../../assets/mesh_resource/screw/桌置螺丝架.obj
+    position: [ 0.55, 0.3, 0.25]
+    euler: [ 90,0,0 ]
+    scale: 0.001
+    surface_color: [ 0.12, 0.12, 0.15 ]
+    decimate: false
+    convexify: false

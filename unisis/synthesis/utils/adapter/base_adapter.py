@@ -57,6 +57,10 @@ class RobotAdapter:
     def close_gripper(self) -> None:
         raise NotImplementedError
 
+    def apply_grasp_force(self, grasp_force: Any | None = None) -> None:
+        """Apply a sustained grasp force after the gripper has mostly closed."""
+        raise NotImplementedError
+
     def control_motion_qpos(self, target_qpos: Any) -> None:
         """Control the robot motion joints while leaving gripper handling to the adapter."""
         self.get_backend_robot().control_dofs_position(target_qpos)

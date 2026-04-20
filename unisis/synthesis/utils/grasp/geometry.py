@@ -127,8 +127,23 @@ def build_hand_rotmat(approach_axis, close_axis) -> np.ndarray:
 def make_transform(pos, quat_wxyz) -> np.ndarray:
     transform = np.eye(4, dtype=np.float64)
     transform[:3, :3] = quat_to_rotmat_wxyz(quat_wxyz)
-    transform[:3, 3] = np.asarray(pos, dtype=np.float64)
+    transform[:3, 3] = to_numpy(pos).reshape(-1)
     return transform
+
+
+def invert_transform(transform) -> np.ndarray:
+    transform = np.asarray(transform, dtype=np.float64)
+    rotation = transform[:3, :3]
+    translation = transform[:3, 3]
+    inverse = np.eye(4, dtype=np.float64)
+    inverse[:3, :3] = rotation.T
+    inverse[:3, 3] = -rotation.T @ translation
+    return inverse
+
+
+def pose_from_transform(transform) -> tuple[np.ndarray, np.ndarray]:
+    transform = np.asarray(transform, dtype=np.float64)
+    return transform[:3, 3].copy(), rotmat_to_quat_wxyz(transform[:3, :3])
 
 
 def transform_point(pos, quat_wxyz, point) -> np.ndarray:

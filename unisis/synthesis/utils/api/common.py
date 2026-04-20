@@ -75,8 +75,7 @@ def sync_candidates_to_world(
 
 
 def execute_joint_path(
-    env: UnisisBaseEnv,
-    path: list[Any],
+    env: UnisisBaseEnv, path: list[Any], qpos_tol=0.3, steps=1, final_steps=200
 ) -> None:
     if not path:
         return
@@ -87,10 +86,9 @@ def execute_joint_path(
         target_qpos = to_numpy(waypoint).reshape(-1)
         robot_adapter.control_motion_qpos(target_qpos)
         max_tracking_steps = 18
-        qpos_tol = 0.3
         check_interval = 3
         for tracking_step in range(max_tracking_steps):
-            env.step()
+            env.step(steps)
             should_check = (
                 tracking_step == 0
                 or (tracking_step + 1) % check_interval == 0
@@ -106,6 +104,7 @@ def execute_joint_path(
             qpos_err = float(np.linalg.norm(current_qpos - target_qpos))
             if qpos_err <= qpos_tol:
                 break
+    env.step(final_steps)
 
 
 def _get_current_dof_positions(
