@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Type
@@ -117,10 +118,7 @@ class UnisisBaseEnv:
             show_viewer=self.config.show_viewer,
             enable_unity_sync=self.config.enable_unity_sync,
         )
-        self._recording_camera_config = self._get_recording_camera_config()
-        self._recording_camera_handle = self.sim.add_scene_camera(
-            self._recording_camera_config
-        )
+        self._recording_camera_handle = self._try_add_recording_camera()
         self._scene_created = True
         self._step_dt_seconds = float(sim_options.dt)
 
@@ -159,13 +157,26 @@ class UnisisBaseEnv:
         return {k: v for k, v in config.items() if k not in yaml_only_keys}
 
     def _resolve_robot_adapter_cls(self, config: dict[str, Any]) -> Type[Any]:
-        from .adapter import FrankaAdapter
+        from .adapter import GenesisFrankaAdapter, NewtonFrankaAdapter
+
+        def _resolve_franka_adapter() -> Type[Any]:
+            if self.config.backend == "newton":
+                return NewtonFrankaAdapter
+            if self.config.backend == "genesis":
+                return GenesisFrankaAdapter
+            raise ValueError(
+                f"Backend {self.config.backend!r} does not have a Franka synthesis adapter."
+            )
 
         adapter_name = config.get("robot_adapter")
         if adapter_name is not None:
             adapter_key = str(adapter_name).strip().lower()
             if adapter_key in {"franka", "panda"}:
-                return FrankaAdapter
+                return _resolve_franka_adapter()
+            if adapter_key in {"genesis_franka", "genesis_panda"}:
+                return GenesisFrankaAdapter
+            if adapter_key in {"newton_franka", "newton_panda"}:
+                return NewtonFrankaAdapter
             raise ValueError(
                 f"Unsupported robot_adapter {adapter_name!r} for "
                 f"{config.get('id') or config.get('name')!r}"
@@ -179,7 +190,7 @@ class UnisisBaseEnv:
         ]
         marker = " ".join(candidates).lower()
         if "franka" in marker or "panda" in marker:
-            return FrankaAdapter
+            return _resolve_franka_adapter()
 
         raise ValueError(
             "robot: true requires a known adapter. "
@@ -310,10 +321,7 @@ class UnisisBaseEnv:
             enable_unity_sync=yaml_enable_unity,
             **create_kwargs,
         )
-        self._recording_camera_config = self._get_recording_camera_config()
-        self._recording_camera_handle = self.sim.add_scene_camera(
-            self._recording_camera_config
-        )
+        self._recording_camera_handle = self._try_add_recording_camera()
         self._scene_created = True
         self._step_dt_seconds = float(sim_options.dt)
 
@@ -444,6 +452,19 @@ class UnisisBaseEnv:
             "output": ("rgb",),
             "GUI": False,
         }
+
+    def _try_add_recording_camera(self) -> str | None:
+        self._recording_camera_config = self._get_recording_camera_config()
+        try:
+            return self.sim.add_scene_camera(self._recording_camera_config)
+        except (NotImplementedError, RuntimeError) as exc:
+            warnings.warn(
+                f"Recording camera is unavailable for this environment: {exc}",
+                UserWarning,
+                stacklevel=2,
+            )
+            self._recording_camera_config = None
+            return None
 
     def get_recording_fps(self) -> float:
         """Return the target video FPS used for recording output."""

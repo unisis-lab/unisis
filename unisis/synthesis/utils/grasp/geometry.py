@@ -175,6 +175,9 @@ def merge_trimesh(mesh) -> Any:
 
 
 def extract_entity_trimesh(entity, prefer_visual: bool = True) -> Any:
+    if hasattr(entity, "get_trimesh"):
+        return merge_trimesh(entity.get_trimesh(prefer_visual=prefer_visual))
+
     trimesh = _require_trimesh()
     geom_list = list(
         entity.vgeoms if prefer_visual and len(entity.vgeoms) > 0 else entity.geoms

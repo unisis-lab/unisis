@@ -4,7 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from unisis.synthesis.utils import BaseEnvConfig, FrankaAdapter, UnisisBaseEnv
+from unisis.synthesis.utils import BaseEnvConfig, GenesisFrankaAdapter, UnisisBaseEnv
 
 try:
     from .llm_sim.runtime.function_runner import run_from_file
@@ -36,7 +36,7 @@ class DemoEnv(UnisisBaseEnv):
                 "file": "xml/franka_emika_panda/panda.xml",
                 "position": [0.0, 0.0, 0.0],
             },
-            adapter_cls=FrankaAdapter,
+            adapter_cls=GenesisFrankaAdapter,
         )
 
     def setup_entities(self) -> None:

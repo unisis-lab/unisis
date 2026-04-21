@@ -18,6 +18,13 @@ class RobotAdapter:
         backend_entity = getattr(self.robot_entity, "backend_entity", None)
         return backend_entity if backend_entity is not None else self.robot_entity
 
+    def get_current_qpos(self) -> np.ndarray:
+        """Current controllable joint positions in adapter order."""
+        if hasattr(self.robot_entity, "get_dof_positions"):
+            qpos = self.robot_entity.get_dof_positions(None)
+            return np.asarray(qpos, dtype=np.float64).reshape(-1)
+        return np.array([], dtype=np.float64)
+
     def get_default_qpos(self) -> np.ndarray | None:
         """Return a robot-specific default joint configuration if available."""
         return None
@@ -40,7 +47,15 @@ class RobotAdapter:
         raise NotImplementedError
 
     def get_ee_link(self) -> Any:
-        return self.get_backend_robot().get_link(self.get_ee_link_name())
+        return self.robot_entity.get_link(self.get_ee_link_name())
+
+    def get_ee_pose(self) -> tuple[np.ndarray, np.ndarray]:
+        """Current end-effector pose in world coordinates."""
+        pos, quat = self.robot_entity.get_link_pose(self.get_ee_link_name())
+        return (
+            np.asarray(pos, dtype=np.float64).reshape(-1),
+            np.asarray(quat, dtype=np.float64).reshape(-1),
+        )
 
     def get_hand_to_grasp_center_local(self) -> np.ndarray:
         raise NotImplementedError
@@ -63,7 +78,7 @@ class RobotAdapter:
 
     def control_motion_qpos(self, target_qpos: Any) -> None:
         """Control the robot motion joints while leaving gripper handling to the adapter."""
-        self.get_backend_robot().control_dofs_position(target_qpos)
+        self.robot_entity.control_joint_positions(target_qpos)
 
     def plan_to_pose(
         self,

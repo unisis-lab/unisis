@@ -1100,7 +1100,9 @@ class NewtonEngine(BaseEngine):
             else:
                 sc = (float(scale[0]), float(scale[1]), float(scale[2]))
             meshes = load_meshes_from_file(
-                os.fspath(path), scale=np.array(sc, dtype=np.float64)
+                os.fspath(path),
+                scale=np.array(sc, dtype=np.float64),
+                maxhullvert=int(entity_config.get("maxhullvert", 64)),
             )
             link = b.add_body(
                 xform=_pose_from_entity_config(entity_config),

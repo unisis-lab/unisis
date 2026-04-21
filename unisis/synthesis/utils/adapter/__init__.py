@@ -1,7 +1,8 @@
 from .base_adapter import RobotAdapter
-from .franka_adapter import FrankaAdapter
+from .franka_adapter import GenesisFrankaAdapter, NewtonFrankaAdapter
 
 __all__ = [
     "RobotAdapter",
-    "FrankaAdapter",
+    "GenesisFrankaAdapter",
+    "NewtonFrankaAdapter",
 ]

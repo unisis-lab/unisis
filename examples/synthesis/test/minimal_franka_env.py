@@ -4,7 +4,7 @@ import argparse
 
 from unisis.synthesis.utils import (
     BaseEnvConfig,
-    FrankaAdapter,
+    GenesisFrankaAdapter,
     UnisisBaseEnv,
     close_gripper,
     grasp_object,
@@ -45,7 +45,7 @@ class MinimalFrankaEnv(UnisisBaseEnv):
                 "file": "xml/franka_emika_panda/panda.xml",
                 "position": [0.0, 0.0, 0.0],
             },
-            adapter_cls=FrankaAdapter,
+            adapter_cls=GenesisFrankaAdapter,
         )
 
     def setup_entities(self) -> None:

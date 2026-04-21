@@ -19,23 +19,17 @@ class MinimalFrankaYamlEnv(UnisisBaseEnv):
         self,
         *,
         scene_yaml_path: str | Path | None = None,
+        backend: str = "genesis",
         show_viewer: bool = True,
-        genesis_logging_level: str | None = "info",
     ) -> None:
         super().__init__(
             BaseEnvConfig(
+                backend=backend,
                 show_viewer=show_viewer,
                 auto_add_ground=True,
             )
         )
         self.scene_yaml_path = Path(scene_yaml_path or _default_scene_yaml()).resolve()
-        self.genesis_logging_level = genesis_logging_level
-
-    def initialize(self) -> None:
-        if self._initialized:
-            return
-        self.sim.initialize(logging_level=self.genesis_logging_level)
-        self._initialized = True
 
 
 def _default_scene_yaml() -> Path:
@@ -63,22 +57,12 @@ def main() -> None:
         default=1000,
         help="Simulation time in milliseconds to run after reset.",
     )
-    parser.add_argument(
-        "--genesis-log-level",
-        default="warning",
-        choices=["debug", "info", "warning", "error", "critical", "none"],
-        help="Genesis logging level. Use 'none' to disable Genesis logs.",
-    )
     args = parser.parse_args()
-
-    genesis_logging_level = (
-        None if args.genesis_log_level == "none" else args.genesis_log_level
-    )
 
     env = MinimalFrankaYamlEnv(
         scene_yaml_path=args.scene_yaml,
-        show_viewer=True,
-        genesis_logging_level=genesis_logging_level,
+        backend="genesis",
+        show_viewer=not args.headless,
     )
     try:
         env.load_scene_from_yaml(

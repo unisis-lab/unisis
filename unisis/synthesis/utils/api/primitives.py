@@ -42,9 +42,7 @@ def move_to_pose(
     grasped_object_name: str | None = None,
 ) -> dict[str, Any]:
     robot_adapter = env.require_robot_adapter()
-    ee_link = robot_adapter.get_ee_link()
-    current_pos = to_numpy(ee_link.get_pos()).reshape(-1)
-    current_quat = to_numpy(ee_link.get_quat()).reshape(-1)
+    current_pos, current_quat = robot_adapter.get_ee_pose()
     target_pos = (
         current_pos.copy() if position is None else to_numpy(position).reshape(-1)
     )
@@ -75,7 +73,7 @@ def move_to_pose(
     )
     env.step()
 
-    current_qpos = to_numpy(robot_adapter.get_backend_robot().get_qpos()).reshape(-1)
+    current_qpos = to_numpy(robot_adapter.get_current_qpos()).reshape(-1)
     open_width = float(current_qpos[-1]) if current_qpos.size >= 2 else 0.0
     attached_entity = None
     if grasped_object_name is not None:
@@ -111,9 +109,7 @@ def move_relative_pose(
     grasped_object_name: str | None = None,
 ) -> dict[str, Any]:
     robot_adapter = env.require_robot_adapter()
-    ee_link = robot_adapter.get_ee_link()
-    current_pos = to_numpy(ee_link.get_pos()).reshape(-1)
-    current_quat = to_numpy(ee_link.get_quat()).reshape(-1)
+    current_pos, current_quat = robot_adapter.get_ee_pose()
     current_rot = quat_to_rotmat_wxyz(current_quat)
 
     frame = frame.lower()
@@ -163,7 +159,7 @@ def move_relative_pose(
     )
     env.step()
 
-    current_qpos = to_numpy(robot_adapter.get_backend_robot().get_qpos()).reshape(-1)
+    current_qpos = to_numpy(robot_adapter.get_current_qpos()).reshape(-1)
     open_width = float(current_qpos[-1]) if current_qpos.size >= 2 else 0.0
     attached_entity = None
     if grasped_object_name is not None:
@@ -223,24 +219,23 @@ def move_to_contact(
 
     robot_adapter = env.require_robot_adapter()
     contact_kwargs = dict(contact_kwargs or {})
-    ee_link = robot_adapter.get_ee_link()
     grasped_object = env.require_entity(grasped_object_name)
-    grasped_backend = env.resolve_backend_entity(grasped_object)
     target_object = env.require_entity(target_object_name)
-    target_backend = env.resolve_backend_entity(target_object)
+    grasped_mesh_entity = grasped_object
+    target_mesh_entity = target_object
     if target_link_name is not None:
-        if not hasattr(target_backend, "get_link"):
+        if not hasattr(target_object, "get_link"):
             raise ValueError(
                 f"Target object {target_object_name!r} does not support link lookup."
             )
-        target_backend = target_backend.get_link(target_link_name)
-        if target_backend is None:
+        target_mesh_entity = target_object.get_link(target_link_name)
+        if target_mesh_entity is None:
             raise ValueError(
                 f"Link {target_link_name!r} was not found on target object {target_object_name!r}."
             )
 
-    grasped_mesh = extract_entity_trimesh(grasped_backend, prefer_visual=True)
-    target_mesh = extract_entity_trimesh(target_backend, prefer_visual=True)
+    grasped_mesh = extract_entity_trimesh(grasped_mesh_entity, prefer_visual=True)
+    target_mesh = extract_entity_trimesh(target_mesh_entity, prefer_visual=True)
     contact_engine = ContactEngine([AxisToHoleContactEngine()])
     candidates = contact_engine.run(
         grasped_mesh,
@@ -250,10 +245,10 @@ def move_to_contact(
             budget=1,
             precontact_offset=min(0.5, max_approach_distance),
             max_approach_distance=max_approach_distance,
-            grasped_object_pos=to_numpy(grasped_backend.get_pos()).reshape(-1),
-            grasped_object_quat_wxyz=to_numpy(grasped_backend.get_quat()).reshape(-1),
-            target_object_pos=to_numpy(target_backend.get_pos()).reshape(-1),
-            target_object_quat_wxyz=to_numpy(target_backend.get_quat()).reshape(-1),
+            grasped_object_pos=to_numpy(grasped_object.get_pos()).reshape(-1),
+            grasped_object_quat_wxyz=to_numpy(grasped_object.get_quat()).reshape(-1),
+            target_object_pos=to_numpy(target_object.get_pos()).reshape(-1),
+            target_object_quat_wxyz=to_numpy(target_object.get_quat()).reshape(-1),
             metadata={
                 "contact_kwargs": contact_kwargs,
                 "grasped_shape_engine": grasped_shape_engine,
@@ -278,8 +273,8 @@ def move_to_contact(
 
     if debug_set_object_contact_pose:
         for _ in range(500):
-            grasped_backend.set_pos(candidate.object_contact_pos)
-            grasped_backend.set_quat(candidate.object_contact_quat, relative=False)
+            grasped_object.set_position(candidate.object_contact_pos.tolist())
+            grasped_object.set_rotation(candidate.object_contact_quat.tolist())
             env.step()
         return {
             "candidate": candidate,
@@ -297,8 +292,8 @@ def move_to_contact(
     # transform. The later hand targets are derived by keeping this relative
     # transform fixed while moving the grasped object toward the contact poses.
     current_object_to_hand = invert_transform(
-        make_transform(grasped_backend.get_pos(), grasped_backend.get_quat())
-    ) @ make_transform(ee_link.get_pos(), ee_link.get_quat())
+        make_transform(grasped_object.get_pos(), grasped_object.get_quat())
+    ) @ make_transform(*robot_adapter.get_ee_pose())
     # Convert the object-level pre-contact pose into the corresponding hand pose
     # by re-applying the current grasp transform.
     precontact_hand_transform = (
@@ -318,13 +313,13 @@ def move_to_contact(
         robot_target_quat=precontact_hand_quat,
     )
     env.step()
-    current_qpos = to_numpy(robot_adapter.get_backend_robot().get_qpos()).reshape(-1)
+    current_qpos = to_numpy(robot_adapter.get_current_qpos()).reshape(-1)
     open_width = float(current_qpos[-1]) if current_qpos.size >= 2 else 0.0
     precontact_path = robot_adapter.plan_to_pose(
         target_pos=precontact_hand_pos,
         target_quat=precontact_hand_quat,
         open_width=open_width,
-        attached_entity=grasped_backend,
+        attached_entity=env.resolve_backend_entity(grasped_object),
         num_waypoints=500,
     )
     execute_joint_path(env, precontact_path, final_steps=300)
@@ -341,8 +336,8 @@ def move_to_contact(
     # Re-sample the grasp relationship after the first pre-contact move to
     # compensate for small object slip before the final insertion motion.
     refined_object_to_hand = invert_transform(
-        make_transform(grasped_backend.get_pos(), grasped_backend.get_quat())
-    ) @ make_transform(ee_link.get_pos(), ee_link.get_quat())
+        make_transform(grasped_object.get_pos(), grasped_object.get_quat())
+    ) @ make_transform(*robot_adapter.get_ee_pose())
     refined_precontact_hand_transform = (
         make_transform(
             candidate.object_precontact_pos,
@@ -360,13 +355,13 @@ def move_to_contact(
         robot_target_quat=refined_precontact_hand_quat,
     )
     env.step()
-    current_qpos = to_numpy(robot_adapter.get_backend_robot().get_qpos()).reshape(-1)
+    current_qpos = to_numpy(robot_adapter.get_current_qpos()).reshape(-1)
     open_width = float(current_qpos[-1]) if current_qpos.size >= 2 else 0.0
     refined_precontact_path = robot_adapter.plan_to_pose(
         target_pos=refined_precontact_hand_pos,
         target_quat=refined_precontact_hand_quat,
         open_width=open_width,
-        attached_entity=grasped_backend,
+        attached_entity=env.resolve_backend_entity(grasped_object),
         num_waypoints=80,
     )
     execute_joint_path(
@@ -395,7 +390,7 @@ def move_to_contact(
     )
     step_size = 0.005
     step_count = max(1, int(np.ceil(total_approach_distance / step_size)))
-    current_qpos = to_numpy(robot_adapter.get_backend_robot().get_qpos()).reshape(-1)
+    current_qpos = to_numpy(robot_adapter.get_current_qpos()).reshape(-1)
     open_width = float(current_qpos[-1]) if current_qpos.size >= 2 else 0.0
     approach_results: list[dict[str, Any]] = []
     target_contact_detected = False
@@ -407,8 +402,8 @@ def move_to_contact(
             candidate.object_contact_pos - candidate.object_precontact_pos
         )
         current_object_to_hand = invert_transform(
-            make_transform(grasped_backend.get_pos(), grasped_backend.get_quat())
-        ) @ make_transform(ee_link.get_pos(), ee_link.get_quat())
+            make_transform(grasped_object.get_pos(), grasped_object.get_quat())
+        ) @ make_transform(*robot_adapter.get_ee_pose())
         hand_transform = (
             make_transform(object_pos, candidate.object_contact_quat)
             @ current_object_to_hand
@@ -468,13 +463,13 @@ def grasp_object(
 ) -> Any:
     robot_adapter = env.require_robot_adapter()
     target_object = env.require_entity(name)
-    target_backend = env.resolve_backend_entity(target_object)
     scene = env.sim.get_scene()
     if scene is None:
         raise RuntimeError("Scene is not available. Call env.create_scene() first.")
 
-    end_effector = robot_adapter.get_ee_link()
-    if end_effector is None:
+    try:
+        robot_adapter.get_ee_pose()
+    except Exception:
         raise ValueError(
             f"End-effector link '{robot_adapter.get_ee_link_name()}' not found."
         )
@@ -482,8 +477,8 @@ def grasp_object(
     hand_to_grasp_center_local = robot_adapter.get_hand_to_grasp_center_local()
     gripper_open_width = robot_adapter.get_default_open_width()
     grasp_budget = robot_adapter.get_grasp_budget()
-    target_pos = to_numpy(target_backend.get_pos()).reshape(-1)
-    target_quat = to_numpy(target_backend.get_quat()).reshape(-1)
+    target_pos = to_numpy(target_object.get_pos()).reshape(-1)
+    target_quat = to_numpy(target_object.get_quat()).reshape(-1)
     grasp_kwargs = dict(grasp_kwargs or {})
 
     # TODO: The current grasp API mixes shared GraspContext fields at the top
@@ -491,7 +486,7 @@ def grasp_object(
     # for now, but the shape is awkward. Revisit this and introduce a cleaner
     # grasp config structure so callers do not need to know which parameters
     # belong to context vs. engine construction.
-    object_mesh_local = extract_entity_trimesh(target_backend, prefer_visual=True)
+    object_mesh_local = extract_entity_trimesh(target_object, prefer_visual=True)
     engine_specs = grasp_kwargs.get("grasp_engine")
     if engine_specs is None:
         engine_specs = {"world_center_up": {}}
@@ -563,7 +558,7 @@ def grasp_object(
     if not candidates:
         raise RuntimeError(f"No grasp candidates generated for '{name}'.")
 
-    world_candidates = sync_candidates_to_world(candidates, target_backend)
+    world_candidates = sync_candidates_to_world(candidates, target_object)
     candidate = world_candidates[0]
     hand_grasp_pos, hand_grasp_quat = grasp_center_to_hand_pose(
         candidate.pos,

@@ -5,8 +5,9 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from examples.synthesis.scene_yaml.minimal_franka_yaml_env import MinimalFrankaYamlEnv
 from unisis.synthesis.utils import (
+    BaseEnvConfig,
+    UnisisBaseEnv,
     close_gripper,
     grasp_object,
     has_collision,
@@ -26,41 +27,28 @@ def main() -> None:
         description="Test tube-to-rack contact using the synthesis contact API."
     )
     parser.add_argument(
-        "--scene-yaml",
-        type=str,
-        default=str(_default_scene_yaml()),
-        help="Path to the scene YAML file.",
-    )
-    parser.add_argument(
         "--headless",
         action="store_true",
         help="Run without the Genesis viewer.",
     )
-    parser.add_argument(
-        "--genesis-log-level",
-        default="warning",
-        choices=["debug", "info", "warning", "error", "critical", "none"],
-        help="Genesis logging level. Use 'none' to disable Genesis logs.",
-    )
     args = parser.parse_args()
 
-    genesis_logging_level = (
-        None if args.genesis_log_level == "none" else args.genesis_log_level
-    )
-
-    env = MinimalFrankaYamlEnv(
-        scene_yaml_path=args.scene_yaml,
-        show_viewer=not args.headless,
-        genesis_logging_level=genesis_logging_level,
+    scene_yaml_path = _default_scene_yaml().resolve()
+    env = UnisisBaseEnv(
+        BaseEnvConfig(
+            backend="genesis",
+            show_viewer=not args.headless,
+            auto_add_ground=True,
+        )
     )
     try:
         env.load_scene_from_yaml(
-            env.scene_yaml_path,
-            project_root=str(env.scene_yaml_path.parents[2]),
+            scene_yaml_path,
+            project_root=str(scene_yaml_path.parents[2]),
             auto_build=True,
         )
         env.step(1000)
-        env.start_recording()
+        # env.start_recording()
         grasp_object(env, "tube")
         close_gripper(env)
         move_relative_pose(
@@ -101,7 +89,7 @@ def main() -> None:
         open_gripper(env)
         env.step(200)
         env.step(3000)
-        env.stop_recording("output/tube_to_rack_contact.mp4")
+        # env.stop_recording("output/tube_to_rack_contact.mp4")
     finally:
         env.close()
 
