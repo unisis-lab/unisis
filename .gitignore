@@ -3,6 +3,7 @@
 .idea
 .cursor
 .DS_Store
+imgui.ini
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

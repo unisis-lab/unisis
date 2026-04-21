@@ -228,6 +228,11 @@ class NewtonScene:
         substeps: int,
         show_viewer: bool,
         xpbd_iterations: int = 8,
+        nan_recovery: str = "restore",
+        newton_solver: str = "auto",
+        mujoco_njmax: int = 1000,
+        mujoco_nconmax: int = 50000,
+        mujoco_use_cpu: bool = False,
     ):
         import newton
         import warp as wp
@@ -240,6 +245,11 @@ class NewtonScene:
         self.substeps = max(1, int(substeps))
         self.show_viewer = bool(show_viewer)
         self.xpbd_iterations = max(1, int(xpbd_iterations))
+        self.nan_recovery = str(nan_recovery or "restore").lower()
+        self.newton_solver = str(newton_solver or "auto").lower()
+        self.mujoco_njmax = max(1, int(mujoco_njmax))
+        self.mujoco_nconmax = max(1, int(mujoco_nconmax))
+        self.mujoco_use_cpu = bool(mujoco_use_cpu)
 
         # ModelBuilder defaults rigid_gap=0.1 m — fine for large characters, wrong for tabletop
         # manipulation (e.g. 4 cm cube + gripper): contacts feel like no touch / infinite slip.
@@ -263,6 +273,7 @@ class NewtonScene:
         self.cur_step_global = 0
         self.sim_time = 0.0
         self._use_mujoco_solver = False
+        self._mujoco_step_contacts = False
         self._joint_q_snapshot: Optional[np.ndarray] = None
         self._joint_qd_snapshot: Optional[np.ndarray] = None
         self._viewer: Any = None
@@ -353,10 +364,12 @@ class NewtonScene:
             return
         import newton
 
-        # MJCF and USD (Isaac-style articulations) use SolverMuJoCo; other primitives/URDF use SolverXPBD.
+        # MJCF and USD (Isaac-style articulations) use SolverMuJoCo. Primitive/mesh
+        # scenes default to XPBD, but examples can opt into SolverMuJoCo to match raw Newton.
         has_mjcf = any(c.get("type") == "mjcf" for c in self._entity_configs)
         has_usd = any(c.get("type") == "usd" for c in self._entity_configs)
         has_non_mjcf = any(c.get("type") != "mjcf" for c in self._entity_configs)
+        force_mujoco = self.newton_solver in ("mujoco", "solver_mujoco")
         if has_mjcf and has_non_mjcf:
             raise ValueError(
                 "Newton backend: mixing MJCF with other entity types in one scene is not supported "
@@ -374,7 +387,7 @@ class NewtonScene:
         elif not has_plane_entity:
             self.builder.add_ground_plane()
 
-        self._use_mujoco_solver = bool(has_mjcf or has_usd)
+        self._use_mujoco_solver = bool(has_mjcf or has_usd or force_mujoco)
         if self._use_mujoco_solver:
             self.model = self.builder.finalize()
             self.model.set_gravity(
@@ -420,6 +433,7 @@ class NewtonScene:
 
         has_mjcf = any(c.get("type") == "mjcf" for c in self._entity_configs)
         has_usd = any(c.get("type") == "usd" for c in self._entity_configs)
+        self._mujoco_step_contacts = False
         if has_usd:
             self.solver = newton.solvers.SolverMuJoCo(
                 self.model,
@@ -431,9 +445,23 @@ class NewtonScene:
         elif has_mjcf:
             self.solver = newton.solvers.SolverMuJoCo(self.model, njmax=300, nconmax=80)
         else:
-            raise RuntimeError(
-                "_recreate_mujoco_solver_and_contacts: no usd/mjcf entity"
+            self.solver = newton.solvers.SolverMuJoCo(
+                self.model,
+                solver="newton",
+                njmax=self.mujoco_njmax,
+                nconmax=self.mujoco_nconmax,
+                use_mujoco_cpu=self.mujoco_use_cpu,
             )
+            from newton._src.sim.collide import CollisionPipeline
+
+            collision_pipeline = CollisionPipeline(
+                self.model,
+                broad_phase="explicit",
+                rigid_contact_max=self.mujoco_nconmax,
+            )
+            self.contacts = self.model.contacts(collision_pipeline=collision_pipeline)
+            self._mujoco_step_contacts = True
+            return
         self.contacts = newton.Contacts(self.solver.get_max_contact_count(), 0)
 
     def _init_newton_viewer(self) -> None:
@@ -775,7 +803,14 @@ class NewtonScene:
                         v.apply_forces(self.state_0)
                     except Exception:
                         pass
-                self.solver.step(self.state_0, self.state_1, self.control, None, sim_dt)
+                step_contacts = self.contacts if self._mujoco_step_contacts else None
+                self.solver.step(
+                    self.state_0,
+                    self.state_1,
+                    self.control,
+                    step_contacts,
+                    sim_dt,
+                )
                 self.state_0, self.state_1 = self.state_1, self.state_0
             else:
                 self._viewer_pump_events_only()
@@ -803,6 +838,12 @@ class NewtonScene:
                     except Exception:
                         pass
             if not self._runtime_is_finite():
+                if self.nan_recovery == "raise":
+                    raise RuntimeError(
+                        "Newton backend detected NaN/Inf after solver step. "
+                        "The scene is numerically unstable; aborting instead of "
+                        "restoring a previous state."
+                    )
                 if not getattr(self, "_runtime_nan_warned", False):
                     warnings.warn(
                         "Newton backend: detected NaN/Inf after solver step; restoring last finite state.",
@@ -908,6 +949,11 @@ class NewtonEngine(BaseEngine):
             dev = str(wp.get_device())
 
         xpbd_it = int(kwargs.get("rigid_options_iterations", 8))
+        nan_recovery = str(kwargs.get("nan_recovery", "restore"))
+        newton_solver = str(kwargs.get("newton_solver", "auto"))
+        mujoco_njmax = int(kwargs.get("mujoco_njmax", 1000))
+        mujoco_nconmax = int(kwargs.get("mujoco_nconmax", 50000))
+        mujoco_use_cpu = bool(kwargs.get("mujoco_use_cpu", False))
 
         return NewtonScene(
             device=dev,
@@ -916,6 +962,11 @@ class NewtonEngine(BaseEngine):
             substeps=substeps,
             show_viewer=show_viewer,
             xpbd_iterations=xpbd_it,
+            nan_recovery=nan_recovery,
+            newton_solver=newton_solver,
+            mujoco_njmax=mujoco_njmax,
+            mujoco_nconmax=mujoco_nconmax,
+            mujoco_use_cpu=mujoco_use_cpu,
         )
 
     def create_entity(

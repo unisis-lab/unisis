@@ -3,7 +3,10 @@ from __future__ import annotations
 """Test the contact API by inserting a tube into a tube rack scene."""
 
 import argparse
+import tempfile
 from pathlib import Path
+
+import yaml
 
 from unisis.synthesis.utils import (
     BaseEnvConfig,
@@ -19,7 +22,41 @@ from unisis.synthesis.utils import (
 
 
 def _default_scene_yaml() -> Path:
-    return Path(__file__).resolve().parents[1] / "scene_yaml" / "franka_lab.yaml"
+    return Path(__file__).resolve().parents[2] / "scene_yaml" / "franka_lab_n.yaml"
+
+
+def _make_backend_scene_yaml(source_path: Path, backend: str) -> Path:
+    if backend != "newton":
+        return source_path
+
+    with source_path.open(encoding="utf-8") as f:
+        scene_data = yaml.safe_load(f) or {}
+
+    project_root = source_path.parents[3]
+    fr3_urdf = (
+        project_root / "assets" / "franka_emika_panda" / "urdf" / "fr3_franka_hand.urdf"
+    )
+    if not fr3_urdf.exists():
+        raise FileNotFoundError(f"Expected Newton Franka URDF at {fr3_urdf}")
+
+    for entity in scene_data.get("entities", []):
+        if entity.get("id") == "franka":
+            entity["type"] = "urdf"
+            entity["file"] = str(fr3_urdf.resolve())
+            entity["use_fixed_base"] = True
+        file_path = entity.get("file")
+        if isinstance(file_path, str):
+            candidate = Path(file_path).expanduser()
+            if not candidate.is_absolute():
+                resolved = (source_path.parent / candidate).resolve()
+                if resolved.exists():
+                    entity["file"] = str(resolved)
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix="tube_to_rack_contact_newton_"))
+    patched_path = tmp_dir / source_path.name
+    with patched_path.open("w", encoding="utf-8") as f:
+        yaml.safe_dump(scene_data, f, sort_keys=False, allow_unicode=True)
+    return patched_path
 
 
 def main() -> None:
@@ -33,10 +70,11 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    scene_yaml_path = _default_scene_yaml().resolve()
+    backend = "newton"
+    scene_yaml_path = _make_backend_scene_yaml(_default_scene_yaml().resolve(), backend)
     env = UnisisBaseEnv(
         BaseEnvConfig(
-            backend="genesis",
+            backend=backend,
             show_viewer=not args.headless,
             auto_add_ground=True,
         )
@@ -48,7 +86,6 @@ def main() -> None:
             auto_build=True,
         )
         env.step(1000)
-        # env.start_recording()
         grasp_object(env, "tube")
         close_gripper(env)
         move_relative_pose(
@@ -89,7 +126,6 @@ def main() -> None:
         open_gripper(env)
         env.step(200)
         env.step(3000)
-        # env.stop_recording("output/tube_to_rack_contact.mp4")
     finally:
         env.close()
 

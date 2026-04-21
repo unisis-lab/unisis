@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import yaml
 
-from examples.synthesis.test import screw_to_rack_contact, tube_to_rack_contact
+from examples.synthesis.API.contact import screw_to_rack_contact, tube_to_rack_contact
 
 
 class SynthesisGenesisExampleTests(unittest.TestCase):

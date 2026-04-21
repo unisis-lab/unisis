@@ -2,7 +2,7 @@
 Example: generate grasp candidates from mesh geometry and execute one on Franka.
 
 Run with a Genesis-enabled environment, for example:
-    uv run python examples/synthesis/grasp_engine.py
+    uv run python examples/synthesis/API/grasp_engine.py
 """
 
 import genesis as gs

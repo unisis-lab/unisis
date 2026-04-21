@@ -19,7 +19,7 @@ from unisis.synthesis.utils import (
 
 
 def _default_scene_yaml() -> Path:
-    return Path(__file__).resolve().parents[1] / "scene_yaml" / "franka_screw.yaml"
+    return Path(__file__).resolve().parents[2] / "scene_yaml" / "franka_screw.yaml"
 
 
 def main() -> None:
