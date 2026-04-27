@@ -390,6 +390,12 @@ class GenesisEngine(BaseEngine):
             sim_kw = dict(dt=sim_options.dt, gravity=sim_options.gravity)
             if getattr(sim_options, "substeps", None) is not None:
                 sim_kw["substeps"] = sim_options.substeps
+            if getattr(sim_options, "substeps_local", None) is not None:
+                sim_kw["substeps_local"] = sim_options.substeps_local
+            if getattr(sim_options, "floor_height", None) is not None:
+                sim_kw["floor_height"] = sim_options.floor_height
+            if getattr(sim_options, "requires_grad", None) is not None:
+                sim_kw["requires_grad"] = sim_options.requires_grad
             out["sim_options"] = gs.options.SimOptions(**sim_kw)
         if rigid_options is not None:
             rigid_kw = dict(
@@ -401,6 +407,15 @@ class GenesisEngine(BaseEngine):
             )
             if getattr(rigid_options, "dt", None) is not None:
                 rigid_kw["dt"] = rigid_options.dt
+            if getattr(rigid_options, "gravity", None) is not None:
+                rigid_kw["gravity"] = rigid_options.gravity
+            if getattr(rigid_options, "integrator", None) is not None:
+                integrator_name = rigid_options.integrator
+                rigid_kw["integrator"] = getattr(
+                    gs.integrator, integrator_name, integrator_name
+                )
+            if getattr(rigid_options, "IK_max_targets", None) is not None:
+                rigid_kw["IK_max_targets"] = rigid_options.IK_max_targets
             if getattr(rigid_options, "constraint_solver", None) is not None:
                 solver_name = rigid_options.constraint_solver
                 rigid_kw["constraint_solver"] = getattr(
@@ -410,12 +425,74 @@ class GenesisEngine(BaseEngine):
                 rigid_kw["enable_collision"] = rigid_options.enable_collision
             if getattr(rigid_options, "enable_joint_limit", None) is not None:
                 rigid_kw["enable_joint_limit"] = rigid_options.enable_joint_limit
+            if getattr(rigid_options, "enable_self_collision", None) is not None:
+                rigid_kw["enable_self_collision"] = rigid_options.enable_self_collision
+            if getattr(rigid_options, "enable_neutral_collision", None) is not None:
+                rigid_kw["enable_neutral_collision"] = (
+                    rigid_options.enable_neutral_collision
+                )
+            if getattr(rigid_options, "enable_adjacent_collision", None) is not None:
+                rigid_kw["enable_adjacent_collision"] = (
+                    rigid_options.enable_adjacent_collision
+                )
+            if getattr(rigid_options, "disable_constraint", None) is not None:
+                rigid_kw["disable_constraint"] = rigid_options.disable_constraint
             if getattr(rigid_options, "max_collision_pairs", None) is not None:
                 rigid_kw["max_collision_pairs"] = rigid_options.max_collision_pairs
+            if (
+                getattr(rigid_options, "multiplier_collision_broad_phase", None)
+                is not None
+            ):
+                rigid_kw["multiplier_collision_broad_phase"] = (
+                    rigid_options.multiplier_collision_broad_phase
+                )
+            if getattr(rigid_options, "batch_links_info", None) is not None:
+                rigid_kw["batch_links_info"] = rigid_options.batch_links_info
+            if getattr(rigid_options, "batch_joints_info", None) is not None:
+                rigid_kw["batch_joints_info"] = rigid_options.batch_joints_info
+            if getattr(rigid_options, "batch_dofs_info", None) is not None:
+                rigid_kw["batch_dofs_info"] = rigid_options.batch_dofs_info
+            if getattr(rigid_options, "ls_tolerance", None) is not None:
+                rigid_kw["ls_tolerance"] = rigid_options.ls_tolerance
+            if getattr(rigid_options, "noslip_tolerance", None) is not None:
+                rigid_kw["noslip_tolerance"] = rigid_options.noslip_tolerance
+            if getattr(rigid_options, "sparse_solve", None) is not None:
+                rigid_kw["sparse_solve"] = rigid_options.sparse_solve
+            if getattr(rigid_options, "use_contact_island", None) is not None:
+                rigid_kw["use_contact_island"] = rigid_options.use_contact_island
             if getattr(rigid_options, "use_gjk_collision", None) is not None:
                 rigid_kw["use_gjk_collision"] = rigid_options.use_gjk_collision
             if getattr(rigid_options, "box_box_detection", None) is not None:
                 rigid_kw["box_box_detection"] = rigid_options.box_box_detection
+            if getattr(rigid_options, "use_hibernation", None) is not None:
+                rigid_kw["use_hibernation"] = rigid_options.use_hibernation
+            if getattr(rigid_options, "hibernation_thresh_vel", None) is not None:
+                rigid_kw["hibernation_thresh_vel"] = (
+                    rigid_options.hibernation_thresh_vel
+                )
+            if getattr(rigid_options, "hibernation_thresh_acc", None) is not None:
+                rigid_kw["hibernation_thresh_acc"] = (
+                    rigid_options.hibernation_thresh_acc
+                )
+            if getattr(rigid_options, "max_dynamic_constraints", None) is not None:
+                rigid_kw["max_dynamic_constraints"] = (
+                    rigid_options.max_dynamic_constraints
+                )
+            if getattr(rigid_options, "enable_multi_contact", None) is not None:
+                rigid_kw["enable_multi_contact"] = rigid_options.enable_multi_contact
+            if getattr(rigid_options, "enable_mujoco_compatibility", None) is not None:
+                rigid_kw["enable_mujoco_compatibility"] = (
+                    rigid_options.enable_mujoco_compatibility
+                )
+            if getattr(rigid_options, "prefer_parallel_linesearch", None) is not None:
+                rigid_kw["prefer_parallel_linesearch"] = (
+                    rigid_options.prefer_parallel_linesearch
+                )
+            if getattr(rigid_options, "broadphase_traversal", None) is not None:
+                traversal_name = rigid_options.broadphase_traversal
+                rigid_kw["broadphase_traversal"] = getattr(
+                    gs.broadphase_traversal, traversal_name, traversal_name
+                )
             out["rigid_options"] = gs.options.RigidOptions(**rigid_kw)
         out["show_viewer"] = show_viewer
         # Disable Genesis underlying FPS flooding logs (Running at X.XX FPS)
