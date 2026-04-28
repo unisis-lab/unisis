@@ -39,12 +39,19 @@ def grasp_center_to_hand_pose(
 def sync_candidates_to_world(
     local_candidates: list[Any], target_object: Any
 ) -> list[Any]:
+    if not local_candidates:
+        return []
+
     object_pos = to_numpy(target_object.get_pos()).reshape(-1)
     object_quat = to_numpy(target_object.get_quat()).reshape(-1)
     object_rot = quat_to_rotmat_wxyz(object_quat)
 
     world_candidates = []
     for local_candidate in local_candidates:
+        if bool(getattr(local_candidate, "is_world_frame", False)):
+            world_candidates.append(local_candidate)
+            continue
+
         world_candidates.append(
             type(local_candidate)(
                 pos=transform_point(object_pos, object_quat, local_candidate.pos),
@@ -52,6 +59,7 @@ def sync_candidates_to_world(
                 width=local_candidate.width,
                 score=local_candidate.score,
                 source=local_candidate.source,
+                is_world_frame=True,
                 label=local_candidate.label,
                 pregrasp_pos=transform_point(
                     object_pos,
@@ -67,8 +75,7 @@ def sync_candidates_to_world(
 
 
 def execute_joint_path(
-    env: UnisisBaseEnv,
-    path: list[Any],
+    env: UnisisBaseEnv, path: list[Any], qpos_tol=0.3, steps=1, final_steps=200
 ) -> None:
     if not path:
         return
@@ -79,10 +86,9 @@ def execute_joint_path(
         target_qpos = to_numpy(waypoint).reshape(-1)
         robot_adapter.control_motion_qpos(target_qpos)
         max_tracking_steps = 18
-        qpos_tol = 0.3
         check_interval = 3
         for tracking_step in range(max_tracking_steps):
-            env.step()
+            env.step(steps)
             should_check = (
                 tracking_step == 0
                 or (tracking_step + 1) % check_interval == 0
@@ -98,6 +104,7 @@ def execute_joint_path(
             qpos_err = float(np.linalg.norm(current_qpos - target_qpos))
             if qpos_err <= qpos_tol:
                 break
+    env.step(final_steps)
 
 
 def _get_current_dof_positions(

@@ -4,7 +4,7 @@ import argparse
 
 from unisis.synthesis.utils import (
     BaseEnvConfig,
-    FrankaAdapter,
+    GenesisFrankaAdapter,
     UnisisBaseEnv,
     close_gripper,
     grasp_object,
@@ -45,7 +45,7 @@ class MinimalFrankaEnv(UnisisBaseEnv):
                 "file": "xml/franka_emika_panda/panda.xml",
                 "position": [0.0, 0.0, 0.0],
             },
-            adapter_cls=FrankaAdapter,
+            adapter_cls=GenesisFrankaAdapter,
         )
 
     def setup_entities(self) -> None:
@@ -67,6 +67,14 @@ class MinimalFrankaEnv(UnisisBaseEnv):
                 "surface_color": [0.95, 0.45, 0.15],
             }
         )
+        # self.tube = self.add_entity(
+        #     {
+        #         "type": "mesh",
+        #         "name": "tube",
+        #         "file": "assets/mesh_resource/test_tube.glb",
+        #         "position": [0.3, 0.1, 0.35],
+        #     }
+        # )
 
 
 def main() -> None:
@@ -82,11 +90,11 @@ def main() -> None:
         "--steps",
         type=int,
         default=1000,
-        help="Number of simulation steps to run after reset.",
+        help="Simulation time in milliseconds to run after reset.",
     )
     parser.add_argument(
         "--genesis-log-level",
-        default="debug",
+        default="warning",
         choices=["debug", "info", "warning", "error", "critical", "none"],
         help="Genesis logging level. Use 'none' to disable Genesis logs.",
     )
@@ -100,7 +108,8 @@ def main() -> None:
         show_viewer=not args.headless,
         genesis_logging_level=genesis_logging_level,
     ) as env:
-        env.step(100)
+        env.step(500)
+        # move_to_pose(env, position=(0.5, 0.2, 0.5))
         grasp_object(env, "cube")
         close_gripper(env)
         # TODO: fix sudden jump in the first move_to_pose call, likely due to pathplan failure from the grasp pose

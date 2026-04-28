@@ -3,6 +3,7 @@
 .idea
 .cursor
 .DS_Store
+imgui.ini
 
 # Local AI credentials (DO NOT COMMIT)
 unisis/ai.yaml
@@ -219,12 +220,12 @@ __marimo__/
 AGENTS.md
 
 logs
-outputs
+
+output
+
 unisis/synthesis/generated/
 
 models/
 model/
-
-assets/
 
 unisis/unity_mesh_data

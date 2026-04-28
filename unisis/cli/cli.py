@@ -197,8 +197,8 @@ Examples:
     parser.add_argument(
         "--output",
         type=str,
-        default="outputs",
-        help="Output directory for recordings (default: outputs)",
+        default="output",
+        help="Output directory for recordings (default: output)",
     )
     parser.add_argument(
         "--episode",

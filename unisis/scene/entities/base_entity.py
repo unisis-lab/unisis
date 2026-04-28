@@ -5,6 +5,7 @@ Defines common interface for all Entities
 
 import copy
 from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Union
 
 
@@ -369,6 +370,230 @@ class BaseEntity(ABC):
                 return joint
         return None
 
+    def get_pos(self) -> Any:
+        """Current world position as a numpy array when possible."""
+        if self._backend_entity is not None:
+            try:
+                self.update_from_backend()
+            except Exception:
+                pass
+        try:
+            import numpy as np
+
+            return np.asarray(self._position, dtype=np.float64)
+        except Exception:
+            return list(self._position)
+
+    def get_quat(self) -> Any:
+        """Current world orientation quaternion (w, x, y, z)."""
+        if self._backend_entity is not None:
+            try:
+                self.update_from_backend()
+            except Exception:
+                pass
+        try:
+            import numpy as np
+
+            return np.asarray(self._rotation, dtype=np.float64)
+        except Exception:
+            return list(self._rotation)
+
+    def get_pose(self) -> tuple[Any, Any]:
+        """Current world pose as ``(position, quaternion)``."""
+        return self.get_pos(), self.get_quat()
+
+    def get_link_pose(self, link_id: Union[int, str]) -> tuple[Any, Any]:
+        """Best-effort world pose lookup for a link."""
+        link = self.get_link(link_id)
+        if link is None:
+            raise ValueError(f"Link {link_id!r} not found")
+
+        if isinstance(link, dict):
+            pos = link.get("position")
+            quat = link.get("rotation")
+            if pos is None or quat is None:
+                raise ValueError(f"Link {link_id!r} does not expose pose data")
+            return pos, quat
+
+        if hasattr(link, "get_pos") and hasattr(link, "get_quat"):
+            return link.get_pos(), link.get_quat()
+
+        if hasattr(link, "position") and hasattr(link, "rotation"):
+            return getattr(link, "position"), getattr(link, "rotation")
+
+        raise ValueError(f"Link {link_id!r} does not expose pose data")
+
+    def get_joint_state_value(self, joint_name: str) -> Dict[str, Any]:
+        """Best-effort normalized joint state dictionary."""
+        joint = self.get_joint(joint_name)
+        if joint is None:
+            raise ValueError(f"Joint {joint_name!r} not found")
+
+        if isinstance(joint, dict):
+            limits = joint.get("limits")
+            lower = upper = None
+            if isinstance(limits, (list, tuple)) and len(limits) >= 2:
+                lower, upper = limits[0], limits[1]
+            return {
+                "angle": joint.get("position"),
+                "velocity": joint.get("velocity"),
+                "limit_lower": lower,
+                "limit_upper": upper,
+            }
+
+        state = {
+            "angle": None,
+            "velocity": None,
+            "limit_lower": None,
+            "limit_upper": None,
+        }
+        for attr in ("pos", "position", "qpos"):
+            if hasattr(joint, attr):
+                state["angle"] = getattr(joint, attr)
+                break
+        for attr in ("vel", "velocity", "qvel"):
+            if hasattr(joint, attr):
+                state["velocity"] = getattr(joint, attr)
+                break
+        limits = getattr(joint, "dofs_limit", None)
+        if limits is not None:
+            try:
+                if hasattr(limits, "cpu"):
+                    limits = limits.cpu().numpy()
+                if hasattr(limits, "numpy"):
+                    limits = limits.numpy()
+                if len(limits) > 0:
+                    pair = limits[0] if hasattr(limits[0], "__len__") else limits
+                    if len(pair) >= 2:
+                        state["limit_lower"] = pair[0]
+                        state["limit_upper"] = pair[1]
+            except Exception:
+                pass
+        return state
+
+    def get_joint_limit_value(self, joint_name: str) -> tuple[Any, Any]:
+        state = self.get_joint_state_value(joint_name)
+        return state.get("limit_lower"), state.get("limit_upper")
+
+    def has_collision(self) -> bool:
+        """Best-effort collision query for the current entity."""
+        backend_entity = self._backend_entity
+        if backend_entity is None or not hasattr(backend_entity, "detect_collision"):
+            return False
+        try:
+            return bool(backend_entity.detect_collision())
+        except Exception:
+            return False
+
+    def get_contacts_with(self, other: "BaseEntity") -> Any:
+        """Best-effort contact query with another entity."""
+        backend_entity = self._backend_entity
+        other_backend = getattr(other, "_backend_entity", None)
+        if backend_entity is None or other_backend is None:
+            return None
+        if not hasattr(backend_entity, "get_contacts"):
+            return None
+        try:
+            return backend_entity.get_contacts(
+                with_entity=other_backend,
+                exclude_self_contact=False,
+            )
+        except Exception:
+            return None
+
+    def get_trimesh(self, prefer_visual: bool = True) -> Any:
+        """Best-effort trimesh extraction in the entity-local frame."""
+        try:
+            import trimesh
+        except ImportError as exc:
+            raise ImportError("trimesh is required to extract entity geometry") from exc
+
+        backend_entity = self._backend_entity
+        geom_candidates = []
+        if backend_entity is not None:
+            visual = list(getattr(backend_entity, "vgeoms", []) or [])
+            collision = list(getattr(backend_entity, "geoms", []) or [])
+            geom_candidates = visual if prefer_visual and visual else collision
+
+        if geom_candidates:
+            meshes = []
+            for geom in geom_candidates:
+                if not hasattr(geom, "get_trimesh"):
+                    continue
+                mesh = geom.get_trimesh()
+                if isinstance(mesh, trimesh.Scene):
+                    mesh = mesh.dump(concatenate=True)
+                mesh = mesh.copy()
+                init_pos = getattr(geom, "init_pos", [0.0, 0.0, 0.0])
+                init_quat = getattr(geom, "init_quat", [1.0, 0.0, 0.0, 0.0])
+                mesh.apply_transform(self._make_transform(init_pos, init_quat))
+                meshes.append(mesh)
+            if meshes:
+                return trimesh.util.concatenate(meshes)
+
+        entity_type = str(self._type).lower()
+        if entity_type == "box":
+            size = self._config.get("size") or [1.0, 1.0, 1.0]
+            mesh = trimesh.creation.box(extents=size)
+        elif entity_type == "cylinder":
+            radius = float(self._config.get("radius", 0.5))
+            height = float(self._config.get("height", 1.0))
+            mesh = trimesh.creation.cylinder(radius=radius, height=height)
+        elif entity_type == "sphere":
+            radius = float(self._config.get("radius", 0.5))
+            mesh = trimesh.creation.icosphere(radius=radius)
+        elif entity_type == "mesh":
+            file_path = self._config.get("file")
+            if not isinstance(file_path, str):
+                raise ValueError(f"Entity {self._id!r} has no mesh file configured")
+            path = Path(file_path).expanduser()
+            mesh = trimesh.load(path, force="mesh")
+            if isinstance(mesh, trimesh.Scene):
+                mesh = mesh.dump(concatenate=True)
+            scale = self._config.get("scale")
+            if scale is not None:
+                mesh = mesh.copy()
+                mesh.apply_scale(scale)
+        else:
+            raise ValueError(
+                f"Entity {self._id!r} of type {self._type!r} cannot provide a trimesh"
+            )
+
+        return mesh.copy()
+
+    @staticmethod
+    def _make_transform(position: Any, rotation: Any) -> Any:
+        import numpy as np
+
+        pos = np.asarray(position, dtype=np.float64).reshape(-1)
+        quat = np.asarray(rotation, dtype=np.float64).reshape(-1)
+        quat = quat / np.linalg.norm(quat)
+        w, x, y, z = quat
+        rot = np.array(
+            [
+                [
+                    1.0 - 2.0 * (y * y + z * z),
+                    2.0 * (x * y - z * w),
+                    2.0 * (x * z + y * w),
+                ],
+                [
+                    2.0 * (x * y + z * w),
+                    1.0 - 2.0 * (x * x + z * z),
+                    2.0 * (y * z - x * w),
+                ],
+                [
+                    2.0 * (x * z - y * w),
+                    2.0 * (y * z + x * w),
+                    1.0 - 2.0 * (x * x + y * y),
+                ],
+            ],
+            dtype=np.float64,
+        )
+        transform = np.eye(4, dtype=np.float64)
+        transform[:3, :3] = rot
+        transform[:3, 3] = pos[:3]
+        return transform
+
     def get_link_joints(self, link_id: Union[int, str]) -> List[Dict[str, Any]]:
         """
         Get all joints connected to a specific link
@@ -607,7 +832,16 @@ class BaseEntity(ABC):
         raise NotImplementedError("inverse_kinematics not implemented for this entity")
 
     def get_link(self, link_name: str) -> Optional[Any]:
-        """Backend link object by name (e.g. for IK). Override in robot entity; default None."""
+        """Link lookup by name or index; backend entities may override with richer objects."""
+        links = self.get_links()
+        if isinstance(link_name, int):
+            for link in links:
+                if link.get("index_local") == link_name:
+                    return link
+            return None
+        for link in links:
+            if link.get("name") == link_name:
+                return link
         return None
 
     def get_link_orientation_quat(self, link_name: str) -> Any:

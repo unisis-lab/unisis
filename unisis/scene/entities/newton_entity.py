@@ -38,7 +38,16 @@ def _newton_joint_label_matches(requested: str, model_label: str) -> bool:
         return True
     if ml.endswith("/" + rq):
         return True
-    return ml.split("/")[-1] == rq
+    short = ml.split("/")[-1]
+    if short == rq:
+        return True
+    if short.endswith("_" + rq):
+        return True
+    if rq.startswith("joint") and short.endswith("_" + rq):
+        return True
+    if rq.startswith("finger_joint") and short.endswith("_" + rq):
+        return True
+    return False
 
 
 class NewtonEntity(BaseEntity):

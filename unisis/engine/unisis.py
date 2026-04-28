@@ -665,7 +665,7 @@ class Unisis:
     def register_recorder(
         self,
         backend: str = "legacy",
-        output_dir: str = "outputs",
+        output_dir: str = "output",
         repo_id: Optional[str] = None,
         task: str = "",
         fps: int = 60,

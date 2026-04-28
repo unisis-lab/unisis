@@ -1,0 +1,98 @@
+from __future__ import annotations
+
+"""Test the contact API by inserting a tube into a tube rack scene."""
+
+import argparse
+from pathlib import Path
+
+from unisis.synthesis.utils import (
+    BaseEnvConfig,
+    UnisisBaseEnv,
+    close_gripper,
+    grasp_object,
+    has_collision,
+    is_in_contact,
+    move_relative_pose,
+    move_to_contact,
+    open_gripper,
+)
+
+
+def _default_scene_yaml() -> Path:
+    return Path(__file__).resolve().parents[2] / "scene_yaml" / "franka_lab.yaml"
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Test tube-to-rack contact using the synthesis contact API."
+    )
+    parser.add_argument(
+        "--headless",
+        action="store_true",
+        help="Run without the Genesis viewer.",
+    )
+    args = parser.parse_args()
+
+    scene_yaml_path = _default_scene_yaml().resolve()
+    env = UnisisBaseEnv(
+        BaseEnvConfig(
+            backend="genesis",
+            show_viewer=not args.headless,
+            auto_add_ground=True,
+        )
+    )
+    try:
+        env.load_scene_from_yaml(
+            scene_yaml_path,
+            project_root=str(scene_yaml_path.parents[2]),
+            auto_build=True,
+        )
+        env.step(1000)
+        # env.start_recording()
+        grasp_object(env, "tube")
+        close_gripper(env)
+        move_relative_pose(
+            env,
+            grasped_object_name="tube",
+            position=(0, 0, 0.1),
+        )
+        res = move_to_contact(
+            env,
+            grasped_object_name="tube",
+            target_object_name="rack",
+            contact_mode="axis_to_hole",
+            max_approach_distance=0.08,
+            grasped_shape_engine={
+                "pca": {},
+            },
+            target_shape_engine={
+                "medium_tube_rack": {},
+            },
+            contact_kwargs={"contact_end": "down"},
+            # debug_set_object_contact_pose=True
+        )
+        print(
+            "precontact hand target before refine:",
+            res["precontact_result"]["target_pos"],
+        )
+        print(
+            "precontact hand target after refine:",
+            res["precontact_refine_result"]["target_pos"],
+        )
+        print("tube-rack contact detected:", is_in_contact(env, "tube", "rack"))
+        print("tube collision detected:", has_collision(env, "tube"))
+        move_relative_pose(
+            env,
+            grasped_object_name="tube",
+            position=(0, 0, -0.037),
+        )
+        open_gripper(env)
+        env.step(200)
+        env.step(3000)
+        # env.stop_recording("output/tube_to_rack_contact.mp4")
+    finally:
+        env.close()
+
+
+if __name__ == "__main__":
+    main()

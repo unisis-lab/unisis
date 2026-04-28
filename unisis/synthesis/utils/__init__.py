@@ -2,7 +2,7 @@
 Utility helpers for synthesis workflows.
 """
 
-from .adapter import FrankaAdapter, RobotAdapter
+from .adapter import GenesisFrankaAdapter, NewtonFrankaAdapter, RobotAdapter
 from .api import (
     check_grasped,
     close_gripper,
@@ -22,9 +22,13 @@ from .api import (
     get_task_observation,
     grasp_object,
     grasp_object_link,
+    has_collision,
     is_in_bbox,
+    is_in_contact,
     is_inside,
     is_on_top_of,
+    move_relative_pose,
+    move_to_contact,
     move_to_pose,
     open_gripper,
     reset,
@@ -33,7 +37,8 @@ from .api import (
 from .base_env import BaseEnvConfig, UnisisBaseEnv
 
 __all__ = [
-    "FrankaAdapter",
+    "GenesisFrankaAdapter",
+    "NewtonFrankaAdapter",
     "BaseEnvConfig",
     "RobotAdapter",
     "UnisisBaseEnv",
@@ -55,9 +60,13 @@ __all__ = [
     "get_task_observation",
     "grasp_object",
     "grasp_object_link",
+    "has_collision",
     "is_in_bbox",
+    "is_in_contact",
     "is_inside",
     "is_on_top_of",
+    "move_to_contact",
+    "move_relative_pose",
     "move_to_pose",
     "open_gripper",
     "reset",

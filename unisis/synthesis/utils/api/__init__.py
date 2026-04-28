@@ -11,6 +11,8 @@ from .primitives import (
     close_gripper,
     grasp_object,
     grasp_object_link,
+    move_relative_pose,
+    move_to_contact,
     move_to_pose,
     open_gripper,
 )
@@ -26,6 +28,8 @@ from .scene_queries import (
     get_object_orientation,
     get_object_pose,
     get_object_position,
+    has_collision,
+    is_in_contact,
 )
 
 __all__ = [
@@ -47,9 +51,13 @@ __all__ = [
     "get_task_observation",
     "grasp_object",
     "grasp_object_link",
+    "has_collision",
     "is_in_bbox",
+    "is_in_contact",
     "is_inside",
     "is_on_top_of",
+    "move_to_contact",
+    "move_relative_pose",
     "move_to_pose",
     "open_gripper",
     "reset",
