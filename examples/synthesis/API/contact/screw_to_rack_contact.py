@@ -71,8 +71,18 @@ def main() -> None:
             target_object_name="rack",
             contact_mode="axis_to_hole",
             target_shape_engine={"screw_rack_hole": {"hole_index": 2}},
-            max_approach_distance=0.08,
-            contact_kwargs={"contact_end": "down"},
+            max_approach_distance=0.04,
+            contact_kwargs={
+                "contact_end": "down",
+                "approach_step_size": 0.002,
+                "ee_servo": True,
+                "ee_pos_tol": 0.001,
+                "ee_rot_tol_deg": 1.5,
+                "ee_servo_iters": 5,
+                "ee_servo_gain": 0.8,
+                "ee_servo_correction_limit": 0.015,
+                "ee_servo_settle_steps": 8,
+            },
             # debug_set_object_contact_pose=True,
         )
         # print(

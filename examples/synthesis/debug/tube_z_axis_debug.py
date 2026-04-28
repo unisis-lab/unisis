@@ -26,6 +26,12 @@ def _mesh_spec(kind: str) -> dict[str, object]:
             "euler": None,
             "scale": 1.0,
         },
+        "screw": {
+            "file": root / "screw" / "screw-M8-30.obj",
+            "pos": (0.0, 0.0, 0.6),
+            "euler": (0.0, 0.0, 90.0),
+            "scale": 0.001,
+        },
         "rack": {
             "file": root / "lab/tube_rack.glb",
             "pos": (0.0, 0.0, 0.0),
@@ -55,7 +61,7 @@ def main() -> None:
     parser.add_argument(
         "--object",
         default="screw_rack",
-        choices=["tube", "rack", "screw_rack"],
+        choices=["tube", "screw", "rack", "screw_rack"],
         help="Which object mesh to inspect.",
     )
     parser.add_argument(

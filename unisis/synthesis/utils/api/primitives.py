@@ -6,7 +6,14 @@ import numpy as np
 
 from ..base_env import UnisisBaseEnv
 from ..contact import AxisToHoleContactEngine, ContactContext, ContactEngine
-from ..debug_utils import update_grasp_debug_frames
+from ..debug import (
+    build_contact_axis_debug_pose,
+    build_live_contact_axis_debug_pose,
+    hide_robot_target_debug_frame,
+    log_ee_pose_error,
+    update_contact_axis_debug_frames,
+    update_grasp_debug_frames,
+)
 from ..grasp import (
     CenterUpGraspEngine,
     OBBGraspEngine,
@@ -29,7 +36,9 @@ from .common import (
     candidate_to_finger_joint,
     execute_joint_path,
     grasp_center_to_hand_pose,
+    measure_ee_pose_error,
     not_implemented,
+    servo_to_ee_pose,
     sync_candidates_to_world,
 )
 from .scene_queries import is_in_contact
@@ -219,6 +228,20 @@ def move_to_contact(
 
     robot_adapter = env.require_robot_adapter()
     contact_kwargs = dict(contact_kwargs or {})
+    ee_servo = bool(contact_kwargs.get("ee_servo", False))
+    ee_servo_kwargs = {
+        "pos_tol": float(contact_kwargs.get("ee_pos_tol", 0.0015)),
+        "rot_tol_deg": float(contact_kwargs.get("ee_rot_tol_deg", 1.5)),
+        "max_iters": int(contact_kwargs.get("ee_servo_iters", 4)),
+        "correction_gain": float(contact_kwargs.get("ee_servo_gain", 1.0)),
+        "correction_limit": float(
+            contact_kwargs.get("ee_servo_correction_limit", 0.02)
+        ),
+        "settle_steps": int(contact_kwargs.get("ee_servo_settle_steps", 8)),
+    }
+    approach_step_size = float(contact_kwargs.get("approach_step_size", 0.005))
+    if approach_step_size <= 0.0:
+        raise ValueError("contact_kwargs['approach_step_size'] must be positive.")
     grasped_object = env.require_entity(grasped_object_name)
     target_object = env.require_entity(target_object_name)
     grasped_mesh_entity = grasped_object
@@ -262,12 +285,22 @@ def move_to_contact(
         )
 
     candidate = candidates[0]
+    contact_axis_debug = build_contact_axis_debug_pose(
+        candidate,
+        candidate.object_contact_pos,
+        candidate.object_contact_quat,
+    )
     update_grasp_debug_frames(
         env,
         grasp_pos=candidate.object_contact_pos,
         grasp_quat=candidate.object_contact_quat,
         pregrasp_pos=candidate.object_precontact_pos,
         pregrasp_quat=candidate.object_precontact_quat,
+    )
+    update_contact_axis_debug_frames(
+        env,
+        object_axis_pos=(None if contact_axis_debug is None else contact_axis_debug[0]),
+        object_axis_dir=(None if contact_axis_debug is None else contact_axis_debug[1]),
     )
     env.step()
 
@@ -306,11 +339,25 @@ def move_to_contact(
     precontact_hand_pos, precontact_hand_quat = pose_from_transform(
         precontact_hand_transform
     )
+    precontact_axis_debug = build_contact_axis_debug_pose(
+        candidate,
+        candidate.object_precontact_pos,
+        candidate.object_precontact_quat,
+    )
 
     update_grasp_debug_frames(
         env,
         robot_target_pos=precontact_hand_pos,
         robot_target_quat=precontact_hand_quat,
+    )
+    update_contact_axis_debug_frames(
+        env,
+        object_axis_pos=(
+            None if precontact_axis_debug is None else precontact_axis_debug[0]
+        ),
+        object_axis_dir=(
+            None if precontact_axis_debug is None else precontact_axis_debug[1]
+        ),
     )
     env.step()
     current_qpos = to_numpy(robot_adapter.get_current_qpos()).reshape(-1)
@@ -323,6 +370,29 @@ def move_to_contact(
         num_waypoints=500,
     )
     execute_joint_path(env, precontact_path, final_steps=300)
+    precontact_servo_result = None
+    if ee_servo:
+        precontact_servo_result = servo_to_ee_pose(
+            env,
+            phase="precontact",
+            target_pos=precontact_hand_pos,
+            target_quat=precontact_hand_quat,
+            open_width=open_width,
+            **ee_servo_kwargs,
+        )
+    precontact_error = measure_ee_pose_error(
+        robot_adapter,
+        target_pos=precontact_hand_pos,
+        target_quat=precontact_hand_quat,
+    )
+    log_ee_pose_error(
+        phase="precontact",
+        target_pos=precontact_error["target_pos"],
+        actual_pos=precontact_error["actual_pos"],
+        pos_err=precontact_error["pos_err"],
+        pos_err_norm=precontact_error["pos_err_norm"],
+        rot_err_deg=precontact_error["rot_err_deg"],
+    )
     precontact_result = {
         "path": precontact_path,
         "path_length": len(precontact_path),
@@ -331,6 +401,7 @@ def move_to_contact(
         "target_quat": precontact_hand_quat,
         "target_euler_deg": None,
         "open_width": open_width,
+        "ee_servo_result": precontact_servo_result,
     }
 
     # Re-sample the grasp relationship after the first pre-contact move to
@@ -348,11 +419,29 @@ def move_to_contact(
     refined_precontact_hand_pos, refined_precontact_hand_quat = pose_from_transform(
         refined_precontact_hand_transform
     )
+    refined_precontact_axis_debug = build_contact_axis_debug_pose(
+        candidate,
+        candidate.object_precontact_pos,
+        candidate.object_precontact_quat,
+    )
 
     update_grasp_debug_frames(
         env,
         robot_target_pos=refined_precontact_hand_pos,
         robot_target_quat=refined_precontact_hand_quat,
+    )
+    update_contact_axis_debug_frames(
+        env,
+        object_axis_pos=(
+            None
+            if refined_precontact_axis_debug is None
+            else refined_precontact_axis_debug[0]
+        ),
+        object_axis_dir=(
+            None
+            if refined_precontact_axis_debug is None
+            else refined_precontact_axis_debug[1]
+        ),
     )
     env.step()
     current_qpos = to_numpy(robot_adapter.get_current_qpos()).reshape(-1)
@@ -369,6 +458,29 @@ def move_to_contact(
         refined_precontact_path,
         qpos_tol=0.05,
     )
+    precontact_refine_servo_result = None
+    if ee_servo:
+        precontact_refine_servo_result = servo_to_ee_pose(
+            env,
+            phase="precontact_refine",
+            target_pos=refined_precontact_hand_pos,
+            target_quat=refined_precontact_hand_quat,
+            open_width=open_width,
+            **ee_servo_kwargs,
+        )
+    precontact_refine_error = measure_ee_pose_error(
+        robot_adapter,
+        target_pos=refined_precontact_hand_pos,
+        target_quat=refined_precontact_hand_quat,
+    )
+    log_ee_pose_error(
+        phase="precontact_refine",
+        target_pos=precontact_refine_error["target_pos"],
+        actual_pos=precontact_refine_error["actual_pos"],
+        pos_err=precontact_refine_error["pos_err"],
+        pos_err_norm=precontact_refine_error["pos_err_norm"],
+        rot_err_deg=precontact_refine_error["rot_err_deg"],
+    )
     precontact_refine_result = {
         "path": refined_precontact_path,
         "path_length": len(refined_precontact_path),
@@ -377,6 +489,7 @@ def move_to_contact(
         "target_quat": refined_precontact_hand_quat,
         "target_euler_deg": None,
         "open_width": open_width,
+        "ee_servo_result": precontact_refine_servo_result,
     }
     current_object_to_hand = refined_object_to_hand
 
@@ -388,7 +501,7 @@ def move_to_contact(
             )
         ),
     )
-    step_size = 0.005
+    step_size = approach_step_size
     step_count = max(1, int(np.ceil(total_approach_distance / step_size)))
     current_qpos = to_numpy(robot_adapter.get_current_qpos()).reshape(-1)
     open_width = float(current_qpos[-1]) if current_qpos.size >= 2 else 0.0
@@ -409,17 +522,56 @@ def move_to_contact(
             @ current_object_to_hand
         )
         hand_pos, hand_quat = pose_from_transform(hand_transform)
-        update_grasp_debug_frames(
+        step_axis_debug = build_contact_axis_debug_pose(
+            candidate,
+            object_pos,
+            candidate.object_contact_quat,
+        )
+        live_axis_debug = build_live_contact_axis_debug_pose(candidate, grasped_object)
+        hide_robot_target_debug_frame(env)
+        update_contact_axis_debug_frames(
             env,
-            robot_target_pos=hand_pos,
-            robot_target_quat=hand_quat,
+            object_axis_pos=(None if step_axis_debug is None else step_axis_debug[0]),
+            object_axis_dir=(None if step_axis_debug is None else step_axis_debug[1]),
+            live_object_axis_pos=(
+                None if live_axis_debug is None else live_axis_debug[0]
+            ),
+            live_object_axis_dir=(
+                None if live_axis_debug is None else live_axis_debug[1]
+            ),
         )
         path = robot_adapter.cartesian_push_to_pose(
             target_pos=hand_pos,
             target_quat=hand_quat,
             open_width=open_width,
         )
-        execute_joint_path(env, path, qpos_tol=0.01, steps=3, final_steps=0)
+        execute_joint_path(env, path, qpos_tol=0.1, steps=3, final_steps=0)
+        approach_servo_result = None
+        if ee_servo:
+            approach_servo_result = servo_to_ee_pose(
+                env,
+                phase=f"approach step {len(approach_results) + 1}/{step_count}",
+                target_pos=hand_pos,
+                target_quat=hand_quat,
+                open_width=open_width,
+                **ee_servo_kwargs,
+            )
+        approach_error = measure_ee_pose_error(
+            robot_adapter,
+            target_pos=hand_pos,
+            target_quat=hand_quat,
+        )
+        log_ee_pose_error(
+            phase="approach",
+            target_pos=approach_error["target_pos"],
+            actual_pos=approach_error["actual_pos"],
+            pos_err=approach_error["pos_err"],
+            pos_err_norm=approach_error["pos_err_norm"],
+            rot_err_deg=approach_error["rot_err_deg"],
+            step_index=len(approach_results) + 1,
+            step_count=step_count,
+            alpha=float(alpha),
+        )
         step_target_contact = is_in_contact(
             env,
             grasped_object_name,
@@ -434,6 +586,7 @@ def move_to_contact(
                 "target_quat": hand_quat,
                 "open_width": open_width,
                 "target_contact_detected": step_target_contact,
+                "ee_servo_result": approach_servo_result,
             }
         )
         if step_target_contact:

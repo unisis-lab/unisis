@@ -225,6 +225,30 @@ class GenesisFrankaAdapter(RobotAdapter):
             motion_joint_indices,
         )
 
+    def solve_ik_to_pose(
+        self,
+        *,
+        target_pos: Any,
+        target_quat: Any,
+        init_qpos: Any | None = None,
+    ) -> np.ndarray:
+        robot = self.get_backend_robot()
+        ee_link = self.get_ee_link()
+        ik_kwargs: dict[str, Any] = {}
+        if init_qpos is not None:
+            ik_kwargs["init_qpos"] = to_numpy(init_qpos).reshape(-1)
+        qpos_goal = robot.inverse_kinematics(
+            link=ee_link,
+            pos=np.asarray(target_pos, dtype=np.float64),
+            quat=np.asarray(target_quat, dtype=np.float64),
+            max_samples=6,
+            max_solver_iters=24,
+            damping=0.02,
+            max_step_size=0.15,
+            **ik_kwargs,
+        )
+        return to_numpy(qpos_goal).reshape(-1)
+
     def plan_to_pose(
         self,
         *,
@@ -235,13 +259,10 @@ class GenesisFrankaAdapter(RobotAdapter):
         num_waypoints: int = 120,
     ) -> list[np.ndarray]:
         robot = self.get_backend_robot()
-        ee_link = self.get_ee_link()
-        qpos_goal = robot.inverse_kinematics(
-            link=ee_link,
-            pos=np.asarray(target_pos, dtype=np.float64),
-            quat=np.asarray(target_quat, dtype=np.float64),
+        qpos_goal = self.solve_ik_to_pose(
+            target_pos=target_pos,
+            target_quat=target_quat,
         )
-        qpos_goal = to_numpy(qpos_goal).reshape(-1)
         qpos_goal[-2:] = open_width
         path, is_valid = robot.plan_path(
             qpos_goal=qpos_goal,
@@ -284,17 +305,11 @@ class GenesisFrankaAdapter(RobotAdapter):
 
         for alpha in np.linspace(0.0, 1.0, num_steps + 1)[1:]:
             waypoint_pos = current_pos + alpha * (target_pos - current_pos)
-            qpos_goal = robot.inverse_kinematics(
-                link=ee_link,
-                pos=waypoint_pos,
-                quat=target_quat,
+            qpos_goal = self.solve_ik_to_pose(
+                target_pos=waypoint_pos,
+                target_quat=target_quat,
                 init_qpos=qpos_goal,
-                max_samples=6,
-                max_solver_iters=24,
-                damping=0.02,
-                max_step_size=0.15,
             )
-            qpos_goal = to_numpy(qpos_goal).reshape(-1)
             qpos_goal[-2:] = open_width
             for _ in range(settle_steps):
                 path.append(qpos_goal.copy())
@@ -536,6 +551,19 @@ class NewtonFrankaAdapter(RobotAdapter):
         )
         qpos = result[0] if isinstance(result, tuple) else result
         return np.asarray(qpos, dtype=np.float64).reshape(-1)
+
+    def solve_ik_to_pose(
+        self,
+        *,
+        target_pos: Any,
+        target_quat: Any,
+        init_qpos: Any | None = None,
+    ) -> np.ndarray:
+        return self._solve_ik(
+            target_pos=target_pos,
+            target_quat=target_quat,
+            init_qpos=init_qpos,
+        )
 
     def cartesian_push_to_pose(
         self,

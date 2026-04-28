@@ -80,6 +80,15 @@ class RobotAdapter:
         """Control the robot motion joints while leaving gripper handling to the adapter."""
         self.robot_entity.control_joint_positions(target_qpos)
 
+    def solve_ik_to_pose(
+        self,
+        *,
+        target_pos: Any,
+        target_quat: Any,
+        init_qpos: Any | None = None,
+    ) -> np.ndarray:
+        raise NotImplementedError
+
     def plan_to_pose(
         self,
         *,

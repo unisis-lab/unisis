@@ -5,6 +5,7 @@ from typing import Any
 import numpy as np
 
 from ..base_env import UnisisBaseEnv
+from ..debug import log_ee_servo_iteration, log_ee_servo_within_tolerance
 from ..grasp.geometry import (
     quat_to_rotmat_wxyz,
     to_numpy,
@@ -105,6 +106,139 @@ def execute_joint_path(
             if qpos_err <= qpos_tol:
                 break
     env.step(final_steps)
+
+
+def measure_ee_pose_error(
+    robot_adapter: Any,
+    *,
+    target_pos: Any,
+    target_quat: Any,
+) -> dict[str, Any]:
+    actual_pos, actual_quat = robot_adapter.get_ee_pose()
+    target_pos_arr = to_numpy(target_pos).reshape(-1)
+    target_quat_arr = to_numpy(target_quat).reshape(-1)
+    actual_pos_arr = to_numpy(actual_pos).reshape(-1)
+    actual_quat_arr = to_numpy(actual_quat).reshape(-1)
+    pos_err = actual_pos_arr - target_pos_arr
+    pos_err_norm = float(np.linalg.norm(pos_err))
+    rot_err_deg = quat_angular_error_deg(target_quat_arr, actual_quat_arr)
+    return {
+        "target_pos": target_pos_arr,
+        "target_quat": target_quat_arr,
+        "actual_pos": actual_pos_arr,
+        "actual_quat": actual_quat_arr,
+        "pos_err": pos_err,
+        "pos_err_norm": pos_err_norm,
+        "rot_err_deg": rot_err_deg,
+    }
+
+
+def quat_angular_error_deg(target_quat: Any, actual_quat: Any) -> float:
+    target_rot = quat_to_rotmat_wxyz(target_quat)
+    actual_rot = quat_to_rotmat_wxyz(actual_quat)
+    relative_rot = target_rot.T @ actual_rot
+    trace = float(np.trace(relative_rot))
+    cos_theta = np.clip((trace - 1.0) * 0.5, -1.0, 1.0)
+    return float(np.rad2deg(np.arccos(cos_theta)))
+
+
+def servo_to_ee_pose(
+    env: UnisisBaseEnv,
+    *,
+    phase: str,
+    target_pos: Any,
+    target_quat: Any,
+    open_width: float,
+    pos_tol: float,
+    rot_tol_deg: float,
+    max_iters: int,
+    correction_gain: float,
+    correction_limit: float,
+    settle_steps: int,
+    verbose: bool = True,
+) -> dict[str, Any]:
+    """Compensate steady EE tracking error with direct IK qpos targets."""
+    robot_adapter = env.require_robot_adapter()
+    target_pos_arr = to_numpy(target_pos).reshape(-1)
+    target_quat_arr = to_numpy(target_quat).reshape(-1)
+    correction_offset = np.zeros(3, dtype=np.float64)
+    iterations: list[dict[str, Any]] = []
+
+    for iter_idx in range(max(0, int(max_iters))):
+        error = measure_ee_pose_error(
+            robot_adapter,
+            target_pos=target_pos_arr,
+            target_quat=target_quat_arr,
+        )
+        iter_label = iter_idx + 1
+        if error["pos_err_norm"] <= pos_tol and error["rot_err_deg"] <= rot_tol_deg:
+            if verbose:
+                log_ee_servo_within_tolerance(
+                    phase=phase,
+                    iter_index=iter_label,
+                    max_iters=max_iters,
+                    pos_err_norm=error["pos_err_norm"],
+                    rot_err_deg=error["rot_err_deg"],
+                )
+            break
+
+        correction_step = -float(correction_gain) * error["pos_err"]
+        correction_offset += correction_step
+        correction_norm = float(np.linalg.norm(correction_offset))
+        if correction_limit > 0.0 and correction_norm > correction_limit:
+            correction_offset *= correction_limit / correction_norm
+            correction_norm = float(np.linalg.norm(correction_offset))
+
+        current_qpos = to_numpy(robot_adapter.get_current_qpos()).reshape(-1)
+        qpos_goal = robot_adapter.solve_ik_to_pose(
+            target_pos=target_pos_arr + correction_offset,
+            target_quat=target_quat_arr,
+            init_qpos=current_qpos if current_qpos.size else None,
+        )
+        qpos_goal = to_numpy(qpos_goal).reshape(-1)
+        if qpos_goal.size >= 2:
+            qpos_goal[-2:] = open_width
+
+        if verbose:
+            log_ee_servo_iteration(
+                phase=phase,
+                iter_index=iter_label,
+                max_iters=max_iters,
+                pos_err=error["pos_err"],
+                pos_err_norm=error["pos_err_norm"],
+                rot_err_deg=error["rot_err_deg"],
+                correction_step=correction_step,
+                correction_offset=correction_offset,
+                settle_steps=settle_steps,
+            )
+
+        for _ in range(max(1, int(settle_steps))):
+            robot_adapter.control_motion_qpos(qpos_goal)
+            env.step(4)
+
+        iterations.append(
+            {
+                "pos_err_norm": error["pos_err_norm"],
+                "rot_err_deg": error["rot_err_deg"],
+                "correction_step": correction_step,
+                "correction_offset": correction_offset.copy(),
+                "correction_norm": correction_norm,
+                "qpos_goal": qpos_goal.copy(),
+            }
+        )
+
+    final_error = measure_ee_pose_error(
+        robot_adapter,
+        target_pos=target_pos_arr,
+        target_quat=target_quat_arr,
+    )
+    return {
+        "iterations": iterations,
+        "iteration_count": len(iterations),
+        "final_pos_err": final_error["pos_err"],
+        "final_pos_err_norm": final_error["pos_err_norm"],
+        "final_rot_err_deg": final_error["rot_err_deg"],
+    }
 
 
 def _get_current_dof_positions(
