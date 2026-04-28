@@ -85,7 +85,12 @@ def _apply_dataset_stats_to_policy(policy, dataset_stats: dict) -> None:
 def _make_smolvla_obs_to_batch(policy, device):
     """Build obs dict -> batch conversion for SmolVLA (lerobot.constants + batch['task'] API)."""
     import torch
-    from lerobot.constants import OBS_STATE
+    try:
+        # Newer LeRobot exposes constants module
+        from lerobot.constants import OBS_STATE  # type: ignore
+    except Exception:
+        # Older LeRobot versions may not have lerobot.constants; fall back to canonical key.
+        OBS_STATE = "observation.state"
 
     # Use state dim from policy config so batch shape matches normalize_inputs (e.g. 6 for smolvla_base).
     state_feature = getattr(policy.config, "input_features", {}).get(OBS_STATE)
@@ -99,6 +104,33 @@ def _make_smolvla_obs_to_batch(policy, device):
         "observation.images.camera2",
         "observation.images.camera3",
     ]
+    input_features = getattr(policy.config, "input_features", {}) or {}
+    # Some SmolVLA variants require tokenized language. Always provide these keys to avoid KeyError.
+    needs_lang_tokens = True
+    needs_lang_attn = True
+    lang_tokens_len = 128
+    try:
+        ft = input_features.get("observation.language.tokens")
+        if ft is not None and hasattr(ft, "shape") and ft.shape:
+            lang_tokens_len = int(ft.shape[0])
+    except Exception:
+        pass
+
+    def _tokenize_task(task: str):
+        tok = getattr(policy, "tokenizer", None)
+        if tok is None:
+            return None
+        try:
+            enc = tok(
+                task,
+                return_tensors="pt",
+                padding="max_length",
+                truncation=True,
+                max_length=tok.model_max_length if hasattr(tok, "model_max_length") else 128,
+            )
+            return enc
+        except Exception:
+            return None
 
     def to_image_tensor(arr, default_shape=(3, 256, 256), device=device):
         if arr is None:
@@ -158,6 +190,21 @@ def _make_smolvla_obs_to_batch(policy, device):
         if not task.endswith("\n"):
             task = task + "\n"
         batch["task"] = task
+        # Tokenized language under observation.language.* (always provide to avoid KeyError)
+        enc = _tokenize_task(task)
+        if enc is not None:
+            if "input_ids" in enc:
+                batch["observation.language.tokens"] = enc["input_ids"].to(device)
+            if "attention_mask" in enc:
+                batch["observation.language.attention_mask"] = enc["attention_mask"].to(device)
+        if "observation.language.tokens" not in batch:
+            batch["observation.language.tokens"] = torch.zeros(
+                (1, lang_tokens_len), dtype=torch.long, device=device
+            )
+        if "observation.language.attention_mask" not in batch:
+            batch["observation.language.attention_mask"] = torch.ones(
+                (1, lang_tokens_len), dtype=torch.bool, device=device
+            )
         return batch
 
     return obs_to_batch
