@@ -50,7 +50,12 @@ pybullet = ["pybullet"]
 include = ["unisis"]
 
 [tool.setuptools.package-data]
-unisis = ["config.yaml"]
+unisis = [
+    "config.yaml",
+    "ai.example.yaml",
+    "validation/subtemplates/*.yaml",
+    "validation/reference_default_template.yaml",
+]
 
 
 [tool.ruff]

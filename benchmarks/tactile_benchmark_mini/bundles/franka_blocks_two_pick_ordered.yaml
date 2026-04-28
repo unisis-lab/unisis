@@ -1,6 +1,8 @@
 schema: unisis.validation/v1 # 仅任务块（无 scene）；供离线 evaluate_trajectory
 
 name: franka_blocks_two_pick_ordered # task_from_dict 默认名可被覆盖
+ontology_tags: [sequence_violation, instability, over_squeeze]
+task_definition: "Ordered two-block pick: first brick then second with explicit stage dependencies (offline-capable)."
 description: |
   Ordered two-step block task (task-only spec for offline evaluation).
   Intended mapping:

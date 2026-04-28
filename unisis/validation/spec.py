@@ -51,6 +51,12 @@ class TaskSpec:
     tracked_entity_id: Optional[str] = None
     # Episodes may record any id in this list (e.g. multi-target teleop --track). Defaults to [tracked_entity_id].
     tracked_entity_allowlist: Optional[List[str]] = None
+    # Optional: hazard ontology tags (machine ids) for indexing / agent deduplication; does not affect evaluation.
+    ontology_tags: Optional[List[str]] = None
+    # Optional: human-readable task intent for agents to avoid duplicate scenarios.
+    task_definition: Optional[str] = None
+    # Optional: id of the sub-template pattern used to author this task.
+    subtemplate_id: Optional[str] = None
 
 
 @dataclass
@@ -137,6 +143,22 @@ def task_from_dict(doc: Dict[str, Any], default_name: str = "task") -> TaskSpec:
     else:
         allowlist = None
         track_id = None
+
+    ontology_raw = doc.get("ontology_tags")
+    ontology_tags: Optional[List[str]] = None
+    if ontology_raw is not None:
+        if not isinstance(ontology_raw, list):
+            raise ValueError("ontology_tags must be a list of strings")
+        ontology_tags = [str(x).strip() for x in ontology_raw if str(x).strip()]
+
+    task_definition: Optional[str] = None
+    if doc.get("task_definition") is not None:
+        task_definition = str(doc.get("task_definition")).strip() or None
+
+    subtemplate_id: Optional[str] = None
+    if doc.get("subtemplate_id") is not None:
+        subtemplate_id = str(doc.get("subtemplate_id")).strip() or None
+
     return TaskSpec(
         name=str(doc.get("name", default_name)),
         description=str(doc.get("description", "")),
@@ -148,6 +170,9 @@ def task_from_dict(doc: Dict[str, Any], default_name: str = "task") -> TaskSpec:
         termination=termination,
         tracked_entity_id=track_id,
         tracked_entity_allowlist=allowlist,
+        ontology_tags=ontology_tags,
+        task_definition=task_definition,
+        subtemplate_id=subtemplate_id,
     )
 
 

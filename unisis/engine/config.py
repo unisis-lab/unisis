@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 """
 Unisis 统一配置：device、同步地址、相机、仿真参数等。
 默认值来自 unisis/config.yaml，由 load_default() 读取；examples 与脚本通过 load_default() 获取，
@@ -192,19 +194,27 @@ def load_from_file(path: Path | str) -> Dict[str, Any]:
 def load_default() -> Dict[str, Any]:
     """
     Load default config: from path in UNISIS_CONFIG if set, else from package unisis/config.yaml.
+
+    ``Unisis()`` loads ``service`` from here when the ``service`` argument is omitted.
+    Set ``UNISIS_DISABLE_UNITY=1`` to skip loading Unity service in that case.
     """
     env_path = os.environ.get("UNISIS_CONFIG")
     if env_path and Path(env_path).exists():
         return load_from_file(env_path)
     try:
         from importlib import resources
+        # Python 3.8's importlib.resources has no `files()`. Fall back to pkgutil.
+        if hasattr(resources, "files"):
+            # NOTE: Keep syntax compatible with Python < 3.10 (no parenthesized `with` statement).
+            with resources.files("unisis").joinpath("config.yaml").open(encoding="utf-8") as f:
+                raw = yaml.safe_load(f) or {}
+        else:
+            import pkgutil
 
-        with (
-            resources.files("unisis")
-            .joinpath("config.yaml")
-            .open(encoding="utf-8") as f
-        ):
-            raw = yaml.safe_load(f) or {}
+            data = pkgutil.get_data("unisis", "config.yaml")
+            if data is None:
+                raise FileNotFoundError("unisis/config.yaml not found in package data")
+            raw = yaml.safe_load(data.decode("utf-8")) or {}
     except FileNotFoundError:
         # Fallback when package not installed (e.g. dev)
         return {

@@ -2,6 +2,8 @@
 Default observation collector used by recorder integrations.
 """
 
+from __future__ import annotations
+
 from typing import Any, Dict, Optional
 
 

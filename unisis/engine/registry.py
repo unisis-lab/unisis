@@ -37,6 +37,15 @@ SUPPORTED_ENGINES: Dict[str, Dict[str, Any]] = {
         "package": "newton",
         "uv_extra": "newton",
     },
+    # LIBERO (robosuite + MuJoCo) as a backend adapter. This is NOT raw MuJoCo.
+    "libero": {
+        "engine_class": "LiberoMuJoCoEngine",
+        "engine_module": "unisis.engine.libero_mujoco_engine",
+        # No entity support (single env scene); reuse MuJoCoEntity placeholder.
+        "entity_class": "MuJoCoEntity",
+        "entity_module": "unisis.scene.entities.mujoco_entity",
+        "package": "libero",
+    },
 }
 
 

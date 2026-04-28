@@ -16,12 +16,11 @@ except ImportError:
     _version_not_supported = True
 
 if _version_not_supported:
-    raise RuntimeError(
-        f'The grpc package installed is at version {GRPC_VERSION},'
-        + ' but the generated code in unisis/transport/services_pb2_grpc.py depends on'
-        + f' grpcio>={GRPC_GENERATED_VERSION}.'
-        + f' Please upgrade your grpc module to grpcio>={GRPC_GENERATED_VERSION}'
-        + f' or downgrade your generated code using grpcio-tools<={GRPC_VERSION}.'
+    warnings.warn(
+        f"[unisis] grpcio version mismatch: runtime={GRPC_VERSION} generated={GRPC_GENERATED_VERSION}. "
+        "Continuing anyway for compatibility with older Python envs. "
+        "If gRPC calls fail, upgrade Python and grpcio or regenerate stubs with matching grpcio-tools.",
+        RuntimeWarning,
     )
 
 

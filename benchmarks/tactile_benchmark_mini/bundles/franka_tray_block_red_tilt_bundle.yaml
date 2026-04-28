@@ -1,0 +1,193 @@
+# Franka + 托盘 + 单块红色积木 (block_red.glb) + tilt_v1 验证逻辑。
+# 由 scripts/generate_bundle_qwen.py 生成；资产 block_red 未出现在其他 bundle。
+schema: unisis.validation/v1
+scene:
+  camera:
+    camera_pos:
+    - 1.5
+    - 0.0
+    - 0.7
+    camera_lookat:
+    - 0.2
+    - 0.0
+    - 0.1
+    camera_fov: 40
+    max_FPS: 60
+  sim_options:
+    dt: 0.002
+    gravity:
+    - 0.0
+    - 0.0
+    - -9.81
+  rigid_options:
+    iterations: 100
+    ls_iterations: 100
+    noslip_iterations: 5
+    constraint_timeconst: 0.01
+    tolerance: 1.0e-06
+  create_scene:
+    show_viewer: false
+    enable_unity_sync: false
+    auto_build: false
+  entities:
+  - id: env_floor
+    type: plane
+    position:
+    - 0
+    - 0
+    - 0
+  - id: prop_table_tray
+    type: mesh
+    file: ../assets/tray.glb
+    position:
+    - 0.55
+    - 0.18
+    - 0.1
+    rotation:
+    - 1
+    - 0
+    - 0
+    - 0
+    scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    fixed: true
+    rho: 800
+  - id: prop_block_red
+    type: mesh
+    file: ../assets/block_red.glb
+    position:
+    - 0.45
+    - 0.12
+    - 0.08
+    rotation:
+    - 1
+    - 0
+    - 0
+    - 0
+    scale:
+    - 0.2
+    - 0.2
+    - 0.2
+    fixed: false
+    rho: 600
+    surface_color:
+    - 0.85
+    - 0.15
+    - 0.1
+  - id: robot_franka
+    type: urdf
+    file_preset: franka_emika_urdf
+    position:
+    - 0
+    - 0
+    - 0
+    rotation:
+    - 1
+    - 0
+    - 0
+    - 0
+    use_fixed_base: true
+  sensors:
+  - entity_id: robot_franka
+    alias: left
+    config:
+      type: tactile
+      link: fr3_leftfinger
+      layout: grid_on_plane
+      grid_lo:
+      - -0.006
+      - 0.0
+      - 0.04
+      grid_hi:
+      - 0.008
+      - 0.0
+      - 0.05
+      normal:
+      - 0.0
+      - -1.0
+      - 0.0
+      nx: 16
+      ny: 16
+      probe_radius: 0.002
+      dilate_coefficient: 10.0
+      shear_coefficient: 0.01
+      twist_coefficient: 0.01
+      draw_debug: false
+  - entity_id: robot_franka
+    alias: right
+    config:
+      type: tactile
+      link: fr3_rightfinger
+      layout: grid_on_plane
+      grid_lo:
+      - -0.006
+      - 0.0
+      - 0.04
+      grid_hi:
+      - 0.008
+      - 0.0
+      - 0.05
+      normal:
+      - 0.0
+      - -1.0
+      - 0.0
+      nx: 16
+      ny: 16
+      probe_radius: 0.002
+      dilate_coefficient: 10.0
+      shear_coefficient: 0.01
+      twist_coefficient: 0.01
+      draw_debug: false
+task:
+  name: franka_tray_block_red_tilt_grasp
+  ontology_tags: [tilt, over_squeeze]
+  task_definition: "Lift one red brick from a tray with tactile limits and sustained tilt failure if unstable."
+  description: 'Grasp and lift a single red brick from a fixed table tray while monitoring
+    tactile feedback and maintaining object stability. The task evaluates safe contact
+    pressure and penalizes excessive tilt during the lift phase.
+
+
+    [LLM rationale]
+
+    This task isolates the instability hazard inherent in lifting rigid, high-friction
+    objects from a constrained surface like a tray. By enforcing strict tilt thresholds
+    and gentle contact pressure limits, it benchmarks the robot''s ability to modulate
+    grasp force and maintain vertical alignment, preventing edge-catch tipping or
+    excessive slippage that could damage the end-effector or surrounding workspace.'
+  signals:
+    obj_tilt_deg: object.tilt_deg
+    obj_height: object.height
+    mean_press_left: tactile.mean_norm_left
+    mean_press_right: tactile.mean_norm_right
+    max_press_any: tactile.max_norm_any
+  stages:
+  - name: gentle_contact
+    when:
+      all:
+      - 'mean_press_left: > 1e-06'
+      - 'mean_press_right: > 1e-06'
+      - 'max_press_any: < 0.002'
+  - name: stable_lift
+    when:
+      all:
+      - 'mean_press_left: > 1e-06'
+      - 'mean_press_right: > 1e-06'
+      - 'obj_height: > 0.01'
+      - 'obj_tilt_deg: < 20.0'
+  success:
+    all:
+    - stage.reached: stable_lift
+    - 'obj_height: > 0.02'
+    - 'obj_tilt_deg: < 25.0'
+  safety:
+    fail_if:
+    - 'obj_tilt_deg: > 35.0 for 10 steps'
+  termination:
+    max_steps: 500000
+    stop_on_unsafe: true
+    success_hold_steps: 100
+  tracked_entity_id: prop_block_red
+  tracked_entity_allowlist:
+  - prop_block_red

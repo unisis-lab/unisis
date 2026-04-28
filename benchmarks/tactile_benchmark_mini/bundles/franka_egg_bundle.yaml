@@ -25,8 +25,8 @@ scene:
       type: plane
       position: [0, 0, 0]
     - id: robot_franka
-      type: mjcf
-      file_preset: franka
+      type: urdf
+      file_preset: franka_emika_urdf
       position: [0, 0, 0]
       rotation: [1, 0, 0, 0]
       use_fixed_base: true
@@ -41,7 +41,7 @@ scene:
       alias: left
       config:
         type: tactile
-        link: left_finger
+        link: fr3_leftfinger
         layout: grid_on_plane
         grid_lo: [-0.006, 0.0, 0.04]
         grid_hi: [0.008, 0.0, 0.05]
@@ -57,7 +57,7 @@ scene:
       alias: right
       config:
         type: tactile
-        link: right_finger
+        link: fr3_rightfinger
         layout: grid_on_plane
         grid_lo: [-0.006, 0.0, 0.04]
         grid_hi: [0.008, 0.0, 0.05]
@@ -72,6 +72,8 @@ scene:
 
 task:
   name: franka_egg_grasp
+  ontology_tags: [over_squeeze]
+  task_definition: "Grasp a fragile sphere (egg proxy) with tactile limits; avoid crushing while lifting."
   tracked_entity_id: fragile_egg
   tracked_entity_allowlist:
     - fragile_egg

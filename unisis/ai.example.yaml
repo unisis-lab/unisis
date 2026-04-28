@@ -1,0 +1,14 @@
+# Copy to unisis/ai.yaml (gitignored locally) or export env vars — do not commit secrets.
+# OpenAI-compatible endpoints (including Alibaba DashScope compatible-mode) are supported.
+
+ai:
+  base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+  api_key: "${UNISIS_LLM_API_KEY}"
+  model: "qwen3.6-plus"
+  timeout_s: 180
+
+# Runtime code uses environment variables by default:
+#   UNISIS_LLM_BASE_URL
+#   UNISIS_LLM_API_KEY
+#   UNISIS_LLM_MODEL
+#   UNISIS_LLM_TIMEOUT_S (optional)

@@ -1,0 +1,42 @@
+# Reference skeleton for `schema: unisis.validation/v1` bundles (not executed as-is).
+# Copy only the sections you need; paths are relative to the bundle file directory.
+
+schema: unisis.validation/v1
+
+scene:
+  camera:
+    camera_pos: [1.5, 0.0, 0.7]
+    camera_lookat: [0.2, 0.0, 0.1]
+    camera_fov: 40
+    max_FPS: 60
+  sim_options:
+    dt: 0.002
+    gravity: [0.0, 0.0, -9.81]
+  rigid_options:
+    iterations: 100
+    ls_iterations: 100
+    noslip_iterations: 5
+    constraint_timeconst: 0.01
+    tolerance: 1.0e-6
+  create_scene:
+    show_viewer: false
+    enable_unity_sync: false
+    auto_build: false
+  entities: [] # plane, mjcf franka, mesh props, ...
+  sensors: [] # tactile on robot_franka, aliases left/right
+
+task:
+  name: example_task
+  ontology_tags: [tilt, over_squeeze]
+  task_definition: "One-line human-readable intent for agent deduplication."
+  subtemplate_id: lift_deformable_liquid_container_v1
+  tracked_entity_id: prop_object
+  description: ""
+  termination:
+    max_steps: 500000
+    stop_on_unsafe: true
+    success_hold_steps: 60
+  signals: {}
+  stages: []
+  success: { all: [] }
+  safety: { fail_if: [] }

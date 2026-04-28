@@ -1,8 +1,11 @@
+from __future__ import annotations
+
 """
 Unisis main class: physics engine platform, backend service, Unity bidirectional sync, step hooks.
 Public API uses only Unisis enums and config; no exposure of the underlying engine.
 """
 
+import os
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Tuple, Type
 
@@ -26,6 +29,10 @@ from unisis.engine.trajectory import TrajectoryConfig, TrajectoryRecorder
 from unisis.scene.entities import BaseEntity
 from unisis.scene.manager import EntityManager, SceneManager
 
+# ``service`` ctor arg omitted → load ``service`` from :func:`~unisis.engine.config.load_default`
+# (``unisis/config.yaml`` or ``UNISIS_CONFIG``). Set env ``UNISIS_DISABLE_UNITY=1`` to force no service.
+_SERVICE_UNSPECIFIED = object()
+
 
 class Unisis:
     """
@@ -41,20 +48,34 @@ class Unisis:
     def __init__(
         self,
         backend: str = "genesis",
-        service: Optional[ServiceConfig] = None,
+        service: Any = _SERVICE_UNSPECIFIED,
         device: Device = Device.CPU,
     ):
         """
         Args:
             backend: Physics engine name, e.g. ``genesis``, ``newton``, ``mujoco``, ``pybullet``.
-            service: Optional. If set, enables Unity sync (address, mesh resources).
+            service: If omitted, loads from ``load_default()`` (Unity host/port from config).
+                Pass ``None`` explicitly to disable Unity sync. Env ``UNISIS_DISABLE_UNITY=1`` treats
+                omitted service as ``None`` (CI / headless).
             device: Run device via Unisis enum; mapped to engine cpu/gpu internally.
         """
         self._backend_name = backend
         self._backend: Optional[BaseEngine] = None
         self._initialized = False
         self._device = device
-        self._service = service
+        if service is _SERVICE_UNSPECIFIED:
+            if os.environ.get("UNISIS_DISABLE_UNITY", "").strip().lower() in (
+                "1",
+                "true",
+                "yes",
+            ):
+                self._service = None
+            else:
+                from unisis.engine.config import load_default
+
+                self._service = load_default().get("service")
+        else:
+            self._service = service
 
         engine_class = get_engine_class(backend)
         entity_class = get_entity_class(backend)
@@ -153,6 +174,8 @@ class Unisis:
                 state_collector=state_collector,
                 mesh_collector=mesh_collector,
             )
+            # TCP accept thread: re-send camera/tactile JSON only (no physics, not tied to step()).
+            self._unity_plugin.server.on_client_connected = self._on_unity_client_connected
             started = self._unity_plugin.start()
             if not started:
                 self._unity_plugin = None
@@ -171,9 +194,22 @@ class Unisis:
     def stop_sync(self) -> None:
         """Stop sync service."""
         if self._unity_plugin is not None:
+            self._unity_plugin.server.on_client_connected = None
             self._unity_plugin.stop()
             self._unity_plugin = None
         self._unity_started = False
+
+    def _on_unity_client_connected(self) -> None:
+        """
+        Invoked from the TCP transport thread when Unity connects.
+
+        Only sends sensor-definition JSON so the client can create PiP RenderTextures; does not
+        touch the physics backend or step().
+        """
+        try:
+            self.push_unity_sensor_definitions()
+        except Exception as e:
+            print(f"[Unity] on_client_connected push_unity_sensor_definitions failed: {e}")
 
     def export_mesh_compare_snapshot(
         self, entity: BaseEntity
@@ -891,6 +927,27 @@ class Unisis:
                 self._unity_plugin.send_camera_sensors(sensors_list)
         return handle_id
 
+    def push_unity_sensor_definitions(self) -> bool:
+        """
+        Re-send ``camera_sensors`` and ``tactile_sensors`` JSON to Unity.
+
+        Registration happens in ``add_entity_sensor`` / ``add_scene_camera`` / ``build_scene``;
+        those sends are skipped when Unity is not connected yet. Call this after the TCP client
+        connects so JointVisualizer creates RenderTextures and PiP views (and tactile overlays).
+        """
+        if self._unity_plugin is None:
+            return False
+        sl = self._get_camera_sensors_for_sync()
+        tl = self._get_tactile_sensors_for_sync()
+        if not sl and not tl:
+            return True
+        ok = True
+        if sl and not self._unity_plugin.send_camera_sensors(sl):
+            ok = False
+        if tl and not self._unity_plugin.send_tactile_sensors(tl):
+            ok = False
+        return ok
+
     def get_tactile_sensor_backend(self, handle_id: str) -> Any:
         """
         Return the backend tactile sensor object for the given handle_id. Use this to call
@@ -975,6 +1032,13 @@ class Unisis:
         scene = self._scene_manager.get_scene()
         if scene is None:
             raise RuntimeError("Scene is not open")
+        if isinstance(source, str):
+            try:
+                source = FrameSource(source.lower())
+            except ValueError:
+                source = FrameSource.PHYSICS
+        elif not isinstance(source, FrameSource):
+            source = FrameSource.PHYSICS
         stored = self._sensor_handles[handle_id]
         backend_obj, config = stored[0], stored[1]
         kind = stored[2] if len(stored) > 2 else "entity_sensor"

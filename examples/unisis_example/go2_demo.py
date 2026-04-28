@@ -16,6 +16,7 @@ from unisis.engine.config import (
     CameraConfig,
     Device,
     RigidOptionsConfig,
+    ServiceConfig,
     SimOptionsConfig,
     load_default,
 )
@@ -42,6 +43,9 @@ GO2_NEWTON_PLANE_Z = -0.02
 # Newton XPBD: keep low for quadruped + feet contacts on CPU; raise slightly if physics looks too soft.
 GO2_NEWTON_XPBD_ITERATIONS = 8
 
+# Episode length: run this many seconds then reset_scene and loop.
+EPISODE_SEC = 5.0
+
 
 def main():
     parser = argparse.ArgumentParser(description="Go2 Unisis example")
@@ -51,9 +55,9 @@ def main():
         "-b",
         "--backend",
         choices=("g", "p", "n"),
-        default="p",
+        default="g",
         metavar="g|p|n",
-        help="Physics backend: g=Genesis, p=PyBullet, n=Newton (default: p)",
+        help="Physics backend: g=Genesis (default), p=PyBullet, n=Newton",
     )
     parser.add_argument(
         "--no-client",
@@ -61,6 +65,24 @@ def main():
         action="store_false",
         default=True,
         help="Disable Unity sync (enabled by default)",
+    )
+    parser.add_argument(
+        "--unity-port",
+        type=int,
+        default=8888,
+        help="Unity sync TCP port to listen on (overrides config.yaml service.port).",
+    )
+    parser.add_argument(
+        "--mesh-port",
+        type=int,
+        default=8889,
+        help="Mesh HTTP port to serve unity_mesh_data (overrides config.yaml service.mesh_http_port).",
+    )
+    parser.add_argument(
+        "--episode-sec",
+        type=float,
+        default=EPISODE_SEC,
+        help="Episode length before auto reset; <=0 disables auto reset (continuous run).",
     )
     args = parser.parse_args()
 
@@ -75,7 +97,16 @@ def main():
     )
 
     cfg = load_default()
-    service = cfg["service"] if args.client else None
+    if args.client:
+        base = cfg["service"]
+        service = ServiceConfig(
+            host=base.host,
+            port=int(args.unity_port),
+            mesh_http_port=int(args.mesh_port),
+            mesh_url_host=base.mesh_url_host,
+        )
+    else:
+        service = None
     if not args.client:
         print(
             "[Unity] Sync disabled with --no-client; remove it and start this demo first, then run Unity."
@@ -162,15 +193,31 @@ def main():
 
     default_dof_pos = runner.get_default_dof_pos()
     go2_entity.set_dofs_position(default_dof_pos.cpu().numpy().tolist(), motors_dof_idx)
+    # Snapshot initial state after we set the desired start pose so reset_scene restores it.
+    go2_entity.update_from_backend()
+    go2_entity.save_initial_state()
+
+    sim.register_reset_callback(runner.reset)
+
+    episode_steps = int(args.episode_sec / sim_dt) if args.episode_sec > 0 else 0
+    if episode_steps > 0:
+        print(f"[Go2] Auto reset every {args.episode_sec:.2f}s ({episode_steps} steps).")
+    else:
+        print("[Go2] Auto reset disabled; running continuously.")
 
     print("[Go2] Policy walking started (Ctrl+C to exit)")
     try:
         with torch.no_grad():
             while True:
-                runner.run_step(sim, go2_entity, joint_names, commands)
-                time.sleep(
-                    sim_dt
-                )  # fixed sleep so step rate = 1/sim_dt, same motion speed on any machine
+                if episode_steps <= 0:
+                    runner.run_step(sim, go2_entity, joint_names, commands)
+                    time.sleep(sim_dt)
+                else:
+                    for _ in range(episode_steps):
+                        runner.run_step(sim, go2_entity, joint_names, commands)
+                        time.sleep(sim_dt)
+                    sim.reset_scene()
+                    print("[Go2] Scene reset, restarting episode.")
     except KeyboardInterrupt:
         print("Interrupted")
     finally:

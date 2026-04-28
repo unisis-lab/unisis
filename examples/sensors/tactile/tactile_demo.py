@@ -40,6 +40,7 @@ from unisis.engine.config import (
     CameraConfig,
     Device,
     RigidOptionsConfig,
+    ServiceConfig,
     SimOptionsConfig,
     load_default,
 )
@@ -74,10 +75,31 @@ def main():
         default=True,
         help="Disable Unity sync (enabled by default so Unity can show tactile overlay)",
     )
+    parser.add_argument(
+        "--unity-port",
+        type=int,
+        default=8888,
+        help="Unity sync TCP port to listen on (overrides config.yaml service.port).",
+    )
+    parser.add_argument(
+        "--mesh-port",
+        type=int,
+        default=8889,
+        help="Mesh HTTP port to serve unity_mesh_data (overrides config.yaml service.mesh_http_port).",
+    )
     args = parser.parse_args()
 
     cfg = load_default()
-    service = cfg["service"] if args.client else None
+    if args.client:
+        base = cfg["service"]
+        service = ServiceConfig(
+            host=base.host,
+            port=int(args.unity_port),
+            mesh_http_port=int(args.mesh_port),
+            mesh_url_host=base.mesh_url_host,
+        )
+    else:
+        service = None
     if not args.client:
         print(
             "[Unity] Sync disabled with --no-client; Unity will not receive tactile data."

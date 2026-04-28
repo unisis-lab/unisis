@@ -1,63 +1,65 @@
 # Unisis validation engine
 
-Declarative task evaluation (success, **safety**, stages, termination) plus optional **scene materialization** from YAML.
+Declarative evaluation (success, safety, stages) plus optional scene materialization from YAML (`schema: unisis.validation/v1`).
 
-## Components
+## Four-layer model (benchmark authoring)
+
+| Layer | Role | Code |
+|-------|------|------|
+| 1 — Ontology | Stable hazard kind ids for filtering and tags | `unisis.validation.ontology` |
+| 2 — Catalog | Index of existing bundles; **ontology-filtered** excerpts for agents | `unisis.validation.task_catalog` |
+| 3 — Sub-templates | Human-maintained reusable patterns (above raw YAML) | `unisis/validation/subtemplates/*.yaml`, `subtemplate_registry.py` |
+| 4 — YAML | Executable bundle consumed by `load_bundle` / `ValidationEngine` | `spec.py`, `engine.py` (unchanged contract) |
+
+**Agent** (`unisis.validation.agent.ValidationScenarioAgent`): **two LLM rounds** — (1) plan JSON (`task_definition`, unique `task_name`, mesh, sub-template, vs **full catalog** dedup) — (2) executable `bundle` JSON only; round 2 must copy plan `task_definition` / `task_name` verbatim. Set **`UNISIS_AGENT_VERBOSE=1`** or **`--verbose`** to print full SYSTEM / USER / raw response each round to stderr. Requires `UNISIS_LLM_*`. CLI: `benchmarks/tactile_benchmark_mini/scripts/run_validation_agent.py`.
+
+Authoring aids: `reference_default_template.yaml`, `template_conventions.md`.
+
+## Task metadata (optional)
+
+`task` may include:
+
+- `ontology_tags`: list of ids from `ontology.ALL_KINDS`
+- `task_definition`: one-line intent (for catalog deduplication)
+- `subtemplate_id`: provenance link to a sub-template file
+
+These fields do not change `evaluate_trajectory` semantics.
+
+## Components (runtime)
 
 | Piece | Role |
 |--------|------|
-| `ValidationEngine` | Load `schema: unisis.validation/v1` YAML; `materialize_scene(sim)`; `evaluate_trajectory(steps)` |
-| Scene `file:` paths | Non-absolute `file:` values are resolved relative to the **YAML file’s directory** when using `ValidationEngine.from_yaml` (via `bundle_path`). `file_preset:` still uses `project_root` asset resolution. |
-| `evaluate_trajectory` | Scan a `list[dict]` trajectory with hold-steps and `termination` rules |
-| `Unisis.enable_trajectory_recording` | Optional per-step snapshots (default **off**) |
+| `ValidationEngine` | Load YAML; `materialize_scene(sim)`; `evaluate_trajectory(steps)` |
+| Scene `file:` paths | Resolved relative to the YAML file directory when using `ValidationEngine.from_yaml` |
+| `evaluate_trajectory` | Scan trajectory with hold-steps and termination rules |
 
-## Trajectory recording (Unisis)
+## LLM configuration
 
-- **Default:** recording is **disabled** (`_trajectory_recorder is None`).
-- **Enable:**
+Set environment variables (do not commit keys):
 
-```python
-from unisis import Unisis
-from unisis.engine.trajectory import TrajectoryConfig, TrajectoryEntityBinding
+- `UNISIS_LLM_API_KEY` — required for the agent CLI
+- `UNISIS_LLM_BASE_URL` — default `https://api.openai.com/v1`; DashScope compatible: `https://dashscope.aliyuncs.com/compatible-mode/v1`
+- `UNISIS_LLM_MODEL` — e.g. `qwen-plus` or your OpenAI model id
+- `UNISIS_LLM_TIMEOUT_S` — optional, default `120`
+- `UNISIS_AGENT_VERBOSE` — set to `1` / `true` to log full LLM I/O to stderr (same as CLI `--verbose`)
 
-sim.enable_trajectory_recording(
-    TrajectoryConfig(
-        entities=[TrajectoryEntityBinding(entity_id="fragile_egg", key="object_pos")],
-        tracked_entity_id="fragile_egg",
-        tactile={"left": left_handle, "right": right_handle},
-        output_dir="output/trajectories",
-        filename_prefix="episode_001",
-        every_n_steps=1,
-        include_raw_tactile=True,
-        clear_on_reset=True,
-        extra_fields_fn=lambda s: {
-            "gripper_width": float(s.get_entity("robot_franka").get_joint_positions([7, 8])[0])
-        },
-    )
-)
-```
+See `unisis/ai.example.yaml`.
 
-- **Save:** `meta_path = sim.save_trajectory()` → writes `*.npz` stub + `*.meta.json` with full step list (JSON holds all fields including tactile arrays).
-- **Disable:** `sim.disable_trajectory_recording()`.
-
-## Task YAML
+## Task YAML (summary)
 
 - `termination`: `max_steps`, `stop_on_unsafe`, `success_hold_steps`
 - `signals`: alias → primitive name (see `unisis.validation.signals`)
-- If any signal uses `object.height`: **`tracked_entity_id`** (scene entity `id`) is **required**; optional **`tracked_entity_allowlist`** lists all ids valid for `object_pos` (multi-target episodes). `ValidationEngine.from_yaml` checks allowlist entries exist in `scene.entities`.
-- Conditions: structured `{signal, op, value, hold_steps}` or string `name: > 0.01 for 5 steps`
-- `safety.fail_if` / `warn_if`: same condition language
+- If any signal uses `object.*`: set `tracked_entity_id` and, if needed, `tracked_entity_allowlist`
+- Conditions: string or structured; `safety.fail_if` / `warn_if`
 
-Trajectory steps should copy the same string into **`tracked_entity_id`** (via `TrajectoryConfig.tracked_entity_id`) so `evaluate_trajectory` can reject mismatches; old data without that field still evaluates using YAML metadata only.
+Trajectory steps should include `tracked_entity_id` when applicable (see main README notes).
 
-## Tactile signal units (Genesis `ElastomerDisplacement`)
+## Tactile units
 
-Primitive names like `tactile.max_norm_any` are **not** Newtons or Pascals. Genesis exposes per-probe **`displacement`** `(N,3)` in the **link-local frame**, built from contact geometry and **penetration depths on the order of meters** inside the Elastomer model (see Genesis `ElastomerDisplacement` / FOTS formulation). Validation uses **Euclidean norm per row**, then mean/max — a **sim-internal “contact strength” index**. There is **no built-in SI conversion** to real force; align thresholds to hardware using events + a cheap proxy (e.g. motor current) as described in `benchmarks/tactile_benchmark_mini/README.zh-CN.md` §7.1–7.2.
+Primitive names such as `tactile.max_norm_any` are **not** Newtons. They aggregate displacement norms from the simulator (see `benchmarks/tactile_benchmark_mini/README.zh-CN.md`).
 
 ## Scene YAML (`scene:` block)
 
-- `entities`: list of `add_entity` dicts (`id`, `type`, …); use `file_preset: franka` for MJCF preset
-- `sensors`: `entity_id`, optional `alias` (`left`/`right`), `config` for `add_entity_sensor`
-- `camera`, `sim_options`, `rigid_options`, `create_scene` flags
+- `entities`, `sensors`, `camera`, `sim_options`, `rigid_options`, `create_scene`
 
-See `benchmarks/tactile_benchmark_mini/bundles/`.
+Examples: `benchmarks/tactile_benchmark_mini/bundles/`.

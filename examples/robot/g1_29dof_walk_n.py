@@ -1,9 +1,8 @@
 """
-G1 29DOF policy demo (Genesis / Newton).
+G1 29DOF policy demo (Newton/Genesis).
 
 Usage:
-  uv run python examples/robot/g1_29dof_demo.py -b n --cpu -v   # Newton
-  uv run python examples/robot/g1_29dof_demo.py -b g --cpu -v   # Genesis
+  uv run python examples/robot/g1_29dof_walk_n.py -b n --cpu -v   # Newton
 """
 
 from __future__ import annotations
@@ -26,6 +25,7 @@ from unisis.engine.config import (
     CameraConfig,
     Device,
     RigidOptionsConfig,
+    ServiceConfig,
     SimOptionsConfig,
     load_default,
 )
@@ -33,7 +33,7 @@ from unisis.utils import get_example_root
 
 _root = get_example_root(__file__)
 
-from examples.robot.g1_29dof_policy_runner import G1_29DOF_ROOT_Z
+from examples.robot.runners.g1_29dof_policy_runner import G1_29DOF_ROOT_Z
 
 # Pre-build spawn slightly above settled root to avoid initial interpenetration (see g1_demo G1_INITIAL_Z pattern).
 G1_29DOF_SPAWN_Z = G1_29DOF_ROOT_Z + 0.08
@@ -51,6 +51,9 @@ PHYS_SUBSTEPS = 1
 
 # After build_scene: set True for infinite physics-only stepping (no policy); Ctrl+C exits to policy loop.
 PRE_POLICY_IDLE_SPIN = False
+
+# Episode length: run this many seconds then reset_scene and loop (H1 demo behavior).
+EPISODE_SEC = 5.0
 
 GRAVITY = (0.0, 0.0, -9.81)
 
@@ -145,6 +148,24 @@ def main() -> None:
         action="store_true",
         help="Do not dump TCP mesh + state wire capture to unisis_wire_compare/<backend>/",
     )
+    parser.add_argument(
+        "--unity-port",
+        type=int,
+        default=8888,
+        help="Unity sync TCP port to listen on (overrides config.yaml service.port).",
+    )
+    parser.add_argument(
+        "--mesh-port",
+        type=int,
+        default=8889,
+        help="Mesh HTTP port to serve unity_mesh_data (overrides config.yaml service.mesh_http_port).",
+    )
+    parser.add_argument(
+        "--episode-sec",
+        type=float,
+        default=EPISODE_SEC,
+        help="Episode length before auto reset; <=0 disables auto reset (continuous run).",
+    )
     args = parser.parse_args()
 
     if not args.no_mesh_compare:
@@ -172,7 +193,7 @@ def main() -> None:
     if not os.path.isfile(policy_path):
         raise FileNotFoundError(f"Policy not found: {policy_path}")
 
-    from examples.robot.g1_29dof_policy_runner import G1IsaacPolicyRunner
+    from examples.robot.runners.g1_29dof_policy_runner import G1IsaacPolicyRunner
 
     device_str = "cpu" if args.cpu else None
     runner = G1IsaacPolicyRunner(
@@ -183,7 +204,16 @@ def main() -> None:
     )
 
     cfg = load_default()
-    service = cfg["service"] if args.client else None
+    if args.client:
+        base = cfg["service"]
+        service = ServiceConfig(
+            host=base.host,
+            port=int(args.unity_port),
+            mesh_http_port=int(args.mesh_port),
+            mesh_url_host=base.mesh_url_host,
+        )
+    else:
+        service = None
 
     g1_cfg: dict = {
         "type": "usd",
@@ -208,6 +238,11 @@ def main() -> None:
         )
 
     backend_name = "newton" if args.backend == "n" else "genesis"
+    episode_policy_steps = (
+        int(args.episode_sec / max(1e-9, schedule.policy_period_s))
+        if args.episode_sec > 0
+        else 0
+    )
 
     sim = Unisis(
         backend=backend_name,
@@ -260,6 +295,16 @@ def main() -> None:
             raise RuntimeError("Newton scene not built")
         runner.setup_newton_initial(scene)
         runner.set_command(VEL_FWD, VEL_LAT, VEL_YAW)
+        # Re-snapshot initial state so reset_scene restores the standing pose (not build-time USD defaults).
+        g1_entity.update_from_backend()
+        g1_entity.save_initial_state()
+        runner.reset_action_state()
+
+        def _on_reset_newton():
+            runner.set_command(VEL_FWD, VEL_LAT, VEL_YAW)
+            runner.reset_action_state()
+
+        sim.register_reset_callback(_on_reset_newton)
 
         print(
             f"[g1_29dof] backend=newton usd={os.path.basename(usd_path)} "
@@ -268,17 +313,35 @@ def main() -> None:
         )
 
         try:
+            print(
+                f"[g1_29dof] Auto reset: {'OFF' if episode_policy_steps <= 0 else f'every {args.episode_sec:.2f}s'}"
+            )
             while True:
-                runner.set_command(VEL_FWD, VEL_LAT, VEL_YAW)
-                runner.step_newton(scene)
-                for k in range(n_sub):
-                    simulation_substep(
-                        sim,
-                        backend="newton",
-                        substep_index=k,
-                        substeps_per_policy_frame=n_sub,
-                    )
-                time.sleep(schedule.policy_period_s)
+                if episode_policy_steps <= 0:
+                    runner.set_command(VEL_FWD, VEL_LAT, VEL_YAW)
+                    runner.step_newton(scene)
+                    for k in range(n_sub):
+                        simulation_substep(
+                            sim,
+                            backend="newton",
+                            substep_index=k,
+                            substeps_per_policy_frame=n_sub,
+                        )
+                    time.sleep(schedule.policy_period_s)
+                else:
+                    for _ in range(episode_policy_steps):
+                        runner.set_command(VEL_FWD, VEL_LAT, VEL_YAW)
+                        runner.step_newton(scene)
+                        for k in range(n_sub):
+                            simulation_substep(
+                                sim,
+                                backend="newton",
+                                substep_index=k,
+                                substeps_per_policy_frame=n_sub,
+                            )
+                        time.sleep(schedule.policy_period_s)
+                    sim.reset_scene()
+                    print("[g1_29dof] Scene reset, restarting episode.")
         except KeyboardInterrupt:
             print("Interrupted")
         finally:
@@ -291,6 +354,16 @@ def main() -> None:
     runner.apply_genesis_initial_pose(g1_entity)
     runner.apply_genesis_actuator_gains(g1_entity)
     runner.capture_genesis_joint_pos_initial(g1_entity)
+    # Re-snapshot initial state so reset_scene restores the standing pose (not build-time USD defaults).
+    g1_entity.update_from_backend()
+    g1_entity.save_initial_state()
+    runner.reset_action_state()
+
+    def _on_reset_genesis():
+        runner.set_command(VEL_FWD, VEL_LAT, VEL_YAW)
+        runner.reset_action_state()
+
+    sim.register_reset_callback(_on_reset_genesis)
 
     runner.set_command(VEL_FWD, VEL_LAT, VEL_YAW)
     print(
@@ -304,17 +377,35 @@ def main() -> None:
     )
 
     try:
+        print(
+            f"[g1_29dof] Auto reset: {'OFF' if episode_policy_steps <= 0 else f'every {args.episode_sec:.2f}s'}"
+        )
         while True:
-            runner.set_command(VEL_FWD, VEL_LAT, VEL_YAW)
-            runner.step_genesis(g1_entity)
-            for k in range(n_sub):
-                simulation_substep(
-                    sim,
-                    backend="genesis",
-                    substep_index=k,
-                    substeps_per_policy_frame=n_sub,
-                )
-            time.sleep(schedule.policy_period_s)
+            if episode_policy_steps <= 0:
+                runner.set_command(VEL_FWD, VEL_LAT, VEL_YAW)
+                runner.step_genesis(g1_entity)
+                for k in range(n_sub):
+                    simulation_substep(
+                        sim,
+                        backend="genesis",
+                        substep_index=k,
+                        substeps_per_policy_frame=n_sub,
+                    )
+                time.sleep(schedule.policy_period_s)
+            else:
+                for _ in range(episode_policy_steps):
+                    runner.set_command(VEL_FWD, VEL_LAT, VEL_YAW)
+                    runner.step_genesis(g1_entity)
+                    for k in range(n_sub):
+                        simulation_substep(
+                            sim,
+                            backend="genesis",
+                            substep_index=k,
+                            substeps_per_policy_frame=n_sub,
+                        )
+                    time.sleep(schedule.policy_period_s)
+                sim.reset_scene()
+                print("[g1_29dof] Scene reset, restarting episode.")
     except KeyboardInterrupt:
         print("Interrupted")
     finally:

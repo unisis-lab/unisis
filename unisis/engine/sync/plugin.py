@@ -213,11 +213,12 @@ class UnitySyncPlugin:
 
         def wrapped_step(*args, **kwargs):
             """Wrapped step method"""
-            self._original_step(*args, **kwargs)
+            ret = self._original_step(*args, **kwargs)
             self._step_count += 1
 
             if self._step_count % sync_interval == 0:
                 self.server.send_state(scene)
+            return ret
 
         scene.step = wrapped_step
         print(

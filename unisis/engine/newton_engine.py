@@ -266,6 +266,40 @@ class NewtonScene:
         self._joint_q_snapshot: Optional[np.ndarray] = None
         self._joint_qd_snapshot: Optional[np.ndarray] = None
         self._viewer: Any = None
+        # Unity ForceHandler: world-frame linear forces (N) keyed by global body index; applied after
+        # clear_forces() each substep, cleared at end of step() and on restore_initial_joints.
+        self._pending_body_forces: Dict[int, np.ndarray] = {}
+
+    def queue_external_body_force(self, body_idx: int, f_world: np.ndarray) -> None:
+        """Accumulate external linear force (SI N, world frame) on a rigid body for the current frame."""
+        if body_idx < 0:
+            return
+        f = np.asarray(f_world, dtype=np.float64).reshape(3)
+        if body_idx not in self._pending_body_forces:
+            self._pending_body_forces[body_idx] = f.copy()
+        else:
+            self._pending_body_forces[body_idx] = self._pending_body_forces[body_idx] + f
+
+    def _apply_pending_external_forces_to_state(self) -> None:
+        if not self._pending_body_forces or self.state_0 is None:
+            return
+        try:
+            bf = self.state_0.body_f.numpy().copy()
+        except Exception:
+            return
+        for bi, f in self._pending_body_forces.items():
+            if bi < 0 or bi >= bf.shape[0]:
+                continue
+            bf[bi, 0] += float(f[0])
+            bf[bi, 1] += float(f[1])
+            bf[bi, 2] += float(f[2])
+        try:
+            self.state_0.body_f.assign(bf)
+        except Exception:
+            pass
+
+    def _clear_pending_external_forces_after_frame(self) -> None:
+        self._pending_body_forces.clear()
 
     def sync_state_from_model(self) -> None:
         """Copy ``model.joint_q`` / ``joint_qd`` into integration state buffers.
@@ -600,6 +634,7 @@ class NewtonScene:
         """Full model joint restore after Unisis reset_scene."""
         import newton
 
+        self._pending_body_forces.clear()
         if self.model is None or not self._built:
             return
         if self._joint_q_snapshot is not None:
@@ -769,6 +804,7 @@ class NewtonScene:
             if self._use_mujoco_solver:
                 # --- Same order as Example.simulate (no extra pumps inside this block) ---
                 self.state_0.clear_forces()
+                self._apply_pending_external_forces_to_state()
                 v = self._viewer
                 if v is not None:
                     try:
@@ -780,6 +816,7 @@ class NewtonScene:
             else:
                 self._viewer_pump_events_only()
                 self.state_0.clear_forces()
+                self._apply_pending_external_forces_to_state()
                 if self.contacts is not None:
                     self.model.collide(self.state_0, self.contacts)
                 self._viewer_pump_events_only()
@@ -811,7 +848,10 @@ class NewtonScene:
                     )
                     self._runtime_nan_warned = True
                 self._restore_runtime_state(pre_step_snapshot)
+                self._clear_pending_external_forces_after_frame()
                 return
+
+        self._clear_pending_external_forces_after_frame()
 
         if self._use_mujoco_solver and self.contacts is not None:
             self.solver.update_contacts(self.contacts, self.state_0)
@@ -1099,8 +1139,11 @@ class NewtonEngine(BaseEngine):
                 sc = (float(scale), float(scale), float(scale))
             else:
                 sc = (float(scale[0]), float(scale[1]), float(scale[2]))
+            maxhull = int(entity_config.get("maxhullvert", 128))
             meshes = load_meshes_from_file(
-                os.fspath(path), scale=np.array(sc, dtype=np.float64)
+                os.fspath(path),
+                scale=np.array(sc, dtype=np.float64),
+                maxhullvert=maxhull,
             )
             link = b.add_body(
                 xform=_pose_from_entity_config(entity_config),

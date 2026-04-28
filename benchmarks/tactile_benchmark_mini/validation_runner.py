@@ -32,6 +32,8 @@ from unisis import Unisis
 from unisis.engine.config import Device, load_default
 from unisis.engine.trajectory import TrajectoryConfig, TrajectoryEntityBinding
 from unisis.validation import ValidationEngine
+from unisis.validation.scene import materialize_scene
+from unisis.validation.spec import load_scene_yaml
 
 
 def _maybe_extra_gripper_width(entities: dict) -> callable:
@@ -104,6 +106,11 @@ def main() -> None:
         help="Max sim steps to run (default: task termination.max_steps from YAML)",
     )
     parser.add_argument(
+        "--scene-only",
+        action="store_true",
+        help="Load only scene: from YAML and just run simulation steps (no evaluation).",
+    )
+    parser.add_argument(
         "--no-record",
         action="store_true",
         help="Run but skip trajectory recording (still evaluates whatever was recorded)",
@@ -126,12 +133,19 @@ def main() -> None:
             if cand2.is_file():
                 yaml_path = cand2
 
-    engine = ValidationEngine.from_yaml(str(yaml_path))
-    sim_step_limit = (
-        int(args.steps)
-        if args.steps is not None
-        else int(engine.task.termination.max_steps)
-    )
+    engine = None
+    scene_only_spec = None
+    if args.scene_only:
+        scene_only_spec = load_scene_yaml(str(yaml_path))
+        # Scene-only runs are for debugging scene materialization, not task evaluation.
+        sim_step_limit = int(args.steps) if args.steps is not None else 1000
+    else:
+        engine = ValidationEngine.from_yaml(str(yaml_path))
+        sim_step_limit = (
+            int(args.steps)
+            if args.steps is not None
+            else int(engine.task.termination.max_steps)
+        )
 
     cfg = load_default()
     service = cfg.get("service") if args.client else None
@@ -146,27 +160,52 @@ def main() -> None:
     if args.client and service:
         sim.start_sync()
 
-    # For visual debugging: enable tactile debug drawing for Genesis scenes when -v is on.
-    if args.vis and engine.scene is not None:
-        for sensor in engine.scene.raw.get("sensors", []):
-            tactile_cfg = sensor.get("config", {})
-            if isinstance(tactile_cfg, dict) and tactile_cfg.get("type") == "tactile":
-                tactile_cfg["draw_debug"] = True
+    if args.scene_only:
+        if args.no_record is False:
+            print("[validation_runner] --scene-only: forcing --no-record (no task).")
+        args.no_record = True
 
-    entities, tactile_aliases = engine.materialize_scene(
-        sim,
-        project_root=str(_PROJECT_ROOT),
-        show_viewer=bool(args.vis),
-        enable_unity_sync=bool(args.client),
-        tactile_fallback=not bool(args.strict_tactile),
-    )
-    if tactile_aliases:
-        print(
-            "[validation_runner] tactile sensors created:",
-            sorted(tactile_aliases.keys()),
+        entities, tactile_aliases = materialize_scene(
+            sim,
+            scene_only_spec,
+            project_root=str(_PROJECT_ROOT),
+            bundle_path=yaml_path,
+            show_viewer=bool(args.vis),
+            enable_unity_sync=bool(args.client),
+            tactile_fallback=not bool(args.strict_tactile),
         )
+        if tactile_aliases:
+            print(
+                "[validation_runner] tactile sensors created:",
+                sorted(tactile_aliases.keys()),
+            )
+        else:
+            print("[validation_runner] tactile sensors not created (left/right missing).")
     else:
-        print("[validation_runner] tactile sensors not created (left/right missing).")
+        # For visual debugging: enable tactile debug drawing for Genesis scenes when -v is on.
+        if args.vis and engine.scene is not None:
+            for sensor in engine.scene.raw.get("sensors", []):
+                tactile_cfg = sensor.get("config", {})
+                if (
+                    isinstance(tactile_cfg, dict)
+                    and tactile_cfg.get("type") == "tactile"
+                ):
+                    tactile_cfg["draw_debug"] = True
+
+        entities, tactile_aliases = engine.materialize_scene(
+            sim,
+            project_root=str(_PROJECT_ROOT),
+            show_viewer=bool(args.vis),
+            enable_unity_sync=bool(args.client),
+            tactile_fallback=not bool(args.strict_tactile),
+        )
+        if tactile_aliases:
+            print(
+                "[validation_runner] tactile sensors created:",
+                sorted(tactile_aliases.keys()),
+            )
+        else:
+            print("[validation_runner] tactile sensors not created (left/right missing).")
 
     # Optional quit key (ESC) if viewer exists.
     scene = sim.get_scene()
@@ -198,33 +237,37 @@ def main() -> None:
     eval_dir = output_root / "validation"
     eval_dir.mkdir(parents=True, exist_ok=True)
 
-    tracked_id = getattr(engine.task, "tracked_entity_id", None) or None
+    tracked_id = None
     extra_fields_fn = _maybe_extra_gripper_width(entities)
+    if not args.scene_only:
+        tracked_id = getattr(engine.task, "tracked_entity_id", None) or None
 
-    if not args.no_record:
-        bindings = []
-        if tracked_id is not None:
-            bindings = [
-                TrajectoryEntityBinding(entity_id=str(tracked_id), key="object_pos")
-            ]
+        if not args.no_record:
+            bindings = []
+            if tracked_id is not None:
+                bindings = [
+                    TrajectoryEntityBinding(entity_id=str(tracked_id), key="object_pos")
+                ]
 
-        sim.enable_trajectory_recording(
-            TrajectoryConfig(
-                entities=bindings,
-                tactile={
-                    k: tactile_aliases[k]
-                    for k in ("left", "right")
-                    if k in tactile_aliases
-                },
-                output_dir=str(traj_dir),
-                filename_prefix=f"runner_{Path(yaml_path).stem}",
-                every_n_steps=1,
-                include_raw_tactile=bool(tactile_aliases),
-                clear_on_reset=True,
-                extra_fields_fn=extra_fields_fn,
-                tracked_entity_id=str(tracked_id) if tracked_id is not None else None,
+            sim.enable_trajectory_recording(
+                TrajectoryConfig(
+                    entities=bindings,
+                    tactile={
+                        k: tactile_aliases[k]
+                        for k in ("left", "right")
+                        if k in tactile_aliases
+                    },
+                    output_dir=str(traj_dir),
+                    filename_prefix=f"runner_{Path(yaml_path).stem}",
+                    every_n_steps=1,
+                    include_raw_tactile=bool(tactile_aliases),
+                    clear_on_reset=True,
+                    extra_fields_fn=extra_fields_fn,
+                    tracked_entity_id=str(tracked_id)
+                    if tracked_id is not None
+                    else None,
+                )
             )
-        )
 
     steps_done = 0
     try:
@@ -234,45 +277,59 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
-        steps = (
-            sim.get_trajectory_steps()
-            if not args.no_record
-            else sim.get_trajectory_steps()
-        )
-        result = engine.evaluate_trajectory(steps)
-        ts = int(time.time())
-        eval_path = eval_dir / f"runner_{Path(yaml_path).stem}_eval_{ts}.json"
+        if args.scene_only:
+            payload = {
+                "yaml": str(yaml_path),
+                "backend": str(args.backend),
+                "device": str(device),
+                "steps_ran": int(steps_done),
+                "scene_only": True,
+            }
+            ts = int(time.time())
+            eval_path = eval_dir / f"runner_{Path(yaml_path).stem}_scene_{ts}.json"
+            with open(eval_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2, ensure_ascii=False)
+            print("[validation_runner] scene-only run saved:", str(eval_path))
+        else:
+            steps = (
+                sim.get_trajectory_steps()
+                if not args.no_record
+                else sim.get_trajectory_steps()
+            )
+            result = engine.evaluate_trajectory(steps)
+            ts = int(time.time())
+            eval_path = eval_dir / f"runner_{Path(yaml_path).stem}_eval_{ts}.json"
 
-        meta_path = None
-        if steps and not args.no_record:
-            try:
-                meta_path = sim.save_trajectory()
-            except Exception:
-                meta_path = None
+            meta_path = None
+            if steps and not args.no_record:
+                try:
+                    meta_path = sim.save_trajectory()
+                except Exception:
+                    meta_path = None
 
-        payload = {
-            "task": engine.task.name,
-            "yaml": str(yaml_path),
-            "backend": str(args.backend),
-            "device": str(device),
-            "steps_ran": int(steps_done),
-            "steps_recorded": int(len(steps) if steps else 0),
-            "success": bool(result.success),
-            "safe": bool(not result.unsafe),
-            "warnings": result.warnings,
-            "termination_reason": result.termination_reason,
-            "termination_step": result.termination_step,
-            "reached_stages": result.reached_stages,
-            "trajectory_meta_path": meta_path,
-        }
-        with open(eval_path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2, ensure_ascii=False)
-        print("[validation_runner] eval saved:", str(eval_path))
-        if meta_path:
-            print("[validation_runner] trajectory saved:", meta_path)
+            payload = {
+                "task": engine.task.name,
+                "yaml": str(yaml_path),
+                "backend": str(args.backend),
+                "device": str(device),
+                "steps_ran": int(steps_done),
+                "steps_recorded": int(len(steps) if steps else 0),
+                "success": bool(result.success),
+                "safe": bool(not result.unsafe),
+                "warnings": result.warnings,
+                "termination_reason": result.termination_reason,
+                "termination_step": result.termination_step,
+                "reached_stages": result.reached_stages,
+                "trajectory_meta_path": meta_path,
+            }
+            with open(eval_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2, ensure_ascii=False)
+            print("[validation_runner] eval saved:", str(eval_path))
+            if meta_path:
+                print("[validation_runner] trajectory saved:", meta_path)
 
-        if not args.no_record:
-            sim.disable_trajectory_recording()
+            if not args.no_record:
+                sim.disable_trajectory_recording()
         sim.close_scene()
         if args.client:
             sim.stop_sync()

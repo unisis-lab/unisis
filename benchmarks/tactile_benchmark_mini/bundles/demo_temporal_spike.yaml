@@ -2,6 +2,8 @@
 schema: unisis.validation/v1
 
 name: demo_temporal_spike
+ontology_tags: [tilt]
+task_definition: "Offline demo only: compares per-predicate hold_steps vs episode success_hold_steps (synthetic height spike)."
 tracked_entity_id: demo_spike_object # 使用了 object.height → 必须设置且须在 allowlist
 tracked_entity_allowlist:
   - demo_spike_object

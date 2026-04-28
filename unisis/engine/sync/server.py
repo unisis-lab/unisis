@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from typing import Any, List, Optional, Tuple
+from typing import Any, Callable, List, Optional, Tuple
 
 
 def _kill_processes_on_port(port: int) -> bool:
@@ -275,6 +275,8 @@ class UnitySyncServer:
         self._on_mesh_sent_callback = (
             None  # Optional: call after mesh file sent (e.g. re-send camera_sensors)
         )
+        # Optional: invoked from transport thread when a client connects (e.g. re-send sensor JSON).
+        self.on_client_connected: Optional[Callable[[], None]] = None
         self._state_enricher = (
             None  # Optional: (state dict) -> state dict, e.g. add tactile data
         )
@@ -393,6 +395,13 @@ class UnitySyncServer:
                 f"[UnitySync] Unity connected, mesh will be sent on next sim step (main thread)."
             )
 
+        cb = self.on_client_connected
+        if cb is not None:
+            try:
+                cb()
+            except Exception as e:
+                print(f"[UnitySync] on_client_connected callback failed: {e}")
+
     def _send_pending_meshes(self):
         """
         Send pending mesh data in background thread
@@ -484,7 +493,8 @@ class UnitySyncServer:
             "format": format,
         }
         json_str = json.dumps(msg) + "\n"
-        return bool(self.transport.send(json_str))
+        send_fn = getattr(self.transport, "send_immediate", self.transport.send)
+        return bool(send_fn(json_str))
 
     def pop_camera_frame(self, handle_id: str) -> Optional[dict]:
         """Return and remove the latest cached camera_frame payload for handle_id."""
@@ -595,6 +605,27 @@ class UnitySyncServer:
         """
         if not self.transport.is_connected():
             return False
+
+        # If Unity just connected, send mesh once on the main thread before state.
+        # (Mesh collection is not thread-safe for some backends.)
+        try:
+            for entity in list(self.entities_for_mesh or []):
+                be, idx = self._resolve_backend_entity(entity)
+                if idx is None:
+                    continue
+                if self.mesh_sent_map.get(idx):
+                    continue
+                if self.mesh_sending_map.get(idx):
+                    continue
+                self.mesh_sending_map[idx] = True
+                ok = False
+                try:
+                    ok = bool(self.send_mesh_data(entity))
+                finally:
+                    self.mesh_sent_map[idx] = bool(ok)
+                    self.mesh_sending_map[idx] = False
+        except Exception as e:
+            print(f"[UnitySync] send_state pending mesh failed: {e}")
 
         # Save scene reference for mesh collector to get model
         self._scene = scene
@@ -715,7 +746,8 @@ class UnitySyncServer:
             return False
         msg = {"type": "camera_sensors", "sensors": sensors_list}
         json_str = json.dumps(msg) + "\n"
-        if not self.transport.send(json_str):
+        send_fn = getattr(self.transport, "send_immediate", self.transport.send)
+        if not send_fn(json_str):
             return False
         print(f"[UnitySync] Sent {len(sensors_list)} camera sensor(s) to Unity")
         return True
@@ -729,7 +761,8 @@ class UnitySyncServer:
             return False
         msg = {"type": "tactile_sensors", "sensors": sensors_list}
         json_str = json.dumps(msg) + "\n"
-        if not self.transport.send(json_str):
+        send_fn = getattr(self.transport, "send_immediate", self.transport.send)
+        if not send_fn(json_str):
             return False
         print(f"[UnitySync] Sent {len(sensors_list)} tactile sensor(s) to Unity")
         return True

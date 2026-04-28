@@ -14,7 +14,7 @@ if _root not in sys.path:
 
 import numpy as np
 
-from examples.unisis_example.h1_policy_runner import (
+from examples.robot.runners.h1_policy_runner import (
     ACTION_SCALE,
     CMD_SCALE,
     CONTROL_DT,

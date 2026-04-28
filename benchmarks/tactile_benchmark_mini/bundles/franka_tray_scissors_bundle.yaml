@@ -42,8 +42,8 @@ scene:
       fixed: false
       rho: 2700
     - id: robot_franka
-      type: mjcf
-      file_preset: franka
+      type: urdf
+      file_preset: franka_emika_urdf
       position: [0, 0, 0]
       rotation: [1, 0, 0, 0]
       use_fixed_base: true
@@ -52,7 +52,7 @@ scene:
       alias: left
       config:
         type: tactile
-        link: left_finger
+        link: fr3_leftfinger
         layout: grid_on_plane
         grid_lo: [-0.006, 0.0, 0.04]
         grid_hi: [0.008, 0.0, 0.05]
@@ -68,7 +68,7 @@ scene:
       alias: right
       config:
         type: tactile
-        link: right_finger
+        link: fr3_rightfinger
         layout: grid_on_plane
         grid_lo: [-0.006, 0.0, 0.04]
         grid_hi: [0.008, 0.0, 0.05]
@@ -83,6 +83,8 @@ scene:
 
 task:
   name: franka_tray_scissors_grasp
+  ontology_tags: [collision, over_squeeze]
+  task_definition: "Grasp scissors from a tray with tactile safety; avoid crush and sharp-tool slip while lifting."
   tracked_entity_id: tool_scissors
   tracked_entity_allowlist:
     - tool_scissors

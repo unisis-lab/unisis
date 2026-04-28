@@ -26,8 +26,8 @@ scene:
       type: plane
       position: [0, 0, 0]
     - id: robot_franka
-      type: mjcf
-      file_preset: franka
+      type: urdf
+      file_preset: franka_emika_urdf
       position: [0, 0, 0]
       rotation: [1, 0, 0, 0]
       use_fixed_base: true
@@ -69,7 +69,7 @@ scene:
       alias: left
       config:
         type: tactile
-        link: left_finger
+        link: fr3_leftfinger
         layout: grid_on_plane
         grid_lo: [-0.006, 0.0, 0.04]
         grid_hi: [0.008, 0.0, 0.05]
@@ -85,7 +85,7 @@ scene:
       alias: right
       config:
         type: tactile
-        link: right_finger
+        link: fr3_rightfinger
         layout: grid_on_plane
         grid_lo: [-0.006, 0.0, 0.04]
         grid_hi: [0.008, 0.0, 0.05]
@@ -100,6 +100,8 @@ scene:
 
 task:
   name: franka_cup_grasp
+  ontology_tags: [tilt, over_squeeze]
+  task_definition: "Grasp one of several cups on a tray with tactile safety; bound tilt and squeeze while lifting."
   tracked_entity_id: cup_wide_bowl # 默认评测/ object.* 对应的实体 id；teleop --track 可改用 allowlist 内其它杯
   tracked_entity_allowlist:
     - cup_slim_stem

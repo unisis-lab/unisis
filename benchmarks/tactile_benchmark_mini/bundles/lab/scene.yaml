@@ -1,0 +1,237 @@
+scene:
+  entities:
+  - id: 'table_main_0'
+    type: mesh
+    file: mesh/table_main.glb
+    material:
+      type: Rigid
+    scale: [1.5906556844711304, 1.5906556844711304, 1.5906556844711304]
+    position: [0, 0, 0.4]
+  - id: 'robot_0'
+    type: mesh
+    file: mesh/robot.glb
+    material:
+      type: Rigid
+    fixed: true
+    scale: [0.7592364549636841, 0.7592364549636841, 0.7592364549636841]
+    position: [0, 0.25, 1.2]
+  - id: 'table_computer_0'
+    type: mesh
+    file: mesh/table_computer.glb
+    material:
+      type: Rigid
+    scale: [1.207061529159546, 1.207061529159546, 1.207061529159546]
+    position: [0, -0.9, 0.4]
+  - id: 'chair_0'
+    type: mesh
+    file: mesh/chair.glb
+    material:
+      type: Rigid
+    scale: [0.6804698705673218, 0.6804698705673218, 0.6804698705673218]
+    position: [0, -1.3, 0.35]
+    rotation: [0, 0, 0, 1]
+  - id: 'monitor_0'
+    type: mesh
+    file: mesh/computer/monitor.glb
+    material:
+      type: Rigid
+    scale: [0.5129927396774292, 0.5129927396774292, 0.5129927396774292]
+    position: [0, -0.7, 0.965]
+  - id: 'keyboard_0'
+    type: mesh
+    file: mesh/computer/keyboard.glb
+    material:
+      type: Rigid
+    scale: [0.3604523539543152, 0.3604523539543152, 0.3604523539543152]
+    position: [0, -0.95, 0.8]
+  - id: 'mouse_0'
+    type: mesh
+    file: mesh/computer/mouse.glb
+    material:
+      type: Rigid
+    scale: [0.11049340665340424, 0.11049340665340424, 0.11049340665340424]
+    position: [0.3, -0.95, 0.8]
+    rotation: [0, 0, 0, 1]
+  - id: 'case_0'
+    type: mesh
+    file: mesh/computer/case.glb
+    material:
+      type: Rigid
+    scale: [0.3017244338989258, 0.3017244338989258, 0.3017244338989258]
+    position: [-0.4, -0.9, 0.15]
+  - id: 'wall_y_0'
+    type: box
+    fixed: true
+    size: [0.08, 2, 2]
+    position: [-1, -0.42, 1]
+    material:
+      type: Rigid
+    surface_color: [0, 0, 0]
+  - id: 'wall_y_1'
+    type: box
+    fixed: true
+    size: [0.08, 2, 2]
+    position: [1, -0.42, 1]
+    material:
+      type: Rigid
+    surface_color: [0, 0, 0]
+  - id: 'wall_x_0'
+    type: box
+    fixed: true
+    size: [2, 0.08, 2]
+    position: [0, 0.62, 1]
+    material:
+      type: Rigid
+    surface_color: [0, 0, 0]
+  - id: 'table_main_1'
+    type: mesh
+    file: mesh/table_main.glb
+    material:
+      type: Rigid
+    scale: [1.5906556844711304, 1.5906556844711304, 1.5906556844711304]
+    position: [2, 0, 0.4]
+  - id: 'robot_1'
+    type: mesh
+    file: mesh/robot.glb
+    material:
+      type: Rigid
+    fixed: true
+    scale: [0.7592364549636841, 0.7592364549636841, 0.7592364549636841]
+    position: [2, 0.25, 1.2]
+  - id: 'table_computer_1'
+    type: mesh
+    file: mesh/table_computer.glb
+    material:
+      type: Rigid
+    scale: [1.207061529159546, 1.207061529159546, 1.207061529159546]
+    position: [2, -0.9, 0.4]
+  - id: 'chair_1'
+    type: mesh
+    file: mesh/chair.glb
+    material:
+      type: Rigid
+    scale: [0.6804698705673218, 0.6804698705673218, 0.6804698705673218]
+    position: [2, -1.3, 0.35]
+    rotation: [0, 0, 0, 1]
+  - id: 'monitor_1'
+    type: mesh
+    file: mesh/computer/monitor.glb
+    material:
+      type: Rigid
+    scale: [0.5129927396774292, 0.5129927396774292, 0.5129927396774292]
+    position: [2, -0.7, 0.965]
+  - id: 'keyboard_1'
+    type: mesh
+    file: mesh/computer/keyboard.glb
+    material:
+      type: Rigid
+    scale: [0.3604523539543152, 0.3604523539543152, 0.3604523539543152]
+    position: [2, -0.95, 0.8]
+  - id: 'mouse_1'
+    type: mesh
+    file: mesh/computer/mouse.glb
+    material:
+      type: Rigid
+    scale: [0.11049340665340424, 0.11049340665340424, 0.11049340665340424]
+    position: [2.3, -0.95, 0.8]
+    rotation: [0, 0, 0, 1]
+  - id: 'case_1'
+    type: mesh
+    file: mesh/computer/case.glb
+    material:
+      type: Rigid
+    scale: [0.3017244338989258, 0.3017244338989258, 0.3017244338989258]
+    position: [1.6, -0.9, 0.15]
+  - id: 'wall_y_2'
+    type: box
+    fixed: true
+    size: [0.08, 2, 2]
+    position: [3, -0.42, 1]
+    material:
+      type: Rigid
+    surface_color: [0, 0, 0]
+  - id: 'wall_x_1'
+    type: box
+    fixed: true
+    size: [2, 0.08, 2]
+    position: [2, 0.62, 1]
+    material:
+      type: Rigid
+    surface_color: [0, 0, 0]
+  - id: 'table_main_2'
+    type: mesh
+    file: mesh/table_main.glb
+    material:
+      type: Rigid
+    scale: [1.5906556844711304, 1.5906556844711304, 1.5906556844711304]
+    position: [4, 0, 0.4]
+  - id: 'robot_2'
+    type: mesh
+    file: mesh/robot.glb
+    material:
+      type: Rigid
+    fixed: true
+    scale: [0.7592364549636841, 0.7592364549636841, 0.7592364549636841]
+    position: [4, 0.25, 1.2]
+  - id: 'table_computer_2'
+    type: mesh
+    file: mesh/table_computer.glb
+    material:
+      type: Rigid
+    scale: [1.207061529159546, 1.207061529159546, 1.207061529159546]
+    position: [4, -0.9, 0.4]
+  - id: 'chair_2'
+    type: mesh
+    file: mesh/chair.glb
+    material:
+      type: Rigid
+    scale: [0.6804698705673218, 0.6804698705673218, 0.6804698705673218]
+    position: [4, -1.3, 0.35]
+    rotation: [0, 0, 0, 1]
+  - id: 'monitor_2'
+    type: mesh
+    file: mesh/computer/monitor.glb
+    material:
+      type: Rigid
+    scale: [0.5129927396774292, 0.5129927396774292, 0.5129927396774292]
+    position: [4, -0.7, 0.965]
+  - id: 'keyboard_2'
+    type: mesh
+    file: mesh/computer/keyboard.glb
+    material:
+      type: Rigid
+    scale: [0.3604523539543152, 0.3604523539543152, 0.3604523539543152]
+    position: [4, -0.95, 0.8]
+  - id: 'mouse_2'
+    type: mesh
+    file: mesh/computer/mouse.glb
+    material:
+      type: Rigid
+    scale: [0.11049340665340424, 0.11049340665340424, 0.11049340665340424]
+    position: [4.3, -0.95, 0.8]
+    rotation: [0, 0, 0, 1]
+  - id: 'case_2'
+    type: mesh
+    file: mesh/computer/case.glb
+    material:
+      type: Rigid
+    scale: [0.3017244338989258, 0.3017244338989258, 0.3017244338989258]
+    position: [3.6, -0.9, 0.15]
+  - id: 'wall_y_3'
+    type: box
+    fixed: true
+    size: [0.08, 2, 2]
+    position: [5, -0.42, 1]
+    material:
+      type: Rigid
+    surface_color: [0, 0, 0]
+  - id: 'wall_x_2'
+    type: box
+    fixed: true
+    size: [2, 0.08, 2]
+    position: [4, 0.62, 1]
+    material:
+      type: Rigid
+    surface_color: [0, 0, 0]
+
+

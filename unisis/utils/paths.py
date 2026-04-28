@@ -82,6 +82,14 @@ _ASSET_PRESETS = {
         ["xml/franka_emika_panda/panda.xml"],
         "assets/xml/franka_emika_panda/panda.xml",
     ),
+    # FR3 + Franka Hand URDF under repo `assets/franka_emika_panda` (Newton: no MJCF; prefer this over panda.xml).
+    "franka_emika_urdf": (
+        "FRANKA_EMIKA_URDF_PATH",
+        [
+            "assets/franka_emika_panda/urdf/fr3_franka_hand.urdf",
+        ],
+        "assets/franka_emika_panda/urdf/fr3_franka_hand.urdf",
+    ),
     "g1": (
         "G1_URDF_PATH",
         ["assets/g1_description/g1_29dof_rev_1_0.urdf"],
@@ -139,7 +147,7 @@ def resolve_asset_path_preset(
     preset: str,
     project_root: Optional[str] = None,
 ) -> str:
-    """Preset resolution: preset can be "go2", "franka", "franka_urdf", "g1", "g1_dual_arm", "ur5", "icub", "atlas", "r2", "shadow_hand", "r1", or "h1"."""
+    """Preset resolution: preset can be "go2", "franka", "franka_emika_urdf", "franka_urdf", "g1", ..."""
     if preset not in _ASSET_PRESETS:
         raise ValueError(f"Unknown preset: {preset}, available: {list(_ASSET_PRESETS)}")
     env_var, rel_paths, genesis_subpath = _ASSET_PRESETS[preset]

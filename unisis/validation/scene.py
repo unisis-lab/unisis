@@ -20,6 +20,31 @@ from unisis.utils import resolve_asset_path_preset
 from unisis.validation.spec import SceneSpec
 
 
+def _resolve_entity_mesh_file(bundle_dir: Path, rel: str) -> Path:
+    """
+    Resolve ``file:`` relative to the bundle YAML directory.
+
+    Bundles may live under ``bundles/<tag>/foo.yaml`` while mesh paths stay the legacy form
+    ``../assets/name.glb`` (valid for ``bundles/foo.yaml``). If the naive join misses, walk
+    upward until ``<root>/assets/<basename>`` exists (e.g. ``tactile_benchmark_mini/assets``).
+    """
+    first = (bundle_dir / rel).resolve()
+    if first.is_file():
+        return first
+    name = Path(rel).name
+    if not name:
+        return first
+    cur = bundle_dir.resolve()
+    for _ in range(24):
+        cand = (cur / "assets" / name).resolve()
+        if cand.is_file():
+            return cand
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+    return first
+
+
 def materialize_scene(
     sim: Unisis,
     scene: SceneSpec,
@@ -60,9 +85,10 @@ def materialize_scene(
             cfg["file"] = resolve_asset_path_preset(str(preset), project_root=pr)
         fp = cfg.get("file")
         if isinstance(fp, str) and bundle_dir is not None and not os.path.isabs(fp):
-            cfg["file"] = str((bundle_dir / fp).resolve())
-        if cfg.get("type") == "mjcf" and "file" not in cfg and preset is None:
-            raise ValueError(f"Entity {cfg.get('id')}: mjcf needs file or file_preset")
+            cfg["file"] = str(_resolve_entity_mesh_file(bundle_dir, fp))
+        et = str(cfg.get("type", "")).lower()
+        if et in ("mjcf", "urdf") and "file" not in cfg and preset is None:
+            raise ValueError(f"Entity {cfg.get('id')}: {et} needs file or file_preset")
         e = sim.add_entity(cfg)
         entities_out[e.id] = e
 
@@ -102,14 +128,16 @@ def materialize_scene(
                 tactile_aliases[str(alias)] = hid
         except RuntimeError as e:
             err = str(e)
-            if (
-                tactile_fallback
-                and cfg.get("type") == "tactile"
-                and ("Tactile" in err or "Elastomer" in err)
+            el = err.lower()
+            if tactile_fallback and cfg.get("type") == "tactile" and (
+                "Tactile" in err
+                or "Elastomer" in err
+                or "newton backend: tactile" in el
+                or "tactile sensors are not implemented" in el
             ):
                 warnings.warn(
-                    "Tactile sensors skipped (no ElastomerDisplacement in this Genesis build). "
-                    "Scene still builds; use a tactile-enabled Genesis for full egg validation.",
+                    "Tactile sensors skipped (Genesis: no ElastomerDisplacement in build, or Newton: tactile not implemented). "
+                    "Scene still builds; use backend='genesis' with tactile support for full tactile validation.",
                     UserWarning,
                     stacklevel=2,
                 )

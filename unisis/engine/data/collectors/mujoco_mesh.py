@@ -7,6 +7,9 @@ Franka 等 MJCF 常用 primitive（sphere/capsule/box）而非 mesh 文件，必
 import json
 import math
 import os
+import shutil
+import tempfile
+import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional, Tuple
 
 from unisis.engine.data.collectors.base_collectors import IMeshCollector
@@ -17,6 +20,73 @@ _GEOM_CAPSULE = 3
 _GEOM_CYLINDER = 5
 _GEOM_BOX = 6
 _GEOM_MESH = 7
+
+
+def _pick_material_texture_id(mat_texid_row: Any) -> int:
+    """Prefer RGBA/RGB texture slots (MuJoCo mjtTextureRole), else first non-negative id."""
+    try:
+        import mujoco
+
+        roles = mat_texid_row
+        seq = roles.tolist() if hasattr(roles, "tolist") else list(roles)
+        rgba_i = int(mujoco.mjtTextureRole.mjTEXROLE_RGBA)
+        rgb_i = int(mujoco.mjtTextureRole.mjTEXROLE_RGB)
+        if 0 <= rgba_i < len(seq) and int(seq[rgba_i]) >= 0:
+            return int(seq[rgba_i])
+        if 0 <= rgb_i < len(seq) and int(seq[rgb_i]) >= 0:
+            return int(seq[rgb_i])
+        for v in seq:
+            if int(v) >= 0:
+                return int(v)
+    except Exception:
+        pass
+    return -1
+
+
+def _auto_uv_planar(
+    vertices: List[float], axis_u: int = 0, axis_v: int = 1
+) -> Optional[List[float]]:
+    """Planar UVs from vertex bounds on (axis_u, axis_v). vertices is flat xyz list."""
+    if not vertices or len(vertices) < 6:
+        return None
+    xs = vertices[0::3]
+    ys = vertices[1::3]
+    zs = vertices[2::3]
+    axes = [xs, ys, zs]
+    u_list = axes[axis_u]
+    v_list = axes[axis_v]
+    umin, umax = float(min(u_list)), float(max(u_list))
+    vmin, vmax = float(min(v_list)), float(max(v_list))
+    du = umax - umin
+    dv = vmax - vmin
+    if du < 1e-9 or dv < 1e-9:
+        return None
+    out: List[float] = []
+    for i in range(len(vertices) // 3):
+        u = (float(u_list[i]) - umin) / du
+        v = (float(v_list[i]) - vmin) / dv
+        out.extend([u, v])
+    return out
+
+
+def _auto_uv_cylindrical(vertices: List[float]) -> Optional[List[float]]:
+    """Cylindrical UVs around Z; vertices is flat xyz list."""
+    if not vertices or len(vertices) < 6:
+        return None
+    zs = vertices[2::3]
+    zmin, zmax = float(min(zs)), float(max(zs))
+    dz = zmax - zmin
+    if dz < 1e-9:
+        return None
+    out: List[float] = []
+    for i in range(len(vertices) // 3):
+        x = float(vertices[i * 3 + 0])
+        y = float(vertices[i * 3 + 1])
+        z = float(vertices[i * 3 + 2])
+        u = (math.atan2(y, x) / (2 * math.pi)) + 0.5
+        v = (z - zmin) / dz
+        out.extend([u, v])
+    return out
 
 
 def _box_vertices_faces(
@@ -158,6 +228,10 @@ class MuJoCoMeshCollector(IMeshCollector):
 
     def __init__(self, project_root: Optional[str] = None):
         self._project_root = project_root or os.getcwd()
+        # Cache: id(MjModel) -> {texture_name: abs_file_path}
+        self._tex_file_map_cache: Dict[int, Dict[str, str]] = {}
+        # Cache: (id(model), tex_id) -> abs_png_path
+        self._tex_png_cache: Dict[tuple, str] = {}
 
     @property
     def project_root(self) -> str:
@@ -171,7 +245,9 @@ class MuJoCoMeshCollector(IMeshCollector):
         ).lower()
         return et in ("mjcf", "urdf", "robot")
 
-    def collect_mesh_data(self, entity: Any) -> Dict[str, Any]:
+    def collect_mesh_data(
+        self, entity: Any, link_color_overrides: Optional[Dict[str, Any]] = None, **kwargs
+    ) -> Dict[str, Any]:
         """Build links/geoms from MjModel; same structure as Genesis for Unity."""
         # entity could be Unisis BaseEntity or backend entity (MuJoCoEntity)
         # If BaseEntity, get its _backend_entity; otherwise use entity directly
@@ -192,6 +268,12 @@ class MuJoCoMeshCollector(IMeshCollector):
             import mujoco
         except ImportError:
             return {}
+        # robosuite wraps mujoco model in binding_utils.MjModel; unwrap for mujoco C-API helpers
+        mj_model = getattr(model, "_model", model)
+
+        # link_color_overrides: optional dict[link_name] -> [r,g,b,a], used by Unity sync.
+        link_color_overrides = link_color_overrides or {}
+        tex_name_to_file = self._get_texture_file_map(mj_model)
 
         mesh_data = {
             "type": "mesh_data",
@@ -210,20 +292,40 @@ class MuJoCoMeshCollector(IMeshCollector):
         geom_type = model.geom_type
         geom_bodyid = model.geom_bodyid
         geom_dataid = model.geom_dataid
+        geom_matid = getattr(model, "geom_matid", None)
         geom_pos = model.geom_pos
         geom_quat = model.geom_quat
         geom_size = getattr(model, "geom_size", None)
         geom_rgba = getattr(model, "geom_rgba", None)
+        geom_contype = getattr(model, "geom_contype", None)
+        geom_conaffinity = getattr(model, "geom_conaffinity", None)
+        mat_texid = getattr(model, "mat_texid", None)
         mesh_vertadr = model.mesh_vertadr if nmesh > 0 else None
         mesh_faceadr = model.mesh_faceadr if nmesh > 0 else None
         mesh_vert = model.mesh_vert if nmesh > 0 else None
         mesh_face = model.mesh_face if nmesh > 0 else None
+        mesh_texcoord = getattr(model, "mesh_texcoord", None) if nmesh > 0 else None
+        mesh_texcoordadr = getattr(model, "mesh_texcoordadr", None) if nmesh > 0 else None
+        mesh_texcoordnum = getattr(model, "mesh_texcoordnum", None) if nmesh > 0 else None
 
         body_geoms: Dict[int, List[Dict[str, Any]]] = {}
         for g in range(ngeom):
             body_id = int(geom_bodyid[g])
             # MuJoCo: body_id=0 is worldbody, body_id>=1 are actual bodies
             if body_id < 1:
+                continue
+            # Skip collision geoms (green debug cylinders etc.). LIBERO/robosuite hides these in the viewer.
+            try:
+                gname = (
+                    mujoco.mj_id2name(mj_model, mujoco.mjtObj.mjOBJ_GEOM, int(g)) or ""
+                )
+            except Exception:
+                gname = ""
+            if "_collision" in gname.lower():
+                continue
+            if geom_contype is not None and int(geom_contype[g]) > 0:
+                continue
+            if geom_conaffinity is not None and int(geom_conaffinity[g]) > 0:
                 continue
             init_pos = (
                 geom_pos[g].tolist()
@@ -246,6 +348,7 @@ class MuJoCoMeshCollector(IMeshCollector):
 
             gt = int(geom_type[g])
             vertices, faces = [], []
+            uvs: Optional[List[float]] = None
 
             if gt == _GEOM_MESH and nmesh > 0:
                 mesh_id = int(geom_dataid[g])
@@ -270,12 +373,42 @@ class MuJoCoMeshCollector(IMeshCollector):
                     vertices = vert_slice.flatten().tolist()
                 else:
                     vertices = mesh_vert[v_start * 3 : v_end * 3].copy().tolist()
-                face_slice = mesh_face[f_start * 3 : f_end * 3]
-                faces = (
-                    face_slice.tolist()
-                    if hasattr(face_slice, "tolist")
-                    else list(face_slice)
-                )
+                # Faces: MuJoCo stores int triplets. In mujoco python, mesh_face is usually (nface, 3).
+                if getattr(mesh_face, "ndim", 1) == 2:
+                    face_slice = mesh_face[f_start:f_end]
+                    faces = face_slice.flatten().tolist()
+                else:
+                    face_slice = mesh_face[f_start * 3 : f_end * 3]
+                    faces = (
+                        face_slice.tolist()
+                        if hasattr(face_slice, "tolist")
+                        else list(face_slice)
+                    )
+                # UVs (best-effort): only for mesh geoms
+                try:
+                    if (
+                        mesh_texcoord is not None
+                        and mesh_texcoordadr is not None
+                        and mesh_texcoordnum is not None
+                    ):
+                        tc_start = int(mesh_texcoordadr[mesh_id])
+                        tc_n = int(mesh_texcoordnum[mesh_id])
+                        if tc_n > 0:
+                            uvs = None
+                            if getattr(mesh_texcoord, "ndim", 1) == 2:
+                                tc = mesh_texcoord[tc_start : tc_start + tc_n]
+                                if getattr(tc, "shape", (0, 0))[1] >= 2:
+                                    uvs = tc[:, :2].reshape(-1).tolist()
+                            else:
+                                uvs = mesh_texcoord[
+                                    tc_start * 2 : (tc_start + tc_n) * 2
+                                ].tolist()
+                            # OpenGL/MuJoCo V convention vs Unity: flip V for correct albedo sampling.
+                            if uvs:
+                                for ui in range(1, len(uvs), 2):
+                                    uvs[ui] = 1.0 - float(uvs[ui])
+                except Exception:
+                    uvs = None
             elif gt == _GEOM_SPHERE and geom_size is not None:
                 s = (
                     geom_size[g]
@@ -317,6 +450,10 @@ class MuJoCoMeshCollector(IMeshCollector):
 
             if not vertices or not faces:
                 continue
+            # Unity requires triangle index buffer length to be multiple of 3
+            if len(faces) % 3 != 0:
+                # Drop trailing indices (best-effort safety)
+                faces = faces[: (len(faces) // 3) * 3]
             geom_data = {
                 "geom_idx": int(g),
                 "vertices": vertices,
@@ -325,6 +462,54 @@ class MuJoCoMeshCollector(IMeshCollector):
                 "init_quat": init_quat[:4],
                 "color": color[:4],
             }
+            if uvs is not None:
+                geom_data["uvs"] = uvs
+
+            # texture_path (best-effort): geom_matid -> mat_texid -> tex name -> file (from saved XML)
+            try:
+                if geom_matid is not None and mat_texid is not None:
+                    mat_id = int(geom_matid[g])
+                    nmat = int(mat_texid.shape[0]) if hasattr(mat_texid, "shape") else len(mat_texid)
+                    if 0 <= mat_id < nmat:
+                        tex_roles = mat_texid[mat_id]
+                        tex_id = _pick_material_texture_id(tex_roles)
+                        if tex_id >= 0:
+                            tex_name = None
+                            try:
+                                tex_name = (
+                                    mujoco.mj_id2name(
+                                        mj_model, mujoco.mjtObj.mjOBJ_TEXTURE, tex_id
+                                    )
+                                    or None
+                                )
+                            except Exception:
+                                tex_name = None
+                            if tex_name:
+                                # 1) Prefer original image file path if resolvable from XML
+                                if tex_name in tex_name_to_file:
+                                    rel = self._stage_texture_for_unity(
+                                        tex_name, tex_name_to_file[tex_name]
+                                    )
+                                    if rel:
+                                        geom_data["texture_path"] = rel
+                                # 2) Fallback: export texture pixels from MjModel.tex_data
+                                if "texture_path" not in geom_data:
+                                    rel = self._export_texture_png_from_model(
+                                        model, tex_id, tex_name
+                                    )
+                                    if rel:
+                                        geom_data["texture_path"] = rel
+            except Exception:
+                pass
+
+            # If we have a texture but no UVs (common for MuJoCo primitives), generate simple UVs.
+            if "texture_path" in geom_data and "uvs" not in geom_data:
+                if gt in (_GEOM_CYLINDER, _GEOM_CAPSULE, _GEOM_SPHERE):
+                    uv2 = _auto_uv_cylindrical(vertices)
+                else:
+                    uv2 = _auto_uv_planar(vertices, 0, 1)
+                if uv2 is not None and len(uv2) == (len(vertices) // 3) * 2:
+                    geom_data["uvs"] = uv2
             body_geoms.setdefault(body_id, []).append(geom_data)
 
         for body_id in sorted(body_geoms.keys()):
@@ -332,11 +517,19 @@ class MuJoCoMeshCollector(IMeshCollector):
             link_name = "link"
             try:
                 link_name = (
-                    mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, body_id)
+                    mujoco.mj_id2name(mj_model, mujoco.mjtObj.mjOBJ_BODY, body_id)
                     or f"body_{body_id}"
                 )
             except Exception:
                 link_name = f"body_{body_id}"
+            # Apply optional link color override if provided
+            if link_name in link_color_overrides:
+                try:
+                    rgba = list(link_color_overrides[link_name])[:4]
+                    for g in geoms:
+                        g["color"] = rgba
+                except Exception:
+                    pass
             link_data = {
                 "link_idx": body_id,
                 "link_idx_local": body_id - 1,
@@ -393,3 +586,115 @@ class MuJoCoMeshCollector(IMeshCollector):
             "total_links": len(mesh_data.get("links", [])),
             "total_geoms": total_geoms,
         }
+
+    def _get_texture_file_map(self, model: Any) -> Dict[str, str]:
+        """
+        Best-effort: texture name -> absolute file path by saving last XML and parsing <texture file=...>.
+        Note: MjModel does not always expose original file paths.
+        """
+        key = id(model)
+        if key in self._tex_file_map_cache:
+            return self._tex_file_map_cache[key]
+        out: Dict[str, str] = {}
+        try:
+            import mujoco
+
+            fd, xml_path = tempfile.mkstemp(suffix=".xml", prefix="unisis_mj_lastxml_")
+            os.close(fd)
+            try:
+                mujoco.mj_saveLastXML(xml_path, model)
+                tree = ET.parse(xml_path)
+                root = tree.getroot()
+                for tex in root.findall(".//asset/texture"):
+                    name = tex.get("name")
+                    file_attr = tex.get("file")
+                    if not name or not file_attr:
+                        continue
+                    if os.path.isabs(file_attr) and os.path.isfile(file_attr):
+                        out[name] = file_attr
+                        continue
+                    cand = os.path.normpath(os.path.join(self._project_root, file_attr))
+                    if os.path.isfile(cand):
+                        out[name] = cand
+                    else:
+                        out[name] = file_attr
+            finally:
+                try:
+                    os.remove(xml_path)
+                except OSError:
+                    pass
+        except Exception:
+            out = {}
+        self._tex_file_map_cache[key] = out
+        return out
+
+    def _stage_texture_for_unity(self, tex_name: str, src_path: str) -> Optional[str]:
+        """
+        Copy texture file into unity_mesh_data/textures and return relative path (for Unity LoadTextureFromPath).
+        """
+        if not src_path:
+            return None
+        abs_src = src_path
+        if not os.path.isabs(abs_src):
+            abs_src = os.path.normpath(os.path.join(self._project_root, abs_src))
+        if not os.path.isfile(abs_src):
+            return None
+        tex_dir = os.path.join(self._project_root, "unity_mesh_data", "textures")
+        os.makedirs(tex_dir, exist_ok=True)
+        base = os.path.basename(abs_src)
+        dst_name = f"{tex_name}_{base}"
+        dst_path = os.path.join(tex_dir, dst_name)
+        try:
+            if not os.path.isfile(dst_path):
+                shutil.copy2(abs_src, dst_path)
+        except Exception:
+            return None
+        # Use absolute path so Unity can load without needing to infer project_root.
+        return os.path.abspath(dst_path)
+
+    def _export_texture_png_from_model(
+        self, model: Any, tex_id: int, tex_name: str
+    ) -> Optional[str]:
+        """
+        Export MuJoCo texture pixels from model.tex_data into a PNG file for Unity.
+        This works even when original file paths are not available.
+        """
+        key = (id(model), int(tex_id))
+        if key in self._tex_png_cache and os.path.isfile(self._tex_png_cache[key]):
+            return self._tex_png_cache[key]
+        try:
+            import numpy as np
+            from PIL import Image
+
+            tex_id = int(tex_id)
+            h = int(model.tex_height[tex_id])
+            w = int(model.tex_width[tex_id])
+            c = int(model.tex_nchannel[tex_id])
+            if h <= 0 or w <= 0 or c not in (1, 3, 4):
+                return None
+            start = int(model.tex_adr[tex_id])
+            # End is either next adr or start + expected size
+            if tex_id + 1 < len(model.tex_adr):
+                end = int(model.tex_adr[tex_id + 1])
+            else:
+                end = start + h * w * c
+            raw = model.tex_data[start:end]
+            arr = np.array(raw, dtype=np.uint8)
+            if arr.size < h * w * c:
+                return None
+            arr = arr[: h * w * c].reshape((h, w, c))
+            if c == 1:
+                img = Image.fromarray(arr[:, :, 0], mode="L")
+            elif c == 3:
+                img = Image.fromarray(arr, mode="RGB")
+            else:
+                img = Image.fromarray(arr, mode="RGBA")
+            tex_dir = os.path.join(self._project_root, "unity_mesh_data", "textures")
+            os.makedirs(tex_dir, exist_ok=True)
+            dst_path = os.path.join(tex_dir, f"{tex_name}_{tex_id}.png")
+            img.save(dst_path)
+            abs_path = os.path.abspath(dst_path)
+            self._tex_png_cache[key] = abs_path
+            return abs_path
+        except Exception:
+            return None

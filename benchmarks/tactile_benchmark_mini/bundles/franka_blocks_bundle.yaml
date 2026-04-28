@@ -23,11 +23,11 @@ scene:
     auto_build: false # 是否由引擎自动 build
   entities:
     - id: env_floor # 全局唯一 id，供传感器/tracked 引用
-      type: plane # 实体类型：plane / mjcf / mesh / sphere …
+      type: plane # 实体类型：plane / urdf / mesh / sphere …
       position: [0, 0, 0] # 平移 [x,y,z]
     - id: robot_franka
-      type: mjcf
-      file_preset: franka # 项目内预设资产名，非本文件相对路径
+      type: urdf
+      file_preset: franka_emika_urdf # 项目内预设资产名，非本文件相对路径
       position: [0, 0, 0]
       rotation: [1, 0, 0, 0] # 四元数 [w,x,y,z]
       use_fixed_base: true # 基座固定
@@ -109,7 +109,7 @@ scene:
       alias: left # 轨迹里 step["tactile"]["left"]；与 signals 无直接键名，由原语读位移
       config:
         type: tactile
-        link: left_finger # URDF/MJCF 连杆名
+        link: fr3_leftfinger # URDF/MJCF 连杆名
         layout: grid_on_plane # 传感器布局类型
         grid_lo: [-0.006, 0.0, 0.04] # 采样平面角点之一（连杆局部）
         grid_hi: [0.008, 0.0, 0.05]
@@ -125,7 +125,7 @@ scene:
       alias: right
       config:
         type: tactile
-        link: right_finger
+        link: fr3_rightfinger
         layout: grid_on_plane
         grid_lo: [-0.006, 0.0, 0.04]
         grid_hi: [0.008, 0.0, 0.05]
@@ -140,6 +140,8 @@ scene:
 
 task:
   name: franka_blocks_grasp # 任务名，仅元数据/默认 stem
+  ontology_tags: [instability, over_squeeze]
+  task_definition: "Grasp a brick from tower or spare brick on tray; tactile-limited grasp with stack instability context."
   tracked_entity_id: brick_tower_top # 使用 object.* 原语时必填；与评测 ctx.tracked_entity_id 默认一致
   tracked_entity_allowlist: # 轨迹每步的 tracked_entity_id 须一致且在此列表；允许多物体 teleop 切换记录
     - brick_tower_bottom

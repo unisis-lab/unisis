@@ -35,7 +35,7 @@ def _build_scene(cpu: bool):
     Stripping those defaults makes this articulation numerically explode (joints / links flying apart).
     This is not the learned-policy leg PD; it is Newton's documented joint-drive + contact defaults.
     """
-    from examples.unisis_example.h1_policy_runner import (
+    from examples.robot.runners.h1_policy_runner import (
         DEFAULT_H1_LEG_10,
         H1_POLICY_JOINT_ORDER,
     )
@@ -97,7 +97,7 @@ def _find_base_body_index(body_labels: list[str]) -> int:
 
 
 def _leg_indices_for_policy(model):
-    from examples.unisis_example.h1_policy_runner import H1_POLICY_JOINT_ORDER
+    from examples.robot.runners.h1_policy_runner import H1_POLICY_JOINT_ORDER
 
     labels = [str(x) for x in model.joint_label]
     q_starts = model.joint_q_start.numpy()
@@ -144,7 +144,7 @@ class NativeH1PolicyController:
         import numpy as np
         from newton import JointTargetMode
 
-        from examples.unisis_example.h1_policy_runner import (
+        from examples.robot.runners.h1_policy_runner import (
             DEFAULT_H1_LEG_10,
             H1PolicyRunner,
         )
@@ -174,7 +174,7 @@ class NativeH1PolicyController:
         import numpy as np
         import torch
 
-        from examples.unisis_example.h1_policy_runner import (
+        from examples.robot.runners.h1_policy_runner import (
             ACTION_SCALE,
             CONTROL_DT,
             DEFAULT_H1_LEG_10,

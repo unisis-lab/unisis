@@ -1,0 +1,12 @@
+# Sub-template: grasp + lift containers that may deform or spill (human-maintained).
+id: lift_deformable_liquid_container_v1
+title: Lift deformable / liquid container (squeeze + tilt bounds)
+ontology:
+  - over_squeeze
+  - tilt
+description: |
+  Grasp a cup-like object on a tray; success requires stable lift with bounded tactile
+  norms and bounded tilt; failure on sustained over-squeeze or sustained excessive tilt.
+notes: |
+  Prefer signals object.height, object.tilt_deg, tactile norms (mean/max), gripper.closure.
+  Stages often: gentle_contact -> stable_lift. Concrete YAML must set thresholds per asset.

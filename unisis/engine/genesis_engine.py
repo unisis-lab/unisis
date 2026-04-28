@@ -156,6 +156,9 @@ class GenesisEngine(BaseEngine):
         standard_params = {
             "type",
             "id",
+            # Some scene YAMLs include a nested material block (e.g. {type: Rigid}).
+            # Genesis morphs do not accept this key; it is handled (or ignored) at the Unisis layer.
+            "material",
             "position",
             "rotation",
             "euler",
@@ -216,12 +219,16 @@ class GenesisEngine(BaseEngine):
             size = entity_config.get("size", [1.0, 1.0, 1.0])
             morph_kwargs = custom_params.copy()
             morph_kwargs["size"] = size
+            if entity_config.get("fixed") is not None:
+                morph_kwargs["fixed"] = bool(entity_config["fixed"])
             _apply_pose(morph_kwargs)
             morph = gs.morphs.Box(**morph_kwargs)
         elif entity_type == "sphere":
             radius = entity_config.get("radius", 0.5)
             morph_kwargs = custom_params.copy()
             morph_kwargs["radius"] = radius
+            if entity_config.get("fixed") is not None:
+                morph_kwargs["fixed"] = bool(entity_config["fixed"])
             _apply_pose(morph_kwargs)
             morph = gs.morphs.Sphere(**morph_kwargs)
         elif entity_type == "cylinder":
@@ -230,6 +237,8 @@ class GenesisEngine(BaseEngine):
             morph_kwargs = custom_params.copy()
             morph_kwargs["radius"] = radius
             morph_kwargs["height"] = height
+            if entity_config.get("fixed") is not None:
+                morph_kwargs["fixed"] = bool(entity_config["fixed"])
             _apply_pose(morph_kwargs)
             morph = gs.morphs.Cylinder(**morph_kwargs)
         elif entity_type == "mjcf":

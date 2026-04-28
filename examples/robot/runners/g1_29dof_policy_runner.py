@@ -1,6 +1,6 @@
 """
 G1 policy runner for Unisis: loads a ``unitree_g1`` YAML + TorchScript ``.pt`` (same layout as
-``newton/examples/robot/example_robot_policy.py``). Used by ``g1_29dof_demo.py``, which is pinned
+``newton/examples/robot/example_robot_policy.py``). Used by ``g1_29dof_walk_gn.py``, which is pinned
 to the **g1_23dof** bundle (``g1_minimal.usd``, ``g1_23dof.yaml``, ``mjw_g1_23DOF.pt``).
 """
 

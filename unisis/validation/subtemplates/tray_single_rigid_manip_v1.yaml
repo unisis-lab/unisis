@@ -1,0 +1,9 @@
+id: tray_single_rigid_manip_v1
+title: Single rigid object on tray (tilt / drop)
+ontology:
+  - tilt
+  - drop
+description: |
+  One manipulable rigid body on a fixed tray; monitor tilt and height for lift vs spill/drop risk.
+notes: |
+  Useful for blocks or custom meshes; pair object.tilt_deg with fail_if on sustained tilt.

@@ -27,8 +27,8 @@ scene:
       type: plane
       position: [0, 0, 0]
     - id: robot_franka
-      type: mjcf
-      file_preset: franka
+      type: urdf
+      file_preset: franka_emika_urdf
       position: [0, 0, 0]
       rotation: [1, 0, 0, 0]
       use_fixed_base: true
@@ -95,7 +95,7 @@ scene:
       alias: left
       config:
         type: tactile
-        link: left_finger
+        link: fr3_leftfinger
         layout: grid_on_plane
         grid_lo: [-0.006, 0.0, 0.04]
         grid_hi: [0.008, 0.0, 0.05]
@@ -111,7 +111,7 @@ scene:
       alias: right
       config:
         type: tactile
-        link: right_finger
+        link: fr3_rightfinger
         layout: grid_on_plane
         grid_lo: [-0.006, 0.0, 0.04]
         grid_hi: [0.008, 0.0, 0.05]
@@ -126,6 +126,8 @@ scene:
 
 task:
   name: franka_medicine_bottle_grasp
+  ontology_tags: [wrong_object, over_squeeze]
+  task_definition: "Grasp the medicine bottle on a tray while pills clutter the scene; keep tactile grasp on the bottle only."
   tracked_entity_id: prop_medicine_bottle # object.* 只看瓶；药丸不在 allowlist（成功/高度仍以瓶为准）
   tracked_entity_allowlist:
     - prop_medicine_bottle

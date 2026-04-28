@@ -48,6 +48,9 @@ class TCP(Transport):
         self._accept_thread = None
         self._receive_thread = None
 
+        # Serialize all writes to the TCP socket (queued sends + immediate small control messages).
+        self._send_lock = threading.Lock()
+
     def start(self) -> bool:
         """Start TCP server"""
         try:
@@ -160,6 +163,25 @@ class TCP(Transport):
 
         return True
 
+    def send_immediate(self, data: str) -> bool:
+        """
+        Send UTF-8 JSON (one line) immediately, bypassing the async queue.
+
+        Used for small control messages (camera_sensors, camera_frame_request) so they are not
+        stuck behind large per-step state payloads.
+        """
+        if not self.is_connected():
+            return False
+        try:
+            data_bytes = data.encode("utf-8")
+            with self._send_lock:
+                self.client.sendall(data_bytes)
+            return True
+        except Exception as e:
+            if self.running:
+                print(f"[TCP] ✗✗✗ send_immediate failed: {e}")
+            return False
+
     def set_receive_callback(self, callback: Optional[Callable[[dict], None]]):
         """Set receive data callback function"""
         self.receive_callback = callback
@@ -226,18 +248,19 @@ class TCP(Transport):
                             )
 
                         # Fast segmented sending of large data, use 5MB chunks to speed up sending
-                        if len(data_bytes) > 1024 * 1024:  # Larger than 1MB
-                            chunk_size = 5 * 1024 * 1024  # 5MB chunks, fast sending
-                            sent = 0
-                            while sent < len(data_bytes):
-                                chunk = data_bytes[sent : sent + chunk_size]
-                                self.client.sendall(chunk)
-                                sent += len(chunk)
-                            print(
-                                f"[TCP] ✓ Large data packet sent: {data_size_mb:.2f} MB"
-                            )
-                        else:
-                            self.client.sendall(data_bytes)
+                        with self._send_lock:
+                            if len(data_bytes) > 1024 * 1024:  # Larger than 1MB
+                                chunk_size = 5 * 1024 * 1024  # 5MB chunks, fast sending
+                                sent = 0
+                                while sent < len(data_bytes):
+                                    chunk = data_bytes[sent : sent + chunk_size]
+                                    self.client.sendall(chunk)
+                                    sent += len(chunk)
+                                print(
+                                    f"[TCP] ✓ Large data packet sent: {data_size_mb:.2f} MB"
+                                )
+                            else:
+                                self.client.sendall(data_bytes)
                     except Exception as e:
                         if self.running:
                             print(f"[TCP] ✗✗✗ Failed to send data: {e}")

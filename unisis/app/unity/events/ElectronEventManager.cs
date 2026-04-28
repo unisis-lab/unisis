@@ -24,7 +24,6 @@ public class ElectronEventManager : MonoBehaviour
                 {
                     GameObject go = new GameObject("ElectronEventManager");
                     _instance = go.AddComponent<ElectronEventManager>();
-                    DontDestroyOnLoad(go);
                 }
             }
             return _instance;
@@ -95,11 +94,15 @@ public class ElectronEventManager : MonoBehaviour
         if (_instance == null)
         {
             _instance = this;
-            DontDestroyOnLoad(gameObject);
         }
         else if (_instance != this)
         {
-            Destroy(gameObject);
+            // IMPORTANT:
+            // In multi-UnisisObject setups, ElectronEventManager may exist on multiple prefab instances.
+            // Destroying the whole GameObject can accidentally delete an entire UnisisObject hierarchy.
+            // Keep the first instance and only remove the duplicate component.
+            Destroy(this);
+            return;
         }
     }
 

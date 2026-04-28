@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -44,6 +45,10 @@ public enum InteractionControlMode
 /// </summary>
 public class Sync : MonoBehaviour
 {
+    [Header("Log / Physics Noise Control")]
+    public bool disableExtraAudioListeners = true;
+    public bool enableMeshColliders = false;
+
     [Header("Connection Settings")]
     [Tooltip("Use Local or Remote host/port below when connecting at startup.")]
     public ConnectionMode connectionMode = ConnectionMode.Local;
@@ -118,7 +123,89 @@ public class Sync : MonoBehaviour
     private Thread receiveThread;
     private bool isConnected = false;
     private bool shouldStop = false;
+    private string connectedHost = null;
+    private int connectedPort = -1;
     private object streamLock = new object();  // Lock to protect stream access
+
+    [Header("Reconnect")]
+    [Tooltip("If true, Sync will keep trying to connect on startup, and will auto-reconnect after backend restarts/disconnects.")]
+    public bool autoReconnect = true;
+    [Tooltip("Seconds before the first reconnect retry after a failure/disconnect.")]
+    public float reconnectInitialDelaySeconds = 0.5f;
+    [Tooltip("Maximum backoff delay (seconds) between reconnect attempts.")]
+    public float reconnectMaxDelaySeconds = 5.0f;
+    [Tooltip("If true, keep existing Unity objects/meshes on disconnect. If false, destroy the local UnisisScene on disconnect.")]
+    public bool keepSceneOnDisconnect = true;
+
+    private float nextReconnectAttemptTime = 0f;
+    private float currentReconnectDelaySeconds = 0f;
+    private bool isConnecting = false;
+    private bool networkCleanupRequested = false;
+    private string lastDisconnectReason = null;
+
+    private string LogTag()
+    {
+        string h = string.IsNullOrEmpty(connectedHost) ? GetActiveHost() : connectedHost;
+        int p = connectedPort > 0 ? connectedPort : GetActivePort();
+        return $"[Sync:{gameObject.name}#{GetInstanceID()}@{h}:{p}]";
+    }
+
+    private void ScheduleReconnect(string reason)
+    {
+        if (!autoReconnect || shouldStop) return;
+        lastDisconnectReason = reason;
+        if (currentReconnectDelaySeconds <= 0f)
+        {
+            currentReconnectDelaySeconds = Mathf.Max(0.05f, reconnectInitialDelaySeconds);
+        }
+        nextReconnectAttemptTime = Time.realtimeSinceStartup + currentReconnectDelaySeconds;
+        // Exponential backoff for subsequent failures.
+        currentReconnectDelaySeconds = Mathf.Min(
+            Mathf.Max(currentReconnectDelaySeconds * 1.6f, reconnectInitialDelaySeconds),
+            Mathf.Max(reconnectMaxDelaySeconds, reconnectInitialDelaySeconds)
+        );
+    }
+
+    private void CleanupNetworkResources()
+    {
+        // Don't set shouldStop here; this is used for disconnect/reconnect cycles.
+        lock (streamLock)
+        {
+            isConnected = false;
+        }
+
+        // Thread is background; if it is still alive, it will exit when isConnected/shouldStop changes.
+        if (receiveThread != null && receiveThread.IsAlive)
+        {
+            try { receiveThread.Join(50); } catch { }
+        }
+
+        lock (streamLock)
+        {
+            if (stream != null)
+            {
+                try { stream.Close(); } catch { }
+                stream = null;
+            }
+            if (tcpClient != null)
+            {
+                try { tcpClient.Close(); } catch { }
+                tcpClient = null;
+            }
+        }
+    }
+
+    private void SetLayerRecursively(GameObject go, int layer)
+    {
+        if (go == null) return;
+        go.layer = layer;
+        Transform t = go.transform;
+        for (int i = 0; i < t.childCount; i++)
+        {
+            Transform c = t.GetChild(i);
+            if (c != null) SetLayerRecursively(c.gameObject, layer);
+        }
+    }
     
     // Expose stream for use by other scripts (for bidirectional communication)
     public NetworkStream GetStream() 
@@ -137,11 +224,11 @@ public class Sync : MonoBehaviour
             if (!isConnected || stream == null)
                 return false;
             
-            // Check if stream is really available (stream may exist but socket is closed)
+            // Keep this conservative. Remote disconnect detection is handled in ReceiveData()
+            // via stream.Read()==0 / exceptions. tcpClient.Connected alone is not reliable,
+            // but it is sufficient here to gate "connected" UI states.
             try
             {
-                // Simple check, don't call CanWrite/CanRead (may be inaccurate)
-                // Only check if stream and tcpClient exist
                 return stream != null && tcpClient != null && tcpClient.Connected;
             }
             catch
@@ -251,16 +338,28 @@ public class Sync : MonoBehaviour
     {
         bool isRobot = entityIdx >= 0 && entityShapeTypeMap.TryGetValue(entityIdx, out string st) && st == "robot";
         if (isRobot && defaultRobotMaterial != null && defaultRobotMaterial.shader != null)
-            return new Material(defaultRobotMaterial);
+        {
+            Material m = new Material(defaultRobotMaterial);
+            ApplyDoubleSidedToMaterial(m);
+            return m;
+        }
         if (defaultMeshMaterial != null && defaultMeshMaterial.shader != null)
-            return new Material(defaultMeshMaterial);
+        {
+            Material m = new Material(defaultMeshMaterial);
+            ApplyDoubleSidedToMaterial(m);
+            return m;
+        }
         Shader litShader = GetLitShaderForCurrentPipeline();
         if (litShader == null)
         {
             Debug.LogWarning("[Sync] No Lit shader found for current pipeline. Assign defaultMeshMaterial in Sync to match your scene.");
-            return new Material(Shader.Find("Standard"));
+            Material m = new Material(Shader.Find("Standard"));
+            ApplyDoubleSidedToMaterial(m);
+            return m;
         }
-        return new Material(litShader);
+        Material mat = new Material(litShader);
+        ApplyDoubleSidedToMaterial(mat);
+        return mat;
     }
 
     /// <summary>
@@ -274,6 +373,21 @@ public class Sync : MonoBehaviour
             mat.SetFloat("_Smoothness", 0.75f);
         else if (mat.HasProperty("_Glossiness"))
             mat.SetFloat("_Glossiness", 0.75f);
+    }
+
+    static void ApplyDoubleSidedToMaterial(Material mat)
+    {
+        if (mat == null) return;
+        // Built-in / URP
+        if (mat.HasProperty("_Cull"))
+            mat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+        // HDRP
+        if (mat.HasProperty("_CullMode"))
+            mat.SetInt("_CullMode", 0);
+        if (mat.HasProperty("_DoubleSidedEnable"))
+            mat.SetFloat("_DoubleSidedEnable", 1f);
+        if (mat.HasProperty("_DoubleSidedNormalMode"))
+            mat.SetFloat("_DoubleSidedNormalMode", 0f);
     }
 
     /// <summary>
@@ -571,18 +685,14 @@ public class Sync : MonoBehaviour
     /// </summary>
     private void CacheInteractionHelpers()
     {
+        // IMPORTANT: In multi-UnisisObject setups, avoid global FindObjectOfType which can bind
+        // one Sync instance to helper components on a different prefab instance.
         if (cachedForceSender == null)
-        {
-            cachedForceSender = FindObjectOfType<ForceSender>();
-        }
+            cachedForceSender = GetComponentInChildren<ForceSender>(includeInactive: true);
         if (cachedJointVisualizer == null)
-        {
-            cachedJointVisualizer = FindObjectOfType<JointVisualizer>();
-        }
+            cachedJointVisualizer = GetComponentInChildren<JointVisualizer>(includeInactive: true);
         if (cachedInteractionUI == null)
-        {
-            cachedInteractionUI = FindObjectOfType<InteractionUI>();
-        }
+            cachedInteractionUI = GetComponentInChildren<InteractionUI>(includeInactive: true);
     }
 
     /// <summary>
@@ -623,6 +733,12 @@ public class Sync : MonoBehaviour
         // Ensure ElectronEventManager exists (auto-attach if not present)
         EnsureElectronEventManager();
 
+        // Stop Unity from spamming "There are 2 audio listeners..." warnings
+        if (disableExtraAudioListeners)
+        {
+            DisableExtraAudioListeners();
+        }
+
         // Cache interaction helper scripts and apply initial interaction mode
         CacheInteractionHelpers();
         ApplyInteractionControlMode(force: true);
@@ -630,7 +746,34 @@ public class Sync : MonoBehaviour
         // Register Unity log callback to send logs to Electron console
         Application.logMessageReceived += HandleUnityLog;
 
+        // Unity can start before backend; if autoReconnect is enabled we will keep retrying.
+        currentReconnectDelaySeconds = 0f;
+        nextReconnectAttemptTime = Time.realtimeSinceStartup;
         ConnectToGenesis();
+    }
+
+    void DisableExtraAudioListeners()
+    {
+        try
+        {
+            AudioListener[] listeners = FindObjectsOfType<AudioListener>(true);
+            if (listeners == null || listeners.Length <= 1) return;
+            bool keptOne = false;
+            foreach (AudioListener l in listeners)
+            {
+                if (!keptOne)
+                {
+                    keptOne = true;
+                    continue;
+                }
+                l.enabled = false;
+            }
+            if (showDebugLog)
+            {
+                Debug.Log($"[Sync] Disabled extra AudioListeners: {listeners.Length - 1}");
+            }
+        }
+        catch { }
     }
 
     /// <summary>
@@ -721,6 +864,45 @@ public class Sync : MonoBehaviour
             ApplyInteractionControlMode(force: false);
         }
 
+        // Auto-reconnect loop (Unity can stay open; backend can be restarted independently).
+        if (autoReconnect && !shouldStop)
+        {
+            bool connectedNow = IsConnected();
+            if (!connectedNow)
+            {
+                if (networkCleanupRequested)
+                {
+                    networkCleanupRequested = false;
+                    CleanupNetworkResources();
+                    if (!keepSceneOnDisconnect)
+                    {
+                        try
+                        {
+                            GameObject root = GetOrCreateUnisisSceneRoot();
+                            if (root != null) Destroy(root);
+                        }
+                        catch { }
+                    }
+                    if (!string.IsNullOrEmpty(lastDisconnectReason) && showDebugLog)
+                    {
+                        Debug.LogWarning($"{LogTag()} Disconnected: {lastDisconnectReason}");
+                    }
+                    ScheduleReconnect(lastDisconnectReason ?? "disconnected");
+                }
+
+                if (!isConnecting && Time.realtimeSinceStartup >= nextReconnectAttemptTime)
+                {
+                    ConnectToGenesis();
+                }
+            }
+            else
+            {
+                // Reset backoff once connected.
+                currentReconnectDelaySeconds = 0f;
+                lastDisconnectReason = null;
+            }
+        }
+
         // Update GameObject in main thread (Unity requirement)
         lock (stateLock)
         {
@@ -779,7 +961,9 @@ public class Sync : MonoBehaviour
             if (jointInfoResponse != null)
             {
                 // Process joint information response in main thread
-                JointVisualizer jointVisualizer = FindObjectOfType<JointVisualizer>();
+                JointVisualizer jointVisualizer = cachedJointVisualizer != null
+                    ? cachedJointVisualizer
+                    : GetComponentInChildren<JointVisualizer>(includeInactive: true);
                 if (jointVisualizer != null)
                 {
                     jointVisualizer.OnJointInfoReceived(jointInfoResponse);
@@ -823,7 +1007,9 @@ public class Sync : MonoBehaviour
             if (cameraSensorsMsg != null)
             {
                 storedCameraSensorsForReapply = cameraSensorsMsg; // re-apply after mesh load so link GameObjects exist
-                JointVisualizer jv = FindObjectOfType<JointVisualizer>();
+                JointVisualizer jv = cachedJointVisualizer != null
+                    ? cachedJointVisualizer
+                    : GetComponentInChildren<JointVisualizer>(includeInactive: true);
                 if (jv != null)
                     jv.OnCameraSensorsReceived(cameraSensorsMsg);
                 else if (showDebugLog)
@@ -863,16 +1049,19 @@ public class Sync : MonoBehaviour
         {
             if (isConnected)
             {
-                Debug.LogWarning("[Sync] Already connected, disconnect first then reconnect");
+                Debug.LogWarning($"{LogTag()} Already connected, disconnect first then reconnect");
                 Disconnect();
             }
         }
 
         string host = GetActiveHost();
         int port = GetActivePort();
+        connectedHost = host;
+        connectedPort = port;
 
         try
         {
+            isConnecting = true;
             TcpClient newClient = new TcpClient();
             newClient.Connect(host, port);
             NetworkStream newStream = newClient.GetStream();
@@ -886,20 +1075,30 @@ public class Sync : MonoBehaviour
             
             shouldStop = false;
 
-            Debug.Log($"[Sync] Connected to Genesis: {host}:{port}");
+            Debug.Log($"{LogTag()} Connected");
 
             // Start receiving thread
             receiveThread = new Thread(ReceiveData);
             receiveThread.IsBackground = true;
             receiveThread.Start();
+            // Reset backoff on success.
+            currentReconnectDelaySeconds = 0f;
+            nextReconnectAttemptTime = 0f;
         }
         catch (Exception e)
         {
-            Debug.LogError($"[Sync] Connection failed: {e.Message}");
+            Debug.LogWarning($"{LogTag()} Connection failed: {e.Message}");
             lock (streamLock)
             {
                 isConnected = false;
             }
+            // Ensure we don't leak half-open sockets between retries.
+            CleanupNetworkResources();
+            ScheduleReconnect($"connect failed: {e.Message}");
+        }
+        finally
+        {
+            isConnecting = false;
         }
     }
 
@@ -940,7 +1139,7 @@ public class Sync : MonoBehaviour
             }
         }
 
-        Debug.Log("[Sync] Disconnected");
+        Debug.Log($"{LogTag()} Disconnected");
     }
 
     void ReceiveData()
@@ -952,14 +1151,49 @@ public class Sync : MonoBehaviour
         {
             try
             {
-                if (stream.DataAvailable)
+                NetworkStream s;
+                lock (streamLock)
                 {
-                    int bytesRead = stream.Read(buffer, 0, buffer.Length);
-                    if (bytesRead > 0)
+                    s = stream;
+                }
+                if (s == null)
+                {
+                    Thread.Sleep(10);
+                    continue;
+                }
+
+                // Use a read timeout so we can both:
+                // - detect remote disconnect (Read returns 0)
+                // - keep loop responsive (timeout throws, we continue)
+                s.ReadTimeout = 500;
+
+                int bytesRead = 0;
+                try
+                {
+                    bytesRead = s.Read(buffer, 0, buffer.Length);
+                }
+                catch (IOException)
+                {
+                    // Timeout / transient IO: treat as "no data yet"
+                    Thread.Sleep(1);
+                    continue;
+                }
+
+                if (bytesRead <= 0)
+                {
+                    // EOF: remote closed
+                    lock (streamLock)
                     {
-                        System.Threading.Interlocked.Add(ref bytesReceivedThisSecond, bytesRead);
-                        string data = Encoding.UTF8.GetString(buffer, 0, bytesRead);
-                        messageBuilder.Append(data);
+                        isConnected = false;
+                    }
+                    networkCleanupRequested = true;
+                    lastDisconnectReason = "remote closed";
+                    break;
+                }
+
+                System.Threading.Interlocked.Add(ref bytesReceivedThisSecond, bytesRead);
+                string data = Encoding.UTF8.GetString(buffer, 0, bytesRead);
+                messageBuilder.Append(data);
                         
                         // Check if link0 data is included (for debugging large data reception issues)
                         if (data.Contains("\"link_idx_local\":0") || data.Contains("\"link_idx_local\": 0"))
@@ -1264,7 +1498,7 @@ public class Sync : MonoBehaviour
                                         else
                                         {
                                             // Compatible with old format (send all data at once)
-                                            Debug.Log($"[Sync] ✓✓✓ Detected old format mesh data message! Length={msg.Length}");
+                                            Debug.Log($"{LogTag()} Detected old format mesh data message! Length={msg.Length}");
                                             MeshDataMessage meshData = JsonUtility.FromJson<MeshDataMessage>(msg);
                                             if (meshData != null && meshData.links != null && meshData.links.Length > 0)
                                             {
@@ -1272,7 +1506,7 @@ public class Sync : MonoBehaviour
                                                 {
                                                     latestMeshData = meshData;
                                                 }
-                                                Debug.Log($"[Sync] Mesh data has been set to latestMeshData (old format)");
+                                                Debug.Log($"{LogTag()} Mesh data set (old format)");
                                             }
                                         }
                                     }
@@ -1281,7 +1515,7 @@ public class Sync : MonoBehaviour
                                         // Handle joint info response (needs to be processed in main thread to avoid thread safety issues)
                                         if (showDebugLog)
                                         {
-                                            Debug.Log($"[Sync] Received joint info response");
+                                            Debug.Log($"{LogTag()} Received joint info response");
                                         }
                                         
                                         // Store to latestJointInfoResponse, process in main thread's Update
@@ -1314,7 +1548,7 @@ public class Sync : MonoBehaviour
                                                 latestCameraSensors = camMsg;
                                             }
                                             if (showDebugLog)
-                                                Debug.Log($"[Sync] Received camera_sensors: {camMsg.sensors.Length} sensor(s)");
+                                                Debug.Log($"{LogTag()} Received camera_sensors: {camMsg.sensors.Length} sensor(s)");
                                         }
                                     }
                                     else if (msg.Contains("\"type\":\"camera_frame_request\"") || msg.Contains("\"type\": \"camera_frame_request\""))
@@ -1327,7 +1561,7 @@ public class Sync : MonoBehaviour
                                                 latestCameraFrameRequest = req;
                                             }
                                             if (showDebugLog)
-                                                Debug.Log($"[Sync] Received camera_frame_request: handle_id={req.handle_id}");
+                                                Debug.Log($"{LogTag()} Received camera_frame_request: handle_id={req.handle_id}");
                                         }
                                     }
                                     else
@@ -1426,12 +1660,6 @@ public class Sync : MonoBehaviour
                                 }
                             }
                         }
-                    }
-                }
-                else
-                {
-                    Thread.Sleep(10); 
-                }
             }
             catch (Exception e)
             {
@@ -1442,6 +1670,8 @@ public class Sync : MonoBehaviour
                     {
                         isConnected = false;
                     }
+                    networkCleanupRequested = true;
+                    lastDisconnectReason = $"receive error: {e.Message}";
                 }
                 break;
             }
@@ -1736,6 +1966,7 @@ public class Sync : MonoBehaviour
             if (linkData == null) continue;
             bool hasNoGeoms = linkData.geoms == null || linkData.geoms.Length == 0;
             GameObject linkGo = new GameObject($"Link_{linkData.link_idx_local}_{linkData.link_name}");
+            SetLayerRecursively(linkGo, gameObject.layer);
             linkGo.transform.SetParent(entityRoot.transform, false);
             linkGo.transform.localPosition = Vector3.zero;
             linkGo.transform.localRotation = Quaternion.identity;
@@ -1764,7 +1995,9 @@ public class Sync : MonoBehaviour
         meshDataReceived[entityIdx] = true;
         if (storedCameraSensorsForReapply != null)
         {
-            JointVisualizer jv = FindObjectOfType<JointVisualizer>();
+            JointVisualizer jv = cachedJointVisualizer != null
+                ? cachedJointVisualizer
+                : GetComponentInChildren<JointVisualizer>(includeInactive: true);
             if (jv != null)
             {
                 jv.OnCameraSensorsReceived(storedCameraSensorsForReapply);
@@ -1786,6 +2019,7 @@ public class Sync : MonoBehaviour
         if (mesh == null)
             return false;
         GameObject geomGo = new GameObject($"Geom_{geomData.geom_idx}");
+        SetLayerRecursively(geomGo, gameObject.layer);
         geomGo.transform.SetParent(linkGo.transform, false);
         Vector3 localPos = Vector3.zero;
         Quaternion localRot = Quaternion.identity;
@@ -1802,9 +2036,8 @@ public class Sync : MonoBehaviour
         meshFilter.mesh = mesh;
         MeshRenderer meshRenderer = geomGo.AddComponent<MeshRenderer>();
         Material mat = CreateOrCloneMeshMaterial(entityIdx);
-        if (entityShapeTypeMap.TryGetValue(entityIdx, out string entityShape) && entityShape == "robot")
-            ApplyMetallicToMaterial(mat);
-        mat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+        ApplyDoubleSidedToMaterial(mat);
+        bool textureLoaded = false;
         if (!string.IsNullOrEmpty(geomData.texture_path))
         {
             Texture2D texture = LoadTextureFromPath(geomData.texture_path);
@@ -1814,8 +2047,12 @@ public class Sync : MonoBehaviour
                     mat.SetTexture("_BaseMap", texture);
                 else
                     mat.mainTexture = texture;
+                textureLoaded = true;
             }
         }
+        // MuJoCo/robosuite robot visuals are mostly untextured meshes; high metallic reads as wrong colored metal.
+        if (entityShapeTypeMap.TryGetValue(entityIdx, out string entityShape) && entityShape == "robot" && textureLoaded)
+            ApplyMetallicToMaterial(mat);
         GameObject rootForPlane = entityRoot != null ? entityRoot : (linkGo.transform.parent != null ? linkGo.transform.parent.gameObject : null);
         bool isPlane = rootForPlane != null && (IsPlaneEntity(geomGo) || IsPlaneEntity(linkGo) || IsPlaneEntity(rootForPlane));
         if (geomData.color != null && geomData.color.Length >= 3)
@@ -1845,9 +2082,12 @@ public class Sync : MonoBehaviour
         meshRenderer.enabled = true;
         if (linkData.link_idx_local == 0)
             geomGo.SetActive(true);
-        MeshCollider meshCollider = geomGo.AddComponent<MeshCollider>();
-        meshCollider.sharedMesh = mesh;
-        meshCollider.convex = false;
+        if (enableMeshColliders)
+        {
+            MeshCollider meshCollider = geomGo.AddComponent<MeshCollider>();
+            meshCollider.sharedMesh = mesh;
+            meshCollider.convex = false;
+        }
         return true;
     }
 
@@ -1920,6 +2160,7 @@ public class Sync : MonoBehaviour
             }
             
             GameObject linkGo = new GameObject($"Link_{linkData.link_idx_local}_{linkData.link_name}");
+            SetLayerRecursively(linkGo, gameObject.layer);
             linkGo.transform.SetParent(entityRoot.transform, false);
             linkGo.transform.localPosition = Vector3.zero;
             linkGo.transform.localRotation = Quaternion.identity;
@@ -1947,6 +2188,7 @@ public class Sync : MonoBehaviour
                 if (mesh != null)
                 {
                     GameObject geomGo = new GameObject($"Geom_{geomData.geom_idx}");
+                    SetLayerRecursively(geomGo, gameObject.layer);
                     geomGo.transform.SetParent(linkGo.transform, false);
                     
                     // Geom local transform: one path for all geoms. Use backend when toggle on and data valid; else identity.
@@ -1980,9 +2222,7 @@ public class Sync : MonoBehaviour
                     
                     MeshRenderer meshRenderer = geomGo.AddComponent<MeshRenderer>();
                     Material mat = CreateOrCloneMeshMaterial(entityIdx);
-                    if (entityShapeTypeMap.TryGetValue(entityIdx, out string entityShape) && entityShape == "robot")
-                        ApplyMetallicToMaterial(mat);
-                    mat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+                    ApplyDoubleSidedToMaterial(mat);
                     
                     bool textureLoaded = false;
                     if (!string.IsNullOrEmpty(geomData.texture_path))
@@ -2015,6 +2255,8 @@ public class Sync : MonoBehaviour
                             Debug.Log($"[Sync] Geom {geomData.geom_idx} has no texture path");
                         }
                     }
+                    if (entityShapeTypeMap.TryGetValue(entityIdx, out string entityShape) && entityShape == "robot" && textureLoaded)
+                        ApplyMetallicToMaterial(mat);
                     
                     bool isPlane = IsPlaneEntity(geomGo) || IsPlaneEntity(linkGo) || IsPlaneEntity(entityRoot);
                     
@@ -2083,9 +2325,12 @@ public class Sync : MonoBehaviour
                     if (linkData.link_idx_local == 0)
                         geomGo.SetActive(true);
 
-                    MeshCollider meshCollider = geomGo.AddComponent<MeshCollider>();
-                    meshCollider.sharedMesh = mesh;
-                    meshCollider.convex = false; 
+                    if (enableMeshColliders)
+                    {
+                        MeshCollider meshCollider = geomGo.AddComponent<MeshCollider>();
+                        meshCollider.sharedMesh = mesh;
+                        meshCollider.convex = false; 
+                    }
                     
                     totalGeoms++;
                 }
@@ -2141,7 +2386,9 @@ public class Sync : MonoBehaviour
         // Re-apply camera sensors now that linkMap is populated (so entity_sensor cameras can attach to links like right_finger)
         if (storedCameraSensorsForReapply != null)
         {
-            JointVisualizer jv = FindObjectOfType<JointVisualizer>();
+            JointVisualizer jv = cachedJointVisualizer != null
+                ? cachedJointVisualizer
+                : GetComponentInChildren<JointVisualizer>(includeInactive: true);
             if (jv != null)
             {
                 jv.OnCameraSensorsReceived(storedCameraSensorsForReapply);
@@ -2420,13 +2667,24 @@ public class Sync : MonoBehaviour
     {
         if (unisisSceneRoot != null)
             return unisisSceneRoot;
-        unisisSceneRoot = GameObject.Find(UnisisSceneRootName);
-        if (unisisSceneRoot == null)
+        // IMPORTANT: In multi-instance setups (multiple UnisisObject prefabs),
+        // we must NOT use GameObject.Find("UnisisScene") because that would create a single
+        // shared global root and cause instances to destroy/overwrite each other's entities.
+        // Instead, keep an instance-local root under this Sync's GameObject.
+        Transform existing = transform.Find(UnisisSceneRootName);
+        if (existing != null)
+        {
+            unisisSceneRoot = existing.gameObject;
+        }
+        else
         {
             unisisSceneRoot = new GameObject(UnisisSceneRootName);
+            unisisSceneRoot.transform.SetParent(transform, false);
             if (showDebugLog)
-                Debug.Log("[Sync] Created UnisisScene root for all synced content.");
+                Debug.Log("[Sync] Created instance-local UnisisScene root for synced content.");
         }
+        // Ensure instance-local layer for camera culling isolation
+        SetLayerRecursively(unisisSceneRoot, gameObject.layer);
         // Root localScale affects world scale of entire subtree: X=-1 corrects unisis mesh X-axis flip
         unisisSceneRoot.transform.localScale = new Vector3(-1f, 1f, 1f);
         // Apply configured scene position so the whole synced content is placed at unisisScenePosition
@@ -2442,6 +2700,7 @@ public class Sync : MonoBehaviour
         }
         
         GameObject go = new GameObject($"Entity_{idx}_{name}");
+        SetLayerRecursively(go, gameObject.layer);
         go.transform.SetParent(GetOrCreateUnisisSceneRoot().transform, false);
         entityMap[idx] = go;
         return go;
@@ -2456,14 +2715,17 @@ public class Sync : MonoBehaviour
         {
             return entityMap[entityIdx];
         }
-        
-        // Try to find by name as fallback
-        GameObject found = GameObject.Find($"Entity_{entityIdx}_");
-        if (found != null)
+
+        // Try to find under this instance's root as fallback (avoid cross-instance collisions)
+        Transform root = GetOrCreateUnisisSceneRoot().transform;
+        string prefix = $"Entity_{entityIdx}_";
+        for (int i = 0; i < root.childCount; i++)
         {
-            return found;
+            Transform child = root.GetChild(i);
+            if (child != null && child.name.StartsWith(prefix))
+                return child.gameObject;
         }
-        
+
         return null;
     }
 
@@ -2490,12 +2752,23 @@ public class Sync : MonoBehaviour
             return entityMap[idx];
         }
 
-        // Create new GameObject
-        GameObject go = GameObject.Find($"Entity_{idx}_{name}");
+        // Create new GameObject (instance-local; do not search globally)
+        GameObject go = null;
+        Transform root = GetOrCreateUnisisSceneRoot().transform;
+        string exactName = $"Entity_{idx}_{name}";
+        for (int i = 0; i < root.childCount; i++)
+        {
+            Transform child = root.GetChild(i);
+            if (child != null && child.name == exactName)
+            {
+                go = child.gameObject;
+                break;
+            }
+        }
         if (go == null)
         {
-            go = new GameObject($"Entity_{idx}_{name}");
-            go.transform.SetParent(GetOrCreateUnisisSceneRoot().transform, false);
+            go = new GameObject(exactName);
+            go.transform.SetParent(root, false);
 
             // Create corresponding geometry based on shape type
             GameObject shapeObject = null;
@@ -2504,17 +2777,20 @@ public class Sync : MonoBehaviour
             {
                 float sx = shapeParams.size[0], sy = shapeParams.size[1], sz = shapeParams.size[2];
                 shapeObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                SetLayerRecursively(shapeObject, gameObject.layer);
                 shapeObject.transform.localScale = new Vector3(sx, sz, sy);
             }
             else if (shapeType == "sphere" && shapeParams != null)
             {
                 shapeObject = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                SetLayerRecursively(shapeObject, gameObject.layer);
                 float radius = shapeParams.radius > 0 ? shapeParams.radius : 0.5f;
                 shapeObject.transform.localScale = Vector3.one * (radius * 2.0f); // Sphere default radius is 0.5
             }
             else if (shapeType == "cylinder" && shapeParams != null)
             {
                 shapeObject = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                SetLayerRecursively(shapeObject, gameObject.layer);
                 float radius = shapeParams.radius > 0 ? shapeParams.radius : 0.5f;
                 float height = shapeParams.height > 0 ? shapeParams.height : 1.0f;
                 // Cylinder default is height 2, radius 0.5
@@ -2548,6 +2824,7 @@ public class Sync : MonoBehaviour
                 // For now, create a small cube as placeholder until mesh loading is implemented
                 // TODO: Implement proper OBJ file loading from Genesis assets
                 shapeObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                SetLayerRecursively(shapeObject, gameObject.layer);
                 shapeObject.transform.localScale = Vector3.one * 0.1f;  // Small cube instead of large sphere
 
                 // Set color to distinguish from other objects
@@ -2561,6 +2838,7 @@ public class Sync : MonoBehaviour
             {
                 // Default to sphere (for other unknown types)
                 shapeObject = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                SetLayerRecursively(shapeObject, gameObject.layer);
                 shapeObject.transform.localScale = Vector3.one * 0.5f;
             }
             
@@ -2795,7 +3073,9 @@ public class Sync : MonoBehaviour
 
         try
         {
-            JointVisualizer jv = FindObjectOfType<JointVisualizer>();
+            JointVisualizer jv = cachedJointVisualizer != null
+                ? cachedJointVisualizer
+                : GetComponentInChildren<JointVisualizer>(includeInactive: true);
             if (jv == null)
             {
                 resp.error = "joint_visualizer_not_found";
@@ -2929,8 +3209,10 @@ public class Sync : MonoBehaviour
                 return;
             }
 
-            // Find InteractionUI component
-            InteractionUI interactionUI = FindObjectOfType<InteractionUI>();
+            // Find InteractionUI component (instance-local)
+            InteractionUI interactionUI = cachedInteractionUI != null
+                ? cachedInteractionUI
+                : GetComponentInChildren<InteractionUI>(includeInactive: true);
             if (interactionUI == null)
             {
                 Debug.LogError("[Sync] InteractionUI component not found, cannot process IK gizmos command");
