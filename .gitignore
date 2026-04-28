@@ -4,6 +4,9 @@
 .cursor
 .DS_Store
 
+# Local AI credentials (DO NOT COMMIT)
+unisis/ai.yaml
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
