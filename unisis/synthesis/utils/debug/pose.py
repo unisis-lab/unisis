@@ -33,6 +33,40 @@ def log_ee_pose_error(
     )
 
 
+def log_approach_step_state(
+    *,
+    stage: str,
+    step_index: int,
+    step_count: int,
+    alpha: float,
+    target_pos: Any,
+    commanded_pos: Any | None = None,
+    actual_pos: Any | None = None,
+    correction_offset: Any | None = None,
+    path_length: int | None = None,
+) -> None:
+    parts = [
+        f"[move_to_contact][下压诊断][第 {step_index}/{step_count} 步][alpha={alpha:.3f}]",
+        f"阶段={stage}",
+        f"理想目标={np.array2string(np.asarray(target_pos), precision=6)}",
+    ]
+    if commanded_pos is not None:
+        parts.append(
+            f"实际命令目标={np.array2string(np.asarray(commanded_pos), precision=6)}"
+        )
+    if actual_pos is not None:
+        parts.append(
+            f"当前实际位置={np.array2string(np.asarray(actual_pos), precision=6)}"
+        )
+    if correction_offset is not None:
+        parts.append(
+            f"前馈补偿={np.array2string(np.asarray(correction_offset), precision=6)}"
+        )
+    if path_length is not None:
+        parts.append(f"路径点数={path_length}")
+    print(" ".join(parts))
+
+
 def log_ee_servo_within_tolerance(
     *,
     phase: str,
@@ -42,8 +76,8 @@ def log_ee_servo_within_tolerance(
     rot_err_deg: float,
 ) -> None:
     print(
-        f"{_servo_prefix(phase, iter_index, max_iters)} already within tolerance "
-        f"pos_err_norm={pos_err_norm:.6f} rot_err_deg={rot_err_deg:.4f}"
+        f"{_servo_prefix(phase, iter_index, max_iters)} 已在容差内 "
+        f"位置误差={pos_err_norm:.6f} 姿态误差角={rot_err_deg:.4f}"
     )
 
 
@@ -61,13 +95,13 @@ def log_ee_servo_iteration(
 ) -> None:
     print(
         f"{_servo_prefix(phase, iter_index, max_iters)} "
-        f"pos_err={np.array2string(np.asarray(pos_err), precision=6)} "
-        f"pos_err_norm={pos_err_norm:.6f} rot_err_deg={rot_err_deg:.4f} "
-        f"correction_step={np.array2string(np.asarray(correction_step), precision=6)} "
-        f"correction_offset={np.array2string(np.asarray(correction_offset), precision=6)} "
-        f"direct_qpos=True settle_steps={settle_steps}"
+        f"位置误差向量={np.array2string(np.asarray(pos_err), precision=6)} "
+        f"位置误差={pos_err_norm:.6f} 姿态误差角={rot_err_deg:.4f} "
+        f"本轮补偿={np.array2string(np.asarray(correction_step), precision=6)} "
+        f"累计补偿={np.array2string(np.asarray(correction_offset), precision=6)} "
+        f"直接关节控制=True 稳定步数={settle_steps}"
     )
 
 
 def _servo_prefix(phase: str, iter_index: int, max_iters: int) -> str:
-    return f"[move_to_contact][{phase}][ee_servo {iter_index}/{max_iters}]"
+    return f"[move_to_contact][{phase}][末端补偿 {iter_index}/{max_iters}]"

@@ -80,12 +80,18 @@ class RobotAdapter:
         """Control the robot motion joints while leaving gripper handling to the adapter."""
         self.robot_entity.control_joint_positions(target_qpos)
 
+    def get_motion_joint_indices(self) -> list[int] | None:
+        """DOF indices controlled by control_motion_qpos, or None when all are controlled."""
+        return None
+
     def solve_ik_to_pose(
         self,
         *,
         target_pos: Any,
         target_quat: Any,
         init_qpos: Any | None = None,
+        pos_tol: float | None = None,
+        rot_tol: float | None = None,
     ) -> np.ndarray:
         raise NotImplementedError
 
@@ -108,5 +114,7 @@ class RobotAdapter:
         open_width: float,
         step_size: float = 0.004,
         settle_steps: int = 6,
+        pos_tol: float | None = None,
+        rot_tol: float | None = None,
     ) -> list[np.ndarray]:
         raise NotImplementedError

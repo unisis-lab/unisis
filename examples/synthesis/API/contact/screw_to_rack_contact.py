@@ -72,29 +72,12 @@ def main() -> None:
             contact_mode="axis_to_hole",
             target_shape_engine={"screw_rack_hole": {"hole_index": 2}},
             max_approach_distance=0.04,
+            ee_servo=True,
             contact_kwargs={
                 "contact_end": "down",
-                "approach_step_size": 0.002,
-                "ee_servo": True,
-                "ee_pos_tol": 0.001,
-                "ee_rot_tol_deg": 1.5,
-                "ee_servo_iters": 5,
-                "ee_servo_gain": 0.8,
-                "ee_servo_correction_limit": 0.015,
-                "ee_servo_settle_steps": 8,
             },
             # debug_set_object_contact_pose=True,
         )
-        # print(
-        #     "precontact hand target before refine:",
-        #     res["precontact_result"]["target_pos"],
-        # )
-        # print(
-        #     "precontact hand target after refine:",
-        #     res["precontact_refine_result"]["target_pos"],
-        # )
-        # print("tube-rack contact detected:", is_in_contact(env, "screw", "rack"))
-        # print("tube collision detected:", has_collision(env, "screw"))
         open_gripper(env)
         move_relative_pose(
             env,

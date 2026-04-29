@@ -225,26 +225,32 @@ class GenesisFrankaAdapter(RobotAdapter):
             motion_joint_indices,
         )
 
+    def get_motion_joint_indices(self) -> list[int] | None:
+        return self._resolve_motion_joint_indices()
+
     def solve_ik_to_pose(
         self,
         *,
         target_pos: Any,
         target_quat: Any,
         init_qpos: Any | None = None,
+        pos_tol: float | None = None,
+        rot_tol: float | None = None,
     ) -> np.ndarray:
         robot = self.get_backend_robot()
         ee_link = self.get_ee_link()
         ik_kwargs: dict[str, Any] = {}
         if init_qpos is not None:
             ik_kwargs["init_qpos"] = to_numpy(init_qpos).reshape(-1)
+        if pos_tol is not None:
+            ik_kwargs["pos_tol"] = float(pos_tol)
+        if rot_tol is not None:
+            ik_kwargs["rot_tol"] = float(rot_tol)
         qpos_goal = robot.inverse_kinematics(
             link=ee_link,
             pos=np.asarray(target_pos, dtype=np.float64),
             quat=np.asarray(target_quat, dtype=np.float64),
-            max_samples=6,
             max_solver_iters=24,
-            damping=0.02,
-            max_step_size=0.15,
             **ik_kwargs,
         )
         return to_numpy(qpos_goal).reshape(-1)
@@ -290,6 +296,8 @@ class GenesisFrankaAdapter(RobotAdapter):
         open_width: float,
         step_size: float = 0.004,
         settle_steps: int = 6,
+        pos_tol: float | None = None,
+        rot_tol: float | None = None,
     ) -> list[np.ndarray]:
         robot = self.get_backend_robot()
         ee_link = self.get_ee_link()
@@ -309,6 +317,8 @@ class GenesisFrankaAdapter(RobotAdapter):
                 target_pos=waypoint_pos,
                 target_quat=target_quat,
                 init_qpos=qpos_goal,
+                pos_tol=pos_tol,
+                rot_tol=rot_tol,
             )
             qpos_goal[-2:] = open_width
             for _ in range(settle_steps):
@@ -503,6 +513,9 @@ class NewtonFrankaAdapter(RobotAdapter):
             motion_joint_indices,
         )
 
+    def get_motion_joint_indices(self) -> list[int] | None:
+        return self._resolve_motion_joint_indices()
+
     def plan_to_pose(
         self,
         *,
@@ -540,7 +553,10 @@ class NewtonFrankaAdapter(RobotAdapter):
         target_pos: Any,
         target_quat: Any,
         init_qpos: Any | None = None,
+        pos_tol: float | None = None,
+        rot_tol: float | None = None,
     ) -> np.ndarray:
+        _ = (pos_tol, rot_tol)
         result = self.robot_entity.inverse_kinematics(
             list(np.asarray(target_pos, dtype=np.float64).reshape(-1)),
             self.get_ee_link_name(),
@@ -558,11 +574,15 @@ class NewtonFrankaAdapter(RobotAdapter):
         target_pos: Any,
         target_quat: Any,
         init_qpos: Any | None = None,
+        pos_tol: float | None = None,
+        rot_tol: float | None = None,
     ) -> np.ndarray:
         return self._solve_ik(
             target_pos=target_pos,
             target_quat=target_quat,
             init_qpos=init_qpos,
+            pos_tol=pos_tol,
+            rot_tol=rot_tol,
         )
 
     def cartesian_push_to_pose(
@@ -573,6 +593,8 @@ class NewtonFrankaAdapter(RobotAdapter):
         open_width: float,
         step_size: float = 0.004,
         settle_steps: int = 6,
+        pos_tol: float | None = None,
+        rot_tol: float | None = None,
     ) -> list[np.ndarray]:
         current_pos, _ = self.get_ee_pose()
         current_qpos = self.get_current_qpos()
@@ -591,6 +613,8 @@ class NewtonFrankaAdapter(RobotAdapter):
                 target_pos=waypoint_pos,
                 target_quat=target_quat,
                 init_qpos=qpos_goal,
+                pos_tol=pos_tol,
+                rot_tol=rot_tol,
             )
             qpos_goal[-2:] = open_width
             for _ in range(settle_steps):

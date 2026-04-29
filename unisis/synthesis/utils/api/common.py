@@ -5,7 +5,12 @@ from typing import Any
 import numpy as np
 
 from ..base_env import UnisisBaseEnv
-from ..debug import log_ee_servo_iteration, log_ee_servo_within_tolerance
+from ..debug import (
+    log_ee_servo_iteration,
+    log_ee_servo_within_tolerance,
+    log_joint_path_tracking_error,
+    measure_joint_path_tracking_error,
+)
 from ..grasp.geometry import (
     quat_to_rotmat_wxyz,
     to_numpy,
@@ -83,12 +88,12 @@ def execute_joint_path(
 
     robot_adapter = env.require_robot_adapter()
     backend_robot = robot_adapter.get_backend_robot()
-    for waypoint in path:
+    for waypoint_index, waypoint in enumerate(path, start=1):
         target_qpos = to_numpy(waypoint).reshape(-1)
-        robot_adapter.control_motion_qpos(target_qpos)
         max_tracking_steps = 18
         check_interval = 3
         for tracking_step in range(max_tracking_steps):
+            robot_adapter.control_motion_qpos(target_qpos)
             env.step(steps)
             should_check = (
                 tracking_step == 0
@@ -102,8 +107,19 @@ def execute_joint_path(
             if current_qpos is None:
                 continue
 
-            qpos_err = float(np.linalg.norm(current_qpos - target_qpos))
-            if qpos_err <= qpos_tol:
+            tracking_error = measure_joint_path_tracking_error(
+                current_qpos=current_qpos,
+                target_qpos=target_qpos,
+                motion_joint_indices=robot_adapter.get_motion_joint_indices(),
+            )
+            log_joint_path_tracking_error(
+                waypoint_index=waypoint_index,
+                waypoint_count=len(path),
+                tracking_step=tracking_step + 1,
+                max_tracking_steps=max_tracking_steps,
+                tracking_error=tracking_error,
+            )
+            if tracking_error.motion_qpos_err <= qpos_tol:
                 break
     env.step(final_steps)
 
@@ -155,13 +171,20 @@ def servo_to_ee_pose(
     correction_gain: float,
     correction_limit: float,
     settle_steps: int,
+    initial_correction_offset: Any | None = None,
     verbose: bool = True,
 ) -> dict[str, Any]:
     """Compensate steady EE tracking error with direct IK qpos targets."""
     robot_adapter = env.require_robot_adapter()
     target_pos_arr = to_numpy(target_pos).reshape(-1)
     target_quat_arr = to_numpy(target_quat).reshape(-1)
-    correction_offset = np.zeros(3, dtype=np.float64)
+    correction_offset = (
+        np.zeros(3, dtype=np.float64)
+        if initial_correction_offset is None
+        else to_numpy(initial_correction_offset).reshape(-1).astype(np.float64)
+    )
+    if correction_offset.shape != (3,):
+        raise ValueError("initial_correction_offset must have shape (3,).")
     iterations: list[dict[str, Any]] = []
 
     for iter_idx in range(max(0, int(max_iters))):
@@ -238,6 +261,7 @@ def servo_to_ee_pose(
         "final_pos_err": final_error["pos_err"],
         "final_pos_err_norm": final_error["pos_err_norm"],
         "final_rot_err_deg": final_error["rot_err_deg"],
+        "final_correction_offset": correction_offset.copy(),
     }
 
 

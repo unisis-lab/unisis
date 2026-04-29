@@ -52,6 +52,7 @@ entities:
     position: [ 0.55, 0.3, 0.25 ]
     euler: [ 90,0,0 ]
     scale: 0.001
+    fixed: true
     surface_color: [ 0.12, 0.12, 0.15 ]
     decimate: false
     convexify: false
