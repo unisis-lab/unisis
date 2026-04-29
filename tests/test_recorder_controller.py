@@ -34,7 +34,7 @@ class FakeEntityManager:
 
 
 class FakeSim:
-    def __init__(self):
+    def __init__(self, dt=0.1):
         self._entity_manager = FakeEntityManager(
             [
                 FakeEntity("robot", [1, 2, 3], [0, 0, 0, 1], [0.1, 0.2, 0.3]),
@@ -44,12 +44,18 @@ class FakeSim:
         self._sensor_outputs = {
             "cam_front": {"rgb": [[[1, 2, 3]]]},
         }
+        self._dt = dt
 
     def get_entity_manager(self):
         return self._entity_manager
 
     def get_sensor_output(self, handle_id):
         return self._sensor_outputs[handle_id]
+
+    def get_sim_dt_seconds(self):
+        if self._dt is None:
+            raise RuntimeError("dt unknown")
+        return self._dt
 
 
 class FakeRecordingBackend:
@@ -138,6 +144,72 @@ class RecorderControllerTests(unittest.TestCase):
         self.assertEqual(backend.exported[2], ["front"])
         self.assertEqual(output_path, "outputs/user/dataset")
         self.assertTrue(backend.cleaned)
+
+    def test_controller_records_at_configured_hz(self):
+        sim = FakeSim()
+        backend = FakeRecordingBackend()
+        collector = DefaultObservationCollector(sim=sim)
+        actions = []
+
+        def action_provider(_sim, step_index):
+            actions.append(step_index)
+            return [float(step_index)]
+
+        controller = RecorderController(
+            sim=sim,
+            backend=backend,
+            collector=collector,
+            record_timing="after",
+            record_hz=2.5,
+            action_provider=action_provider,
+        )
+
+        controller.start_episode(episode=0)
+        for step_index in range(1, 8):
+            controller.on_step(sim, step_index)
+
+        self.assertEqual(len(backend.steps), 2)
+        self.assertEqual(actions, [1, 5])
+        self.assertEqual(backend.steps[0][1], [1.0])
+        self.assertEqual(backend.steps[1][1], [5.0])
+
+    def test_controller_resets_hz_sampling_each_episode(self):
+        sim = FakeSim()
+        backend = FakeRecordingBackend()
+        collector = DefaultObservationCollector(sim=sim)
+        controller = RecorderController(
+            sim=sim,
+            backend=backend,
+            collector=collector,
+            record_timing="after",
+            record_hz=2.5,
+        )
+
+        controller.start_episode(episode=0)
+        controller.on_step(sim, 1)
+        controller.on_step(sim, 2)
+        controller.stop_episode()
+        controller.start_episode(episode=1)
+        controller.set_pending_action([9.0])
+        controller.on_step(sim, 10)
+
+        self.assertEqual(len(backend.steps), 2)
+        self.assertEqual(backend.steps[-1][1], [9.0])
+
+    def test_controller_surfaces_missing_dt_for_record_hz(self):
+        sim = FakeSim(dt=None)
+        backend = FakeRecordingBackend()
+        collector = DefaultObservationCollector(sim=sim)
+        controller = RecorderController(
+            sim=sim,
+            backend=backend,
+            collector=collector,
+            record_timing="after",
+            record_hz=2.5,
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "dt unknown"):
+            controller.start_episode(episode=0)
 
 
 if __name__ == "__main__":

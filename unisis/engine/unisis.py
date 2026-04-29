@@ -89,6 +89,7 @@ class Unisis:
         self._unity_callbacks: Dict[str, Callable] = {}
         self._unity_sync_interval = 1
         self._step_count = 0
+        self._sim_dt_seconds: Optional[float] = None
         self._before_step_callbacks: List[Callable[["Unisis", int], None]] = []
         self._after_step_callbacks: List[Callable[["Unisis", int], None]] = []
         self._reset_callbacks: List[Callable[[], None]] = []
@@ -175,7 +176,9 @@ class Unisis:
                 mesh_collector=mesh_collector,
             )
             # TCP accept thread: re-send camera/tactile JSON only (no physics, not tied to step()).
-            self._unity_plugin.server.on_client_connected = self._on_unity_client_connected
+            self._unity_plugin.server.on_client_connected = (
+                self._on_unity_client_connected
+            )
             started = self._unity_plugin.start()
             if not started:
                 self._unity_plugin = None
@@ -209,7 +212,9 @@ class Unisis:
         try:
             self.push_unity_sensor_definitions()
         except Exception as e:
-            print(f"[Unity] on_client_connected push_unity_sensor_definitions failed: {e}")
+            print(
+                f"[Unity] on_client_connected push_unity_sensor_definitions failed: {e}"
+            )
 
     def export_mesh_compare_snapshot(
         self, entity: BaseEntity
@@ -389,6 +394,9 @@ class Unisis:
         if self._service is not None and enable_unity_sync and not self._unity_started:
             self.start_sync()
 
+        if sim_options is None:
+            sim_options = SimOptionsConfig()
+
         if add_default_ground:
             has_plane = any(
                 getattr(e, "type", None) == "plane"
@@ -416,6 +424,7 @@ class Unisis:
         scene = self._scene_manager.create_scene(
             self._backend, entities, **backend_kwargs
         )
+        self._sim_dt_seconds = float(sim_options.dt)
 
         if self._unity_plugin is not None and scene is not None:
             self._unity_plugin.wrap_scene_step(
@@ -669,6 +678,7 @@ class Unisis:
         repo_id: Optional[str] = None,
         task: str = "",
         fps: int = 60,
+        record_hz: Optional[float] = None,
         record_timing: str = "after",
         camera_configs: Optional[List[Dict[str, Any]]] = None,
         camera_handles: Optional[Dict[str, str]] = None,
@@ -676,6 +686,7 @@ class Unisis:
         include_flat_state: bool = True,
         backend_config: Optional[Dict[str, Any]] = None,
         collector: Optional[Any] = None,
+        action_provider: Optional[Callable[["Unisis", int], Any]] = None,
     ) -> RecorderController:
         """
         Register a recorder on this simulator instance.
@@ -686,6 +697,7 @@ class Unisis:
             repo_id: Dataset repo-style name (e.g. "user/my_dataset").
             task: Default task / language instruction.
             fps: Dataset FPS used by backends that need it.
+            record_hz: Optional sampling frequency for recorder frames.
             record_timing: Hook timing, "before" or "after".
             camera_configs: Optional scene camera configs to create before build.
             camera_handles: Optional mapping of image_key -> existing sensor handle.
@@ -693,6 +705,7 @@ class Unisis:
             include_flat_state: Whether to build observation.state automatically.
             backend_config: Extra backend-specific kwargs.
             collector: Optional custom collector instance.
+            action_provider: Optional callable returning an action at sampled steps.
         """
         if repo_id is None:
             raise ValueError("register_recorder requires repo_id")
@@ -758,10 +771,21 @@ class Unisis:
             collector=collector,
             record_timing=record_timing,
             camera_configs=camera_config_map,
+            record_hz=record_hz,
+            action_provider=action_provider,
         )
         self.register_step_callback(record_timing, controller.on_step)
         self._recorder_controller = controller
         return controller
+
+    def get_sim_dt_seconds(self) -> float:
+        """Return the active simulation dt in seconds."""
+        if self._sim_dt_seconds is None:
+            raise RuntimeError(
+                "Simulation dt is unknown. Pass sim_options with dt to create_scene() "
+                "before using APIs that require a sampling frequency."
+            )
+        return float(self._sim_dt_seconds)
 
     def get_recorder(self) -> Optional[RecorderController]:
         """Return the currently registered recorder controller, if any."""

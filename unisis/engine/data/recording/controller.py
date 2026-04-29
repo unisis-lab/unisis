@@ -3,7 +3,7 @@ Recorder controller that connects a collector, backend, and Unisis step hooks.
 """
 
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 
 class RecorderController:
@@ -16,15 +16,21 @@ class RecorderController:
         collector: Any,
         record_timing: str = "after",
         camera_configs: Optional[Dict[str, Dict[str, Any]]] = None,
+        record_hz: Optional[float] = None,
+        action_provider: Optional[Callable[[Any, int], Any]] = None,
     ):
         if record_timing not in {"before", "after"}:
             raise ValueError("record_timing must be 'before' or 'after'")
+        if record_hz is not None and float(record_hz) <= 0.0:
+            raise ValueError("record_hz must be positive when provided")
 
         self.sim = sim
         self.backend = backend
         self.collector = collector
         self.record_timing = record_timing
         self.camera_configs = camera_configs or {}
+        self.record_hz = None if record_hz is None else float(record_hz)
+        self.action_provider = action_provider
 
         self._is_recording = False
         self._current_episode: Optional[int] = None
@@ -33,6 +39,8 @@ class RecorderController:
         self._episode_start_time = 0.0
         self._pending_action = None
         self._pending_language_instruction: Optional[str] = None
+        self._episode_step_counter = 0
+        self._record_interval_steps = 1
 
     @property
     def is_recording(self) -> bool:
@@ -49,6 +57,8 @@ class RecorderController:
             self._starting_episode = episode
         self._episode_start_time = time.time()
         self._pending_language_instruction = task
+        self._episode_step_counter = 0
+        self._record_interval_steps = self._resolve_record_interval_steps()
         self._is_recording = True
 
     def stop_episode(self) -> int:
@@ -86,8 +96,28 @@ class RecorderController:
         if language_instruction is not None:
             self._pending_language_instruction = language_instruction
 
+    def _resolve_record_interval_steps(self) -> int:
+        if self.record_hz is None:
+            return 1
+        dt = None
+        if hasattr(self.sim, "get_sim_dt_seconds"):
+            dt = self.sim.get_sim_dt_seconds()
+        if dt is None:
+            dt = getattr(self.sim, "_sim_dt_seconds", None)
+        if dt is None:
+            raise RuntimeError(
+                "record_hz requires the simulator to expose get_sim_dt_seconds()."
+            )
+        dt = float(dt)
+        if dt <= 0.0:
+            raise RuntimeError("Simulation dt must be positive when using record_hz.")
+        return max(1, int(round(1.0 / (self.record_hz * dt))))
+
     def on_step(self, sim: Any, step_index: int) -> None:
         if not self._is_recording:
+            return
+        self._episode_step_counter += 1
+        if (self._episode_step_counter - 1) % self._record_interval_steps != 0:
             return
 
         observation = self.collector.collect()
@@ -96,9 +126,14 @@ class RecorderController:
             observation["_episode_index"] = self._current_episode
         if self._pending_language_instruction:
             observation["language_instruction"] = self._pending_language_instruction
+        action = (
+            self.action_provider(sim, step_index)
+            if self.action_provider is not None
+            else self._pending_action
+        )
 
         self.backend.record_step(
             observation=observation,
-            action=self._pending_action,
+            action=action,
             language_instruction=self._pending_language_instruction,
         )

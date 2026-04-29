@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from unisis.synthesis.utils.base_env import BaseEnvConfig, UnisisBaseEnv
 
 
@@ -41,11 +43,16 @@ class FakeUnisis:
         self.scene_open = False
         self.sync_started = False
         self.step_calls = 0
+        self.build_scene_calls = 0
         self._sensor_handles = {}
         self._sensor_counter = 0
+        self.register_recorder_calls: list[dict] = []
+        self.start_recording_episode_calls: list[dict] = []
+        self.stop_recording_episode_calls = 0
+        self.finalize_recorder_calls = 0
 
-    def initialize(self) -> None:
-        pass
+    def initialize(self, **kwargs) -> None:
+        self.initialize_kwargs = kwargs
 
     def start_sync(self) -> None:
         self.sync_started = True
@@ -75,7 +82,27 @@ class FakeUnisis:
         return type("Entity", (), {"id": config.get("id"), "type": config["type"]})()
 
     def build_scene(self, **kwargs) -> None:
-        pass
+        self.build_scene_calls += 1
+
+    def register_recorder(self, **kwargs):
+        self.register_recorder_calls.append(
+            {
+                **kwargs,
+                "scene_was_built": self.build_scene_calls > 0,
+            }
+        )
+        return object()
+
+    def start_recording_episode(self, **kwargs) -> None:
+        self.start_recording_episode_calls.append(kwargs)
+
+    def stop_recording_episode(self) -> int:
+        self.stop_recording_episode_calls += 1
+        return 42
+
+    def finalize_recorder(self) -> str:
+        self.finalize_recorder_calls += 1
+        return "output/unisis/cube_demo"
 
     def step(self) -> None:
         self.step_calls += 1
@@ -93,6 +120,29 @@ class DummyEnv(UnisisBaseEnv):
 
     def setup_entities(self) -> None:
         pass
+
+
+class FakeRobotAdapter:
+    def __init__(self) -> None:
+        self._index = 0
+        self._last_index = 0
+        self._poses = [
+            ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0)),
+            ((0.1, 0.2, 0.3), (1.0, 0.0, 0.0, 0.0)),
+        ]
+        self._qpos = [
+            (0.0, 0.0, 0.1),
+            (0.0, 0.0, 0.3),
+        ]
+
+    def get_ee_pose(self):
+        pose = self._poses[self._index]
+        self._last_index = self._index
+        self._index = min(self._index + 1, len(self._poses) - 1)
+        return pose
+
+    def get_current_qpos(self):
+        return self._qpos[self._last_index]
 
 
 def test_base_env_recording_lifecycle(monkeypatch, tmp_path: Path) -> None:
@@ -163,3 +213,158 @@ def test_base_env_recording_renders_at_target_fps(monkeypatch) -> None:
     env.step(duration_ms=20)
 
     assert env.sim.get_scene().camera.render_calls == 1
+
+
+def test_base_env_dataset_recording_lifecycle(monkeypatch) -> None:
+    monkeypatch.setattr("unisis.synthesis.utils.base_env.Unisis", FakeUnisis)
+
+    env = DummyEnv(
+        BaseEnvConfig(
+            dataset_output_dir="output",
+            dataset_repo_id="unisis/cube_demo",
+            dataset_task="Observe the cube",
+            dataset_fps=30,
+            recording_camera_res=(320, 240),
+        )
+    )
+    env.create_scene(auto_build=False)
+
+    env.start_dataset_recording(episode=3)
+    num_frames, dataset_path = env.stop_dataset_recording()
+
+    [register_call] = env.sim.register_recorder_calls
+    assert register_call["scene_was_built"] is False
+    assert register_call["backend"] == "lerobot"
+    assert register_call["output_dir"] == "output"
+    assert register_call["repo_id"] == "unisis/cube_demo"
+    assert register_call["task"] == "Observe the cube"
+    assert register_call["fps"] == 30
+    assert register_call["record_hz"] == 30.0
+    assert register_call["record_timing"] == "after"
+    assert callable(register_call["action_provider"])
+    assert register_call["camera_configs"][0]["key"] == "front"
+    assert register_call["camera_configs"][0]["res"] == (320, 240)
+    assert env.sim.build_scene_calls == 1
+    assert env.sim.start_recording_episode_calls == [
+        {"episode": 3, "task": "Observe the cube"}
+    ]
+    assert env.sim.stop_recording_episode_calls == 1
+    assert env.sim.finalize_recorder_calls == 1
+    assert num_frames == 42
+    assert dataset_path == "output/unisis/cube_demo"
+
+
+def test_base_env_dataset_recording_manual_action_mode(monkeypatch) -> None:
+    monkeypatch.setattr("unisis.synthesis.utils.base_env.Unisis", FakeUnisis)
+
+    env = DummyEnv(BaseEnvConfig(dataset_fps=30))
+    env.create_scene(auto_build=False)
+
+    env.start_dataset_recording(action_mode="manual", record_hz=10)
+
+    [register_call] = env.sim.register_recorder_calls
+    assert register_call["record_hz"] == 10.0
+    assert register_call["action_provider"] is None
+
+
+def test_base_env_dataset_recording_libero_eef_delta_action(monkeypatch) -> None:
+    monkeypatch.setattr("unisis.synthesis.utils.base_env.Unisis", FakeUnisis)
+
+    env = DummyEnv(BaseEnvConfig(dataset_action_mode="libero_eef_delta"))
+    env.robot_adapter = FakeRobotAdapter()
+    env.create_scene(auto_build=False)
+    env.start_dataset_recording()
+
+    [register_call] = env.sim.register_recorder_calls
+    action_provider = register_call["action_provider"]
+    assert action_provider(env.sim, 1) == [0.0] * 7
+    assert action_provider(env.sim, 2) == pytest.approx(
+        [
+            0.1,
+            0.2,
+            0.3,
+            0.0,
+            0.0,
+            0.0,
+            0.19999999999999998,
+        ]
+    )
+
+
+def test_base_env_dataset_recording_multiple_episodes(monkeypatch) -> None:
+    monkeypatch.setattr("unisis.synthesis.utils.base_env.Unisis", FakeUnisis)
+
+    env = DummyEnv(BaseEnvConfig(dataset_task="Observe the cube"))
+    env.create_scene(auto_build=False)
+
+    env.start_dataset_recording(episode=0)
+    first_frames = env.stop_dataset_recording_episode()
+    env.start_dataset_recording_episode(episode=1, task="Second cube episode")
+    second_frames = env.stop_dataset_recording_episode()
+    dataset_path = env.finalize_dataset_recording()
+
+    assert len(env.sim.register_recorder_calls) == 1
+    assert env.sim.start_recording_episode_calls == [
+        {"episode": 0, "task": "Observe the cube"},
+        {"episode": 1, "task": "Second cube episode"},
+    ]
+    assert env.sim.stop_recording_episode_calls == 2
+    assert env.sim.finalize_recorder_calls == 1
+    assert first_frames == 42
+    assert second_frames == 42
+    assert dataset_path == "output/unisis/cube_demo"
+
+
+def test_base_env_dataset_recording_rejects_duplicate_start(monkeypatch) -> None:
+    monkeypatch.setattr("unisis.synthesis.utils.base_env.Unisis", FakeUnisis)
+
+    env = DummyEnv(BaseEnvConfig())
+    env.create_scene(auto_build=False)
+    env.start_dataset_recording()
+
+    with pytest.raises(RuntimeError, match="already been started"):
+        env.start_dataset_recording()
+
+
+def test_base_env_dataset_recording_rejects_second_registration(monkeypatch) -> None:
+    monkeypatch.setattr("unisis.synthesis.utils.base_env.Unisis", FakeUnisis)
+
+    env = DummyEnv(BaseEnvConfig())
+    env.create_scene(auto_build=False)
+    env.start_dataset_recording()
+    env.stop_dataset_recording_episode()
+
+    with pytest.raises(RuntimeError, match="already been registered"):
+        env.start_dataset_recording()
+
+
+def test_base_env_dataset_recording_episode_requires_registered_recorder(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr("unisis.synthesis.utils.base_env.Unisis", FakeUnisis)
+
+    env = DummyEnv(BaseEnvConfig())
+    env.create_scene(auto_build=True)
+
+    with pytest.raises(RuntimeError, match="has not been registered"):
+        env.start_dataset_recording_episode(episode=1)
+
+
+def test_base_env_dataset_recording_requires_start_before_stop(monkeypatch) -> None:
+    monkeypatch.setattr("unisis.synthesis.utils.base_env.Unisis", FakeUnisis)
+
+    env = DummyEnv(BaseEnvConfig())
+    env.create_scene(auto_build=False)
+
+    with pytest.raises(RuntimeError, match="has not been started"):
+        env.stop_dataset_recording()
+
+
+def test_base_env_dataset_recording_requires_unbuilt_scene(monkeypatch) -> None:
+    monkeypatch.setattr("unisis.synthesis.utils.base_env.Unisis", FakeUnisis)
+
+    env = DummyEnv(BaseEnvConfig())
+    env.create_scene(auto_build=True)
+
+    with pytest.raises(RuntimeError, match="before the scene is built"):
+        env.start_dataset_recording()

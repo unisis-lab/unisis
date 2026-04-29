@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Type
 
+import numpy as np
+
 from unisis import Unisis
 from unisis.engine.config import (
     CameraConfig,
@@ -40,6 +42,14 @@ class BaseEnvConfig:
     recording_camera_pos: tuple[float, float, float] | None = None
     recording_camera_lookat: tuple[float, float, float] | None = None
     recording_camera_fov: float | None = None
+    dataset_recorder_backend: str = "lerobot"
+    dataset_output_dir: str = "output"
+    dataset_repo_id: str = "unisis/cube_demo"
+    dataset_task: str = "Observe the cube in the scene"
+    dataset_fps: int = 30
+    dataset_record_hz: float | None = None
+    dataset_action_mode: str = "libero_eef_delta"
+    dataset_camera_key: str = "front"
 
 
 class UnisisBaseEnv:
@@ -76,6 +86,11 @@ class UnisisBaseEnv:
         self._is_recording = False
         self._recording_render_interval = 1
         self._recording_step_counter = 0
+        self._is_dataset_recording = False
+        self._dataset_recorder_registered = False
+        self._dataset_recorder_finalized = False
+        self._dataset_recording_dataset_path: str | None = None
+        self._dataset_action_previous_state: dict[str, np.ndarray] | None = None
 
     def initialize(self) -> None:
         """Initialize the underlying Unisis simulator and optional sync service."""
@@ -473,6 +488,266 @@ class UnisisBaseEnv:
             raise RuntimeError("Recording FPS must be positive.")
         return fps
 
+    def get_dataset_recording_fps(self) -> int:
+        """Return the target dataset FPS used by the registered recorder."""
+        fps = int(self.config.dataset_fps)
+        if fps <= 0:
+            raise RuntimeError("Dataset recording FPS must be positive.")
+        return fps
+
+    def get_dataset_recording_hz(self) -> float:
+        """Return the recorder sampling frequency for dataset frames."""
+        hz = (
+            float(self.config.dataset_record_hz)
+            if self.config.dataset_record_hz is not None
+            else float(self.get_dataset_recording_fps())
+        )
+        if hz <= 0.0:
+            raise RuntimeError("Dataset recording Hz must be positive.")
+        return hz
+
+    def _get_dataset_recording_camera_config(
+        self,
+        *,
+        camera_key: str | None = None,
+        camera_config: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        config = dict(self._get_recording_camera_config())
+        config["key"] = camera_key or self.config.dataset_camera_key
+        if camera_config:
+            config.update(camera_config)
+        return config
+
+    @staticmethod
+    def _quat_to_rotmat_wxyz(quat: Any) -> np.ndarray:
+        q = np.asarray(quat, dtype=np.float64).reshape(-1)
+        if q.shape != (4,):
+            raise ValueError("Quaternion must have shape (4,) in WXYZ order.")
+        norm = np.linalg.norm(q)
+        if norm < 1e-12:
+            return np.eye(3, dtype=np.float64)
+        w, x, y, z = q / norm
+        return np.array(
+            [
+                [
+                    1.0 - 2.0 * (y * y + z * z),
+                    2.0 * (x * y - z * w),
+                    2.0 * (x * z + y * w),
+                ],
+                [
+                    2.0 * (x * y + z * w),
+                    1.0 - 2.0 * (x * x + z * z),
+                    2.0 * (y * z - x * w),
+                ],
+                [
+                    2.0 * (x * z - y * w),
+                    2.0 * (y * z + x * w),
+                    1.0 - 2.0 * (x * x + y * y),
+                ],
+            ],
+            dtype=np.float64,
+        )
+
+    @staticmethod
+    def _rotmat_to_axis_angle(rotmat: Any) -> np.ndarray:
+        rot = np.asarray(rotmat, dtype=np.float64).reshape(3, 3)
+        cos_theta = np.clip((float(np.trace(rot)) - 1.0) * 0.5, -1.0, 1.0)
+        theta = float(np.arccos(cos_theta))
+        if theta < 1e-8:
+            return np.zeros(3, dtype=np.float64)
+
+        axis = np.array(
+            [
+                rot[2, 1] - rot[1, 2],
+                rot[0, 2] - rot[2, 0],
+                rot[1, 0] - rot[0, 1],
+            ],
+            dtype=np.float64,
+        )
+        denom = 2.0 * np.sin(theta)
+        if abs(denom) < 1e-8:
+            return np.zeros(3, dtype=np.float64)
+        return axis / denom * theta
+
+    def _get_dataset_gripper_opening(self) -> float:
+        adapter = self.require_robot_adapter()
+        qpos = np.asarray(adapter.get_current_qpos(), dtype=np.float64).reshape(-1)
+        if qpos.size == 0:
+            return 0.0
+        return float(qpos[-1])
+
+    def _compute_libero_eef_delta_action(self) -> list[float]:
+        adapter = self.require_robot_adapter()
+        current_pos, current_quat = adapter.get_ee_pose()
+        current_state = {
+            "pos": np.asarray(current_pos, dtype=np.float64).reshape(3),
+            "quat": np.asarray(current_quat, dtype=np.float64).reshape(4),
+            "gripper": np.asarray(
+                [self._get_dataset_gripper_opening()], dtype=np.float64
+            ),
+        }
+
+        previous_state = self._dataset_action_previous_state
+        self._dataset_action_previous_state = current_state
+        if previous_state is None:
+            return [0.0] * 7
+
+        delta_pos = current_state["pos"] - previous_state["pos"]
+        prev_rot = self._quat_to_rotmat_wxyz(previous_state["quat"])
+        current_rot = self._quat_to_rotmat_wxyz(current_state["quat"])
+        delta_rot = current_rot @ prev_rot.T
+        delta_rotvec = self._rotmat_to_axis_angle(delta_rot)
+        delta_gripper = current_state["gripper"] - previous_state["gripper"]
+        return [
+            *delta_pos.astype(float).tolist(),
+            *delta_rotvec.astype(float).tolist(),
+            float(delta_gripper[0]),
+        ]
+
+    def _get_dataset_action_provider(self, action_mode: str | None) -> Any | None:
+        mode = (action_mode or self.config.dataset_action_mode).strip().lower()
+        if mode == "manual":
+            return None
+        if mode == "libero_eef_delta":
+            return lambda _sim, _step_index: self._compute_libero_eef_delta_action()
+        raise ValueError(
+            "Unsupported dataset_action_mode "
+            f"{action_mode or self.config.dataset_action_mode!r}. "
+            "Supported modes are 'libero_eef_delta' and 'manual'."
+        )
+
+    def start_dataset_recording(
+        self,
+        *,
+        episode: int = 0,
+        backend: str | None = None,
+        output_dir: str | Path | None = None,
+        repo_id: str | None = None,
+        task: str | None = None,
+        fps: int | None = None,
+        record_hz: float | None = None,
+        action_mode: str | None = None,
+        camera_key: str | None = None,
+        camera_config: dict[str, Any] | None = None,
+        backend_config: dict[str, Any] | None = None,
+        include_entity_states: bool = True,
+        include_flat_state: bool = True,
+    ) -> None:
+        """
+        Register a dataset recorder, build the scene, and start an episode.
+
+        Call this after ``create_scene(auto_build=False)`` or
+        ``load_scene_from_yaml(..., auto_build=False)`` because recorder cameras
+        must be attached before the scene is built.
+        """
+        if self._is_dataset_recording:
+            raise RuntimeError("Dataset recording has already been started.")
+        if self._dataset_recorder_registered:
+            raise RuntimeError("Dataset recorder has already been registered.")
+        if not self._scene_created:
+            raise RuntimeError("Scene has not been created yet.")
+        if self._scene_built:
+            raise RuntimeError(
+                "Dataset recording must be started before the scene is built. "
+                "Create or load the scene with auto_build=False."
+            )
+
+        dataset_fps = int(fps if fps is not None else self.get_dataset_recording_fps())
+        if dataset_fps <= 0:
+            raise RuntimeError("Dataset recording FPS must be positive.")
+
+        dataset_task = task if task is not None else self.config.dataset_task
+        dataset_record_hz = (
+            float(record_hz)
+            if record_hz is not None
+            else self.get_dataset_recording_hz()
+        )
+        if dataset_record_hz <= 0.0:
+            raise RuntimeError("Dataset recording Hz must be positive.")
+        self.sim.register_recorder(
+            backend=backend or self.config.dataset_recorder_backend,
+            output_dir=str(output_dir or self.config.dataset_output_dir),
+            repo_id=repo_id or self.config.dataset_repo_id,
+            task=dataset_task,
+            fps=dataset_fps,
+            record_hz=dataset_record_hz,
+            record_timing="after",
+            camera_configs=[
+                self._get_dataset_recording_camera_config(
+                    camera_key=camera_key,
+                    camera_config=camera_config,
+                )
+            ],
+            include_entity_states=include_entity_states,
+            include_flat_state=include_flat_state,
+            backend_config=backend_config,
+            action_provider=self._get_dataset_action_provider(action_mode),
+        )
+        self._dataset_recorder_registered = True
+        self._dataset_recorder_finalized = False
+        self._dataset_recording_dataset_path = None
+        self.build_scene()
+        self.start_dataset_recording_episode(episode=episode, task=dataset_task)
+
+    def start_dataset_recording_episode(
+        self,
+        *,
+        episode: int,
+        task: str | None = None,
+    ) -> None:
+        """Start another episode on an already registered dataset recorder."""
+        if not self._dataset_recorder_registered:
+            raise RuntimeError(
+                "Dataset recorder has not been registered. "
+                "Call start_dataset_recording() first."
+            )
+        if self._dataset_recorder_finalized:
+            raise RuntimeError("Dataset recorder has already been finalized.")
+        if self._is_dataset_recording:
+            raise RuntimeError("Dataset recording has already been started.")
+        if not self._scene_built:
+            raise RuntimeError("Scene has not been built yet.")
+
+        self._dataset_action_previous_state = None
+        self.sim.start_recording_episode(
+            episode=episode,
+            task=task if task is not None else self.config.dataset_task,
+        )
+        self._is_dataset_recording = True
+
+    def stop_dataset_recording_episode(self) -> int:
+        """Stop the active dataset recording episode without finalizing."""
+        if not self._is_dataset_recording:
+            raise RuntimeError("Dataset recording has not been started.")
+
+        num_frames = self.sim.stop_recording_episode()
+        self._is_dataset_recording = False
+        self._dataset_action_previous_state = None
+        return num_frames
+
+    def finalize_dataset_recording(self) -> str:
+        """Finalize the registered dataset recorder after all episodes finish."""
+        if not self._dataset_recorder_registered:
+            raise RuntimeError("Dataset recorder has not been registered.")
+        if self._dataset_recorder_finalized:
+            if self._dataset_recording_dataset_path is None:
+                raise RuntimeError("Dataset recorder has already been finalized.")
+            return self._dataset_recording_dataset_path
+
+        if self._is_dataset_recording:
+            self.stop_dataset_recording_episode()
+
+        dataset_path = self.sim.finalize_recorder()
+        self._dataset_recording_dataset_path = dataset_path
+        self._dataset_recorder_finalized = True
+        return dataset_path
+
+    def stop_dataset_recording(self) -> tuple[int, str]:
+        """Stop the active dataset recording episode and finalize the dataset."""
+        num_frames = self.stop_dataset_recording_episode()
+        dataset_path = self.finalize_dataset_recording()
+        return num_frames, dataset_path
+
     def start_recording(self) -> None:
         """Start recording video frames from the environment recording camera."""
         if not self._scene_built:
@@ -568,6 +843,8 @@ class UnisisBaseEnv:
     def close(self) -> None:
         """Close the active scene and stop sync if it is enabled."""
         self._is_recording = False
+        self._is_dataset_recording = False
+        self._dataset_action_previous_state = None
         self._recording_step_counter = 0
         self._recording_camera_handle = None
         self._recording_camera_config = None
