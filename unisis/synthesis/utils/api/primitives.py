@@ -35,13 +35,12 @@ from ..grasp.geometry import (
 from ..grasp.models import GraspContext
 from .common import (
     candidate_to_finger_joint,
-    execute_joint_path,
     grasp_center_to_hand_pose,
     measure_ee_pose_error,
     not_implemented,
-    servo_to_ee_pose,
     sync_candidates_to_world,
 )
+from .control import execute_joint_path, servo_to_ee_pose
 from .scene_queries import is_in_contact
 
 

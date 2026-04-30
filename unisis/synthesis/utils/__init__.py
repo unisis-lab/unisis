@@ -9,6 +9,7 @@ from .api import (
     compute_distance,
     compute_reward,
     compute_success,
+    execute_joint_path,
     get_bounding_box,
     get_eef_pose,
     get_grasped_object,
@@ -32,6 +33,7 @@ from .api import (
     move_to_pose,
     open_gripper,
     reset,
+    servo_to_ee_pose,
     step,
 )
 from .base_env import BaseEnvConfig, UnisisBaseEnv
@@ -47,6 +49,7 @@ __all__ = [
     "compute_distance",
     "compute_reward",
     "compute_success",
+    "execute_joint_path",
     "get_bounding_box",
     "get_eef_pose",
     "get_grasped_object",
@@ -70,5 +73,6 @@ __all__ = [
     "move_to_pose",
     "open_gripper",
     "reset",
+    "servo_to_ee_pose",
     "step",
 ]

@@ -1,3 +1,4 @@
+from .control import execute_joint_path, servo_to_ee_pose
 from .env_ops import compute_reward, compute_success, get_task_observation, reset, step
 from .geometry_queries import (
     compute_distance,
@@ -38,6 +39,7 @@ __all__ = [
     "compute_distance",
     "compute_reward",
     "compute_success",
+    "execute_joint_path",
     "get_bounding_box",
     "get_eef_pose",
     "get_grasped_object",
@@ -61,5 +63,6 @@ __all__ = [
     "move_to_pose",
     "open_gripper",
     "reset",
+    "servo_to_ee_pose",
     "step",
 ]
