@@ -102,7 +102,7 @@ class RobotAdapter:
         target_quat: Any,
         open_width: float,
         attached_entity: Any | None = None,
-        num_waypoints: int = 120,
+        num_waypoints: int = 100,
     ) -> list[np.ndarray]:
         raise NotImplementedError
 
@@ -113,7 +113,6 @@ class RobotAdapter:
         target_quat: Any,
         open_width: float,
         step_size: float = 0.004,
-        settle_steps: int = 6,
         pos_tol: float | None = None,
         rot_tol: float | None = None,
     ) -> list[np.ndarray]:

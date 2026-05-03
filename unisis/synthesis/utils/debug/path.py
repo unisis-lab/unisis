@@ -70,3 +70,27 @@ def log_joint_path_tracking_error(
         f"full_qpos_err={tracking_error.full_qpos_err:.12f} "
         f"finger_qpos_err={tracking_error.finger_qpos_err}"
     )
+
+
+def log_joint_path_qpos_state(
+    *,
+    phase: str,
+    sim_step: int,
+    waypoint_index: int,
+    waypoint_count: int,
+    target_qpos: Any,
+    actual_qpos: Any,
+) -> None:
+    target = np.asarray(target_qpos, dtype=np.float64).reshape(-1)
+    actual = np.asarray(actual_qpos, dtype=np.float64).reshape(-1)
+    qpos_error = actual - target
+    print(
+        "[execute_joint_path]"
+        f"[{phase}]"
+        f"[sim_step {sim_step}]"
+        f"[waypoint {waypoint_index}/{waypoint_count}] "
+        f"qpos_err_norm={float(np.linalg.norm(qpos_error)):.12f} "
+        f"target_qpos={np.array2string(target, precision=6, suppress_small=True)} "
+        f"actual_qpos={np.array2string(actual, precision=6, suppress_small=True)} "
+        f"qpos_error={np.array2string(qpos_error, precision=6, suppress_small=True)}"
+    )

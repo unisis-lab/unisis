@@ -294,8 +294,7 @@ class GenesisFrankaAdapter(RobotAdapter):
         target_pos: Any,
         target_quat: Any,
         open_width: float,
-        step_size: float = 0.004,
-        settle_steps: int = 6,
+        step_size: float = 0.04,
         pos_tol: float | None = None,
         rot_tol: float | None = None,
     ) -> list[np.ndarray]:
@@ -321,9 +320,7 @@ class GenesisFrankaAdapter(RobotAdapter):
                 rot_tol=rot_tol,
             )
             qpos_goal[-2:] = open_width
-            for _ in range(settle_steps):
-                path.append(qpos_goal.copy())
-
+            path.append(qpos_goal.copy())
         return path
 
 
@@ -592,7 +589,6 @@ class NewtonFrankaAdapter(RobotAdapter):
         target_quat: Any,
         open_width: float,
         step_size: float = 0.004,
-        settle_steps: int = 6,
         pos_tol: float | None = None,
         rot_tol: float | None = None,
     ) -> list[np.ndarray]:
@@ -617,6 +613,5 @@ class NewtonFrankaAdapter(RobotAdapter):
                 rot_tol=rot_tol,
             )
             qpos_goal[-2:] = open_width
-            for _ in range(settle_steps):
-                path.append(qpos_goal.copy())
+            path.append(qpos_goal.copy())
         return path

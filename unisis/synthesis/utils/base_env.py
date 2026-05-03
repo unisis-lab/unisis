@@ -22,10 +22,8 @@ from unisis.utils import resolve_asset_path_preset
 from unisis.validation.spec import load_scene_yaml
 
 
-def pd_control_hz_to_steps(dt: float, pd_control_hz: float | None) -> int:
+def pd_control_hz_to_steps(dt: float, pd_control_hz: float) -> int:
     """Convert the low-level PD command frequency to a sim-step interval."""
-    if pd_control_hz is None:
-        return 1
     hz = float(pd_control_hz)
     if hz <= 0.0:
         raise RuntimeError("PD control frequency must be positive.")
@@ -37,12 +35,9 @@ def pd_control_hz_to_steps(dt: float, pd_control_hz: float | None) -> int:
 
 def target_update_hz_to_steps(
     dt: float,
-    target_update_hz: float | None,
-    pd_control_hz: float | None,
+    target_update_hz: float,
 ) -> int:
     """Convert the high-level target update frequency to a sim-step interval."""
-    if target_update_hz is None:
-        return pd_control_hz_to_steps(dt, pd_control_hz)
     hz = float(target_update_hz)
     if hz <= 0.0:
         raise RuntimeError("Target update frequency must be positive.")
@@ -67,8 +62,8 @@ class BaseEnvConfig:
     camera_lookat: tuple[float, float, float] = (0.0, 0.0, 0.5)
     camera_fov: float = 40.0
     max_fps: int = 60
-    pd_control_hz: float | None = None
-    target_update_hz: float | None = None
+    pd_control_hz: float = 250.0
+    target_update_hz: float = 50.0
     recording_fps: float = 60.0
     recording_camera_res: tuple[int, int] = (1280, 720)
     recording_camera_pos: tuple[float, float, float] | None = None

@@ -72,12 +72,15 @@ def main() -> None:
             contact_mode="axis_to_hole",
             target_shape_engine={"screw_rack_hole": {"hole_index": 2}},
             max_approach_distance=0.04,
-            ee_servo=True,
+            ee_servo=3,
             contact_kwargs={
                 "contact_end": "down",
             },
             # debug_set_object_contact_pose=True,
         )
+        while True:
+            pass
+        # TODO: 这里如果是while  True scene.step() 其实他会自己下滑 不知道为什么
         open_gripper(env)
         move_relative_pose(
             env,

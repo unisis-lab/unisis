@@ -7,6 +7,7 @@ from .grasp import (
 )
 from .path import (
     JointPathTrackingError,
+    log_joint_path_qpos_state,
     log_joint_path_tracking_error,
     measure_joint_path_tracking_error,
 )
@@ -26,6 +27,7 @@ __all__ = [
     "log_ee_pose_error",
     "log_ee_servo_iteration",
     "log_ee_servo_within_tolerance",
+    "log_joint_path_qpos_state",
     "log_joint_path_tracking_error",
     "measure_joint_path_tracking_error",
     "update_contact_axis_debug_frames",

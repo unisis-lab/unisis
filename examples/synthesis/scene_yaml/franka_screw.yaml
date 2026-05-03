@@ -20,6 +20,9 @@ entities:
     robot_adapter: franka
     robot_adapter_kwargs:
       default_qpos: [ 0.0, -0.161, 0.0, -2.444, 0.0, 2.227, 0.785, 0.04, 0.04 ]
+#      joint_kp: [ 4500, 4500, 3500, 3500, 2000, 2000, 2000, 100, 100 ]
+      joint_kp: [ 9000, 9000, 7000, 7000, 4000, 4000, 4000, 100, 100 ]
+      joint_kv: [ 450, 450, 350, 350, 200, 200, 200, 10, 10 ]
     type: mjcf
     file: xml/franka_emika_panda/panda.xml
     position: [ 0.0, 0.0, 0.0 ]
@@ -49,7 +52,7 @@ entities:
   - id: rack
     type: mesh
     file: ../../../assets/mesh_resource/screw/桌置螺丝架.obj
-    position: [ 0.55, 0.3, 0.25 ]
+    position: [ 0.45, 0.25, 0.25 ]
     euler: [ 90,0,0 ]
     scale: 0.001
     fixed: true
