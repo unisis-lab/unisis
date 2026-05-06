@@ -78,8 +78,12 @@ def main() -> None:
             },
             # debug_set_object_contact_pose=True,
         )
-        # input()
         env.step(300)
+        # while True:
+        #     env.step(300)
+        #     user_choice = input("Continue stepping? [Enter=continue, q=quit]: ")
+        #     if user_choice.strip().lower() in {"q", "quit", "exit", "n", "no"}:
+        #         break
         # TODO: 这里如果是while  True scene.step() 其实他会自己下滑 不知道为什么
         open_gripper(env)
         move_relative_pose(

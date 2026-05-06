@@ -9,7 +9,7 @@ sim_options:
   substeps: 4
 
 rigid_options:
-  constraint_timeconst: 0.002
+  constraint_timeconst: 0.001
 
 create_scene:
   show_viewer: true
@@ -38,7 +38,6 @@ entities:
     position: [ 0.45, -0.1, 0.25 ]
     euler: [ 0,0,90 ]
     scale: 0.001
-    gravity_compensation: 1.0
     surface_color: [ 0.72, 0.74, 0.78 ]
     decimate: false
     convexify: false
