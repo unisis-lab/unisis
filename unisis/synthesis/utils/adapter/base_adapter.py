@@ -76,9 +76,18 @@ class RobotAdapter:
         """Apply a sustained grasp force after the gripper has mostly closed."""
         raise NotImplementedError
 
+    def release_grasp_force(self) -> None:
+        """Clear any sustained grasp force before opening the gripper."""
+
     def control_motion_qpos(self, target_qpos: Any) -> None:
         """Control the robot motion joints while leaving gripper handling to the adapter."""
         self.robot_entity.control_joint_positions(target_qpos)
+
+    def control_motion_qpos_qvel(self, target_qpos: Any, target_qvel: Any) -> None:
+        """Control the robot motion joints with position and velocity targets."""
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support position-velocity control."
+        )
 
     def get_motion_joint_indices(self) -> list[int] | None:
         """DOF indices controlled by control_motion_qpos, or None when all are controlled."""

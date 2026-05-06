@@ -26,6 +26,7 @@ entities:
     type: mjcf
     file: xml/franka_emika_panda/panda.xml
     position: [ 0.0, 0.0, 0.0 ]
+    gravity_compensation: 1.0
   - id: table
     type: box
     size: [ 0.5, 0.8, 0.2 ]
@@ -37,6 +38,7 @@ entities:
     position: [ 0.45, -0.1, 0.25 ]
     euler: [ 0,0,90 ]
     scale: 0.001
+    gravity_compensation: 1.0
     surface_color: [ 0.72, 0.74, 0.78 ]
     decimate: false
     convexify: false

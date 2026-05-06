@@ -151,6 +151,7 @@ class GenesisFrankaAdapter(RobotAdapter):
 
     def open_gripper(self, width: float | None = None) -> None:
         target_width = self.gripper_open_width if width is None else float(width)
+        self.release_grasp_force()
         self.get_backend_robot().control_dofs_position(
             np.array([target_width, target_width], dtype=np.float32),
             self.fingers_dof,
@@ -169,6 +170,12 @@ class GenesisFrankaAdapter(RobotAdapter):
             else np.asarray(grasp_force, dtype=np.float32)
         )
         self.get_backend_robot().control_dofs_force(force, self.fingers_dof)
+
+    def release_grasp_force(self) -> None:
+        self.get_backend_robot().control_dofs_force(
+            np.zeros(2, dtype=np.float32),
+            self.fingers_dof,
+        )
 
     def _resolve_joint_indices(self) -> list[int]:
         if self._joint_indices_cache is not None:
@@ -222,6 +229,30 @@ class GenesisFrankaAdapter(RobotAdapter):
 
         self.get_backend_robot().control_dofs_position(
             qpos[motion_joint_indices],
+            motion_joint_indices,
+        )
+
+    def control_motion_qpos_qvel(self, target_qpos: Any, target_qvel: Any) -> None:
+        qpos = to_numpy(target_qpos).reshape(-1)
+        qvel = to_numpy(target_qvel).reshape(-1)
+        motion_joint_indices = self._resolve_motion_joint_indices()
+        if qpos.shape[0] < len(motion_joint_indices):
+            raise ValueError(
+                "Target qpos does not contain enough motion joint values for Franka."
+            )
+        if qvel.shape[0] < len(motion_joint_indices):
+            raise ValueError(
+                "Target qvel does not contain enough motion joint values for Franka."
+            )
+
+        backend_robot = self.get_backend_robot()
+        if not hasattr(backend_robot, "control_dofs_position_velocity"):
+            raise NotImplementedError(
+                "Backend robot does not support control_dofs_position_velocity."
+            )
+        backend_robot.control_dofs_position_velocity(
+            qpos[motion_joint_indices],
+            qvel[motion_joint_indices],
             motion_joint_indices,
         )
 
@@ -454,6 +485,7 @@ class NewtonFrankaAdapter(RobotAdapter):
 
     def open_gripper(self, width: float | None = None) -> None:
         target_width = self.gripper_open_width if width is None else float(width)
+        self.release_grasp_force()
         self.robot_entity.control_joint_positions(
             np.array([target_width, target_width], dtype=np.float32),
             self.fingers_dof,
@@ -479,6 +511,15 @@ class NewtonFrankaAdapter(RobotAdapter):
                 UserWarning,
                 stacklevel=2,
             )
+
+    def release_grasp_force(self) -> None:
+        try:
+            self.robot_entity.control_joint_forces(
+                np.zeros(2, dtype=np.float32),
+                self.fingers_dof,
+            )
+        except NotImplementedError:
+            pass
 
     def _resolve_joint_indices(self) -> list[int]:
         if self._joint_indices_cache is not None:

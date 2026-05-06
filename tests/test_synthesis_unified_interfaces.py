@@ -223,6 +223,9 @@ class SynthesisUnifiedInterfaceTests(unittest.TestCase):
         self.assertEqual(robot.last_joint_position_cmd[0].tolist(), [0.0, 0.0])
         adapter.apply_grasp_force([-2.0, -2.0])
         self.assertEqual(robot.last_joint_force_cmd[1], [7, 8])
+        adapter.open_gripper(0.035)
+        self.assertEqual(robot.last_joint_force_cmd[0].tolist(), [0.0, 0.0])
+        self.assertTrue(np.allclose(robot.last_joint_position_cmd[0], [0.035, 0.035]))
 
         path = adapter.plan_to_pose(
             target_pos=[0.5, 0.1, 0.35],

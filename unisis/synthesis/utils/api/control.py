@@ -14,6 +14,7 @@ from ..debug import (
     log_ee_servo_iteration,
     log_ee_servo_within_tolerance,
     log_joint_path_qpos_state,
+    measure_joint_path_tracking_error,
 )
 from ..grasp.geometry import to_numpy
 from .common import measure_ee_pose_error
@@ -102,6 +103,7 @@ def execute_joint_path(
     path: list[Any],
     final_hold_ms: float | int = 200,
     stop_condition: Callable[[], bool] | None = None,
+    control_mode: str = "position",
 ) -> dict[str, Any]:
     """
     Execute joint targets with explicit control and target-update cadences.
@@ -111,44 +113,71 @@ def execute_joint_path(
     - ``pd_control_hz`` decides when the active target is published to the robot.
     - ``physics_dt`` is still owned by the environment; this loop advances one
       physics step at a time with ``env.step()``.
+    - ``control_mode="position_velocity"`` publishes each waypoint with a
+      qvel feedforward target computed from the path timing.
 
     Waypoint switching is time-driven, not gated by qpos tracking error. Tracking
     error should be monitored separately when needed.
     """
+    control_mode = control_mode.strip().lower()
+    if control_mode not in {"position", "position_velocity"}:
+        raise ValueError(
+            f"Unsupported execute_joint_path control_mode {control_mode!r}. "
+            "Expected 'position' or 'position_velocity'."
+        )
+
     if not path:
         return {
             "path_length": 0,
             "completed_waypoints": 0,
             "stopped": False,
+            "control_mode": control_mode,
         }
 
     robot_adapter = env.require_robot_adapter()
     waypoints = [to_numpy(waypoint).reshape(-1) for waypoint in path]
+    motion_joint_indices = robot_adapter.get_motion_joint_indices()
     dt = env.get_sim_dt_seconds()
     pd_interval_steps = pd_control_hz_to_steps(dt, env.config.pd_control_hz)
     target_interval_steps = target_update_hz_to_steps(dt, env.config.target_update_hz)
+    target_interval_seconds = dt * target_interval_steps
+    waypoint_velocities = _compute_joint_path_velocities(
+        waypoints,
+        target_interval_seconds=target_interval_seconds,
+    )
 
     active_target = waypoints[0]
+    active_velocity = waypoint_velocities[0]
     completed_waypoints = 0
     sim_step = 0
     stopped = False
 
-    for waypoint_index, active_target in enumerate(waypoints, start=1):
+    for waypoint_index, (active_target, active_velocity) in enumerate(
+        zip(waypoints, waypoint_velocities),
+        start=1,
+    ):
         for _ in range(target_interval_steps):
-            if sim_step % pd_interval_steps == 0:
-                robot_adapter.control_motion_qpos(active_target)
-                # _log_qpos_tracking_state(
-                #     env=env,
-                #     backend_robot=backend_robot,
-                #     target_qpos=active_target,
-                #     waypoint_index=waypoint_index,
-                #     waypoint_count=len(waypoints),
-                #     sim_step=sim_step,
-                #     phase="path",
-                # )
+            should_publish_control = sim_step % pd_interval_steps == 0
+            if should_publish_control:
+                _control_motion_target(
+                    robot_adapter,
+                    target_qpos=active_target,
+                    target_qvel=active_velocity,
+                    control_mode=control_mode,
+                )
 
             env.step()
             sim_step += 1
+
+            _log_qpos_tracking_state(
+                robot_adapter=robot_adapter,
+                target_qpos=active_target,
+                waypoint_index=waypoint_index,
+                waypoint_count=len(waypoints),
+                sim_step=sim_step,
+                phase="path",
+                motion_joint_indices=motion_joint_indices,
+            )
 
         completed_waypoints = waypoint_index
         if stop_condition is not None and stop_condition():
@@ -157,41 +186,82 @@ def execute_joint_path(
 
     if not stopped:
         final_hold_steps = env.milliseconds_to_steps(final_hold_ms)
-        for hold_step in range(final_hold_steps):
-            if hold_step % pd_interval_steps == 0:
-                robot_adapter.control_motion_qpos(active_target)
-                # _log_qpos_tracking_state(
-                #     env=env,
-                #     backend_robot=backend_robot,
-                #     target_qpos=active_target,
-                #     waypoint_index=len(waypoints),
-                #     waypoint_count=len(waypoints),
-                #     sim_step=sim_step + hold_step,
-                #     phase="final_hold",
-                # )
+        for _ in range(final_hold_steps):
             env.step()
+    else:
+        current_qpos = _get_current_dof_positions(robot_adapter)
+        _control_motion_target(
+            robot_adapter,
+            target_qpos=current_qpos,
+            target_qvel=np.zeros_like(current_qpos),
+            control_mode=control_mode,
+        )
 
     return {
         "path_length": len(waypoints),
         "completed_waypoints": completed_waypoints,
         "stopped": stopped,
+        "control_mode": control_mode,
     }
+
+
+def _compute_joint_path_velocities(
+    waypoints: list[np.ndarray],
+    *,
+    target_interval_seconds: float,
+) -> list[np.ndarray]:
+    if target_interval_seconds <= 0.0:
+        raise RuntimeError("Target interval must be positive.")
+    if len(waypoints) == 1:
+        return [np.zeros_like(waypoints[0])]
+
+    velocities: list[np.ndarray] = []
+    for index, waypoint in enumerate(waypoints):
+        if index == 0:
+            velocity = (waypoints[1] - waypoint) / target_interval_seconds
+        elif index == len(waypoints) - 1:
+            velocity = np.zeros_like(waypoint)
+        else:
+            velocity = (waypoints[index + 1] - waypoints[index - 1]) / (
+                2.0 * target_interval_seconds
+            )
+        velocities.append(velocity)
+    return velocities
+
+
+def _control_motion_target(
+    robot_adapter: Any,
+    *,
+    target_qpos: np.ndarray,
+    target_qvel: np.ndarray,
+    control_mode: str,
+) -> None:
+    if control_mode == "position":
+        robot_adapter.control_motion_qpos(target_qpos)
+        return
+    if control_mode == "position_velocity":
+        robot_adapter.control_motion_qpos_qvel(target_qpos, target_qvel)
+        return
+    raise ValueError(f"Unsupported execute_joint_path control_mode {control_mode!r}.")
 
 
 def _log_qpos_tracking_state(
     *,
-    env: UnisisBaseEnv,
-    backend_robot: Any,
+    robot_adapter: Any,
     target_qpos: np.ndarray,
     waypoint_index: int,
     waypoint_count: int,
     sim_step: int,
     phase: str,
+    motion_joint_indices: list[int] | None,
 ) -> None:
-    current_qpos = _get_current_dof_positions(env, backend_robot, target_qpos)
-    if current_qpos is None:
-        return
+    current_qpos = _get_current_dof_positions(robot_adapter)
 
+    tracking_error = measure_joint_path_tracking_error(
+        current_qpos=current_qpos,
+        target_qpos=target_qpos,
+        motion_joint_indices=motion_joint_indices,
+    )
     log_joint_path_qpos_state(
         phase=phase,
         sim_step=sim_step,
@@ -199,36 +269,14 @@ def _log_qpos_tracking_state(
         waypoint_count=waypoint_count,
         target_qpos=target_qpos,
         actual_qpos=current_qpos,
+        tracking_error=tracking_error,
     )
 
 
 def _get_current_dof_positions(
-    env: UnisisBaseEnv,
-    backend_robot: Any,
-    target_qpos: np.ndarray,
-) -> np.ndarray | None:
-    current_qpos = None
-    if hasattr(backend_robot, "get_dofs_position"):
-        try:
-            current_qpos = backend_robot.get_dofs_position(None)
-        except Exception:
-            current_qpos = None
-
-    if current_qpos is None:
-        robot_entity = env.require_robot()
-        if hasattr(robot_entity, "get_dof_positions"):
-            try:
-                current_qpos = robot_entity.get_dof_positions(None)
-            except Exception:
-                current_qpos = None
-
-    if current_qpos is None:
-        return None
-
-    current_qpos = to_numpy(current_qpos).reshape(-1)
-    if current_qpos.shape != target_qpos.shape:
-        return None
-    return current_qpos
+    robot_adapter: Any,
+) -> np.ndarray:
+    return to_numpy(robot_adapter.get_current_qpos()).reshape(-1)
 
 
 def servo_to_ee_pose(

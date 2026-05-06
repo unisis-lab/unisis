@@ -78,8 +78,8 @@ def main() -> None:
             },
             # debug_set_object_contact_pose=True,
         )
-        while True:
-            pass
+        # input()
+        env.step(300)
         # TODO: 这里如果是while  True scene.step() 其实他会自己下滑 不知道为什么
         open_gripper(env)
         move_relative_pose(

@@ -321,8 +321,17 @@ class GenesisEngine(BaseEngine):
         else:
             raise ValueError(f"Unsupported entity type: {entity_type}")
 
-        # Add entity to scene (box/mesh may use material/surface, e.g. target cube with gravity_compensation)
-        if entity_type in ("box", "mesh") and (
+        # Add entity to scene with explicit rigid material when requested.
+        rigid_material_entity_types = (
+            "box",
+            "sphere",
+            "cylinder",
+            "mesh",
+            "mjcf",
+            "urdf",
+            "usd",
+        )
+        if entity_type in rigid_material_entity_types and (
             gravity_compensation is not None
             or surface_color is not None
             or entity_config.get("density") is not None

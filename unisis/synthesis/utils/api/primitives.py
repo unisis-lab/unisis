@@ -178,6 +178,7 @@ def move_relative_pose(
             target_quat=target_quat,
             open_width=open_width,
         )
+        control_mode = "position_velocity"
     else:
         path = robot_adapter.plan_to_pose(
             target_pos=target_pos,
@@ -185,10 +186,12 @@ def move_relative_pose(
             open_width=open_width,
             attached_entity=attached_entity,
         )
+        control_mode = "position"
 
     execute_joint_path(
         env,
         path,
+        control_mode=control_mode,
     )
 
     return {
@@ -495,6 +498,7 @@ def move_to_contact(
         approach_path,
         final_hold_ms=0,
         stop_condition=has_target_contact,
+        control_mode="position_velocity",
     )
     target_contact_detected = bool(
         approach_execution["stopped"] or has_target_contact()
@@ -692,7 +696,7 @@ def grasp_object(
         robot_target_pos=hand_grasp_pos,
         robot_target_quat=hand_grasp_quat,
     )
-    execute_joint_path(env, grasp_path)
+    execute_joint_path(env, grasp_path, control_mode="position_velocity")
 
     return {
         "candidate": candidate,
