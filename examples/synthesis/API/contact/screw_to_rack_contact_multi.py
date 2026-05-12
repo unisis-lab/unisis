@@ -71,6 +71,7 @@ def main() -> None:
                     },
                 )
                 close_gripper(env)
+                # TODO : 有的时候抓取太快了 没办法实现稳定抓取
                 move_relative_pose(
                     env,
                     grasped_object_name="screw",

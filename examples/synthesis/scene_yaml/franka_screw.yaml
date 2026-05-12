@@ -53,7 +53,7 @@ entities:
   - id: rack
     type: mesh
     file: ../../../assets/mesh_resource/screw/桌置螺丝架.obj
-    position: [ 0.45, 0.25, 0.25 ]
+    position: [ 0.35, 0.20, 0.25 ]
     euler: [ 90,0,0 ]
     scale: 0.001
     fixed: true
