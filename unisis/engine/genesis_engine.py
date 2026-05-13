@@ -256,7 +256,9 @@ class GenesisEngine(BaseEngine):
             morph_kwargs = custom_params.copy()
             morph_kwargs["file"] = file_path
             _apply_pose(morph_kwargs)
-            if entity_config.get("use_fixed_base"):
+            if entity_config.get("fixed") is not None:
+                morph_kwargs["fixed"] = bool(entity_config["fixed"])
+            elif entity_config.get("use_fixed_base"):
                 morph_kwargs["fixed"] = True
             morph = gs.morphs.URDF(**morph_kwargs)
         elif entity_type == "usd":

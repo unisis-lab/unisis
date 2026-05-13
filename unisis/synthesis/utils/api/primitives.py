@@ -32,7 +32,6 @@ from ..grasp.geometry import (
 from ..grasp.models import GraspContext
 from .common import (
     candidate_to_finger_joint,
-    grasp_center_to_hand_pose,
     measure_ee_pose_error,
     not_implemented,
     sync_candidates_to_world,
@@ -561,7 +560,6 @@ def grasp_object(
             f"End-effector link '{robot_adapter.get_ee_link_name()}' not found."
         )
 
-    hand_to_grasp_center_local = robot_adapter.get_hand_to_grasp_center_local()
     gripper_open_width = robot_adapter.get_default_open_width()
     grasp_budget = robot_adapter.get_grasp_budget()
     target_pos = to_numpy(target_object.get_pos()).reshape(-1)
@@ -647,15 +645,13 @@ def grasp_object(
 
     world_candidates = sync_candidates_to_world(candidates, target_object)
     candidate = world_candidates[0]
-    hand_grasp_pos, hand_grasp_quat = grasp_center_to_hand_pose(
+    hand_grasp_pos, hand_grasp_quat = robot_adapter.grasp_center_to_hand_pose(
         candidate.pos,
         candidate.rot,
-        hand_to_grasp_center_local,
     )
-    hand_pregrasp_pos, hand_pregrasp_quat = grasp_center_to_hand_pose(
+    hand_pregrasp_pos, hand_pregrasp_quat = robot_adapter.grasp_center_to_hand_pose(
         candidate.pregrasp_pos,
         candidate.rot,
-        hand_to_grasp_center_local,
     )
     update_grasp_debug_frames(
         env,
@@ -686,6 +682,7 @@ def grasp_object(
         target_pos=hand_grasp_pos,
         target_quat=hand_grasp_quat,
         open_width=open_width,
+        step_size=0.01,
     )
     update_grasp_debug_frames(
         env,
@@ -727,7 +724,7 @@ def open_gripper(env: UnisisBaseEnv) -> dict[str, Any]:
 def close_gripper(env: UnisisBaseEnv, grasp_force=None) -> dict[str, Any]:
     robot_adapter = env.require_robot_adapter()
     pre_force_steps = 250
-    post_force_steps = 40
+    post_force_steps = 100
 
     robot_adapter.close_gripper()
     env.step(pre_force_steps)

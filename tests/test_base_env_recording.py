@@ -4,6 +4,11 @@ from pathlib import Path
 
 import pytest
 
+from unisis.synthesis.utils.adapter import (
+    GenesisFrankaAdapter,
+    GenesisR5aAdapter,
+    GenesisRizon4Adapter,
+)
 from unisis.synthesis.utils.base_env import BaseEnvConfig, UnisisBaseEnv
 
 
@@ -143,6 +148,64 @@ class FakeRobotAdapter:
 
     def get_current_qpos(self):
         return self._qpos[self._last_index]
+
+
+def _resolver_env(backend: str = "genesis") -> UnisisBaseEnv:
+    env = object.__new__(UnisisBaseEnv)
+    env.config = BaseEnvConfig(backend=backend)
+    return env
+
+
+def test_base_env_resolves_yaml_adapter_explicit_names() -> None:
+    env = _resolver_env()
+
+    assert (
+        env._resolve_robot_adapter_cls({"robot_adapter": "franka"})
+        is GenesisFrankaAdapter
+    )
+    assert env._resolve_robot_adapter_cls({"robot_adapter": "r5a"}) is GenesisR5aAdapter
+    assert (
+        env._resolve_robot_adapter_cls({"robot_adapter": "genesis_rizon4"})
+        is GenesisRizon4Adapter
+    )
+
+
+def test_base_env_resolves_yaml_adapter_from_robot_markers() -> None:
+    env = _resolver_env()
+
+    assert env._resolve_robot_adapter_cls({"id": "r5a_0"}) is GenesisR5aAdapter
+    assert (
+        env._resolve_robot_adapter_cls({"file": "robot/R5a/urdf/R5a.urdf"})
+        is GenesisR5aAdapter
+    )
+    assert (
+        env._resolve_robot_adapter_cls({"file": "robot/rizon4/Rizon4.urdf"})
+        is GenesisRizon4Adapter
+    )
+
+
+def test_base_env_resolves_franka_markers_to_genesis_adapter() -> None:
+    env = _resolver_env()
+
+    assert (
+        env._resolve_robot_adapter_cls({"robot_adapter": "franka"})
+        is GenesisFrankaAdapter
+    )
+    assert (
+        env._resolve_robot_adapter_cls({"file": "robot/franka_emika_panda/panda.xml"})
+        is GenesisFrankaAdapter
+    )
+
+
+def test_base_env_rejects_genesis_only_adapter_on_other_backends() -> None:
+    env = _resolver_env(backend="newton")
+
+    with pytest.raises(ValueError, match="Franka"):
+        env._resolve_robot_adapter_cls({"robot_adapter": "franka"})
+    with pytest.raises(ValueError, match="R5a"):
+        env._resolve_robot_adapter_cls({"robot_adapter": "r5a"})
+    with pytest.raises(ValueError, match="Rizon4"):
+        env._resolve_robot_adapter_cls({"file": "robot/rizon4/Rizon4.urdf"})
 
 
 def test_base_env_recording_lifecycle(monkeypatch, tmp_path: Path) -> None:

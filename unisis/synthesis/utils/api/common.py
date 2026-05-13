@@ -20,21 +20,6 @@ def candidate_to_finger_joint(candidate_width: float) -> float:
     return float(np.clip(0.5 * candidate_width + 0.006, 0.005, 0.04))
 
 
-def grasp_center_to_hand_pose(
-    grasp_center_pos: Any,
-    grasp_quat: Any,
-    hand_to_grasp_center_local: Any,
-) -> tuple[np.ndarray, np.ndarray]:
-    hand_rotmat = quat_to_rotmat_wxyz(grasp_quat)
-    hand_pos = np.asarray(
-        grasp_center_pos, dtype=np.float64
-    ) - hand_rotmat @ np.asarray(
-        hand_to_grasp_center_local,
-        dtype=np.float64,
-    )
-    return hand_pos, np.asarray(grasp_quat, dtype=np.float64)
-
-
 def sync_candidates_to_world(
     local_candidates: list[Any], target_object: Any
 ) -> list[Any]:

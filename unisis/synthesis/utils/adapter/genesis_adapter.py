@@ -1,0 +1,423 @@
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+
+from ..grasp.geometry import to_numpy
+from .base_adapter import RobotAdapter
+
+
+class GenesisAdapter(RobotAdapter):
+    """Shared Genesis robot adapter for IK-driven manipulation."""
+
+    DEFAULT_JOINT_NAMES: tuple[str, ...] = ()
+    DEFAULT_EE_LINK_NAME = ""
+    DEFAULT_FINGERS_DOF: tuple[int, ...] | None = None
+    DEFAULT_HAND_TO_GRASP_CENTER_LOCAL: tuple[float, float, float] | None = None
+    DEFAULT_GRIPPER_OPEN_WIDTH = 0.04
+    DEFAULT_JOINT_KP: tuple[float, ...] = ()
+    DEFAULT_JOINT_KV: tuple[float, ...] = ()
+    DEFAULT_FORCE_LOWER: tuple[float, ...] = ()
+    DEFAULT_FORCE_UPPER: tuple[float, ...] = ()
+    DEFAULT_GRASP_FORCE: tuple[float, ...] | None = None
+    DEFAULT_QPOS: tuple[float, ...] | None = None
+
+    def __init__(
+        self,
+        robot_entity: Any,
+        *,
+        ee_link_name: str | None = None,
+        fingers_dof: list[int] | tuple[int, ...] | None = None,
+        hand_to_grasp_center_local: Any | None = None,
+        gripper_open_width: float | None = None,
+        joint_kp: Any | None = None,
+        joint_kv: Any | None = None,
+        force_lower: Any | None = None,
+        force_upper: Any | None = None,
+        grasp_force: Any | None = None,
+        default_qpos: Any | None = None,
+        joint_names: tuple[str, ...] | list[str] | None = None,
+    ) -> None:
+        super().__init__(robot_entity)
+        self.ee_link_name = ee_link_name or self.DEFAULT_EE_LINK_NAME
+        if not self.ee_link_name:
+            raise ValueError(f"{self.__class__.__name__} requires ee_link_name.")
+
+        if fingers_dof is None:
+            self.fingers_dof = (
+                None
+                if self.DEFAULT_FINGERS_DOF is None
+                else list(self.DEFAULT_FINGERS_DOF)
+            )
+        else:
+            self.fingers_dof = list(fingers_dof)
+        self.joint_names = tuple(joint_names or self.DEFAULT_JOINT_NAMES)
+        self.gripper_open_width = float(
+            self.DEFAULT_GRIPPER_OPEN_WIDTH
+            if gripper_open_width is None
+            else gripper_open_width
+        )
+
+        grasp_center = (
+            hand_to_grasp_center_local
+            if hand_to_grasp_center_local is not None
+            else self.DEFAULT_HAND_TO_GRASP_CENTER_LOCAL
+        )
+        self.hand_to_grasp_center_local = (
+            None if grasp_center is None else np.asarray(grasp_center, dtype=np.float64)
+        )
+
+        self.joint_kp = self._array_or_default(
+            joint_kp,
+            self.DEFAULT_JOINT_KP,
+            dtype=np.float32,
+        )
+        self.joint_kv = self._array_or_default(
+            joint_kv,
+            self.DEFAULT_JOINT_KV,
+            dtype=np.float32,
+        )
+        self.force_lower = self._array_or_default(
+            force_lower,
+            self.DEFAULT_FORCE_LOWER,
+            dtype=np.float32,
+        )
+        self.force_upper = self._array_or_default(
+            force_upper,
+            self.DEFAULT_FORCE_UPPER,
+            dtype=np.float32,
+        )
+        self.grasp_force = (
+            None
+            if grasp_force is None and self.DEFAULT_GRASP_FORCE is None
+            else self._array_or_default(
+                grasp_force,
+                self.DEFAULT_GRASP_FORCE or (),
+                dtype=np.float32,
+            )
+        )
+        self.default_qpos = self._default_qpos(default_qpos)
+        self._joint_indices_cache: list[int] | None = None
+        self._motion_joint_indices_cache: list[int] | None = None
+
+    @staticmethod
+    def _array_or_default(
+        value: Any | None,
+        default: tuple[float, ...],
+        *,
+        dtype: Any,
+    ) -> np.ndarray:
+        return np.asarray(default if value is None else value, dtype=dtype)
+
+    def _default_qpos(self, default_qpos: Any | None) -> np.ndarray:
+        if default_qpos is not None:
+            return np.asarray(default_qpos, dtype=np.float32)
+        if self.DEFAULT_QPOS is not None:
+            return np.asarray(self.DEFAULT_QPOS, dtype=np.float32)
+
+        qpos = np.zeros(len(self.joint_names), dtype=np.float32)
+        if self.fingers_dof is not None:
+            for finger_idx in self.fingers_dof:
+                if finger_idx < qpos.shape[0]:
+                    qpos[finger_idx] = self.gripper_open_width
+        return qpos
+
+    def get_ee_link_name(self) -> str:
+        return self.ee_link_name
+
+    def get_ee_link(self) -> Any:
+        return self.get_backend_robot().get_link(self.get_ee_link_name())
+
+    def get_ee_pose(self) -> tuple[np.ndarray, np.ndarray]:
+        ee_link = self.get_ee_link()
+        if ee_link is None:
+            raise ValueError(f"Link '{self.get_ee_link_name()}' not found")
+        return (
+            to_numpy(ee_link.get_pos()).reshape(-1),
+            to_numpy(ee_link.get_quat()).reshape(-1),
+        )
+
+    def get_current_qpos(self) -> np.ndarray:
+        return to_numpy(self.get_backend_robot().get_qpos()).reshape(-1)
+
+    def get_hand_to_grasp_center_local(self) -> np.ndarray:
+        if self.hand_to_grasp_center_local is None:
+            raise NotImplementedError(
+                f"{self.__class__.__name__} does not define a grasp center offset."
+            )
+        return self.hand_to_grasp_center_local.copy()
+
+    def get_default_open_width(self) -> float:
+        if self.fingers_dof is None:
+            raise NotImplementedError(
+                f"{self.__class__.__name__} does not define gripper joints."
+            )
+        return self.gripper_open_width
+
+    def get_default_qpos(self) -> np.ndarray:
+        return self.default_qpos.copy()
+
+    def configure_robot(self) -> None:
+        joint_indices = self._resolve_joint_indices()
+        backend_robot = self.get_backend_robot()
+
+        if hasattr(backend_robot, "set_dofs_kp"):
+            backend_robot.set_dofs_kp(self.joint_kp, dofs_idx_local=joint_indices)
+
+        if hasattr(backend_robot, "set_dofs_kv"):
+            backend_robot.set_dofs_kv(self.joint_kv, dofs_idx_local=joint_indices)
+
+        if hasattr(backend_robot, "set_dofs_force_range"):
+            backend_robot.set_dofs_force_range(
+                self.force_lower,
+                self.force_upper,
+                dofs_idx_local=joint_indices,
+            )
+        self.reset_to_default_pose(joint_indices=joint_indices)
+
+    def reset_to_default_pose(self, joint_indices: list[int] | None = None) -> None:
+        default_qpos = self.get_default_qpos()
+        if joint_indices is None:
+            joint_indices = self._resolve_joint_indices()
+        self.robot_entity.set_dofs_position(default_qpos, joint_indices)
+        self.robot_entity.control_joint_positions(default_qpos, joint_indices)
+
+    def open_gripper(self, width: float | None = None) -> None:
+        fingers_dof = self._require_fingers_dof()
+        target_width = self.gripper_open_width if width is None else float(width)
+        self.release_grasp_force()
+        self.get_backend_robot().control_dofs_position(
+            np.full(len(fingers_dof), target_width, dtype=np.float32),
+            fingers_dof,
+        )
+
+    def close_gripper(self) -> None:
+        fingers_dof = self._require_fingers_dof()
+        self.get_backend_robot().control_dofs_position(
+            np.zeros(len(fingers_dof), dtype=np.float32),
+            fingers_dof,
+        )
+
+    def apply_grasp_force(self, grasp_force: Any | None = None) -> None:
+        fingers_dof = self._require_fingers_dof()
+        default_force = self.grasp_force
+        if default_force is None and grasp_force is None:
+            raise NotImplementedError(
+                f"{self.__class__.__name__} does not define a default grasp force."
+            )
+        force = (
+            default_force
+            if grasp_force is None
+            else np.asarray(grasp_force, dtype=np.float32)
+        )
+        self.get_backend_robot().control_dofs_force(force, fingers_dof)
+
+    def release_grasp_force(self) -> None:
+        fingers_dof = self._require_fingers_dof()
+        self.get_backend_robot().control_dofs_force(
+            np.zeros(len(fingers_dof), dtype=np.float32),
+            fingers_dof,
+        )
+
+    def _require_fingers_dof(self) -> list[int]:
+        if self.fingers_dof is None:
+            raise NotImplementedError(
+                f"{self.__class__.__name__} does not support gripper control."
+            )
+        return list(self.fingers_dof)
+
+    def _resolve_single_joint_index(self, joint_name: str) -> int:
+        backend_robot = self.get_backend_robot()
+        if not hasattr(backend_robot, "get_joint"):
+            try:
+                return self.joint_names.index(joint_name)
+            except ValueError as exc:
+                raise ValueError(f"Genesis joint '{joint_name}' not found.") from exc
+
+        joint = backend_robot.get_joint(joint_name)
+        if joint is None:
+            raise ValueError(f"Genesis joint '{joint_name}' not found.")
+
+        dofs_idx_local = getattr(joint, "dofs_idx_local", None)
+        if dofs_idx_local:
+            return int(dofs_idx_local[0])
+
+        dof_idx_local = getattr(joint, "dof_idx_local", None)
+        if dof_idx_local is not None:
+            return int(dof_idx_local)
+
+        raise ValueError(
+            f"Genesis joint '{joint_name}' does not expose a local DOF index."
+        )
+
+    def _resolve_joint_indices(self) -> list[int]:
+        if self._joint_indices_cache is not None:
+            return list(self._joint_indices_cache)
+
+        backend_robot = self.get_backend_robot()
+        if not hasattr(backend_robot, "get_joint"):
+            joint_indices = list(range(len(self.joint_kp)))
+            self._joint_indices_cache = list(joint_indices)
+            return joint_indices
+
+        joint_indices = [
+            self._resolve_single_joint_index(joint_name)
+            for joint_name in self.joint_names
+        ]
+        self._joint_indices_cache = list(joint_indices)
+        return joint_indices
+
+    def _resolve_motion_joint_indices(self) -> list[int]:
+        if self._motion_joint_indices_cache is None:
+            fingers_dof = set(self.fingers_dof or ())
+            self._motion_joint_indices_cache = [
+                joint_idx
+                for joint_idx in self._resolve_joint_indices()
+                if joint_idx not in fingers_dof
+            ]
+        return list(self._motion_joint_indices_cache)
+
+    def control_motion_qpos(self, target_qpos: Any) -> None:
+        qpos = to_numpy(target_qpos).reshape(-1)
+        motion_joint_indices = self._resolve_motion_joint_indices()
+        if qpos.shape[0] < len(motion_joint_indices):
+            raise ValueError(
+                f"Target qpos does not contain enough motion joint values for {self.__class__.__name__}."
+            )
+
+        self.get_backend_robot().control_dofs_position(
+            qpos[motion_joint_indices],
+            motion_joint_indices,
+        )
+
+    def control_motion_qpos_qvel(self, target_qpos: Any, target_qvel: Any) -> None:
+        qpos = to_numpy(target_qpos).reshape(-1)
+        qvel = to_numpy(target_qvel).reshape(-1)
+        motion_joint_indices = self._resolve_motion_joint_indices()
+        if qpos.shape[0] < len(motion_joint_indices):
+            raise ValueError(
+                f"Target qpos does not contain enough motion joint values for {self.__class__.__name__}."
+            )
+        if qvel.shape[0] < len(motion_joint_indices):
+            raise ValueError(
+                f"Target qvel does not contain enough motion joint values for {self.__class__.__name__}."
+            )
+
+        backend_robot = self.get_backend_robot()
+        if not hasattr(backend_robot, "control_dofs_position_velocity"):
+            raise NotImplementedError(
+                "Backend robot does not support control_dofs_position_velocity."
+            )
+        backend_robot.control_dofs_position_velocity(
+            qpos[motion_joint_indices],
+            qvel[motion_joint_indices],
+            motion_joint_indices,
+        )
+
+    def get_motion_joint_indices(self) -> list[int] | None:
+        return self._resolve_motion_joint_indices()
+
+    def solve_ik_to_pose(
+        self,
+        *,
+        target_pos: Any,
+        target_quat: Any,
+        init_qpos: Any | None = None,
+        pos_tol: float | None = None,
+        rot_tol: float | None = None,
+    ) -> np.ndarray:
+        robot = self.get_backend_robot()
+        ee_link = self.get_ee_link()
+        ik_kwargs: dict[str, Any] = {}
+        if init_qpos is not None:
+            ik_kwargs["init_qpos"] = to_numpy(init_qpos).reshape(-1)
+        if pos_tol is not None:
+            ik_kwargs["pos_tol"] = float(pos_tol)
+        if rot_tol is not None:
+            ik_kwargs["rot_tol"] = float(rot_tol)
+        qpos_goal = robot.inverse_kinematics(
+            link=ee_link,
+            pos=np.asarray(target_pos, dtype=np.float64),
+            quat=np.asarray(target_quat, dtype=np.float64),
+            max_solver_iters=24,
+            **ik_kwargs,
+        )
+        return to_numpy(qpos_goal).reshape(-1)
+
+    def plan_to_pose(
+        self,
+        *,
+        target_pos: Any,
+        target_quat: Any,
+        open_width: float,
+        attached_entity: Any | None = None,
+        num_waypoints: int = 120,
+    ) -> list[np.ndarray]:
+        robot = self.get_backend_robot()
+        qpos_goal = self.solve_ik_to_pose(
+            target_pos=target_pos,
+            target_quat=target_quat,
+        )
+        qpos_goal = self._with_gripper_width(qpos_goal, open_width)
+        path, is_valid = robot.plan_path(
+            qpos_goal=qpos_goal,
+            num_waypoints=num_waypoints,
+            smooth_path=False,
+            return_valid_mask=True,
+            ee_link_name=self.get_ee_link_name()
+            if attached_entity is not None
+            else None,
+            with_entity=attached_entity,
+        )
+        valid = bool(to_numpy(is_valid).reshape(-1)[0])
+        if not valid:
+            print("Genesis motion planner returned no valid path (smooth_path=False).")
+
+        waypoints = [to_numpy(waypoint).reshape(-1) for waypoint in path]
+        waypoints.append(qpos_goal)
+        return waypoints
+
+    def cartesian_push_to_pose(
+        self,
+        *,
+        target_pos: Any,
+        target_quat: Any,
+        open_width: float,
+        step_size: float = 0.04,
+        pos_tol: float | None = None,
+        rot_tol: float | None = None,
+    ) -> list[np.ndarray]:
+        robot = self.get_backend_robot()
+        ee_link = self.get_ee_link()
+        current_pos = to_numpy(ee_link.get_pos()).reshape(-1)
+        current_qpos = to_numpy(robot.get_qpos()).copy().reshape(-1)
+        target_pos = np.asarray(target_pos, dtype=np.float64)
+        target_quat = np.asarray(target_quat, dtype=np.float64)
+
+        travel_dist = np.linalg.norm(target_pos - current_pos)
+        num_steps = max(2, int(np.ceil(travel_dist / step_size)))
+        qpos_goal = current_qpos.copy()
+        path: list[np.ndarray] = []
+
+        for alpha in np.linspace(0.0, 1.0, num_steps + 1)[1:]:
+            waypoint_pos = current_pos + alpha * (target_pos - current_pos)
+            qpos_goal = self.solve_ik_to_pose(
+                target_pos=waypoint_pos,
+                target_quat=target_quat,
+                init_qpos=qpos_goal,
+                pos_tol=pos_tol,
+                rot_tol=rot_tol,
+            )
+            qpos_goal = self._with_gripper_width(qpos_goal, open_width)
+            path.append(qpos_goal.copy())
+        return path
+
+    def _with_gripper_width(self, qpos: Any, open_width: float) -> np.ndarray:
+        qpos_arr = to_numpy(qpos).reshape(-1).copy()
+        if self.fingers_dof is None:
+            return qpos_arr
+        for finger_idx in self.fingers_dof:
+            if finger_idx < qpos_arr.shape[0]:
+                qpos_arr[finger_idx] = open_width
+        return qpos_arr

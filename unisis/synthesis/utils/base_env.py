@@ -199,45 +199,66 @@ class UnisisBaseEnv:
         return {k: v for k, v in config.items() if k not in yaml_only_keys}
 
     def _resolve_robot_adapter_cls(self, config: dict[str, Any]) -> Type[Any]:
-        from .adapter import GenesisFrankaAdapter, NewtonFrankaAdapter
+        from .adapter import (
+            GenesisFrankaAdapter,
+            GenesisR5aAdapter,
+            GenesisRizon4Adapter,
+        )
 
-        def _resolve_franka_adapter() -> Type[Any]:
-            if self.config.backend == "newton":
-                return NewtonFrankaAdapter
+        def _resolve_genesis_adapter(
+            adapter_cls: Type[Any],
+            robot_name: str,
+        ) -> Type[Any]:
             if self.config.backend == "genesis":
-                return GenesisFrankaAdapter
+                return adapter_cls
             raise ValueError(
-                f"Backend {self.config.backend!r} does not have a Franka synthesis adapter."
+                f"Backend {self.config.backend!r} does not have a {robot_name} synthesis adapter."
             )
 
         adapter_name = config.get("robot_adapter")
         if adapter_name is not None:
             adapter_key = str(adapter_name).strip().lower()
-            if adapter_key in {"franka", "panda"}:
-                return _resolve_franka_adapter()
-            if adapter_key in {"genesis_franka", "genesis_panda"}:
-                return GenesisFrankaAdapter
-            if adapter_key in {"newton_franka", "newton_panda"}:
-                return NewtonFrankaAdapter
+            if adapter_key in {"franka", "panda", "genesis_franka", "genesis_panda"}:
+                return _resolve_genesis_adapter(GenesisFrankaAdapter, "Franka")
+            if adapter_key in {"r5a", "genesis_r5a"}:
+                return _resolve_genesis_adapter(GenesisR5aAdapter, "R5a")
+            if adapter_key in {"rizon", "rizon4", "genesis_rizon", "genesis_rizon4"}:
+                return _resolve_genesis_adapter(GenesisRizon4Adapter, "Rizon4")
             raise ValueError(
                 f"Unsupported robot_adapter {adapter_name!r} for "
                 f"{config.get('id') or config.get('name')!r}"
             )
 
-        candidates = [
-            str(config.get("id", "")),
-            str(config.get("name", "")),
-            str(config.get("file", "")),
-            str(config.get("file_preset", "")),
-        ]
-        marker = " ".join(candidates).lower()
-        if "franka" in marker or "panda" in marker:
-            return _resolve_franka_adapter()
+        asset_marker = " ".join(
+            [
+                str(config.get("file", "")),
+                str(config.get("file_preset", "")),
+            ]
+        ).lower()
+        if "r5a" in asset_marker:
+            return _resolve_genesis_adapter(GenesisR5aAdapter, "R5a")
+        if "rizon4" in asset_marker or "rizon" in asset_marker:
+            return _resolve_genesis_adapter(GenesisRizon4Adapter, "Rizon4")
+        if "franka" in asset_marker or "panda" in asset_marker:
+            return _resolve_genesis_adapter(GenesisFrankaAdapter, "Franka")
+
+        identity_marker = " ".join(
+            [
+                str(config.get("id", "")),
+                str(config.get("name", "")),
+            ]
+        ).lower()
+        if "r5a" in identity_marker:
+            return _resolve_genesis_adapter(GenesisR5aAdapter, "R5a")
+        if "rizon4" in identity_marker or "rizon" in identity_marker:
+            return _resolve_genesis_adapter(GenesisRizon4Adapter, "Rizon4")
+        if "franka" in identity_marker or "panda" in identity_marker:
+            return _resolve_genesis_adapter(GenesisFrankaAdapter, "Franka")
 
         raise ValueError(
             "robot: true requires a known adapter. "
-            "Set robot_adapter: franka, or use an id/name/file containing "
-            "'franka' or 'panda'."
+            "Set robot_adapter to one of franka, r5a, or rizon4, or use an "
+            "id/name/file containing 'franka', 'panda', 'r5a', or 'rizon4'."
         )
 
     def _register_yaml_entity(self, entity_config: dict[str, Any]) -> Any:
@@ -246,8 +267,10 @@ class UnisisBaseEnv:
             adapter_kwargs = entity_config.get("robot_adapter_kwargs")
             if adapter_kwargs is not None and not isinstance(adapter_kwargs, dict):
                 raise ValueError("robot_adapter_kwargs must be a mapping when provided")
+            robot_config = self._strip_yaml_only_entity_fields(entity_config)
+            robot_config.setdefault("fixed", True)
             entity = self.add_robot(
-                self._strip_yaml_only_entity_fields(entity_config),
+                robot_config,
                 adapter_cls=adapter_cls,
                 adapter_kwargs=dict(adapter_kwargs or {}),
                 set_as_default=self.robot_adapter is None,

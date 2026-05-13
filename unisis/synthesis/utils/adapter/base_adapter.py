@@ -4,6 +4,8 @@ from typing import Any
 
 import numpy as np
 
+from ..grasp.geometry import quat_to_rotmat_wxyz
+
 
 class RobotAdapter:
     """Unified robot control interface for synthesis APIs."""
@@ -59,6 +61,23 @@ class RobotAdapter:
 
     def get_hand_to_grasp_center_local(self) -> np.ndarray:
         raise NotImplementedError
+
+    def grasp_center_to_hand_pose(
+        self,
+        grasp_center_pos: Any,
+        grasp_quat: Any,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        # Default grasp-frame convention: hand local +Z points from the hand
+        # frame toward the grasp center, and local +Y follows the gripper
+        # closing axis. Adapters whose EE link uses a different frame (for
+        # example, a wrist link whose tool direction is local +X) should
+        # override this method and convert the grasp frame into the EE frame.
+        hand_rotmat = quat_to_rotmat_wxyz(grasp_quat)
+        hand_pos = (
+            np.asarray(grasp_center_pos, dtype=np.float64)
+            - hand_rotmat @ self.get_hand_to_grasp_center_local()
+        )
+        return hand_pos, np.asarray(grasp_quat, dtype=np.float64)
 
     def get_default_open_width(self) -> float:
         raise NotImplementedError

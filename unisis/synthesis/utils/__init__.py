@@ -2,7 +2,14 @@
 Utility helpers for synthesis workflows.
 """
 
-from .adapter import GenesisFrankaAdapter, NewtonFrankaAdapter, RobotAdapter
+from .adapter import (
+    GenesisAdapter,
+    GenesisFrankaAdapter,
+    GenesisR5aAdapter,
+    GenesisRizon4Adapter,
+    NewtonFrankaAdapter,
+    RobotAdapter,
+)
 from .api import (
     check_grasped,
     close_gripper,
@@ -40,6 +47,9 @@ from .base_env import BaseEnvConfig, UnisisBaseEnv
 
 __all__ = [
     "GenesisFrankaAdapter",
+    "GenesisAdapter",
+    "GenesisR5aAdapter",
+    "GenesisRizon4Adapter",
     "NewtonFrankaAdapter",
     "BaseEnvConfig",
     "RobotAdapter",
