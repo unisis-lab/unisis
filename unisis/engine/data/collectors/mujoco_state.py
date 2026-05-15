@@ -40,6 +40,7 @@ class MuJoCoStateCollector(IStateCollector):
         entities_refs: Optional[List[Any]] = None,
         entity_tags_map: Optional[Dict[int, List[str]]] = None,
         entity_names_map: Optional[Dict[int, str]] = None,
+        entity_color_map: Optional[Dict[int, List[float]]] = None,
     ) -> Dict[str, Any]:
         """Build state dict from MuJoCo scene.data; same structure as Genesis."""
         model = getattr(scene, "model", None)
@@ -66,6 +67,7 @@ class MuJoCoStateCollector(IStateCollector):
                     entity,
                     entity_tags_map=entity_tags_map,
                     entity_names_map=entity_names_map,
+                    entity_color_map=entity_color_map,
                 )
                 if entity_state:
                     state["entities"].append(entity_state)
@@ -91,6 +93,7 @@ class MuJoCoStateCollector(IStateCollector):
         entity: Any,
         entity_tags_map: Optional[Dict[int, List[str]]] = None,
         entity_names_map: Optional[Dict[int, str]] = None,
+        entity_color_map: Optional[Dict[int, List[float]]] = None,
     ) -> Optional[Dict[str, Any]]:
         """One entity state from mjData; same keys as Genesis for Unity."""
         data = scene.data
@@ -138,6 +141,12 @@ class MuJoCoStateCollector(IStateCollector):
             "shape_params": shape_params,
             "tags": tags_list,
         }
+        if entity_color_map and idx in entity_color_map:
+            c = list(entity_color_map[idx])
+            if len(c) >= 3:
+                if len(c) < 4:
+                    c = c[:3] + [1.0]
+                entity_state["color"] = [float(c[0]), float(c[1]), float(c[2]), float(c[3])]
         if self._is_robot(entity):
             entity_state["links"] = self._collect_link_states(scene, entity)
         return entity_state

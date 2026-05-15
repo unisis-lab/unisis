@@ -199,6 +199,19 @@ class TCP(Transport):
         while self.running:
             try:
                 client, addr = self.socket.accept()
+                if self.client is not None:
+                    # One TCP client per server: a second Sync (often still on default 8888)
+                    # would otherwise replace self.client and strand the first Unity without state/offset.
+                    try:
+                        client.close()
+                    except Exception:
+                        pass
+                    print(
+                        f"[TCP] Rejected extra Unity connection from {addr}: "
+                        f"only one client per port (this server is {self.host}:{self.port}). "
+                        f"If running multiple Unity instances, give each Sync a unique port matching each Python --unity-port."
+                    )
+                    continue
                 self.client = client
                 self.client.settimeout(
                     120.0

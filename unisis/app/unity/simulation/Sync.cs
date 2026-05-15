@@ -98,13 +98,17 @@ public class Sync : MonoBehaviour
     public List<TagMaterialEntry> tagMaterialOverrides = new List<TagMaterialEntry>();
 
     [Header("Scene")]
-    [Tooltip("Position applied to the UnisisScene root when it is created or used. All synced entities live under this root, so this moves the entire scene. Configure in Inspector or at runtime.")]
+    [Tooltip("Base local position of the UnisisScene root. Python sends scene_origin_x/y/z from scene.offset; root uses (this + that). All synced entities live under this root.")]
     public Vector3 unisisScenePosition = Vector3.zero;
 
     [Header("Mesh Loading (smoothness)")]
     [Tooltip("Max mesh geoms to create per frame. Lower = smoother frame rate during load; higher = faster total load. Set to 0 to load all geoms in one frame (old behavior).")]
     [Min(0)]
     public int maxGeomsPerFrame = 5;
+
+    [Header("Texture Mapping")]
+    [Tooltip("Flip V (v -> 1-v) for UVs from Python mesh sync. Helps with GLB/GLTF texture orientation mismatches.")]
+    public bool flipMeshUvV = true;
 
     // FPS / status display (top-right)
     private float fpsAccum = 60f;
@@ -117,6 +121,10 @@ public class Sync : MonoBehaviour
     private ForceSender cachedForceSender;
     private JointVisualizer cachedJointVisualizer;
     private InteractionUI cachedInteractionUI;
+    // If a helper script is disabled in the scene at startup, respect that and never auto-enable it.
+    private bool? forceSenderInitiallyEnabled = null;
+    private bool? jointVisualizerInitiallyEnabled = null;
+    private bool? interactionUiInitiallyEnabled = null;
 
     private TcpClient tcpClient;
     private NetworkStream stream;
@@ -375,6 +383,39 @@ public class Sync : MonoBehaviour
             mat.SetFloat("_Glossiness", 0.75f);
     }
 
+    /// <summary>
+    /// URP Lit multiplies Base Map by an albedo tint. Cloned <see cref="defaultMeshMaterial"/> often keeps mid-grey (128)
+    /// on that tint; some shaders only read <c>_Color</c> while the inspector still labels it "Base Map".
+    /// Set every common tint property so the texture is not darkened.
+    /// </summary>
+    static void ApplyLitAlbedoTint(Material mat, Color tint)
+    {
+        if (mat == null) return;
+        // Set main color first (Unity maps this for many Lit shaders), then explicit props.
+        mat.color = tint;
+        if (mat.HasProperty("_BaseColor"))
+            mat.SetColor("_BaseColor", tint);
+        if (mat.HasProperty("_Color"))
+            mat.SetColor("_Color", tint);
+    }
+
+    /// <summary>
+    /// MuJoCo / robosuite often uses ~0.5 neutral grey in geom_rgba for untextured metal links.
+    /// Native renderers look fine; URP Lit shows it as 128 albedo and reads "dirty". Skip true tint colors (channel spread).
+    /// </summary>
+    static bool IsNeutralGreyAlbedoRgb(float r, float g, float b)
+    {
+        const float lo = 0.38f;
+        const float hi = 0.72f;
+        if (r < lo || r > hi || g < lo || g > hi || b < lo || b > hi)
+            return false;
+        float mx = Mathf.Max(r, Mathf.Max(g, b));
+        float mn = Mathf.Min(r, Mathf.Min(g, b));
+        if (mx - mn > 0.12f)
+            return false;
+        return true;
+    }
+
     static void ApplyDoubleSidedToMaterial(Material mat)
     {
         if (mat == null) return;
@@ -417,6 +458,8 @@ public class Sync : MonoBehaviour
 
     // Root GameObject for all Genesis-synced content; move this in Unity to move the whole synced scene
     private GameObject unisisSceneRoot;
+    // Optional [x,y,z] from Python state JSON (validation scene.offset); visual only, same frame as physics poses
+    private Vector3 _pythonVisualSceneOffset = Vector3.zero;
 
     // Latest IK gizmos command (processed in main thread)
     private string latestIKGizmosCommand = null;
@@ -457,6 +500,7 @@ public class Sync : MonoBehaviour
         public ShapeParams shape_params;
         public LinkState[] links;  // Robot link states
         public string[] tags;      // Optional tags from unisis (register_entity_tags)
+        public float[] color;      // Optional RGBA color from backend visual
     }
 
     [System.Serializable]
@@ -565,9 +609,27 @@ public class Sync : MonoBehaviour
         public float timestamp;
         public int frame_id;
         public EntityState[] entities; // JsonUtility requires array instead of List
+        // Flat: from Python scene.offset (JsonUtility cannot parse nested visual_scene_origin reliably)
+        public int scene_origin_active;
+        public float scene_origin_x;
+        public float scene_origin_y;
+        public float scene_origin_z;
+    }
+
+    [System.Serializable]
+    public class SceneOriginMessage
+    {
+        public string type;
+        public int seq;
+        public int active;
+        public float x;
+        public float y;
+        public float z;
     }
 
     private SceneState latestState = null;
+    /// <summary>Raw JSON line for type scene_origin; applied on main thread (JsonUtility is not safe on the TCP thread).</summary>
+    private string latestSceneOriginJson = null;
     private MeshDataMessage latestMeshData = null;
     private MeshDataFileMessage latestMeshFileData = null;
     // Queue for multiple mesh file messages (multi-robot: G1 + Go2 each send one)
@@ -693,6 +755,14 @@ public class Sync : MonoBehaviour
             cachedJointVisualizer = GetComponentInChildren<JointVisualizer>(includeInactive: true);
         if (cachedInteractionUI == null)
             cachedInteractionUI = GetComponentInChildren<InteractionUI>(includeInactive: true);
+
+        // Capture initial enabled state once (so manual Inspector toggles are respected).
+        if (forceSenderInitiallyEnabled == null && cachedForceSender != null)
+            forceSenderInitiallyEnabled = cachedForceSender.enabled;
+        if (jointVisualizerInitiallyEnabled == null && cachedJointVisualizer != null)
+            jointVisualizerInitiallyEnabled = cachedJointVisualizer.enabled;
+        if (interactionUiInitiallyEnabled == null && cachedInteractionUI != null)
+            interactionUiInitiallyEnabled = cachedInteractionUI.enabled;
     }
 
     /// <summary>
@@ -714,15 +784,18 @@ public class Sync : MonoBehaviour
 
         if (cachedForceSender != null)
         {
-            cachedForceSender.enabled = enableForce;
+            if (forceSenderInitiallyEnabled != false)
+                cachedForceSender.enabled = enableForce;
         }
         if (cachedJointVisualizer != null)
         {
-            cachedJointVisualizer.enabled = enableJoint;
+            if (jointVisualizerInitiallyEnabled != false)
+                cachedJointVisualizer.enabled = enableJoint;
         }
         if (cachedInteractionUI != null)
         {
-            cachedInteractionUI.enabled = enableInteraction;
+            if (interactionUiInitiallyEnabled != false)
+                cachedInteractionUI.enabled = enableInteraction;
         }
 
         lastAppliedInteractionControlMode = interactionControlMode;
@@ -839,6 +912,27 @@ public class Sync : MonoBehaviour
         }
     }
 
+    /// <summary>Ack scene_origin so Python can stop resending; same newline-delimited JSON as other Unity→Python commands.</summary>
+    void SendSceneOriginAck(int seq)
+    {
+        if (!IsConnected() || stream == null)
+            return;
+        try
+        {
+            string line = "{\"type\":\"scene_origin_ack\",\"seq\":" + seq.ToString() + "}\n";
+            byte[] data = System.Text.Encoding.UTF8.GetBytes(line);
+            lock (streamLock)
+            {
+                stream.Write(data, 0, data.Length);
+            }
+        }
+        catch (System.Exception e)
+        {
+            if (showDebugLog)
+                Debug.LogWarning($"{LogTag()} scene_origin_ack send failed: {e.Message}");
+        }
+    }
+
     void Update()
     {
         // Update FPS for display (smooth over frames)
@@ -939,6 +1033,33 @@ public class Sync : MonoBehaviour
                 }
                 latestEntityCreated = null;
             }
+
+            if (!string.IsNullOrEmpty(latestSceneOriginJson))
+            {
+                string originLine = latestSceneOriginJson;
+                latestSceneOriginJson = null;
+                try
+                {
+                    SceneOriginMessage om = JsonUtility.FromJson<SceneOriginMessage>(originLine);
+                    if (om != null)
+                    {
+                        if (om.active != 0)
+                            _pythonVisualSceneOffset = new Vector3(om.x, om.y, om.z);
+                        else
+                            _pythonVisualSceneOffset = Vector3.zero;
+                        GetOrCreateUnisisSceneRoot();
+                        SendSceneOriginAck(om.seq);
+                        if (showDebugLog)
+                        {
+                            Debug.Log($"{LogTag()} scene_origin message: seq={om.seq}, active={om.active}, offset={_pythonVisualSceneOffset}");
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning($"{LogTag()} scene_origin parse failed: {ex.Message}");
+                }
+            }
             
             // Finally update state
             if (latestState != null)
@@ -1031,6 +1152,8 @@ public class Sync : MonoBehaviour
                 CaptureAndSendCameraFrame(frameReq);
             }
         }
+
+        PiPFullscreenManager.EnforceRuntimeState();
     }
 
     string GetActiveHost()
@@ -1237,10 +1360,41 @@ public class Sync : MonoBehaviour
 
                                 try
                                 {
-                                    // Check if it's mesh data related message (check first to avoid unnecessary string operations)
+                                    // Dedicated scene offset (YAML scene.offset): apply even if SceneState parsing misses fields.
+                                    if (msg.Contains("\"type\":\"scene_origin\"") || msg.Contains("\"type\": \"scene_origin\""))
+                                    {
+                                        lock (stateLock)
+                                        {
+                                            latestSceneOriginJson = msg;
+                                        }
+                                        continue;
+                                    }
+
+                                    // Scene state must run before mesh heuristics: JSON may contain .../unity_mesh_data/... in paths.
+                                    if (msg.Contains("\"frame_id\"") && msg.Contains("\"entities\""))
+                                    {
+                                        SceneState sceneStateEarly = JsonUtility.FromJson<SceneState>(msg);
+                                        if (sceneStateEarly != null)
+                                        {
+                                            bool hasEnt = sceneStateEarly.entities != null && sceneStateEarly.entities.Length > 0;
+                                            bool hasOrigin = sceneStateEarly.scene_origin_active != 0;
+                                            if (hasEnt || hasOrigin)
+                                            {
+                                                lock (stateLock)
+                                                {
+                                                    latestState = sceneStateEarly;
+                                                }
+                                            }
+                                            else if (showDebugLog)
+                                            {
+                                                Debug.LogWarning($"[Sync] Frame {sceneStateEarly.frame_id} has no entity data (entities is null or length is 0)");
+                                            }
+                                        }
+                                        continue;
+                                    }
+
                                     bool isMeshDataRelated = msg.Contains("\"type\"") && msg.Contains("mesh_data");
-                                    
-                                    
+
                                     if (isMeshDataRelated)
                                     {
                                         // Check message type (optimization: reduce string operations)
@@ -1602,7 +1756,9 @@ public class Sync : MonoBehaviour
                                             SceneState state = JsonUtility.FromJson<SceneState>(msg);
                                             if (state != null)
                                             {
-                                                if (state.entities != null && state.entities.Length > 0)
+                                                bool hasEntities = state.entities != null && state.entities.Length > 0;
+                                                bool hasVisualOffset = state.scene_origin_active != 0;
+                                                if (hasEntities || hasVisualOffset)
                                                 {
                                                     lock (stateLock)
                                                     {
@@ -1680,12 +1836,23 @@ public class Sync : MonoBehaviour
 
     void UpdateGameObjects(SceneState state)
     {
+        // Only apply origin from SceneState when Python explicitly set scene_origin_active (non-zero).
+        // JsonUtility defaults missing fields to 0 — treating 0 as "clear" overwrote a valid scene_origin push every frame.
+        if (state.scene_origin_active != 0)
+        {
+            _pythonVisualSceneOffset = new Vector3(
+                state.scene_origin_x,
+                state.scene_origin_y,
+                state.scene_origin_z);
+        }
+
         if (state.entities == null)
         {
             if (showDebugLog)
             {
                 Debug.LogWarning("[Sync] UpdateGameObjects: entities is null");
             }
+            GetOrCreateUnisisSceneRoot();
             return;
         }
         
@@ -1726,8 +1893,17 @@ public class Sync : MonoBehaviour
                     }
                 }
                 go.SetActive(!hasHidden);
-                // Tag → material: if entity tags match an entry in tagMaterialOverrides, apply that material
-                ApplyMaterialByTags(go, entityState.tags);
+                // mesh_data builds per-geom materials (textures, tints). tagMaterialOverrides apply to ALL
+                // child Renderers — if we run that after mesh sync, every tick of SceneState overwrites arm
+                // meshes with one grey template (URP Base Map tint 128, etc.).
+                bool hasMeshHierarchy = meshDataReceived.ContainsKey(entityState.idx) && meshDataReceived[entityState.idx];
+                if (!hasMeshHierarchy)
+                    ApplyMaterialByTags(go, entityState.tags);
+                // Apply synced primitive color when this entity is not already replaced by mesh_data hierarchy.
+                if (!hasMeshHierarchy && entityState.color != null && entityState.color.Length >= 3)
+                {
+                    ApplyEntityColor(go, entityState.color);
+                }
             }
 
             if (go != null && entityState.position != null && entityState.position.Length >= 3)
@@ -2037,6 +2213,8 @@ public class Sync : MonoBehaviour
         MeshRenderer meshRenderer = geomGo.AddComponent<MeshRenderer>();
         Material mat = CreateOrCloneMeshMaterial(entityIdx);
         ApplyDoubleSidedToMaterial(mat);
+        if (entityShapeTypeMap.TryGetValue(entityIdx, out string shapePre) && shapePre == "robot" && defaultRobotMaterial != null)
+            ApplyLitAlbedoTint(mat, Color.white);
         bool textureLoaded = false;
         if (!string.IsNullOrEmpty(geomData.texture_path))
         {
@@ -2059,15 +2237,22 @@ public class Sync : MonoBehaviour
         {
             float r = geomData.color[0], g = geomData.color[1], b = geomData.color[2];
             float a = isPlane ? 0.1f : (geomData.color.Length >= 4 ? geomData.color[3] : 1.0f);
-            Color colorValue = new Color(r, g, b, a);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", colorValue);
-            else mat.color = colorValue;
+            // When a texture is present, URP Lit multiplies it by BaseColor (BaseMap tint).
+            // MuJoCo geom_rgba is often non-white (e.g. dark wood), which makes textured meshes look too dark in Unity.
+            // So we default to white tint when texture loaded; keep alpha behavior (plane translucency etc.).
+            Color colorValue;
+            if (textureLoaded)
+                colorValue = new Color(1f, 1f, 1f, a);
+            else if (!isPlane && IsNeutralGreyAlbedoRgb(r, g, b))
+                colorValue = new Color(1f, 1f, 1f, a);
+            else
+                colorValue = new Color(r, g, b, a);
+            ApplyLitAlbedoTint(mat, colorValue);
         }
         else
         {
             Color defaultColor = isPlane ? new Color(0.3f, 0.3f, 0.3f, 0.1f) : new Color(0.8f, 0.8f, 0.8f, 1.0f);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", defaultColor);
-            else mat.color = defaultColor;
+            ApplyLitAlbedoTint(mat, defaultColor);
         }
         if (isPlane)
         {
@@ -2077,6 +2262,15 @@ public class Sync : MonoBehaviour
             if (mat.HasProperty("_DstBlend")) mat.SetFloat("_DstBlend", 10);
             if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0);
             mat.renderQueue = 3000;
+        }
+        if (textureLoaded)
+        {
+            float a = 1f;
+            if (geomData.color != null && geomData.color.Length >= 4)
+                a = Mathf.Clamp01(geomData.color[3]);
+            else if (isPlane)
+                a = 0.1f;
+            ApplyLitAlbedoTint(mat, new Color(1f, 1f, 1f, a));
         }
         meshRenderer.material = mat;
         meshRenderer.enabled = true;
@@ -2223,7 +2417,9 @@ public class Sync : MonoBehaviour
                     MeshRenderer meshRenderer = geomGo.AddComponent<MeshRenderer>();
                     Material mat = CreateOrCloneMeshMaterial(entityIdx);
                     ApplyDoubleSidedToMaterial(mat);
-                    
+                    if (entityShapeTypeMap.TryGetValue(entityIdx, out string shapePre2) && shapePre2 == "robot" && defaultRobotMaterial != null)
+                        ApplyLitAlbedoTint(mat, Color.white);
+
                     bool textureLoaded = false;
                     if (!string.IsNullOrEmpty(geomData.texture_path))
                     {
@@ -2266,29 +2462,21 @@ public class Sync : MonoBehaviour
                         float g = geomData.color[1];
                         float b = geomData.color[2];
                         float a = isPlane ? 0.1f : (geomData.color.Length >= 4 ? geomData.color[3] : 1.0f);
-                        
-                        Color colorValue = new Color(r, g, b, a);
-                        if (mat.HasProperty("_BaseColor"))
-                        {
-                            mat.SetColor("_BaseColor", colorValue);
-                        }
+
+                        // If we have a texture, avoid darkening by non-white MuJoCo geom_rgba.
+                        Color colorValue;
+                        if (textureLoaded)
+                            colorValue = new Color(1f, 1f, 1f, a);
+                        else if (!isPlane && IsNeutralGreyAlbedoRgb(r, g, b))
+                            colorValue = new Color(1f, 1f, 1f, a);
                         else
-                        {
-                            mat.color = colorValue;
-                        }
-                        
+                            colorValue = new Color(r, g, b, a);
+                        ApplyLitAlbedoTint(mat, colorValue);
                     }
                     else
                     {
                         Color defaultColor = isPlane ? new Color(0.3f, 0.3f, 0.3f, 0.1f) : new Color(0.8f, 0.8f, 0.8f, 1.0f);
-                        if (mat.HasProperty("_BaseColor"))
-                        {
-                            mat.SetColor("_BaseColor", defaultColor);
-                        }
-                        else
-                        {
-                            mat.color = defaultColor;
-                        }
+                        ApplyLitAlbedoTint(mat, defaultColor);
                     }
                     
                     if (isPlane)
@@ -2316,7 +2504,17 @@ public class Sync : MonoBehaviour
                         mat.renderQueue = 3000; // Transparent queue
                         
                     }
-                    
+
+                    if (textureLoaded)
+                    {
+                        float a = 1f;
+                        if (geomData.color != null && geomData.color.Length >= 4)
+                            a = Mathf.Clamp01(geomData.color[3]);
+                        else if (isPlane)
+                            a = 0.1f;
+                        ApplyLitAlbedoTint(mat, new Color(1f, 1f, 1f, a));
+                    }
+
                     meshRenderer.material = mat;
                     
                     meshRenderer.enabled = true;
@@ -2415,34 +2613,65 @@ public class Sync : MonoBehaviour
             }
             
             string fullPath = null;
-            string unityProjectRoot = System.IO.Directory.GetCurrentDirectory();
-            string genesisProjectRoot = unityProjectRoot;
-            if (unityProjectRoot.EndsWith("U3D") || unityProjectRoot.Contains("U3D"))
+
+            // Use Unity executable working dir + Application.dataPath parent as starting points,
+            // then walk parents to handle different repo layouts.
+            string cwd = System.IO.Directory.GetCurrentDirectory();
+            string unityProjectRoot = cwd;
+            try
             {
-                System.IO.DirectoryInfo dir = new System.IO.DirectoryInfo(unityProjectRoot);
-                while (dir != null && dir.Name != "Genesis" && dir.Parent != null)
+                if (!string.IsNullOrEmpty(Application.dataPath))
                 {
-                    dir = dir.Parent;
-                }
-                if (dir != null && dir.Name == "Genesis")
-                {
-                    genesisProjectRoot = dir.FullName;
-                    if (showDebugLog)
+                    string parent = System.IO.Path.GetDirectoryName(Application.dataPath);
+                    if (!string.IsNullOrEmpty(parent))
                     {
-                        Debug.Log($"[Sync] Detected Unity in U3D directory, Genesis project root: {genesisProjectRoot}");
+                        unityProjectRoot = parent;
                     }
                 }
             }
-            
-            string relativePath = System.IO.Path.Combine(genesisProjectRoot, texturePath);
-            relativePath = relativePath.Replace('\\', '/');
-            if (System.IO.File.Exists(relativePath))
+            catch
             {
-                fullPath = relativePath;
+                // Fallback to cwd only.
             }
-            else if (showDebugLog)
+
+            System.Collections.Generic.List<string> bases = new System.Collections.Generic.List<string>();
+            void AddBaseIfValid(string p)
             {
-                Debug.LogWarning($"[Sync] Path does not exist: {relativePath}");
+                if (string.IsNullOrEmpty(p)) return;
+                p = p.Replace('\\', '/');
+                if (!bases.Contains(p)) bases.Add(p);
+            }
+
+            AddBaseIfValid(unityProjectRoot);
+            AddBaseIfValid(cwd);
+
+            System.IO.DirectoryInfo d = new System.IO.DirectoryInfo(unityProjectRoot);
+            for (int i = 0; i < 8 && d != null; i++)
+            {
+                AddBaseIfValid(d.FullName);
+                d = d.Parent;
+            }
+
+            foreach (string b in bases)
+            {
+                string c1 = System.IO.Path.Combine(b, texturePath).Replace('\\', '/');
+                if (System.IO.File.Exists(c1))
+                {
+                    fullPath = c1;
+                    break;
+                }
+
+                string c2 = System.IO.Path.Combine(b, "unisis", texturePath).Replace('\\', '/');
+                if (System.IO.File.Exists(c2))
+                {
+                    fullPath = c2;
+                    break;
+                }
+            }
+
+            if (string.IsNullOrEmpty(fullPath) && showDebugLog)
+            {
+                Debug.LogWarning($"[Sync] Path does not exist: {System.IO.Path.Combine(unityProjectRoot, texturePath).Replace('\\', '/')}");
             }
             
             if (string.IsNullOrEmpty(fullPath) && System.IO.Path.IsPathRooted(texturePath))
@@ -2468,7 +2697,7 @@ public class Sync : MonoBehaviour
                     textureSearchPath = System.IO.Path.Combine("genesis", "assets", "textures", texturePath);
                 }
                 
-                string genesisAssetsPath = System.IO.Path.Combine(genesisProjectRoot, textureSearchPath);
+                string genesisAssetsPath = System.IO.Path.Combine(unityProjectRoot, textureSearchPath);
                 genesisAssetsPath = genesisAssetsPath.Replace('\\', '/');
                 if (System.IO.File.Exists(genesisAssetsPath))
                 {
@@ -2648,7 +2877,13 @@ public class Sync : MonoBehaviour
             for (int i = 0; i < uvs.Length; i++)
             {
                 int idx = i * 2;
-                uvs[i] = new Vector2(geomData.uvs[idx], geomData.uvs[idx + 1]);
+                float u = geomData.uvs[idx];
+                float v = geomData.uvs[idx + 1];
+                if (flipMeshUvV)
+                {
+                    v = 1.0f - v;
+                }
+                uvs[i] = new Vector2(u, v);
             }
             mesh.uv = uvs;
         }
@@ -2687,8 +2922,8 @@ public class Sync : MonoBehaviour
         SetLayerRecursively(unisisSceneRoot, gameObject.layer);
         // Root localScale affects world scale of entire subtree: X=-1 corrects unisis mesh X-axis flip
         unisisSceneRoot.transform.localScale = new Vector3(-1f, 1f, 1f);
-        // Apply configured scene position so the whole synced content is placed at unisisScenePosition
-        unisisSceneRoot.transform.localPosition = unisisScenePosition;
+        // Inspector base + optional Python validation scene.offset (scene_origin_* in state JSON)
+        unisisSceneRoot.transform.localPosition = unisisScenePosition + _pythonVisualSceneOffset;
         return unisisSceneRoot;
     }
     
@@ -2967,6 +3202,7 @@ public class Sync : MonoBehaviour
 
     /// <summary>
     /// Apply material to all Renderers on the GameObject and its children based on entity tags (only when a tag matches tagMaterialOverrides).
+    /// Do not call this for entities that already received mesh_data — it would replace per-geom synced materials.
     /// </summary>
     void ApplyMaterialByTags(GameObject go, string[] tags)
     {
@@ -2977,6 +3213,28 @@ public class Sync : MonoBehaviour
         for (int i = 0; i < renderers.Length; i++)
         {
             renderers[i].material = mat;
+        }
+    }
+
+    void ApplyEntityColor(GameObject go, float[] color)
+    {
+        if (go == null || color == null || color.Length < 3)
+            return;
+        float r = color[0];
+        float g = color[1];
+        float b = color[2];
+        float a = color.Length >= 4 ? color[3] : 1.0f;
+        Color c = new Color(r, g, b, a);
+        Renderer[] renderers = go.GetComponentsInChildren<Renderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            Material mat = renderers[i].material;
+            if (mat == null)
+                continue;
+            if (mat.HasProperty("_BaseColor"))
+                mat.SetColor("_BaseColor", c);
+            else
+                mat.color = c;
         }
     }
 

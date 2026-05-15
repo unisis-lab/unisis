@@ -360,31 +360,31 @@ public class JointVisualizer : MonoBehaviour
     /// </summary>
     void HandleMouseClickWithPosition(Vector2 mousePos, bool fromElectronInput)
     {
-        Camera mainCamera = Camera.main;
-        if (mainCamera == null)
-        {
-            mainCamera = FindObjectOfType<Camera>();
-        }
-        
-        if (mainCamera == null)
+        UnisisScreenPick.EnsureMeshCollidersForPicking(force: true);
+
+        Camera pickCamera = UnisisScreenPick.GetCameraForScreenPoint(mousePos);
+        if (pickCamera == null)
+            pickCamera = Camera.main;
+        if (pickCamera == null)
+            pickCamera = FindObjectOfType<Camera>();
+
+        if (pickCamera == null)
         {
             return;
         }
 
-        Vector2 rayInputPos = ConvertElectronScreenPointToRayInput(mainCamera, mousePos, fromElectronInput);
+        bool rawImageRay = UnisisScreenPick.TryRenderTextureRawImageRay(mousePos, out Ray rawRay, out Camera rawCam, out RawImage rawImage);
+        if (rawImageRay)
+        {
+            pickCamera = rawCam;
+        }
+
+        Vector2 rayInputPos = ConvertElectronScreenPointToRayInput(pickCamera, mousePos, fromElectronInput);
         Debug.Log(
             $"[JointVisualizer] Click source={(fromElectronInput ? "Electron" : "Unity")} raw=({mousePos.x:F2},{mousePos.y:F2}) ray=({rayInputPos.x:F2},{rayInputPos.y:F2}) " +
-            $"| Screen={Screen.width}x{Screen.height} CameraPixelRect={mainCamera.pixelRect}");
-        
-        // Check if click is within picture-in-picture area
-        // Note: Click handling for picture-in-picture is done in HandlePictureInPictureRotation
-        // to distinguish between clicks and drags. Here we just prevent main scene processing.
-        if (IsMouseOverPictureInPicture(rayInputPos))
-        {
-            return; // Don't process main scene clicks or clear selection
-        }
-        
-        Ray ray = mainCamera.ScreenPointToRay(rayInputPos);
+            $"| Screen={Screen.width}x{Screen.height} pick={UnisisScreenPick.DescribePick(mousePos)} pickCam={pickCamera.name} pickPixelRect={pickCamera.pixelRect}");
+
+        Ray ray = rawImageRay ? rawRay : pickCamera.ScreenPointToRay(rayInputPos);
         RaycastHit hit;
         
         if (Physics.Raycast(ray, out hit, Mathf.Infinity, hitLayer))
@@ -417,6 +417,8 @@ public class JointVisualizer : MonoBehaviour
                 return;
             }
         }
+
+        Debug.Log($"[JointVisualizer] Click raycast missed. pick={UnisisScreenPick.DescribePick(mousePos)} layerMask={hitLayer.value}");
         
         ClearSelection();
     }
@@ -1498,19 +1500,9 @@ public class JointVisualizer : MonoBehaviour
     
     void HandleMouseHover()
     {
-        Camera mainCamera = Camera.main;
-        if (mainCamera == null)
-        {
-            mainCamera = FindObjectOfType<Camera>();
-        }
-        
-        if (mainCamera == null)
-        {
-            return;
-        }
-        
         Vector2 mousePos = Mouse.current.position.ReadValue();
-        Ray ray = mainCamera.ScreenPointToRay(mousePos);
+        if (!UnisisScreenPick.TryScreenPointToRay(mousePos, out Ray ray))
+            return;
         RaycastHit hit;
         
         GameObject newHovered = null;
@@ -1574,17 +1566,17 @@ public class JointVisualizer : MonoBehaviour
         }
         else
         {
+            Vector2 mp = Mouse.current != null ? Mouse.current.position.ReadValue() : Vector2.zero;
+            Camera pickCam = UnisisScreenPick.GetCameraForScreenPoint(mp);
+            if (pickCam == null)
+                pickCam = Camera.main;
+            if (pickCam == null)
+                pickCam = FindObjectOfType<Camera>();
 
-            Camera mainCamera = Camera.main;
-            if (mainCamera == null)
-            {
-                mainCamera = FindObjectOfType<Camera>();
-            }
-            
-            if (mainCamera != null)
+            if (pickCam != null)
             {
 
-                Vector3 cameraPos = mainCamera.transform.position;
+                Vector3 cameraPos = pickCam.transform.position;
                 Vector3 spherePos = sphere.transform.position;
                 Vector3 direction = (spherePos - cameraPos).normalized;
                 
@@ -2174,19 +2166,7 @@ public class JointVisualizer : MonoBehaviour
         {
             return;
         }
-        
-        Camera mainCamera = Camera.main;
-        if (mainCamera == null)
-        {
-            mainCamera = FindObjectOfType<Camera>();
-        }
-        
-        if (mainCamera == null)
-        {
-            return;
-        }
-        
-        // Use Electron mouse position if available, otherwise use Unity Input System
+
         Vector2 mousePos;
         bool fromElectronInput = false;
         if (electronLeftButtonDown)
@@ -2200,11 +2180,22 @@ public class JointVisualizer : MonoBehaviour
         }
         else
         {
-            return; // No mouse input available
+            return;
+        }
+        
+        Camera pickCamera = UnisisScreenPick.GetCameraForScreenPoint(mousePos);
+        if (pickCamera == null)
+            pickCamera = Camera.main;
+        if (pickCamera == null)
+            pickCamera = FindObjectOfType<Camera>();
+
+        if (pickCamera == null)
+        {
+            return;
         }
 
-        Vector2 rayInputPos = ConvertElectronScreenPointToRayInput(mainCamera, mousePos, fromElectronInput);
-        Ray ray = mainCamera.ScreenPointToRay(rayInputPos);
+        Vector2 rayInputPos = ConvertElectronScreenPointToRayInput(pickCamera, mousePos, fromElectronInput);
+        Ray ray = pickCamera.ScreenPointToRay(rayInputPos);
         Vector3 spherePos = selectedJointSphere.transform.position;
         Vector3 axisDir = selectedJointInfo.anchorAxis.normalized;
         

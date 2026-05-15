@@ -4,6 +4,7 @@
 负责从各种来源（trimesh、MTL文件、URDF文件）解析纹理路径。
 """
 
+import hashlib
 import os
 import xml.etree.ElementTree as ET
 from typing import Optional
@@ -62,6 +63,10 @@ class TextureResolver:
                                 image_path = material.image.filename
                                 if image_path:
                                     return self._normalize_path(image_path)
+                            # Embedded image (common for GLB): export to a local png for Unity.
+                            embedded_path = self._export_embedded_image(material.image)
+                            if embedded_path:
+                                return embedded_path
 
                             # 如果没有filename，尝试从metadata获取mesh_path，然后查找MTL文件
                             if (
@@ -83,6 +88,43 @@ class TextureResolver:
 
         except Exception as e:
             print(f"[TextureResolver] 获取纹理路径失败: {e}")
+            return None
+
+    def _export_embedded_image(self, image_obj) -> Optional[str]:
+        """
+        Export embedded image payload (e.g. GLB material image without filename) so Unity can load it.
+        Returns project-root-relative path on success.
+        """
+        try:
+            if image_obj is None:
+                return None
+            if not hasattr(image_obj, "save"):
+                return None
+
+            # Build a deterministic-ish name from image bytes/size to maximize cache reuse.
+            digest_src = None
+            if hasattr(image_obj, "tobytes"):
+                try:
+                    digest_src = image_obj.tobytes()
+                except Exception:
+                    digest_src = None
+            if digest_src is None:
+                digest_src = str(getattr(image_obj, "size", "")) + str(
+                    getattr(image_obj, "mode", "")
+                )
+                digest_src = digest_src.encode("utf-8")
+            digest = hashlib.sha1(digest_src).hexdigest()[:16]
+
+            out_dir = os.path.join(self.project_root, "unity_mesh_data", "textures")
+            os.makedirs(out_dir, exist_ok=True)
+            out_abs = os.path.join(out_dir, f"embedded_{digest}.png")
+            if not os.path.exists(out_abs):
+                image_obj.save(out_abs, format="PNG")
+
+            rel = os.path.relpath(out_abs, self.project_root).replace("\\", "/")
+            return rel
+        except Exception as e:
+            print(f"[TextureResolver] 导出内嵌纹理失败: {e}")
             return None
 
     def _normalize_path(self, texture_path: str) -> Optional[str]:

@@ -201,8 +201,31 @@ def load_scene_yaml(path: str | Path) -> SceneSpec:
     return SceneSpec(raw=dict(scene))
 
 
+def _implicit_scene_only_task(default_name: str) -> TaskSpec:
+    """Placeholder task when YAML has scene: but no task/success (long run, no success criteria)."""
+    return TaskSpec(
+        name=str(default_name),
+        description="Scene-only YAML (no task block); success is disabled, run until max_steps or interrupt.",
+        signals={},
+        stages=[],
+        success=parse_root_condition({"any": []}),
+        safety_fail=[],
+        safety_warn=[],
+        termination=TerminationSpec(
+            max_steps=1_000_000,
+            stop_on_unsafe=False,
+            success_hold_steps=1,
+        ),
+        tracked_entity_id=None,
+        tracked_entity_allowlist=None,
+    )
+
+
 def load_bundle(path: str | Path) -> tuple[Optional[SceneSpec], TaskSpec]:
-    """Load YAML: task-only, or combined with top-level scene: and task: (or task fields at root)."""
+    """Load YAML: task-only, or combined with top-level scene: and task: (or task fields at root).
+
+    If only scene: is present, a placeholder task is used (no success, long step cap).
+    """
     if yaml is None:
         raise RuntimeError("PyYAML is required")
     path = Path(path)
@@ -230,7 +253,5 @@ def load_bundle(path: str | Path) -> tuple[Optional[SceneSpec], TaskSpec]:
         return scene_spec, task
 
     if scene_spec is not None:
-        raise ValueError(
-            "YAML has scene: but no task: or success: — add task definition"
-        )
+        return scene_spec, _implicit_scene_only_task(path.stem)
     return None, load_task_yaml(path)

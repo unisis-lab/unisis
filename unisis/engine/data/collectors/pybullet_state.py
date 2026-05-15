@@ -53,6 +53,7 @@ class PyBulletStateCollector(IStateCollector):
         entities_refs: Optional[List[Any]] = None,
         entity_tags_map: Optional[Dict[int, List[str]]] = None,
         entity_names_map: Optional[Dict[int, str]] = None,
+        entity_color_map: Optional[Dict[int, List[float]]] = None,
     ) -> Dict[str, Any]:
         if entities_refs is None:
             entities_refs = self.filter_rigid_entities(self.get_entities_refs(scene))
@@ -69,6 +70,7 @@ class PyBulletStateCollector(IStateCollector):
                     entity,
                     entity_tags_map=entity_tags_map,
                     entity_names_map=entity_names_map,
+                    entity_color_map=entity_color_map,
                 )
                 if entity_state:
                     state["entities"].append(entity_state)
@@ -82,6 +84,7 @@ class PyBulletStateCollector(IStateCollector):
         entity: Any,
         entity_tags_map: Optional[Dict[int, List[str]]] = None,
         entity_names_map: Optional[Dict[int, str]] = None,
+        entity_color_map: Optional[Dict[int, List[float]]] = None,
     ) -> Optional[Dict[str, Any]]:
         updater = getattr(entity, "update_from_backend", None)
         if callable(updater):
@@ -107,6 +110,12 @@ class PyBulletStateCollector(IStateCollector):
             "shape_params": shape_params,
             "tags": tags_list,
         }
+        if entity_color_map and idx in entity_color_map:
+            c = list(entity_color_map[idx])
+            if len(c) >= 3:
+                if len(c) < 4:
+                    c = c[:3] + [1.0]
+                out["color"] = [float(c[0]), float(c[1]), float(c[2]), float(c[3])]
         if shape_type == "robot":
             out["links"] = self._collect_link_states(entity)
         return out

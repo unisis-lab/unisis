@@ -53,6 +53,7 @@ class GenesisStateCollector(IStateCollector):
         entities_refs: Optional[List] = None,
         entity_tags_map: Optional[Dict[int, List[str]]] = None,
         entity_names_map: Optional[Dict[int, str]] = None,
+        entity_color_map: Optional[Dict[int, List[float]]] = None,
     ) -> Dict[str, Any]:
         """
         Collect scene state data
@@ -87,6 +88,7 @@ class GenesisStateCollector(IStateCollector):
                         entity,
                         entity_tags_map=entity_tags_map,
                         entity_names_map=entity_names_map,
+                        entity_color_map=entity_color_map,
                     )
                     if entity_state:
                         state["entities"].append(entity_state)
@@ -108,6 +110,7 @@ class GenesisStateCollector(IStateCollector):
         entity,
         entity_tags_map: Optional[Dict[int, List[str]]] = None,
         entity_names_map: Optional[Dict[int, str]] = None,
+        entity_color_map: Optional[Dict[int, List[float]]] = None,
     ) -> Optional[Dict[str, Any]]:
         """Collect state for a single entity"""
         try:
@@ -174,6 +177,17 @@ class GenesisStateCollector(IStateCollector):
                 "shape_params": shape_params,
                 "tags": tags_list,
             }
+            color = None
+            if entity_color_map and entity.idx in entity_color_map:
+                c = list(entity_color_map[entity.idx])
+                if len(c) >= 3:
+                    if len(c) < 4:
+                        c = c[:3] + [1.0]
+                    color = [float(c[0]), float(c[1]), float(c[2]), float(c[3])]
+            if color is None:
+                color = self._extract_entity_color(entity)
+            if color is not None:
+                entity_state["color"] = color
 
             # If robot, add link information
             if type_info["shape_type"].value == "robot" and hasattr(entity, "links"):
@@ -185,6 +199,33 @@ class GenesisStateCollector(IStateCollector):
             raise EntityStateError(
                 f"Failed to get entity state: {e}", entity_idx=entity.idx
             ) from e
+
+    def _extract_entity_color(self, entity) -> Optional[List[float]]:
+        """
+        Best-effort entity color extraction for primitive entities (box/sphere/cylinder/plane).
+        Uses the first visual geom color when available.
+        """
+        try:
+            links = getattr(entity, "links", None) or []
+            for link in links:
+                vgeoms = getattr(link, "vgeoms", None) or []
+                for vis_geom in vgeoms:
+                    c = getattr(vis_geom, "_color", None)
+                    if c is None:
+                        continue
+                    if isinstance(c, torch.Tensor):
+                        c = c.cpu().numpy()
+                    if hasattr(c, "ndim") and c.ndim > 1:
+                        c = c[0]
+                    c_list = c.tolist() if hasattr(c, "tolist") else list(c)
+                    if len(c_list) >= 3:
+                        if len(c_list) < 4:
+                            c_list = list(c_list[:3]) + [1.0]
+                        out = [float(x) for x in c_list[:4]]
+                        return out
+            return None
+        except Exception:
+            return None
 
     def _genesis_usd_path(self, entity) -> Optional[str]:
         morph = getattr(entity, "_morph", None)

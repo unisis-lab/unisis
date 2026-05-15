@@ -20,6 +20,29 @@ from unisis.utils import resolve_asset_path_preset
 from unisis.validation.spec import SceneSpec
 
 
+def _unity_visual_offset_from_scene_raw(raw: Dict[str, Any]) -> Optional[Tuple[float, float, float]]:
+    """Parse ``scene.offset`` for Unity client root translation only (physics unchanged)."""
+    off = raw.get("offset")
+    if off is None:
+        return None
+    if isinstance(off, (list, tuple)) and len(off) >= 3:
+        try:
+            return (float(off[0]), float(off[1]), float(off[2]))
+        except (TypeError, ValueError):
+            warnings.warn(
+                "scene.offset: expected three numeric values [x, y, z]; ignoring.",
+                UserWarning,
+                stacklevel=3,
+            )
+            return None
+    warnings.warn(
+        "scene.offset: expected a length-3 sequence; ignoring.",
+        UserWarning,
+        stacklevel=3,
+    )
+    return None
+
+
 def _resolve_entity_mesh_file(bundle_dir: Path, rel: str) -> Path:
     """
     Resolve ``file:`` relative to the bundle YAML directory.
@@ -65,6 +88,8 @@ def materialize_scene(
             ElastomerDisplacement, still call ``build_scene`` so the demo runs like ``franka_demo``.
         bundle_path: Path to the loaded YAML file (e.g. ``ValidationEngine.source_path``).
             Non-absolute entity ``file:`` paths are resolved relative to this file's parent directory.
+        Optional ``scene.offset: [x, y, z]`` is applied only on the Unity sync client (root transform),
+            not in the physics backend.
 
     Returns:
         (entities_by_id, tactile_handle_aliases) — aliases from sensor entry `alias: left` etc.
@@ -145,4 +170,5 @@ def materialize_scene(
             raise
 
     sim.build_scene(sync_entity_pose=bool(raw.get("sync_entity_pose", True)))
+    sim.set_unity_visual_scene_offset(_unity_visual_offset_from_scene_raw(raw))
     return entities_out, tactile_aliases

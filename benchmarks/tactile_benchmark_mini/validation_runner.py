@@ -29,7 +29,7 @@ if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
 from unisis import Unisis
-from unisis.engine.config import Device, load_default
+from unisis.engine.config import Device, ServiceConfig, load_default
 from unisis.engine.trajectory import TrajectoryConfig, TrajectoryEntityBinding
 from unisis.validation import ValidationEngine
 from unisis.validation.scene import materialize_scene
@@ -92,13 +92,26 @@ def main() -> None:
         "--client",
         dest="client",
         action="store_true",
-        default=False,
-        help="Enable Unity sync (if configured)",
+        default=True,
+        help="Enable Unity sync (default: enabled)",
     )
     parser.add_argument(
         "--no-client", dest="client", action="store_false", help="Disable Unity sync"
     )
-    parser.set_defaults(client=False)
+    # Default to Unity sync enabled; use --no-client to opt out.
+    parser.set_defaults(client=True)
+    parser.add_argument(
+        "--unity-port",
+        type=int,
+        default=None,
+        help="Unity sync TCP port to listen on (overrides config.yaml service.port).",
+    )
+    parser.add_argument(
+        "--mesh-port",
+        type=int,
+        default=None,
+        help="Mesh HTTP port for unity_mesh_data (overrides config). If omitted but --unity-port is set, defaults to unity_port+200 so multiple runners do not fight for 8080.",
+    )
     parser.add_argument(
         "--steps",
         type=int,
@@ -138,7 +151,7 @@ def main() -> None:
     if args.scene_only:
         scene_only_spec = load_scene_yaml(str(yaml_path))
         # Scene-only runs are for debugging scene materialization, not task evaluation.
-        sim_step_limit = int(args.steps) if args.steps is not None else 1000
+        sim_step_limit = int(args.steps) if args.steps is not None else 100000
     else:
         engine = ValidationEngine.from_yaml(str(yaml_path))
         sim_step_limit = (
@@ -148,7 +161,29 @@ def main() -> None:
         )
 
     cfg = load_default()
-    service = cfg.get("service") if args.client else None
+    if args.client:
+        base = cfg.get("service")
+        if base is None:
+            base = ServiceConfig()
+        tcp_port = (
+            int(args.unity_port)
+            if args.unity_port is not None
+            else int(getattr(base, "port", 8888))
+        )
+        if args.mesh_port is not None:
+            mesh_http = int(args.mesh_port)
+        elif args.unity_port is not None:
+            mesh_http = int(args.unity_port) + 200
+        else:
+            mesh_http = getattr(base, "mesh_http_port", 8080)
+        service = ServiceConfig(
+            host=str(getattr(base, "host", "127.0.0.1")),
+            port=tcp_port,
+            mesh_http_port=mesh_http,
+            mesh_url_host=getattr(base, "mesh_url_host", None),
+        )
+    else:
+        service = None
     device = Device.CPU if (args.cpu or not args.gpu) else Device.GPU
 
     sim = Unisis(

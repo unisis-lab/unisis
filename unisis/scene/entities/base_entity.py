@@ -6,7 +6,7 @@ Defines common interface for all Entities
 import copy
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 
 class BaseEntity(ABC):
@@ -398,11 +398,11 @@ class BaseEntity(ABC):
         except Exception:
             return list(self._rotation)
 
-    def get_pose(self) -> tuple[Any, Any]:
+    def get_pose(self) -> Tuple[Any, Any]:
         """Current world pose as ``(position, quaternion)``."""
         return self.get_pos(), self.get_quat()
 
-    def get_link_pose(self, link_id: Union[int, str]) -> tuple[Any, Any]:
+    def get_link_pose(self, link_id: Union[int, str]) -> Tuple[Any, Any]:
         """Best-effort world pose lookup for a link."""
         link = self.get_link(link_id)
         if link is None:
@@ -471,7 +471,7 @@ class BaseEntity(ABC):
                 pass
         return state
 
-    def get_joint_limit_value(self, joint_name: str) -> tuple[Any, Any]:
+    def get_joint_limit_value(self, joint_name: str) -> Tuple[Any, Any]:
         state = self.get_joint_state_value(joint_name)
         return state.get("limit_lower"), state.get("limit_upper")
 

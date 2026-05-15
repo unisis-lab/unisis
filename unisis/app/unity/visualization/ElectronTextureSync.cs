@@ -9,6 +9,14 @@ using System;
 /// </summary>
 public class ElectronTextureSync : MonoBehaviour
 {
+    [Header("Logging")]
+    [Tooltip("If true, prints detailed errors. Keep this off unless debugging Electron texture sync.")]
+    public bool verboseErrors = false;
+
+    private int _lastExceptionFrame = -999999;
+    private string _lastExceptionMessage = null;
+    private bool _disabledDueToException = false;
+    private static bool _globalDisabledLogged = false;
     [Header("Camera Settings")]
     [SerializeField] private Camera targetCamera;
     [SerializeField] private int textureWidth = 1370;
@@ -153,8 +161,32 @@ public class ElectronTextureSync : MonoBehaviour
         // Calculate sync interval
         syncInterval = 1f / targetFPS;
         
-        // Initialize IOSurface
-        int result = InitIOSurface(outputWidth, outputHeight);
+        // Initialize IOSurface (native plugin). In Editor / some setups this DLL may not exist.
+        int result = 0;
+        try
+        {
+            result = InitIOSurface(outputWidth, outputHeight);
+        }
+        catch (DllNotFoundException e)
+        {
+            if (!_globalDisabledLogged)
+            {
+                Debug.LogError($"[ElectronTextureSync] Native plugin not found (disabling ElectronTextureSync): {e.Message}");
+                _globalDisabledLogged = true;
+            }
+            enabled = false;
+            return;
+        }
+        catch (Exception e)
+        {
+            if (!_globalDisabledLogged)
+            {
+                Debug.LogError($"[ElectronTextureSync] InitIOSurface failed (disabling ElectronTextureSync): {e.GetType().Name}: {e.Message}");
+                _globalDisabledLogged = true;
+            }
+            enabled = false;
+            return;
+        }
         if (result == 1)
         {
             iosurfaceID = GetIOSurfaceID();
@@ -304,6 +336,11 @@ public class ElectronTextureSync : MonoBehaviour
         {
             return;
         }
+
+        if (_disabledDueToException)
+        {
+            return;
+        }
         
         // Get native texture pointer
         try
@@ -324,7 +361,38 @@ public class ElectronTextureSync : MonoBehaviour
         }
         catch (System.Exception e)
         {
-            Debug.LogError($"[ElectronTextureSync] Exception during sync: {e.Message}");
+            // Hard stop: if this starts throwing, it will spam the console and make the app unusable.
+            // Default behavior: log once then disable this component.
+            string msg = e.Message ?? e.GetType().Name;
+
+            if (!verboseErrors)
+            {
+                if (!_disabledDueToException)
+                {
+                    // Multiple cameras may have this component; only print one global disable log.
+                    if (!_globalDisabledLogged)
+                    {
+                        Debug.LogError($"[ElectronTextureSync] Exception during sync (disabling ElectronTextureSync): {msg}");
+                        _globalDisabledLogged = true;
+                    }
+                    _disabledDueToException = true;
+                    enabled = false;
+                }
+                return;
+            }
+
+            // Verbose mode: still rate-limit.
+            bool shouldLog =
+                _lastExceptionMessage == null ||
+                _lastExceptionMessage != msg ||
+                (Time.frameCount - _lastExceptionFrame) >= 300;
+
+            if (shouldLog)
+            {
+                Debug.LogError($"[ElectronTextureSync] Exception during sync: {msg}");
+                _lastExceptionFrame = Time.frameCount;
+                _lastExceptionMessage = msg;
+            }
         }
     }
     

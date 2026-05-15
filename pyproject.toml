@@ -44,6 +44,22 @@ newton = [
 ]
 train = ["rsl-rl-lib==2.2.4", "tensorboard>=2.20.0", "onnxruntime>=1.24.2", "lerobot[smolvla]>=0.3.2"]
 pybullet = ["pybullet"]
+# Local LIBERO + X-VLA / SmolVLA benchmark scripts under LIBERO/benchmark_scripts/ (uses repo LIBERO/ on sys.path).
+# Install: `uv sync --extra libero` then `uv run --extra libero python LIBERO/benchmark_scripts/run_xvla_autopilot_task.py`
+libero = [
+    # LIBERO in this repo targets robosuite 1.4.x (1.5 removed single_arm_env, etc.).
+    "robosuite>=1.4.0,<1.5",
+    "mujoco>=3.1.0",
+    "bddl==1.0.1",
+    "future>=0.18.2",
+    "easydict>=1.9",
+    "gym>=0.25,<1",
+    "einops>=0.7.0",
+    "transformers>=4.44.0",
+    "accelerate>=1.0.0",
+    "safetensors>=0.4.0",
+    "huggingface-hub>=0.26.0",
+]
 
 [tool.setuptools.packages.find]
 include = ["unisis"]

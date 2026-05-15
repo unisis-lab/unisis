@@ -8,6 +8,10 @@ using UnityEngine.InputSystem;
 [RequireComponent(typeof(Camera))]
 public class CameraController : MonoBehaviour
 {
+    private Camera _cam;
+    /// <summary>Right-drag look started with pointer inside this camera's pixelRect (Electron path).</summary>
+    private bool electronLookActive;
+
     [Header("Movement Settings")]
     [Tooltip("Movement Speed")]
     public float moveSpeed = 10.0f;
@@ -42,6 +46,25 @@ public class CameraController : MonoBehaviour
     // Mouse rotation delta from Electron input
     private Vector2 electronMouseDelta = Vector2.zero;
 
+    void Awake()
+    {
+        _cam = GetComponent<Camera>();
+    }
+
+    Vector2 GetPointerScreen()
+    {
+        if (Mouse.current != null)
+            return Mouse.current.position.ReadValue();
+        return ElectronEventManager.LastMousePosition;
+    }
+
+    bool PointerInsideOurView(Vector2 screenPixels)
+    {
+        if (_cam == null || !_cam.enabled || !_cam.gameObject.activeInHierarchy)
+            return false;
+        return _cam.pixelRect.Contains(screenPixels);
+    }
+
     void Start()
     {
         Cursor.visible = true;
@@ -66,8 +89,8 @@ public class CameraController : MonoBehaviour
 
     void Update()
     {
-        // Check if mesh is selected - if so, disable rotation completely
-        JointVisualizer jointVisualizer = FindObjectOfType<JointVisualizer>();
+        // Scope JointVisualizer to this camera hierarchy (multi-Unisis / multi-view).
+        JointVisualizer jointVisualizer = transform.root.GetComponentInChildren<JointVisualizer>(true);
         bool meshSelected = jointVisualizer != null && jointVisualizer.IsMeshSelected();
 
         if (meshSelected)
@@ -76,6 +99,7 @@ public class CameraController : MonoBehaviour
             if (isRotating)
             {
                 isRotating = false;
+                electronLookActive = false;
                 Cursor.lockState = CursorLockMode.None;
                 Cursor.visible = true;
                 skipLookFrames = 0;
@@ -94,6 +118,9 @@ public class CameraController : MonoBehaviour
     /// </summary>
     void HandleMovement()
     {
+        if (!PointerInsideOurView(GetPointerScreen()))
+            return;
+
         // Check if keyboard is available
         if (Keyboard.current == null && ElectronEventManager.Instance == null)
             return;
@@ -152,13 +179,19 @@ public class CameraController : MonoBehaviour
         bool unityRightPressed = Mouse.current != null && Mouse.current.rightButton.isPressed;
         bool pressed = electronRightPressed || unityRightPressed;
 
-        // Enter rotation mode
+        // Enter rotation mode only for this viewport (avoids all cameras moving together in multi-view).
         if (pressed && !isRotating)
         {
+            Vector2 ptr = GetPointerScreen();
+            bool unityStart = unityRightPressed && !electronRightPressed && PointerInsideOurView(ptr);
+            bool electronStart = electronRightPressed && electronLookActive;
+            if (!unityStart && !electronStart)
+                return;
+
             isRotating = true;
             // CRITICAL: NEVER set Cursor.lockState when using Electron input - it will interfere with Electron window mouse position
             // Only set Cursor.lockState if NOT using Electron input
-            if (!electronRightPressed && Mouse.current != null)
+            if (unityStart && Mouse.current != null)
             {
                 Cursor.lockState = cursorModeWhileRotating;
                 lastMousePosition = Mouse.current.position.ReadValue();
@@ -172,6 +205,7 @@ public class CameraController : MonoBehaviour
         if (!pressed && isRotating)
         {
             isRotating = false;
+            electronLookActive = false;
             // CRITICAL: Only reset Cursor.lockState if NOT using Electron input
             if (!electronRightPressed && Mouse.current != null)
             {
@@ -189,8 +223,8 @@ public class CameraController : MonoBehaviour
             return;
         }
 
-        // Handle Electron input rotation
-        if (electronRightPressed && electronMouseDelta != Vector2.zero)
+        // Handle Electron input rotation (only this view: electronLookActive + delta gated in HandleMouseMove)
+        if (electronRightPressed && electronLookActive && electronMouseDelta != Vector2.zero)
         {
             Vector2 delta = electronMouseDelta;
             electronMouseDelta = Vector2.zero; // Reset after use
@@ -263,8 +297,8 @@ public class CameraController : MonoBehaviour
     /// </summary>
     private void HandleRightMouseDown(Vector2 position)
     {
-        // Rotation mode will be entered in HandleRotation() based on isRotating flag
-        // This callback is mainly for future extensibility
+        if (PointerInsideOurView(position))
+            electronLookActive = true;
     }
 
     /// <summary>
@@ -272,8 +306,7 @@ public class CameraController : MonoBehaviour
     /// </summary>
     private void HandleRightMouseUp(Vector2 position)
     {
-        // Rotation mode will be exited in HandleRotation() based on isRotating flag
-        // This callback is mainly for future extensibility
+        electronLookActive = false;
     }
 
     /// <summary>
@@ -281,8 +314,9 @@ public class CameraController : MonoBehaviour
     /// </summary>
     private void HandleMouseMove(Vector2 position, Vector2 delta)
     {
-        // Only accumulate delta if right mouse button is pressed (rotation mode)
-        if (ElectronEventManager.Instance != null && ElectronEventManager.Instance.IsRightMouseButtonDown())
+        if (ElectronEventManager.Instance != null &&
+            ElectronEventManager.Instance.IsRightMouseButtonDown() &&
+            electronLookActive)
         {
             electronMouseDelta += delta;
         }
@@ -296,6 +330,7 @@ public class CameraController : MonoBehaviour
             Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
         isRotating = false;
+        electronLookActive = false;
         skipLookFrames = 0;
         electronMouseDelta = Vector2.zero;
     }

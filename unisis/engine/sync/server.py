@@ -270,8 +270,16 @@ class UnitySyncServer:
         self.mesh_send_lock = threading.Lock()  # Lock for mesh sending
         self.entity_tags = {}  # entity_idx -> list of tag strings, sent to Unity as EntityState.tags
         self.entity_names = {}  # entity_idx -> display name string, sent to Unity as EntityState.name
+        self.entity_colors = {}  # entity_idx -> [r,g,b,a], prefer scene-config color (e.g. surface_color)
         self.link_color_overrides = {}  # (entity_idx, link_name) -> [r,g,b,a] RGBA 0-1, override link colors when sending mesh
         self._scene = None  # Save scene reference for mesh collector to get model
+        # Optional [x,y,z]: forwarded in state JSON for Unity only (does not affect physics).
+        self._unity_visual_scene_offset: Optional[Tuple[float, float, float]] = None
+        # scene_origin: monotonic seq + resend until Unity acks (avoids offset being wiped by SceneState defaults).
+        self._scene_origin_seq_lock = threading.Lock()
+        self._scene_origin_send_seq = 0
+        self._scene_origin_acked_seq = 0
+        self._scene_origin_resend_gen = 0
         self._on_mesh_sent_callback = (
             None  # Optional: call after mesh file sent (e.g. re-send camera_sensors)
         )
@@ -402,6 +410,9 @@ class UnitySyncServer:
             except Exception as e:
                 print(f"[UnitySync] on_client_connected callback failed: {e}")
 
+        # Ensure Unity applies scene.offset even if the next SceneState is dropped or parsed without origin fields.
+        self.push_scene_origin_to_unity()
+
     def _send_pending_meshes(self):
         """
         Send pending mesh data in background thread
@@ -462,6 +473,15 @@ class UnitySyncServer:
         Args:
             cmd: Parsed JSON dictionary
         """
+        if isinstance(cmd, dict) and cmd.get("type") == "scene_origin_ack":
+            try:
+                s = int(cmd.get("seq", 0))
+                if s > 0:
+                    with self._scene_origin_seq_lock:
+                        self._scene_origin_acked_seq = max(self._scene_origin_acked_seq, s)
+            except (TypeError, ValueError):
+                pass
+            return
         # Unity -> Python: on-demand camera frame response
         if isinstance(cmd, dict) and cmd.get("type") == "camera_frame":
             handle_id = cmd.get("handle_id")
@@ -591,6 +611,107 @@ class UnitySyncServer:
         """
         self.entity_names[entity_idx] = str(name)
 
+    def register_entity_color(self, entity_idx: int, color: List[float]):
+        """Set preferred entity color (RGBA 0-1) for state sync; used by Unity primitive rendering."""
+        c = list(color or [])
+        if len(c) < 3:
+            return
+        if len(c) < 4:
+            c = c[:3] + [1.0]
+        self.entity_colors[entity_idx] = [float(c[0]), float(c[1]), float(c[2]), float(c[3])]
+
+    def _scene_origin_json_line(self, seq: int) -> str:
+        """One JSON line for Unity: dedicated message (not only SceneState) so offset applies on connect."""
+        if self._unity_visual_scene_offset is None:
+            d = {
+                "type": "scene_origin",
+                "seq": int(seq),
+                "active": 0,
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+            }
+        else:
+            ox, oy, oz = self._unity_visual_scene_offset
+            d = {
+                "type": "scene_origin",
+                "seq": int(seq),
+                "active": 1,
+                "x": float(ox),
+                "y": float(oy),
+                "z": float(oz),
+            }
+        return json.dumps(d, separators=(",", ":")) + "\n"
+
+    def _scene_origin_resend_worker(self, seq: int, line: str, my_gen: int) -> None:
+        """Re-send the same scene_origin line until acked or superseded (Unity JsonUtility often leaves origin at 0 in SceneState)."""
+        for _ in range(36):
+            time.sleep(0.1)
+            try:
+                with self._scene_origin_seq_lock:
+                    if self._scene_origin_resend_gen != my_gen:
+                        return
+                    if self._scene_origin_acked_seq >= seq:
+                        return
+                if not self.transport.is_connected():
+                    return
+                send_fn = getattr(self.transport, "send_immediate", None)
+                if send_fn is not None:
+                    send_fn(line)
+                else:
+                    self.transport.send(line)
+            except Exception:
+                return
+
+    def push_scene_origin_to_unity(self) -> None:
+        """Send current visual scene offset immediately (main thread or accept thread; TCP send is locked)."""
+        try:
+            if not self.transport.is_connected():
+                return
+            with self._scene_origin_seq_lock:
+                self._scene_origin_send_seq += 1
+                seq = self._scene_origin_send_seq
+                self._scene_origin_resend_gen += 1
+                my_gen = self._scene_origin_resend_gen
+            line = self._scene_origin_json_line(seq)
+            send_fn = getattr(self.transport, "send_immediate", None)
+            if send_fn is not None:
+                ok = bool(send_fn(line))
+            else:
+                ok = bool(self.transport.send(line))
+            if ok:
+                threading.Thread(
+                    target=self._scene_origin_resend_worker,
+                    args=(seq, line, my_gen),
+                    daemon=True,
+                ).start()
+        except Exception as e:
+            print(f"[UnitySync] push_scene_origin_to_unity failed: {e}")
+
+    def set_unity_visual_scene_offset(self, offset: Optional[Any]) -> None:
+        """
+        Set a world-space translation applied on the Unity client (UnisisScene root), not in Python physics.
+
+        Pass None to omit ``scene_origin_*`` in state JSON (Unity uses Inspector only).
+        """
+        if offset is None:
+            self._unity_visual_scene_offset = None
+            self.push_scene_origin_to_unity()
+            return
+        try:
+            if isinstance(offset, (list, tuple)) and len(offset) >= 3:
+                self._unity_visual_scene_offset = (
+                    float(offset[0]),
+                    float(offset[1]),
+                    float(offset[2]),
+                )
+                self.push_scene_origin_to_unity()
+                return
+        except (TypeError, ValueError):
+            pass
+        self._unity_visual_scene_offset = None
+        self.push_scene_origin_to_unity()
+
     def send_state(self, scene):
         """
         Add scene state to send queue. State is collected on the main thread so that
@@ -638,9 +759,17 @@ class UnitySyncServer:
                 entities_refs=entities_refs,
                 entity_tags_map=self.entity_tags,
                 entity_names_map=self.entity_names,
+                entity_color_map=self.entity_colors,
             )
             if self._state_enricher is not None:
                 state = self._state_enricher(state)
+            # Flat keys only: Unity JsonUtility does not deserialize nested objects into custom types.
+            if self._unity_visual_scene_offset is not None:
+                ox, oy, oz = self._unity_visual_scene_offset
+                state["scene_origin_active"] = 1
+                state["scene_origin_x"] = float(ox)
+                state["scene_origin_y"] = float(oy)
+                state["scene_origin_z"] = float(oz)
 
             # Only serialize and send in background thread (no scene/backend access)
             threading.Thread(
@@ -714,6 +843,7 @@ class UnitySyncServer:
                 entities_refs=state_data["entities_refs"],
                 entity_tags_map=state_data.get("entity_tags_map"),
                 entity_names_map=state_data.get("entity_names_map"),
+                entity_color_map=state_data.get("entity_color_map") or getattr(self, "entity_colors", None),
             )
             self._serialize_and_send(state)
         except StateCollectionError as e:
@@ -797,9 +927,7 @@ class UnitySyncServer:
             if idx in self.mesh_sending_map and self.mesh_sending_map[idx]:
                 return False
             if not self.transport.is_connected():
-                raise ConnectionError(
-                    "Transport layer not connected, cannot send mesh data"
-                )
+                return False
             self.mesh_sending_map[idx] = True
 
         try:

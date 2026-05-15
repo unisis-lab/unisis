@@ -82,6 +82,7 @@ class NewtonStateCollector(IStateCollector):
         entities_refs: Optional[List[Any]] = None,
         entity_tags_map: Optional[Dict[int, List[str]]] = None,
         entity_names_map: Optional[Dict[int, str]] = None,
+        entity_color_map: Optional[Dict[int, List[float]]] = None,
     ) -> Dict[str, Any]:
         if entities_refs is None:
             entities_refs = self.get_entities_refs(scene)
@@ -98,6 +99,7 @@ class NewtonStateCollector(IStateCollector):
                     entity,
                     entity_tags_map=entity_tags_map,
                     entity_names_map=entity_names_map,
+                    entity_color_map=entity_color_map,
                 )
                 if ent_state:
                     state["entities"].append(ent_state)
@@ -111,6 +113,7 @@ class NewtonStateCollector(IStateCollector):
         entity: Any,
         entity_tags_map: Optional[Dict[int, List[str]]] = None,
         entity_names_map: Optional[Dict[int, str]] = None,
+        entity_color_map: Optional[Dict[int, List[float]]] = None,
     ) -> Optional[Dict[str, Any]]:
         idx = int(getattr(entity, "idx", -1))
         st = self._shape_info(entity)
@@ -140,6 +143,12 @@ class NewtonStateCollector(IStateCollector):
             "shape_params": st["shape_params"],
             "tags": tags_list,
         }
+        if entity_color_map and idx in entity_color_map:
+            c = list(entity_color_map[idx])
+            if len(c) >= 3:
+                if len(c) < 4:
+                    c = c[:3] + [1.0]
+                out["color"] = [float(c[0]), float(c[1]), float(c[2]), float(c[3])]
 
         if st["shape_type"] == ShapeType.ROBOT:
             out["links"] = self._link_states(entity)

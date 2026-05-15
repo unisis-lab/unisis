@@ -196,6 +196,12 @@ class UnitySyncPlugin:
         if idx is not None:
             self.server.register_entity_name(idx, name)
 
+    def register_entity_color(self, entity, color):
+        """Set preferred entity color for Unity primitive rendering."""
+        idx = self._entity_backend_idx(entity)
+        if idx is not None:
+            self.server.register_entity_color(idx, list(color))
+
     def wrap_scene_step(self, scene, sync_interval=1):
         """
         Wrap scene.step() method to automatically sync state to Unity after each call

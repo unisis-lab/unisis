@@ -244,7 +244,8 @@ public class InteractionUI : MonoBehaviour
     bool IsClickingJointSphere()
     {
         Vector2 mousePos = Mouse.current.position.ReadValue();
-        Ray ray = Camera.main.ScreenPointToRay(mousePos);
+        if (!UnisisScreenPick.TryScreenPointToRay(mousePos, out Ray ray))
+            return false;
         RaycastHit hit;
         
         if (Physics.Raycast(ray, out hit))
@@ -268,7 +269,8 @@ public class InteractionUI : MonoBehaviour
         if (transformGizmo == null) return false;
         
         Vector2 mousePos = Mouse.current.position.ReadValue();
-        Ray ray = Camera.main.ScreenPointToRay(mousePos);
+        if (!UnisisScreenPick.TryScreenPointToRay(mousePos, out Ray ray))
+            return false;
         RaycastHit[] hits = Physics.RaycastAll(ray, Mathf.Infinity);
         
         foreach (RaycastHit hit in hits)
@@ -606,7 +608,8 @@ public class InteractionUI : MonoBehaviour
     void TrySelectEntityOrStartDrag()
     {
         Vector2 mousePos = Mouse.current.position.ReadValue();
-        Ray ray = Camera.main.ScreenPointToRay(mousePos);
+        if (!UnisisScreenPick.TryScreenPointToRay(mousePos, out Ray ray))
+            return;
         RaycastHit hit;
         
         if (Physics.Raycast(ray, out hit))
@@ -684,11 +687,10 @@ public class InteractionUI : MonoBehaviour
     {
         if (draggingEntityIdx < 0) return;
 
-        Camera mainCamera = Camera.main;
-        if (mainCamera == null) return;
-
         Vector2 mousePos = Mouse.current.position.ReadValue();
-        Ray ray = mainCamera.ScreenPointToRay(mousePos);
+        if (!UnisisScreenPick.TryScreenPointToRay(mousePos, out Ray ray))
+            return;
+
         float enter;
         Vector3 currentPlanePoint;
         
@@ -726,7 +728,8 @@ public class InteractionUI : MonoBehaviour
     void HandleRemoveClick()
     {
         Vector2 mousePos = Mouse.current.position.ReadValue();
-        Ray ray = Camera.main.ScreenPointToRay(mousePos);
+        if (!UnisisScreenPick.TryScreenPointToRay(mousePos, out Ray ray))
+            return;
         RaycastHit hit;
         
         if (Physics.Raycast(ray, out hit))
@@ -775,7 +778,8 @@ public class InteractionUI : MonoBehaviour
     void TryStartIKGizmoDrag()
     {
         Vector2 mousePos = Mouse.current.position.ReadValue();
-        Ray ray = Camera.main.ScreenPointToRay(mousePos);
+        if (!UnisisScreenPick.TryScreenPointToRay(mousePos, out Ray ray))
+            return;
         RaycastHit[] hits = Physics.RaycastAll(ray, Mathf.Infinity);
 
         foreach (RaycastHit hit in hits)
@@ -1086,7 +1090,8 @@ public class InteractionUI : MonoBehaviour
         if (!ikModeActive) return false;
 
         Vector2 mousePos = Mouse.current.position.ReadValue();
-        Ray ray = Camera.main.ScreenPointToRay(mousePos);
+        if (!UnisisScreenPick.TryScreenPointToRay(mousePos, out Ray ray))
+            return false;
         RaycastHit[] hits = Physics.RaycastAll(ray, Mathf.Infinity);
 
         foreach (RaycastHit hit in hits)

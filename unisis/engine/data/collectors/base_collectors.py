@@ -29,6 +29,7 @@ class IStateCollector(ABC):
         entities_refs: Optional[List[Any]] = None,
         entity_tags_map: Optional[Dict[int, List[str]]] = None,
         entity_names_map: Optional[Dict[int, str]] = None,
+        entity_color_map: Optional[Dict[int, List[float]]] = None,
     ) -> Dict[str, Any]:
         """Collect scene state to a unified dict (timestamp, frame_id, entities)."""
         pass

@@ -194,6 +194,16 @@ class Unisis:
             self._unity_plugin = None
             self._unity_started = False
 
+    def set_unity_visual_scene_offset(self, offset: Optional[Any]) -> None:
+        """
+        Optional ``[x, y, z]`` translation sent to Unity for the synced scene root only; physics is unchanged.
+
+        Typical source: ``scene.offset`` in validation YAML. Pass ``None`` to clear.
+        """
+        if self._unity_plugin is None:
+            return
+        self._unity_plugin.server.set_unity_visual_scene_offset(offset)
+
     def stop_sync(self) -> None:
         """Stop sync service."""
         if self._unity_plugin is not None:
@@ -310,6 +320,11 @@ class Unisis:
         """Set entity display name; sent to Unity with state."""
         if self._unity_plugin is not None and entity.get_backend_index() is not None:
             self._unity_plugin.register_entity_name(entity, name)
+
+    def register_entity_color(self, entity: BaseEntity, color: List[float]) -> None:
+        """Set preferred entity color for Unity primitive rendering."""
+        if self._unity_plugin is not None and entity.get_backend_index() is not None:
+            self._unity_plugin.register_entity_color(entity, color)
 
     def register_unity_command_handler(self, handler: Any) -> None:
         """Register a custom Unity command handler."""
@@ -435,7 +450,7 @@ class Unisis:
                     self._unity_plugin.register_entity_for_mesh(entity)
             for entity in self._entity_manager.get_all_entities():
                 if (
-                    entity.type in ("mjcf", "urdf", "usd")
+                    entity.type in ("mjcf", "urdf", "usd", "mesh")
                     and entity.get_backend_index() is not None
                     and entity not in self._entities_for_mesh
                 ):
@@ -476,6 +491,18 @@ class Unisis:
                                 be_idx = None
                         if be_idx is not None and be_idx >= 0:
                             entity._set_idx(be_idx)
+        # robot_adapter_kwargs.default_qpos (YAML): apply after build when n_dofs is valid
+        if self._backend is not None and getattr(self._backend, "name", None) == "genesis":
+            from unisis.engine.genesis_engine import _apply_robot_adapter_defaults
+
+            for entity in self._entity_manager.get_all_entities():
+                et = getattr(entity, "type", None)
+                if et not in ("mjcf", "urdf"):
+                    continue
+                be = getattr(entity, "_backend_entity", None)
+                if be is None:
+                    continue
+                _apply_robot_adapter_defaults(be, dict(entity.config))
         # Write config["tags"] from add_entity to entity and sync to Unity
         for entity in self._entity_manager.get_all_entities():
             t = entity.get_config_value("tags")
@@ -487,6 +514,17 @@ class Unisis:
                     and entity.get_backend_index() is not None
                 ):
                     self._unity_plugin.register_entity_tags(entity, tag_list)
+            # Prefer scene-config color for Unity primitive rendering (e.g. surface_color from YAML walls).
+            sc = entity.get_config_value("surface_color")
+            if (
+                sc is not None
+                and isinstance(sc, (list, tuple))
+                and len(sc) >= 3
+                and self._unity_plugin is not None
+                and entity.get_backend_index() is not None
+            ):
+                color = list(sc[:4]) if len(sc) >= 4 else list(sc[:3]) + [1.0]
+                self._unity_plugin.register_entity_color(entity, color)
         # Register mjcf/urdf for mesh sync (same as Genesis)
         if self._unity_plugin is not None:
             all_entities = self._entity_manager.get_all_entities()
@@ -497,7 +535,7 @@ class Unisis:
                 et = getattr(entity, "type", None) or getattr(
                     entity, "entity_type", None
                 )
-                if et not in ("mjcf", "urdf", "usd"):
+                if et not in ("mjcf", "urdf", "usd", "mesh"):
                     continue
                 n_mesh_type += 1
                 idx = (
@@ -528,12 +566,12 @@ class Unisis:
                 registered += 1
             if registered > 0:
                 print(
-                    f"[Unisis] build_scene: registered {registered} mjcf/urdf entities for mesh sync (backend_index set)"
+                    f"[Unisis] build_scene: registered {registered} mjcf/urdf/usd/mesh entities for mesh sync (backend_index set)"
                 )
             elif all_entities and (n_mesh_type == 0 or n_with_idx == 0):
                 print(
                     f"[Unisis] build_scene mesh not registered: {len(all_entities)} entities, "
-                    f"mjcf/urdf={n_mesh_type}, with backend_index={n_with_idx} (no idx means no mesh sent)"
+                    f"mjcf/urdf/usd/mesh={n_mesh_type}, with backend_index={n_with_idx} (no idx means no mesh sent)"
                 )
         if sync_entity_pose:
             for entity in self._entity_manager.get_all_entities():

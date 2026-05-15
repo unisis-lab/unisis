@@ -1194,11 +1194,8 @@ class NewtonEngine(BaseEngine):
             meshes = load_meshes_from_file(
                 os.fspath(path),
                 scale=np.array(sc, dtype=np.float64),
-<<<<<<< HEAD
-                maxhullvert=maxhull,
-=======
                 maxhullvert=int(entity_config.get("maxhullvert", 64)),
->>>>>>> f6f6e4691c083350aee1aa5ff4a0932e802e0c94
+
             )
             link = b.add_body(
                 xform=_pose_from_entity_config(entity_config),

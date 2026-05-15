@@ -89,10 +89,83 @@ def _auto_uv_cylindrical(vertices: List[float]) -> Optional[List[float]]:
     return out
 
 
+def _box_vertices_faces_uvs(
+    hx: float, hy: float, hz: float
+) -> Tuple[List[float], List[int], List[float]]:
+    """
+    Axis-aligned box half-extents (hx,hy,hz) -> 24 vertices (4 per face), 12 triangles,
+    per-face UV islands in [0,1]^2 (same winding as legacy 8-vert MuJoCo box export).
+
+    MuJoCo native box texturing does not give mesh_texcoord; the old planar UV projected
+    all six faces onto one square (wrong table tops). Duplicated corners fix that.
+    """
+    verts_out: List[float] = []
+    faces_out: List[int] = []
+    uvs_out: List[float] = []
+
+    def _append_face_quad(
+        p0: Tuple[float, float, float],
+        p1: Tuple[float, float, float],
+        p2: Tuple[float, float, float],
+        p3: Tuple[float, float, float],
+    ) -> None:
+        base = len(verts_out) // 3
+        for p in (p0, p1, p2, p3):
+            verts_out.extend(p)
+        # Match mesh_texcoord branch: flip V for Unity/OpenGL sampling alignment.
+        corners_uv = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+        for u, v in corners_uv:
+            uvs_out.extend([float(u), 1.0 - float(v)])
+        faces_out.extend([base, base + 1, base + 2, base, base + 2, base + 3])
+
+    # -Z then +Z (same tri split as legacy f list)
+    _append_face_quad(
+        (-hx, -hy, -hz),
+        (hx, -hy, -hz),
+        (hx, hy, -hz),
+        (-hx, hy, -hz),
+    )
+    _append_face_quad(
+        (-hx, -hy, hz),
+        (hx, -hy, hz),
+        (hx, hy, hz),
+        (-hx, hy, hz),
+    )
+    # -Y wall: legacy 0,4,5 / 0,5,1
+    _append_face_quad(
+        (-hx, -hy, -hz),
+        (-hx, -hy, hz),
+        (hx, -hy, hz),
+        (hx, -hy, -hz),
+    )
+    # +Y wall: legacy 3,2,6 / 3,6,7  -> CCW from +Y: 3,2,6,7
+    _append_face_quad(
+        (-hx, hy, -hz),
+        (hx, hy, -hz),
+        (hx, hy, hz),
+        (-hx, hy, hz),
+    )
+    # -X wall: legacy 0,3,7 / 0,7,4
+    _append_face_quad(
+        (-hx, -hy, -hz),
+        (-hx, hy, -hz),
+        (-hx, hy, hz),
+        (-hx, -hy, hz),
+    )
+    # +X wall: legacy 1,5,6 / 1,6,2
+    _append_face_quad(
+        (hx, -hy, -hz),
+        (hx, -hy, hz),
+        (hx, hy, hz),
+        (hx, hy, -hz),
+    )
+    return verts_out, faces_out, uvs_out
+
+
 def _box_vertices_faces(
     hx: float, hy: float, hz: float
 ) -> Tuple[List[float], List[int]]:
-    """Unit box half-extents (hx,hy,hz) -> vertices (24 floats), faces (36 ints)."""
+    """8 shared vertices (legacy export for pybullet/newton; no UV)."""
     v = [
         -hx,
         -hy,
@@ -119,7 +192,6 @@ def _box_vertices_faces(
         hy,
         hz,
     ]
-    # 12 triangles: -z, +z, -y, +y, -x, +x
     f = [
         0,
         1,
@@ -426,7 +498,7 @@ class MuJoCoMeshCollector(IMeshCollector):
                 hx = float(s[0]) if hasattr(s, "__len__") else float(s)
                 hy = float(s[1]) if hasattr(s, "__len__") and len(s) > 1 else hx
                 hz = float(s[2]) if hasattr(s, "__len__") and len(s) > 2 else hx
-                vertices, faces = _box_vertices_faces(hx, hy, hz)
+                vertices, faces, uvs = _box_vertices_faces_uvs(hx, hy, hz)
             elif gt == _GEOM_CAPSULE and geom_size is not None:
                 s = (
                     geom_size[g]
