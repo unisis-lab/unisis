@@ -73,13 +73,13 @@ def main() -> None:
     parser.add_argument(
         "--repo-id",
         type=str,
-        default="unisis/cube_demo",
+        default="record_data/cube_demo",
         help="Dataset repo id used by the LeRobot backend.",
     )
     parser.add_argument(
         "--episodes",
         type=int,
-        default=3,
+        default=20,
         help="Number of grasp episodes to record into the same dataset.",
     )
     parser.add_argument(
@@ -144,8 +144,8 @@ if __name__ == "__main__":
 
 """
 python -m lerobot.scripts.lerobot_dataset_viz \
-  --repo-id unisis/cube_demo  \
-  --root output/unisis/cube_demo \
+  --repo-id record_data/cube_demo  \
+  --root output/record_data/cube_demo \
   --episode-index 0 \
   --mode local \
   --num-workers 0 \

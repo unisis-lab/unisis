@@ -131,6 +131,7 @@ class FakeRobotAdapter:
     def __init__(self) -> None:
         self._index = 0
         self._last_index = 0
+        self.fingers_dof = [1, 2]
         self._poses = [
             ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0)),
             ((0.1, 0.2, 0.3), (1.0, 0.0, 0.0, 0.0)),
@@ -138,6 +139,10 @@ class FakeRobotAdapter:
         self._qpos = [
             (0.0, 0.0, 0.1),
             (0.0, 0.0, 0.3),
+        ]
+        self._control_forces = [
+            (-2.0, -2.0),
+            (3.0, 3.0),
         ]
 
     def get_ee_pose(self):
@@ -148,6 +153,21 @@ class FakeRobotAdapter:
 
     def get_current_qpos(self):
         return self._qpos[self._last_index]
+
+    def get_backend_robot(self):
+        return self
+
+    def get_dofs_control_force(self, dofs_idx_local):
+        return self._control_forces[self._last_index]
+
+
+class FakeOpenStateRobotAdapter(FakeRobotAdapter):
+    def __init__(self) -> None:
+        super().__init__()
+        self._control_forces = [
+            (3.0, 3.0),
+            (0.0, 0.0),
+        ]
 
 
 def _resolver_env(backend: str = "genesis") -> UnisisBaseEnv:
@@ -287,6 +307,7 @@ def test_base_env_dataset_recording_lifecycle(monkeypatch) -> None:
             dataset_repo_id="unisis/cube_demo",
             dataset_task="Observe the cube",
             dataset_fps=30,
+            target_update_hz=50,
             recording_camera_res=(320, 240),
         )
     )
@@ -302,7 +323,7 @@ def test_base_env_dataset_recording_lifecycle(monkeypatch) -> None:
     assert register_call["repo_id"] == "unisis/cube_demo"
     assert register_call["task"] == "Observe the cube"
     assert register_call["fps"] == 30
-    assert register_call["record_hz"] == 30.0
+    assert register_call["record_hz"] == 50.0
     assert register_call["record_timing"] == "after"
     assert callable(register_call["action_provider"])
     assert register_call["camera_configs"][0]["key"] == "front"
@@ -340,7 +361,7 @@ def test_base_env_dataset_recording_libero_eef_delta_action(monkeypatch) -> None
 
     [register_call] = env.sim.register_recorder_calls
     action_provider = register_call["action_provider"]
-    assert action_provider(env.sim, 1) == [0.0] * 7
+    assert action_provider(env.sim, 1) == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0]
     assert action_provider(env.sim, 2) == pytest.approx(
         [
             0.1,
@@ -349,9 +370,25 @@ def test_base_env_dataset_recording_libero_eef_delta_action(monkeypatch) -> None
             0.0,
             0.0,
             0.0,
-            0.19999999999999998,
+            1.0,
         ]
     )
+
+
+def test_base_env_dataset_recording_gripper_action_uses_control_force(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr("unisis.synthesis.utils.base_env.Unisis", FakeUnisis)
+
+    env = DummyEnv(BaseEnvConfig(dataset_action_mode="libero_eef_delta"))
+    env.robot_adapter = FakeOpenStateRobotAdapter()
+    env.create_scene(auto_build=False)
+    env.start_dataset_recording()
+
+    [register_call] = env.sim.register_recorder_calls
+    action_provider = register_call["action_provider"]
+    assert action_provider(env.sim, 1)[-1] == 1.0
+    assert action_provider(env.sim, 2)[-1] == 1.0
 
 
 def test_base_env_dataset_recording_multiple_episodes(monkeypatch) -> None:

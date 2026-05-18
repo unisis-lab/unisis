@@ -8,6 +8,8 @@ import numpy as np
 
 from unisis.synthesis.utils import BaseEnvConfig, UnisisBaseEnv
 
+DEFAULT_REPLAY_HZ = 50.0
+
 
 class CubeReplayEnv(UnisisBaseEnv):
     """Replay recorded cube-grasp actions in a synthesis BaseEnv."""
@@ -122,18 +124,17 @@ class CubeReplayEnv(UnisisBaseEnv):
             init_qpos=adapter.get_current_qpos(),
         )
         adapter.control_motion_qpos(target_qpos)
+        # adapter.set_motion_qpos(target_qpos)
 
         if action_np.size >= 7:
-            current_opening = (
-                _get_gripper_opening(adapter)
-                if self._action_reference_gripper_opening is None
-                else float(self._action_reference_gripper_opening)
-            )
             max_opening = _get_default_open_width(adapter)
-            target_opening = float(
-                np.clip(current_opening + float(action_np[6]), 0.0, max_opening)
+            gripper_action = float(action_np[6])
+            target_opening = max_opening if gripper_action > 0.0 else 0.0
+            self._control_gripper(
+                adapter,
+                target_opening,
+                gripper_action=gripper_action,
             )
-            self._control_gripper(adapter, target_opening)
             self._action_reference_gripper_opening = target_opening
 
         self._action_reference_ee_pos = target_pos
@@ -153,12 +154,14 @@ class CubeReplayEnv(UnisisBaseEnv):
             "actual_gripper_opening": _get_gripper_opening(adapter),
         }
 
-    # TODO: Gripper control is not working correctly — the gripper fails to
-    # grasp and hold the cube. The delta-based opening tracking likely
-    # diverges from the physical gripper state, so the close/open threshold
-    # logic never engages at the right moment.
-    def _control_gripper(self, adapter: Any, target_opening: float) -> None:
-        if target_opening <= self.gripper_force_threshold:
+    def _control_gripper(
+        self,
+        adapter: Any,
+        target_opening: float,
+        *,
+        gripper_action: float = 1.0,
+    ) -> None:
+        if gripper_action < 0.0 or target_opening <= self.gripper_force_threshold:
             adapter.close_gripper()
             if self.hold_grasp_force and hasattr(adapter, "apply_grasp_force"):
                 adapter.apply_grasp_force()
@@ -354,19 +357,19 @@ def main() -> None:
     parser.add_argument(
         "--repo-id",
         type=str,
-        default="unisis/cube_demo",
+        default="record_data/cube_demo",
         help="LeRobot dataset repo id to replay.",
     )
     parser.add_argument(
         "--root",
         type=str,
-        default=str(_project_root() / "output" / "unisis" / "cube_demo"),
+        default=str(_project_root() / "output" / "record_data" / "cube_demo"),
         help="Local LeRobot dataset root.",
     )
     parser.add_argument(
         "--episode-index",
         type=int,
-        default=0,
+        default=3,
         help="Episode index to replay.",
     )
     parser.add_argument(
@@ -393,8 +396,8 @@ def main() -> None:
     parser.add_argument(
         "--replay-hz",
         type=float,
-        default=None,
-        help="Replay action frequency. Defaults to the dataset fps.",
+        default=DEFAULT_REPLAY_HZ,
+        help="Replay action frequency. Defaults to 50 Hz.",
     )
     parser.add_argument(
         "--backend",
@@ -417,8 +420,8 @@ def main() -> None:
         action="store_true",
         help=(
             "Also execute frame 0 action. For datasets recorded with "
-            "libero_eef_delta this is normally a zero historical action and "
-            "should be skipped."
+            "older libero_eef_delta this may be a zero historical action and "
+            "should usually be skipped."
         ),
     )
     parser.add_argument(
@@ -443,15 +446,13 @@ def main() -> None:
         raise ValueError("--max-frames must be at least 1 when provided.")
     if args.action_substeps is not None and args.action_substeps < 1:
         raise ValueError("--action-substeps must be at least 1 when provided.")
-    if args.replay_hz is not None and args.replay_hz <= 0.0:
-        raise ValueError("--replay-hz must be positive when provided.")
+    if args.replay_hz <= 0.0:
+        raise ValueError("--replay-hz must be positive.")
     if args.gripper_force_threshold < 0.0:
         raise ValueError("--gripper-force-threshold must be non-negative.")
 
     dataset = _load_lerobot_dataset(args.repo_id, args.root)
-    replay_hz = (
-        float(args.replay_hz) if args.replay_hz is not None else _dataset_fps(dataset)
-    )
+    replay_hz = float(args.replay_hz)
     start_index, end_index = _episode_bounds(dataset, args.episode_index)
     if args.max_frames is not None:
         end_index = min(end_index, start_index + args.max_frames)
@@ -487,14 +488,14 @@ def main() -> None:
         )
         print(
             "[replay_cube_dataset] "
-            f"dataset_hz={replay_hz:g}, dt={env.get_sim_dt_seconds():g}s, "
+            f"replay_hz={replay_hz:g}, dt={env.get_sim_dt_seconds():g}s, "
             f"action_substeps={env.action_substeps}, actual_hz={actual_hz:g}"
         )
         if not args.include_initial_action:
             print(
                 "[replay_cube_dataset] "
                 "Skipped frame 0 action because libero_eef_delta records "
-                "historical deltas: action[i] moves frame i-1 -> frame i"
+                "historical arm deltas: action[i] moves frame i-1 -> frame i"
             )
         for local_index, frame_index in enumerate(range(action_start_index, end_index)):
             frame = dict(dataset[frame_index])
@@ -505,6 +506,7 @@ def main() -> None:
                     "provide manual actions before replaying."
                 )
             env.step_action(frame["action"])
+            # print(frame["action"])
             if local_index == 0 or (local_index + 1) % 10 == 0:
                 print(
                     "[replay_cube_dataset] "

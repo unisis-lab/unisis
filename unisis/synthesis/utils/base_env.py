@@ -550,7 +550,7 @@ class UnisisBaseEnv:
         hz = (
             float(self.config.dataset_record_hz)
             if self.config.dataset_record_hz is not None
-            else float(self.get_dataset_recording_fps())
+            else float(self.config.target_update_hz)
         )
         if hz <= 0.0:
             raise RuntimeError("Dataset recording Hz must be positive.")
@@ -626,32 +626,76 @@ class UnisisBaseEnv:
             return 0.0
         return float(qpos[-1])
 
+    def _get_libero_gripper_action(
+        self,
+        previous_action: float | None,
+    ) -> float:
+        adapter = self.require_robot_adapter()
+        fingers_dof = getattr(adapter, "fingers_dof", None)
+        if fingers_dof is None:
+            return 1.0 if previous_action is None else float(previous_action)
+
+        backend_robot = (
+            adapter.get_backend_robot()
+            if hasattr(adapter, "get_backend_robot")
+            else getattr(adapter, "robot_entity", None)
+        )
+        if backend_robot is None or not hasattr(
+            backend_robot, "get_dofs_control_force"
+        ):
+            return 1.0 if previous_action is None else float(previous_action)
+
+        control_force = backend_robot.get_dofs_control_force(list(fingers_dof))
+        if hasattr(control_force, "detach"):
+            control_force = control_force.detach()
+        if hasattr(control_force, "cpu"):
+            control_force = control_force.cpu()
+        if hasattr(control_force, "numpy"):
+            control_force = control_force.numpy()
+        force = np.asarray(control_force, dtype=np.float64).reshape(-1)
+        if force.size == 0:
+            return 1.0 if previous_action is None else float(previous_action)
+
+        mean_force = float(np.mean(force))
+        if abs(mean_force) <= 1e-6:
+            return 1.0 if previous_action is None else float(previous_action)
+        # print(control_force, mean_force)
+        return 1.0 if mean_force > -0.5 else -1.0
+
     def _compute_libero_eef_delta_action(self) -> list[float]:
         adapter = self.require_robot_adapter()
         current_pos, current_quat = adapter.get_ee_pose()
+        current_gripper_opening = self._get_dataset_gripper_opening()
+        previous_state = self._dataset_action_previous_state
+        previous_gripper_action = (
+            None
+            if previous_state is None
+            else float(previous_state.get("gripper_action", 1.0))
+        )
+        gripper_action = self._get_libero_gripper_action(previous_gripper_action)
         current_state = {
             "pos": np.asarray(current_pos, dtype=np.float64).reshape(3),
             "quat": np.asarray(current_quat, dtype=np.float64).reshape(4),
-            "gripper": np.asarray(
-                [self._get_dataset_gripper_opening()], dtype=np.float64
-            ),
+            "gripper": np.asarray([current_gripper_opening], dtype=np.float64),
+            "gripper_action": gripper_action,
         }
 
-        previous_state = self._dataset_action_previous_state
         self._dataset_action_previous_state = current_state
         if previous_state is None:
-            return [0.0] * 7
+            return [
+                *([0.0] * 6),
+                gripper_action,
+            ]
 
         delta_pos = current_state["pos"] - previous_state["pos"]
         prev_rot = self._quat_to_rotmat_wxyz(previous_state["quat"])
         current_rot = self._quat_to_rotmat_wxyz(current_state["quat"])
         delta_rot = current_rot @ prev_rot.T
         delta_rotvec = self._rotmat_to_axis_angle(delta_rot)
-        delta_gripper = current_state["gripper"] - previous_state["gripper"]
         return [
             *delta_pos.astype(float).tolist(),
             *delta_rotvec.astype(float).tolist(),
-            float(delta_gripper[0]),
+            gripper_action,
         ]
 
     def _get_dataset_action_provider(self, action_mode: str | None) -> Any | None:
