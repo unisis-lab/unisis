@@ -31,6 +31,14 @@ manager.next_episode(scene_id)
 ```python
 manager.stop_recording(scene_id)
 ```
+`list_episode`可以列出这个scene_id下已经录制的episode
+```python
+manager.list_episode(scene_id)
+```
+`list_dataset`可以列出当前已经录制的数据集
+```python
+manager.list_dataset()
+```
 ## 回放：
 replay会根据指定的scene_id和eposide，自动创建env进行回放。
 ```python

@@ -91,6 +91,9 @@ def main() -> None:
         ],
         show_viewer=not args.headless,
     )
+    print(manager.list_dataset())
+    print(manager.list_episode(args.scene_id))
+
     try:
         if args.mode == "record":
             manager.start_recording(args.scene_id)

@@ -132,6 +132,17 @@ class DatasetRuntimeManager:
     def _dataset_exists(self, scene_id: str) -> bool:
         return self._dataset_root(scene_id).exists()
 
+    def _dataset_namespace_root(self) -> Path:
+        if not self.repo_namespace:
+            return self.output_dir
+        return self.output_dir / self.repo_namespace
+
+    def list_dataset(self) -> list[str]:
+        root = self._dataset_namespace_root()
+        if not root.is_dir():
+            return []
+        return sorted(path.name for path in root.iterdir() if path.is_dir())
+
     def _next_episode_index(self, scene_id: str) -> int:
         if not self._dataset_exists(scene_id):
             return 0
@@ -140,6 +151,29 @@ class DatasetRuntimeManager:
             self._dataset_root(scene_id),
         )
         return len(dataset.meta.episodes)
+
+    def list_episode(self, scene_id: str) -> list[int]:
+        scene_id = self._validate_scene_id(scene_id)
+        if not self._dataset_exists(scene_id):
+            return []
+        dataset = _load_lerobot_dataset(
+            self._repo_id(scene_id),
+            self._dataset_root(scene_id),
+        )
+        episodes = getattr(getattr(dataset, "meta", None), "episodes", None)
+        if episodes is None:
+            return []
+        if isinstance(episodes, dict):
+            for key in ("episode_index", "dataset_from_index", "dataset_to_index"):
+                values = episodes.get(key)
+                if values is not None:
+                    return list(range(len(values)))
+            return []
+        try:
+            return list(range(len(episodes)))
+        except TypeError:
+            pass
+        return []
 
     def start_recording(self, scene_id: str, *, episode: int | None = None) -> None:
         scene_id = self._validate_scene_id(scene_id)
