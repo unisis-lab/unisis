@@ -4354,6 +4354,7 @@ source = { editable = "." }
 dependencies = [
     { name = "genesis-world" },
     { name = "grpcio" },
+    { name = "imgui-bundle" },
     { name = "lerobot" },
     { name = "mediapipe" },
     { name = "openai" },
@@ -4384,7 +4385,6 @@ libero = [
     { name = "transformers" },
 ]
 newton = [
-    { name = "imgui-bundle" },
     { name = "mujoco", marker = "python_full_version < '3.14'" },
     { name = "mujoco-warp", marker = "python_full_version < '3.14'" },
     { name = "newton" },
@@ -4413,7 +4413,7 @@ requires-dist = [
     { name = "grpcio-tools", marker = "extra == 'dev'", specifier = ">=1.80.0" },
     { name = "gym", marker = "extra == 'libero'", specifier = ">=0.25,<1" },
     { name = "huggingface-hub", marker = "extra == 'libero'", specifier = ">=0.26.0" },
-    { name = "imgui-bundle", marker = "extra == 'newton'", specifier = ">=1.92.0" },
+    { name = "imgui-bundle", specifier = ">=1.92.601" },
     { name = "lerobot", specifier = ">=0.5.1" },
     { name = "lerobot", extras = ["smolvla"], marker = "extra == 'train'", specifier = ">=0.3.2" },
     { name = "mediapipe", specifier = ">=0.10.33" },
