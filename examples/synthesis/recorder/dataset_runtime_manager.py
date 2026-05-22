@@ -94,8 +94,7 @@ class DatasetRuntimeManager:
                 if candidate.is_file():
                     return candidate
         raise FileNotFoundError(
-            f"Could not find scene yaml for scene_id {scene_id!r}. "
-            f"Checked: {checked}"
+            f"Could not find scene yaml for scene_id {scene_id!r}. Checked: {checked}"
         )
 
     def _ensure_current_scene(self, scene_id: str) -> str:
