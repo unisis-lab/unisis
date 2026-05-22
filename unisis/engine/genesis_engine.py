@@ -81,7 +81,9 @@ def _apply_robot_adapter_defaults(backend_entity: Any, entity_config: dict) -> N
         if hasattr(backend_entity, "set_dofs_position"):
             backend_entity.set_dofs_position(positions, dofs_idx)
         else:
-            print("[GenesisEngine] default_qpos: backend entity has no set_dofs_position")
+            print(
+                "[GenesisEngine] default_qpos: backend entity has no set_dofs_position"
+            )
     except Exception as e:
         print(f"[GenesisEngine] default_qpos apply failed: {e}")
 
@@ -640,6 +642,7 @@ class GenesisEngine(BaseEngine):
         # Camera sensor (default)
         pos = tuple(config.get("pos", (0.05, 0.0, 0.02)))[:3]
         lookat = tuple(config.get("lookat", (0.2, 0.0, 0.0)))[:3]
+        up = tuple(config.get("up", (0.0, 0.0, 1.0)))[:3]
         res = config.get("res", (320, 240))
         if isinstance(res, (list, tuple)) and len(res) >= 2:
             res = (int(res[0]), int(res[1]))
@@ -652,6 +655,7 @@ class GenesisEngine(BaseEngine):
             res=res,
             pos=pos,
             lookat=lookat,
+            up=up,
             fov=fov,
             near=near,
             far=far,
@@ -780,6 +784,7 @@ class GenesisEngine(BaseEngine):
         """Add scene-level camera (headless). Must be called before scene is built."""
         pos = tuple(config.get("pos", (0.0, -2.0, 1.0)))[:3]
         lookat = tuple(config.get("lookat", (0.0, 0.0, 0.5)))[:3]
+        up = tuple(config.get("up", (0.0, 0.0, 1.0)))[:3]
         res = config.get("res", (320, 240))
         if isinstance(res, (list, tuple)) and len(res) >= 2:
             res = (int(res[0]), int(res[1]))
@@ -792,6 +797,7 @@ class GenesisEngine(BaseEngine):
         cam = scene.add_camera(
             pos=pos,
             lookat=lookat,
+            up=up,
             res=res,
             fov=fov,
             near=near,

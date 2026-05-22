@@ -73,7 +73,10 @@ class LeRobotDatasetBackendTests(unittest.TestCase):
                 observation={
                     "observation": {
                         "state": [1.0, 2.0, 3.0],
-                        "images": {"front": [[[0, 0, 0], [255, 255, 255]]]},
+                        "images": {
+                            "front": [[[0, 0, 0], [255, 255, 255]]],
+                            "wrist": [[[1, 2, 3], [4, 5, 6]]],
+                        },
                     }
                 },
                 action=[0.1, 0.2],
@@ -96,8 +99,12 @@ class LeRobotDatasetBackendTests(unittest.TestCase):
                 np.asarray([0.1, 0.2], dtype=np.float32),
             )
             self.assertIn("observation.images.front", dataset.frames[0])
+            self.assertIn("observation.images.wrist", dataset.frames[0])
             self.assertTrue(
                 isinstance(dataset.frames[0]["observation.images.front"], np.ndarray)
+            )
+            self.assertTrue(
+                isinstance(dataset.frames[0]["observation.images.wrist"], np.ndarray)
             )
 
             self.assertIsNotNone(FakeLeRobotDataset.created_kwargs)

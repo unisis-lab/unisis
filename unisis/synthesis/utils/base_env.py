@@ -77,6 +77,7 @@ class BaseEnvConfig:
     dataset_record_hz: float | None = None
     dataset_action_mode: str = "libero_eef_delta"
     dataset_camera_key: str = "front"
+    dataset_camera_configs: list[dict[str, Any]] = field(default_factory=list)
 
 
 class UnisisBaseEnv:
@@ -569,6 +570,125 @@ class UnisisBaseEnv:
         return config
 
     @staticmethod
+    def _camera_metadata_from_config(config: dict[str, Any]) -> dict[str, int]:
+        res = config.get("res", (96, 96))
+        if isinstance(res, (list, tuple)) and len(res) >= 2:
+            width, height = int(res[0]), int(res[1])
+        else:
+            width, height = 96, 96
+        return {"width": width, "height": height, "channels": 3}
+
+    def _get_dataset_camera_defaults(self, key: str, kind: str) -> dict[str, Any]:
+        if kind == "entity":
+            return {
+                "type": "camera",
+                "link": "auto",
+                "pos": (0.0, 0.0, 0.05),
+                "lookat": (0.0, 0.0, 0.2),
+                "up": (1.0, 0.0, 0.0),
+                "res": self.config.recording_camera_res,
+                "fov": 75,
+                "near": 0.01,
+                "output": ("rgb",),
+            }
+
+        config = dict(self._get_recording_camera_config())
+        if key == "top":
+            config.update(
+                {
+                    "pos": (0.0, 0.0, 2.0),
+                    "lookat": (0.0, 0.0, 0.3),
+                    "up": (1.0, 0.0, 0.0),
+                    "fov": 45,
+                }
+            )
+        return config
+
+    def _resolve_dataset_camera_recording_inputs(
+        self,
+        camera_configs: list[dict[str, Any]] | None,
+        *,
+        camera_key: str | None = None,
+        camera_config: dict[str, Any] | None = None,
+    ) -> tuple[list[dict[str, Any]], dict[str, str], dict[str, dict[str, int]]]:
+        raw_configs = (
+            camera_configs
+            if camera_configs is not None
+            else self.config.dataset_camera_configs
+        )
+        if not raw_configs:
+            config = self._get_dataset_recording_camera_config(
+                camera_key=camera_key,
+                camera_config=camera_config,
+            )
+            key = str(config["key"])
+            return [config], {}, {key: self._camera_metadata_from_config(config)}
+
+        scene_camera_configs: list[dict[str, Any]] = []
+        camera_handles: dict[str, str] = {}
+        camera_metadata: dict[str, dict[str, int]] = {}
+        seen_keys: set[str] = set()
+
+        for index, raw_config in enumerate(raw_configs):
+            if "key" not in raw_config:
+                raise ValueError(
+                    f"Dataset camera config at index {index} is missing 'key'."
+                )
+            key = str(raw_config["key"])
+            if key in seen_keys:
+                raise ValueError(f"Duplicate dataset camera key {key!r}.")
+            seen_keys.add(key)
+
+            kind = str(
+                raw_config.get("kind", "entity" if key == "wrist" else "scene")
+            ).lower()
+            if kind not in {"scene", "entity"}:
+                raise ValueError(
+                    f"Unsupported dataset camera kind {kind!r} for camera {key!r}."
+                )
+
+            config = self._get_dataset_camera_defaults(key, kind)
+            config.update(raw_config)
+            config["key"] = key
+            config["kind"] = kind
+            camera_metadata[key] = self._camera_metadata_from_config(config)
+
+            if kind == "scene":
+                scene_camera_configs.append(config)
+                continue
+
+            robot_name = config.pop("robot", None)
+            link = config.get("link", "auto")
+            if link == "auto":
+                adapter = (
+                    self.require_robot_adapter()
+                    if robot_name is None
+                    else self.get_robot_adapter(str(robot_name))
+                )
+                if adapter is None:
+                    raise KeyError(
+                        f"Robot adapter {robot_name!r} was not found for dataset camera {key!r}."
+                    )
+                config["link"] = adapter.get_ee_link_name()
+
+            robot = (
+                self.require_robot()
+                if robot_name is None
+                else self.get_robot(str(robot_name))
+            )
+            if robot is None:
+                raise KeyError(
+                    f"Robot {robot_name!r} was not found for dataset camera {key!r}."
+                )
+
+            sensor_config = {
+                k: v for k, v in config.items() if k not in {"key", "kind"}
+            }
+            camera_handles[key] = self.sim.add_entity_sensor(robot, sensor_config)
+
+        return scene_camera_configs, camera_handles, camera_metadata
+
+    @staticmethod
     def _quat_to_rotmat_wxyz(quat: Any) -> np.ndarray:
         q = np.asarray(quat, dtype=np.float64).reshape(-1)
         if q.shape != (4,):
@@ -723,6 +843,7 @@ class UnisisBaseEnv:
         action_mode: str | None = None,
         camera_key: str | None = None,
         camera_config: dict[str, Any] | None = None,
+        camera_configs: list[dict[str, Any]] | None = None,
         backend_config: dict[str, Any] | None = None,
         include_entity_states: bool = True,
         include_flat_state: bool = True,
@@ -758,6 +879,13 @@ class UnisisBaseEnv:
         )
         if dataset_record_hz <= 0.0:
             raise RuntimeError("Dataset recording Hz must be positive.")
+        scene_camera_configs, camera_handles, camera_metadata = (
+            self._resolve_dataset_camera_recording_inputs(
+                camera_configs,
+                camera_key=camera_key,
+                camera_config=camera_config,
+            )
+        )
         self.sim.register_recorder(
             backend=backend or self.config.dataset_recorder_backend,
             output_dir=str(output_dir or self.config.dataset_output_dir),
@@ -766,12 +894,9 @@ class UnisisBaseEnv:
             fps=dataset_fps,
             record_hz=dataset_record_hz,
             record_timing="after",
-            camera_configs=[
-                self._get_dataset_recording_camera_config(
-                    camera_key=camera_key,
-                    camera_config=camera_config,
-                )
-            ],
+            camera_configs=scene_camera_configs,
+            camera_handles=camera_handles,
+            camera_metadata=camera_metadata,
             include_entity_states=include_entity_states,
             include_flat_state=include_flat_state,
             backend_config=backend_config,
