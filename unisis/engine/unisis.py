@@ -525,6 +525,12 @@ class Unisis:
             ):
                 color = list(sc[:4]) if len(sc) >= 4 else list(sc[:3]) + [1.0]
                 self._unity_plugin.register_entity_color(entity, color)
+            if (
+                self._unity_plugin is not None
+                and entity.get_backend_index() is not None
+                and getattr(entity, "id", None)
+            ):
+                self._unity_plugin.register_entity_name(entity, str(entity.id))
         # Register mjcf/urdf for mesh sync (same as Genesis)
         if self._unity_plugin is not None:
             all_entities = self._entity_manager.get_all_entities()

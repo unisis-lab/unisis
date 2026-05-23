@@ -45,6 +45,13 @@ public enum InteractionControlMode
 /// </summary>
 public class Sync : MonoBehaviour
 {
+    /// <summary>First connected / first scene-bearing instance when no explicit default is set.</summary>
+    private static Sync s_defaultSync;
+
+    public static Sync DefaultSync => s_defaultSync;
+    public static event System.Action<Sync> DefaultSyncChanged;
+    public bool IsDefaultSync => s_defaultSync == this;
+
     [Header("Log / Physics Noise Control")]
     public bool disableExtraAudioListeners = true;
     public bool enableMeshColliders = false;
@@ -75,6 +82,9 @@ public class Sync : MonoBehaviour
     [Header("Interaction Mode")]
     [Tooltip("High-level interaction mode: only one of ForceSender, JointVisualizer, InteractionUI is active at a time.")]
     public InteractionControlMode interactionControlMode = InteractionControlMode.Interaction;
+
+    /// <summary>Current interaction mode (read-only for UI helpers).</summary>
+    public InteractionControlMode CurrentInteractionControlMode => interactionControlMode;
 
     [Header("Rendering Settings")]
     [Tooltip("Whether to enable horizontal mirroring to fix mesh Z-axis mirroring issues")]
@@ -176,6 +186,7 @@ public class Sync : MonoBehaviour
 
     private void CleanupNetworkResources()
     {
+        ClearDefaultSyncIf(this);
         // Don't set shouldStop here; this is used for disconnect/reconnect cycles.
         lock (streamLock)
         {
@@ -370,17 +381,37 @@ public class Sync : MonoBehaviour
         return mat;
     }
 
+    [Header("Robot material")]
+    [Tooltip("Apply metallic/smoothness to synced robot meshes (when defaultRobotMaterial is not set).")]
+    public bool autoMetallicForRobots = true;
+
+    [Range(0f, 1f)]
+    public float robotMetallic = 0.65f;
+
+    [Range(0f, 1f)]
+    public float robotSmoothness = 0.75f;
+
     /// <summary>
-    /// Apply metallic/smoothness to a material (URP/Built-in). Used for robot meshes when no defaultRobotMaterial is set.
+    /// Apply metallic/smoothness to a material (URP/Built-in).
     /// </summary>
-    static void ApplyMetallicToMaterial(Material mat)
+    void ApplyMetallicToMaterial(Material mat, float metallic, float smoothness)
     {
+        if (mat == null) return;
         if (mat.HasProperty("_Metallic"))
-            mat.SetFloat("_Metallic", 0.65f);
+            mat.SetFloat("_Metallic", metallic);
         if (mat.HasProperty("_Smoothness"))
-            mat.SetFloat("_Smoothness", 0.75f);
+            mat.SetFloat("_Smoothness", smoothness);
         else if (mat.HasProperty("_Glossiness"))
-            mat.SetFloat("_Glossiness", 0.75f);
+            mat.SetFloat("_Glossiness", smoothness);
+    }
+
+    void ApplyRobotMetallicGloss(int entityIdx, Material mat)
+    {
+        if (!autoMetallicForRobots || mat == null) return;
+        if (!IsRobotEntity(entityIdx)) return;
+        if (defaultRobotMaterial != null && defaultRobotMaterial.shader != null)
+            return;
+        ApplyMetallicToMaterial(mat, robotMetallic, robotSmoothness);
     }
 
     /// <summary>
@@ -765,6 +796,20 @@ public class Sync : MonoBehaviour
             interactionUiInitiallyEnabled = cachedInteractionUI.enabled;
     }
 
+    CameraSensorViewUi ResolveCameraSensorViewUi()
+    {
+        return CameraSensorViewUi.ResolveDisplayHost();
+    }
+
+    void ReapplyStoredCameraSensors(string logContext)
+    {
+        if (storedCameraSensorsForReapply == null)
+            return;
+        CameraSensorViewUi.ReceiveCameraSensors(storedCameraSensorsForReapply, this);
+        if (showDebugLog)
+            Debug.Log($"[Sync] Re-applied camera sensors {logContext}");
+    }
+
     /// <summary>
     /// Enable/disable ForceSender, JointVisualizer, InteractionUI according to interactionControlMode.
     /// Only one of them is active at a time (mutually exclusive).
@@ -1128,13 +1173,9 @@ public class Sync : MonoBehaviour
             if (cameraSensorsMsg != null)
             {
                 storedCameraSensorsForReapply = cameraSensorsMsg; // re-apply after mesh load so link GameObjects exist
-                JointVisualizer jv = cachedJointVisualizer != null
-                    ? cachedJointVisualizer
-                    : GetComponentInChildren<JointVisualizer>(includeInactive: true);
-                if (jv != null)
-                    jv.OnCameraSensorsReceived(cameraSensorsMsg);
-                else if (showDebugLog)
-                    Debug.LogWarning("[Sync] JointVisualizer not found, cannot display camera sensors");
+                CameraSensorViewUi.ReceiveCameraSensors(cameraSensorsMsg, this);
+                if (CameraSensorViewUi.ResolveDisplayHost() == null && showDebugLog)
+                    Debug.LogWarning("[Sync] No CameraSensorViewUi with View Slots bound on Canvas");
             }
 
             // Process on-demand camera frame requests (Python asks for Unity-rendered frame)
@@ -1199,6 +1240,7 @@ public class Sync : MonoBehaviour
             shouldStop = false;
 
             Debug.Log($"{LogTag()} Connected");
+            RegisterAsDefaultSyncIfUnset();
 
             // Start receiving thread
             receiveThread = new Thread(ReceiveData);
@@ -1853,9 +1895,11 @@ public class Sync : MonoBehaviour
                 Debug.LogWarning("[Sync] UpdateGameObjects: entities is null");
             }
             GetOrCreateUnisisSceneRoot();
+            RegisterAsDefaultSyncIfUnset();
             return;
         }
-        
+
+        RegisterAsDefaultSyncIfUnset();
 
         // Remember shape_type per entity so ProcessMeshData can use robot material when building mesh
         foreach (EntityState entityState in state.entities)
@@ -2169,18 +2213,9 @@ public class Sync : MonoBehaviour
         if (entityMap.TryGetValue(entityIdx, out GameObject entityRoot))
             entityRoot.SetActive(true);
         meshDataReceived[entityIdx] = true;
-        if (storedCameraSensorsForReapply != null)
-        {
-            JointVisualizer jv = cachedJointVisualizer != null
-                ? cachedJointVisualizer
-                : GetComponentInChildren<JointVisualizer>(includeInactive: true);
-            if (jv != null)
-            {
-                jv.OnCameraSensorsReceived(storedCameraSensorsForReapply);
-                if (showDebugLog)
-                    Debug.Log($"[Sync] Re-applied camera sensors after mesh load for entity {entityIdx}");
-            }
-        }
+        ReapplyStoredCameraSensors($"after mesh load for entity {entityIdx}");
+
+        NotifyRobotPreviewUiRefresh();
     }
 
     /// <summary>
@@ -2228,9 +2263,6 @@ public class Sync : MonoBehaviour
                 textureLoaded = true;
             }
         }
-        // MuJoCo/robosuite robot visuals are mostly untextured meshes; high metallic reads as wrong colored metal.
-        if (entityShapeTypeMap.TryGetValue(entityIdx, out string entityShape) && entityShape == "robot" && textureLoaded)
-            ApplyMetallicToMaterial(mat);
         GameObject rootForPlane = entityRoot != null ? entityRoot : (linkGo.transform.parent != null ? linkGo.transform.parent.gameObject : null);
         bool isPlane = rootForPlane != null && (IsPlaneEntity(geomGo) || IsPlaneEntity(linkGo) || IsPlaneEntity(rootForPlane));
         if (geomData.color != null && geomData.color.Length >= 3)
@@ -2272,6 +2304,7 @@ public class Sync : MonoBehaviour
                 a = 0.1f;
             ApplyLitAlbedoTint(mat, new Color(1f, 1f, 1f, a));
         }
+        ApplyRobotMetallicGloss(entityIdx, mat);
         meshRenderer.material = mat;
         meshRenderer.enabled = true;
         if (linkData.link_idx_local == 0)
@@ -2451,9 +2484,6 @@ public class Sync : MonoBehaviour
                             Debug.Log($"[Sync] Geom {geomData.geom_idx} has no texture path");
                         }
                     }
-                    if (entityShapeTypeMap.TryGetValue(entityIdx, out string entityShape) && entityShape == "robot" && textureLoaded)
-                        ApplyMetallicToMaterial(mat);
-                    
                     bool isPlane = IsPlaneEntity(geomGo) || IsPlaneEntity(linkGo) || IsPlaneEntity(entityRoot);
                     
                     if (geomData.color != null && geomData.color.Length >= 3)
@@ -2515,6 +2545,7 @@ public class Sync : MonoBehaviour
                         ApplyLitAlbedoTint(mat, new Color(1f, 1f, 1f, a));
                     }
 
+                    ApplyRobotMetallicGloss(entityIdx, mat);
                     meshRenderer.material = mat;
                     
                     meshRenderer.enabled = true;
@@ -2581,19 +2612,7 @@ public class Sync : MonoBehaviour
         
         entityRoot.SetActive(true);
         
-        // Re-apply camera sensors now that linkMap is populated (so entity_sensor cameras can attach to links like right_finger)
-        if (storedCameraSensorsForReapply != null)
-        {
-            JointVisualizer jv = cachedJointVisualizer != null
-                ? cachedJointVisualizer
-                : GetComponentInChildren<JointVisualizer>(includeInactive: true);
-            if (jv != null)
-            {
-                jv.OnCameraSensorsReceived(storedCameraSensorsForReapply);
-                if (showDebugLog)
-                    Debug.Log($"[Sync] Re-applied camera sensors after mesh load for entity {entityIdx}");
-            }
-        }
+        ReapplyStoredCameraSensors($"after mesh load for entity {entityIdx}");
     }
     
     // Removed: AttachCameraToLastMesh method - no longer create automatic head camera
@@ -2964,6 +2983,117 @@ public class Sync : MonoBehaviour
         return null;
     }
 
+    /// <summary>Display label for semantic coloring (entity root name).</summary>
+    public string GetEntityDisplayName(int entityIdx)
+    {
+        GameObject go = GetEntityGameObject(entityIdx);
+        if (go != null && !string.IsNullOrEmpty(go.name))
+            return go.name;
+        return $"Entity_{entityIdx}";
+    }
+
+    public bool TryGetEntityShapeType(int entityIdx, out string shapeType)
+    {
+        return entityShapeTypeMap.TryGetValue(entityIdx, out shapeType);
+    }
+
+    /// <summary>
+    /// Mesh/skinned renderers on synced entities with mesh data (for semantic sensor views).
+    /// Skips renderers under <paramref name="excludeSubtree"/>.
+    /// </summary>
+    public void CollectEntityRenderersForSemantic(
+        System.Collections.Generic.List<(int entityIdx, Renderer renderer)> outList,
+        Transform excludeSubtree = null)
+    {
+        if (outList == null)
+            return;
+        outList.Clear();
+
+        var seenRenderers = new System.Collections.Generic.HashSet<int>();
+
+        foreach (var kv in entityMap)
+        {
+            int entityIdx = kv.Key;
+            GameObject root = kv.Value;
+            if (root == null)
+                continue;
+            AppendEntityRenderersForSemantic(entityIdx, root, excludeSubtree, outList, seenRenderers);
+        }
+
+        GameObject sceneRootGo = GetOrCreateUnisisSceneRoot();
+        if (sceneRootGo != null)
+        {
+            Renderer[] all = sceneRootGo.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < all.Length; i++)
+            {
+                Renderer r = all[i];
+                if (r == null || !r.enabled || !r.gameObject.activeInHierarchy)
+                    continue;
+                if (r is ParticleSystemRenderer || r is LineRenderer || r is TrailRenderer)
+                    continue;
+                if (excludeSubtree != null && r.transform.IsChildOf(excludeSubtree))
+                    continue;
+                int rid = r.GetInstanceID();
+                if (!seenRenderers.Add(rid))
+                    continue;
+                int entityIdx = ResolveEntityIdxForRenderer(r);
+                outList.Add((entityIdx, r));
+            }
+        }
+    }
+
+    /// <summary>Walk parents to find Entity_{idx} root; else use renderer id for coloring.</summary>
+    public int ResolveEntityIdxForRenderer(Renderer r)
+    {
+        if (r == null)
+            return 0;
+
+        Transform t = r.transform;
+        Transform sceneRoot = GetOrCreateUnisisSceneRoot()?.transform;
+        while (t != null && t != sceneRoot)
+        {
+            if (TryParseEntityIndexFromName(t.name, out int idx))
+                return idx;
+            foreach (var kv in entityMap)
+            {
+                if (kv.Value == null)
+                    continue;
+                if (t == kv.Value.transform || t.IsChildOf(kv.Value.transform))
+                    return kv.Key;
+            }
+            t = t.parent;
+        }
+
+        return r.GetInstanceID();
+    }
+
+    static void AppendEntityRenderersForSemantic(
+        int entityIdx,
+        GameObject root,
+        Transform excludeSubtree,
+        System.Collections.Generic.List<(int entityIdx, Renderer renderer)> outList,
+        System.Collections.Generic.HashSet<int> seenRenderers)
+    {
+        if (root == null || outList == null || seenRenderers == null)
+            return;
+
+        Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            Renderer r = renderers[i];
+            if (r == null || !r.enabled || !r.gameObject.activeInHierarchy)
+                continue;
+            if (r is ParticleSystemRenderer || r is LineRenderer || r is TrailRenderer)
+                continue;
+            if (excludeSubtree != null && r.transform.IsChildOf(excludeSubtree))
+                continue;
+            int rid = r.GetInstanceID();
+            if (!seenRenderers.Add(rid))
+                continue;
+            outList.Add((entityIdx, r));
+        }
+    }
+
     /// <summary>
     /// Get link GameObject for an entity by entity index and link index (for camera sensor placement).
     /// </summary>
@@ -2972,6 +3102,151 @@ public class Sync : MonoBehaviour
         if (linkMap.ContainsKey(entityIdx) && linkMap[entityIdx].ContainsKey(linkIdxLocal))
             return linkMap[entityIdx][linkIdxLocal];
         return null;
+    }
+
+    /// <summary>Resolve link by MJCF/URDF name when <paramref name="linkIdxLocal"/> lookup fails.</summary>
+    public GameObject GetLinkGameObjectByName(int entityIdx, string linkName)
+    {
+        if (string.IsNullOrEmpty(linkName) || !linkMap.TryGetValue(entityIdx, out var dict))
+            return null;
+
+        string suffix = "_" + linkName;
+        foreach (var kv in dict)
+        {
+            GameObject go = kv.Value;
+            if (go == null)
+                continue;
+            if (go.name.EndsWith(suffix, System.StringComparison.Ordinal))
+                return go;
+        }
+
+        return null;
+    }
+
+    /// <summary>True when <paramref name="t"/> is the instance-local UnisisScene root or a descendant.</summary>
+    public bool IsTransformUnderUnisisScene(Transform t)
+    {
+        if (t == null) return false;
+        Transform root = GetOrCreateUnisisSceneRoot().transform;
+        return t == root || t.IsChildOf(root);
+    }
+
+    /// <summary>Whether the entity is a synced robot (<c>shape_type == "robot"</c> or tag <c>robot</c>).</summary>
+    public bool IsRobotEntity(int entityIdx)
+    {
+        if (entityShapeTypeMap.TryGetValue(entityIdx, out string shape) &&
+            string.Equals(shape, "robot", System.StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        GameObject go = GetEntityGameObject(entityIdx);
+        if (go == null) return false;
+        UnisisObject uo = go.GetComponent<UnisisObject>();
+        if (uo?.tags == null) return false;
+        for (int i = 0; i < uo.tags.Length; i++)
+        {
+            if (string.Equals(uo.tags[i], "robot", System.StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Fill <paramref name="results"/> with entity indices that are robots and have a scene root.</summary>
+    public void CollectRobotEntityIndices(System.Collections.Generic.List<int> results)
+    {
+        if (results == null) return;
+        results.Clear();
+        var seen = new System.Collections.Generic.HashSet<int>();
+        foreach (var kv in entityShapeTypeMap)
+        {
+            if (!IsRobotEntity(kv.Key)) continue;
+            if (GetEntityGameObject(kv.Key) == null) continue;
+            if (seen.Add(kv.Key))
+                results.Add(kv.Key);
+        }
+
+        Transform root = GetOrCreateUnisisSceneRoot().transform;
+        for (int i = 0; i < root.childCount; i++)
+        {
+            Transform child = root.GetChild(i);
+            if (child == null) continue;
+            if (!TryParseEntityIndexFromName(child.gameObject.name, out int idx)) continue;
+            if (!IsRobotEntity(idx)) continue;
+            if (GetEntityGameObject(idx) == null) continue;
+            if (seen.Add(idx))
+                results.Add(idx);
+        }
+    }
+
+    /// <summary>Parse <c>Entity_{idx}_...</c> from a synced entity root name.</summary>
+    public static bool TryParseEntityIndexFromName(string objectName, out int entityIdx)
+    {
+        entityIdx = -1;
+        if (string.IsNullOrEmpty(objectName) || !objectName.StartsWith("Entity_"))
+            return false;
+        string[] parts = objectName.Split('_');
+        return parts.Length >= 2 && int.TryParse(parts[1], out entityIdx);
+    }
+
+    /// <summary>Set default Sync only if none is assigned yet (first connected / first scene).</summary>
+    public static void RegisterAsDefaultSyncIfUnset(Sync candidate)
+    {
+        if (candidate == null) return;
+        if (s_defaultSync != null) return;
+        SetDefaultSync(candidate);
+    }
+
+    public static void SetDefaultSync(Sync candidate)
+    {
+        SetDefaultSync(candidate, forceNotify: false);
+    }
+
+    /// <param name="forceNotify">True when the user clicked this scene again — still refresh camera UI.</param>
+    public static void SetDefaultSync(Sync candidate, bool forceNotify)
+    {
+        if (candidate == null) return;
+        bool changed = s_defaultSync != candidate;
+        s_defaultSync = candidate;
+        if (!changed && !forceNotify) return;
+        Debug.Log($"[Sync] Default Sync set to {candidate.gameObject.name} (#{candidate.GetInstanceID()})");
+        DefaultSyncChanged?.Invoke(s_defaultSync);
+    }
+
+    /// <summary>Re-push camera_sensors to this instance's CameraSensorViewUi (e.g. after scene click).</summary>
+    public void RefreshCameraSensorViews()
+    {
+        ReapplyStoredCameraSensors("scene selected");
+    }
+
+    static void ClearDefaultSyncIf(Sync instance)
+    {
+        if (s_defaultSync != instance) return;
+        s_defaultSync = null;
+        Sync[] all = FindObjectsOfType<Sync>(true);
+        for (int i = 0; i < all.Length; i++)
+        {
+            if (all[i] == null || all[i] == instance || !all[i].IsConnected()) continue;
+            SetDefaultSync(all[i]);
+            return;
+        }
+        Debug.Log("[Sync] Default Sync cleared (no connected instance).");
+        DefaultSyncChanged?.Invoke(null);
+    }
+
+    void RegisterAsDefaultSyncIfUnset()
+    {
+        RegisterAsDefaultSyncIfUnset(this);
+    }
+
+    void NotifyRobotPreviewUiRefresh()
+    {
+        RobotScenePreviewUi[] previews = FindObjectsOfType<RobotScenePreviewUi>(true);
+        for (int i = 0; i < previews.Length; i++)
+        {
+            RobotScenePreviewUi p = previews[i];
+            if (p == null) continue;
+            if (p.BelongsToSync(this))
+                p.RefreshRobotPreview();
+        }
     }
 
     GameObject GetOrCreateEntity(int idx, string name, string shapeType, ShapeParams shapeParams)
@@ -3037,8 +3312,22 @@ public class Sync : MonoBehaviour
             }
             else if (shapeType == "plane")
             {
-                // Default plane type: no mesh rendered; keep entity node for sync only, do not create Plane geometry
-                shapeObject = null;
+                // Genesis plane: render as Unity Plane (10x10 default); scale from shape_params.size.
+                shapeObject = GameObject.CreatePrimitive(PrimitiveType.Plane);
+                SetLayerRecursively(shapeObject, gameObject.layer);
+                float sx = 10f;
+                float sz = 10f;
+                if (shapeParams != null && shapeParams.size != null && shapeParams.size.Length >= 2)
+                {
+                    sx = Mathf.Max(0.01f, shapeParams.size[0]);
+                    sz = Mathf.Max(0.01f, shapeParams.size[1]);
+                }
+                else if (shapeParams != null && shapeParams.size != null && shapeParams.size.Length >= 1)
+                {
+                    sx = sz = Mathf.Max(0.01f, shapeParams.size[0]);
+                }
+                // Unity default Plane is 10 units; match Genesis (x, z) extent with axis swap used for boxes.
+                shapeObject.transform.localScale = new Vector3(sx / 10f, 1f, sz / 10f);
             }
             else if (shapeType == "robot")
             {
@@ -3102,32 +3391,8 @@ public class Sync : MonoBehaviour
                         Color shapeColor;
                         if (shapeType == "plane")
                         {
-                            // Plane uses semi-transparent dark gray with alpha 0.1
-                            shapeColor = new Color(0.3f, 0.3f, 0.3f, 0.1f);
-
-                            // Set Material to transparent mode (URP)
-                            if (mat.HasProperty("_Surface"))
-                            {
-                                mat.SetFloat("_Surface", 1); // 1 = Transparent
-                            }
-                            if (mat.HasProperty("_Blend"))
-                            {
-                                mat.SetFloat("_Blend", 0); // 0 = Alpha
-                            }
-                            if (mat.HasProperty("_SrcBlend"))
-                            {
-                                mat.SetFloat("_SrcBlend", 5); // 5 = SrcAlpha
-                            }
-                            if (mat.HasProperty("_DstBlend"))
-                            {
-                                mat.SetFloat("_DstBlend", 10); // 10 = OneMinusSrcAlpha
-                            }
-                            if (mat.HasProperty("_ZWrite"))
-                            {
-                                mat.SetFloat("_ZWrite", 0); // 0 = Off (transparent objects usually don't write depth)
-                            }
-                            // Set render queue to transparent
-                            mat.renderQueue = 3000; // Transparent queue
+                            // Opaque default; SceneState surface_color overwrites via ApplyEntityColor.
+                            shapeColor = new Color(0.8f, 0.76f, 0.64f, 1.0f);
                         }
                         else
                         {
@@ -3331,17 +3596,15 @@ public class Sync : MonoBehaviour
 
         try
         {
-            JointVisualizer jv = cachedJointVisualizer != null
-                ? cachedJointVisualizer
-                : GetComponentInChildren<JointVisualizer>(includeInactive: true);
-            if (jv == null)
+            CameraSensorViewUi camUi = ResolveCameraSensorViewUi();
+            if (camUi == null)
             {
-                resp.error = "joint_visualizer_not_found";
+                resp.error = "camera_sensor_view_ui_not_found";
                 SendJsonLine(resp);
                 return;
             }
 
-            RenderTexture rt = jv.GetBuiltInSensorRenderTexture(req.handle_id);
+            RenderTexture rt = camUi.GetRenderTexture(req.handle_id);
             if (rt == null)
             {
                 resp.error = "render_texture_not_found";

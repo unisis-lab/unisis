@@ -33,23 +33,21 @@ def _normalize_mesh_scale(value: Any) -> Union[float, Tuple[float, float, float]
     )
 
 
-def _apply_yaml_fixed_decor_props(
+def _apply_yaml_fixed_prop(
     entity_type: str, entity_config: dict, morph_kwargs: dict
 ) -> None:
     """
-    Validation/scene YAML: ``fixed: true`` on props (mesh/primitives/usd) means
-    display-only scenery: welded pose, no collision. Not applied to ``plane`` (floor
-    must collide) or ``mjcf``/``urdf`` (``fixed`` there is robot-base semantics).
+    Scene YAML ``fixed`` → Genesis morph ``fixed`` (weld world pose). Does not change
+    ``collision`` / ``visualization`` (use separate YAML keys). Skipped for ``plane``,
+    ``mjcf``, ``urdf`` (robots use ``fixed`` / ``use_fixed_base`` on URDF morph only).
     """
     if entity_type in ("plane", "mjcf", "urdf"):
         return
-    if not bool(entity_config.get("fixed")):
-        return
     if entity_type not in ("mesh", "box", "sphere", "cylinder", "usd"):
         return
-    morph_kwargs["visualization"] = True
-    morph_kwargs["collision"] = False
-    morph_kwargs["fixed"] = True
+    if "fixed" not in entity_config:
+        return
+    morph_kwargs["fixed"] = bool(entity_config["fixed"])
 
 
 def _apply_robot_adapter_defaults(backend_entity: Any, entity_config: dict) -> None:
@@ -278,23 +276,15 @@ class GenesisEngine(BaseEngine):
             size = entity_config.get("size", [1.0, 1.0, 1.0])
             morph_kwargs = custom_params.copy()
             morph_kwargs["size"] = size
-            if entity_config.get("fixed") is not None and not bool(
-                entity_config.get("fixed")
-            ):
-                morph_kwargs["fixed"] = False
             _apply_pose(morph_kwargs)
-            _apply_yaml_fixed_decor_props(entity_type, entity_config, morph_kwargs)
+            _apply_yaml_fixed_prop(entity_type, entity_config, morph_kwargs)
             morph = gs.morphs.Box(**morph_kwargs)
         elif entity_type == "sphere":
             radius = entity_config.get("radius", 0.5)
             morph_kwargs = custom_params.copy()
             morph_kwargs["radius"] = radius
-            if entity_config.get("fixed") is not None and not bool(
-                entity_config.get("fixed")
-            ):
-                morph_kwargs["fixed"] = False
             _apply_pose(morph_kwargs)
-            _apply_yaml_fixed_decor_props(entity_type, entity_config, morph_kwargs)
+            _apply_yaml_fixed_prop(entity_type, entity_config, morph_kwargs)
             morph = gs.morphs.Sphere(**morph_kwargs)
         elif entity_type == "cylinder":
             radius = entity_config.get("radius", 0.5)
@@ -302,12 +292,8 @@ class GenesisEngine(BaseEngine):
             morph_kwargs = custom_params.copy()
             morph_kwargs["radius"] = radius
             morph_kwargs["height"] = height
-            if entity_config.get("fixed") is not None and not bool(
-                entity_config.get("fixed")
-            ):
-                morph_kwargs["fixed"] = False
             _apply_pose(morph_kwargs)
-            _apply_yaml_fixed_decor_props(entity_type, entity_config, morph_kwargs)
+            _apply_yaml_fixed_prop(entity_type, entity_config, morph_kwargs)
             morph = gs.morphs.Cylinder(**morph_kwargs)
         elif entity_type == "mjcf":
             file_path = entity_config.get("file")
@@ -364,7 +350,7 @@ class GenesisEngine(BaseEngine):
             if "visual_mesh_prim_patterns" not in entity_config:
                 morph_kwargs["visual_mesh_prim_patterns"] = ()
             _apply_pose(morph_kwargs)
-            _apply_yaml_fixed_decor_props(entity_type, entity_config, morph_kwargs)
+            _apply_yaml_fixed_prop(entity_type, entity_config, morph_kwargs)
             morph = gs.morphs.USD(**morph_kwargs)
         elif entity_type == "mesh":
             file_path = entity_config.get("file")
@@ -388,7 +374,7 @@ class GenesisEngine(BaseEngine):
                     else:
                         morph_kwargs[key] = entity_config[key]
             _apply_pose(morph_kwargs)
-            _apply_yaml_fixed_decor_props(entity_type, entity_config, morph_kwargs)
+            _apply_yaml_fixed_prop(entity_type, entity_config, morph_kwargs)
             morph = gs.morphs.Mesh(**morph_kwargs)
         else:
             raise ValueError(f"Unsupported entity type: {entity_type}")

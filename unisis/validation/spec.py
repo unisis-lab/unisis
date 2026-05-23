@@ -4,6 +4,7 @@ Load task + optional scene documents from YAML (schema unisis.validation/v1).
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -187,9 +188,11 @@ def load_task_yaml(path: str | Path) -> TaskSpec:
     return task_from_dict(doc, default_name=path.stem)
 
 
-def load_scene_yaml(path: str | Path) -> SceneSpec:
+def load_scene_yaml(path: str | Path, *, log_timing: bool = False) -> SceneSpec:
     if yaml is None:
         raise RuntimeError("PyYAML is required")
+    path = Path(path)
+    t0 = time.perf_counter()
     with open(path, "r", encoding="utf-8") as f:
         doc = yaml.safe_load(f)
     if "scene" in doc:
@@ -198,6 +201,19 @@ def load_scene_yaml(path: str | Path) -> SceneSpec:
         scene = doc
     if not isinstance(scene, dict):
         raise ValueError("scene must be a mapping")
+    if log_timing:
+        total = time.perf_counter() - t0
+        n_ent = len(scene.get("entities", [])) if isinstance(scene, dict) else 0
+        from unisis.validation.load_timing import emit_parse_acceptance
+
+        emit_parse_acceptance(
+            path,
+            total,
+            yaml_read_s=total,
+            spec_build_s=0.0,
+            entity_count=n_ent,
+            has_task=False,
+        )
     return SceneSpec(raw=dict(scene))
 
 
@@ -221,19 +237,27 @@ def _implicit_scene_only_task(default_name: str) -> TaskSpec:
     )
 
 
-def load_bundle(path: str | Path) -> tuple[Optional[SceneSpec], TaskSpec]:
+def load_bundle(
+    path: str | Path, *, log_timing: bool = False
+) -> tuple[Optional[SceneSpec], TaskSpec]:
     """Load YAML: task-only, or combined with top-level scene: and task: (or task fields at root).
 
     If only scene: is present, a placeholder task is used (no success, long step cap).
+
+    log_timing: green stderr summary for parse-to-SceneSpec/TaskSpec only (no engine build).
     """
     if yaml is None:
         raise RuntimeError("PyYAML is required")
     path = Path(path)
+    t_all = time.perf_counter()
+    t0 = time.perf_counter()
     with open(path, "r", encoding="utf-8") as f:
         doc = yaml.safe_load(f)
+    yaml_read_s = time.perf_counter() - t0
     if not isinstance(doc, dict):
         raise ValueError("YAML root must be a mapping")
 
+    t1 = time.perf_counter()
     scene_spec: Optional[SceneSpec] = None
     if "scene" in doc:
         scene_spec = SceneSpec(raw=dict(doc["scene"]))
@@ -245,13 +269,31 @@ def load_bundle(path: str | Path) -> tuple[Optional[SceneSpec], TaskSpec]:
         task = task_from_dict(
             task_doc, default_name=str(task_doc.get("name", path.stem))
         )
-        return scene_spec, task
-
-    if "success" in doc:
+        result = scene_spec, task
+    elif "success" in doc:
         task_part = {k: v for k, v in doc.items() if k != "scene"}
         task = task_from_dict(task_part, default_name=str(doc.get("name", path.stem)))
-        return scene_spec, task
+        result = scene_spec, task
+    elif scene_spec is not None:
+        result = scene_spec, _implicit_scene_only_task(path.stem)
+    else:
+        result = None, load_task_yaml(path)
 
-    if scene_spec is not None:
-        return scene_spec, _implicit_scene_only_task(path.stem)
-    return None, load_task_yaml(path)
+    if log_timing:
+        spec_build_s = time.perf_counter() - t1
+        scene, task = result
+        n_ent = 0
+        if scene is not None:
+            n_ent = len(scene.raw.get("entities", []))
+        has_task = bool(doc.get("task") or "success" in doc)
+        from unisis.validation.load_timing import emit_parse_acceptance
+
+        emit_parse_acceptance(
+            path,
+            time.perf_counter() - t_all,
+            yaml_read_s=yaml_read_s,
+            spec_build_s=spec_build_s,
+            entity_count=n_ent,
+            has_task=has_task,
+        )
+    return result

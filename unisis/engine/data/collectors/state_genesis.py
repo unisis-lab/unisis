@@ -156,7 +156,7 @@ class GenesisStateCollector(IStateCollector):
 
             display_name = (
                 entity_names_map.get(entity.idx) if entity_names_map else None
-            ) or f"Entity_{entity.idx}"
+            ) or getattr(entity, "id", None) or f"Entity_{entity.idx}"
             tags_list = (
                 list(entity_tags_map.get(entity.idx, [])) if entity_tags_map else []
             )

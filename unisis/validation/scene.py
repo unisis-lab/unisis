@@ -5,6 +5,7 @@ Materialize a scene description (YAML `scene:` block) on an Unisis instance.
 from __future__ import annotations
 
 import os
+import time
 import warnings
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
@@ -17,6 +18,7 @@ from unisis.engine.config import (
 )
 from unisis.scene.entities import BaseEntity
 from unisis.utils import resolve_asset_path_preset
+from unisis.validation.load_timing import SceneLoadTimingReport, log_scene_load
 from unisis.validation.spec import SceneSpec
 
 
@@ -77,6 +79,7 @@ def materialize_scene(
     show_viewer: Optional[bool] = None,
     enable_unity_sync: Optional[bool] = None,
     tactile_fallback: bool = True,
+    log_timing: bool = False,
 ) -> Tuple[Dict[str, BaseEntity], Dict[str, str]]:
     """
     Add entities, create_scene, add sensors, build_scene.
@@ -86,6 +89,7 @@ def materialize_scene(
         enable_unity_sync: If set, overrides YAML ``create_scene.enable_unity_sync``.
         tactile_fallback: If True, skip tactile sensors when this Genesis build has no
             ElastomerDisplacement, still call ``build_scene`` so the demo runs like ``franka_demo``.
+        log_timing: If True, print green-highlighted phase timings to stderr (excludes render/Unity).
         bundle_path: Path to the loaded YAML file (e.g. ``ValidationEngine.source_path``).
             Non-absolute entity ``file:`` paths are resolved relative to this file's parent directory.
         Optional ``scene.offset: [x, y, z]`` is applied only on the Unity sync client (root transform),
@@ -102,8 +106,20 @@ def materialize_scene(
 
     entities_out: Dict[str, BaseEntity] = {}
     tactile_aliases: Dict[str, str] = {}
+    entity_list = raw.get("entities", [])
+    sensor_list = raw.get("sensors", [])
+    timing: Optional[SceneLoadTimingReport] = None
+    mat_t0 = time.perf_counter()
+    if log_timing:
+        label = str(bundle_path) if bundle_path is not None else ""
+        timing = SceneLoadTimingReport(
+            yaml_path=label,
+            entity_count=len(entity_list),
+            sensor_count=len(sensor_list),
+        )
 
-    for ent in raw.get("entities", []):
+    t_phase = time.perf_counter()
+    for ent in entity_list:
         cfg = dict(ent)
         preset = cfg.pop("file_preset", None)
         if preset:
@@ -116,7 +132,10 @@ def materialize_scene(
             raise ValueError(f"Entity {cfg.get('id')}: {et} needs file or file_preset")
         e = sim.add_entity(cfg)
         entities_out[e.id] = e
+    if timing is not None:
+        timing.add_entities_s = time.perf_counter() - t_phase
 
+    t_phase = time.perf_counter()
     cam_cfg = _dict_to_camera_config(raw.get("camera"))
     sim_opt = _dict_to_sim_options_config(raw.get("sim_options"))
     rigid_opt = _dict_to_rigid_options_config(raw.get("rigid_options"))
@@ -139,8 +158,11 @@ def materialize_scene(
         enable_unity_sync=enable_unity_flag,
         **create_kwargs,
     )
+    if timing is not None:
+        timing.create_scene_s = time.perf_counter() - t_phase
 
-    for sensor in raw.get("sensors", []):
+    t_phase = time.perf_counter()
+    for sensor in sensor_list:
         entity_id = sensor["entity_id"]
         cfg = dict(sensor["config"])
         alias = sensor.get("alias")
@@ -168,7 +190,15 @@ def materialize_scene(
                 )
                 continue
             raise
+    if timing is not None:
+        timing.add_sensors_s = time.perf_counter() - t_phase
 
+    t_phase = time.perf_counter()
     sim.build_scene(sync_entity_pose=bool(raw.get("sync_entity_pose", True)))
+    if timing is not None:
+        timing.build_scene_s = time.perf_counter() - t_phase
+        timing.materialize_total_s = time.perf_counter() - mat_t0
+        timing.emit_summary()
+
     sim.set_unity_visual_scene_offset(_unity_visual_offset_from_scene_raw(raw))
     return entities_out, tactile_aliases

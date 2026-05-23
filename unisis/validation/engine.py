@@ -75,6 +75,7 @@ class ValidationEngine:
         show_viewer: Optional[bool] = None,
         enable_unity_sync: Optional[bool] = None,
         tactile_fallback: bool = True,
+        log_timing: bool = False,
     ) -> Tuple[Dict[str, BaseEntity], Dict[str, str]]:
         if self.scene is None:
             raise RuntimeError(
@@ -91,6 +92,7 @@ class ValidationEngine:
             show_viewer=show_viewer,
             enable_unity_sync=enable_unity_sync,
             tactile_fallback=tactile_fallback,
+            log_timing=log_timing,
         )
 
     def evaluate_trajectory(

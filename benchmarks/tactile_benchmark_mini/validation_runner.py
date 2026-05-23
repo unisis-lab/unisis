@@ -133,6 +133,16 @@ def main() -> None:
         action="store_true",
         help="Fail if tactile sensors cannot be created",
     )
+    parser.add_argument(
+        "--scene-load-timing",
+        action="store_true",
+        help="Green stderr logs for YAML parse to SceneSpec/TaskSpec only (no engine build)",
+    )
+    parser.add_argument(
+        "--scene-load-include-build",
+        action="store_true",
+        help="With --scene-load-timing, also log materialize_scene / build_scene phases",
+    )
     args = parser.parse_args()
 
     # Resolve YAML path: allow relative to this directory or repo root.
@@ -149,11 +159,19 @@ def main() -> None:
     engine = None
     scene_only_spec = None
     if args.scene_only:
-        scene_only_spec = load_scene_yaml(str(yaml_path))
+        scene_only_spec = load_scene_yaml(
+            str(yaml_path), log_timing=bool(args.scene_load_timing)
+        )
         # Scene-only runs are for debugging scene materialization, not task evaluation.
         sim_step_limit = int(args.steps) if args.steps is not None else 100000
     else:
-        engine = ValidationEngine.from_yaml(str(yaml_path))
+        if args.scene_load_timing:
+            from unisis.validation.spec import load_bundle
+
+            scene_spec, task_spec = load_bundle(yaml_path, log_timing=True)
+            engine = ValidationEngine(task=task_spec, scene=scene_spec, source_path=yaml_path)
+        else:
+            engine = ValidationEngine.from_yaml(str(yaml_path))
         sim_step_limit = (
             int(args.steps)
             if args.steps is not None
@@ -208,6 +226,9 @@ def main() -> None:
             show_viewer=bool(args.vis),
             enable_unity_sync=bool(args.client),
             tactile_fallback=not bool(args.strict_tactile),
+            log_timing=bool(
+                args.scene_load_timing and args.scene_load_include_build
+            ),
         )
         if tactile_aliases:
             print(
@@ -233,6 +254,9 @@ def main() -> None:
             show_viewer=bool(args.vis),
             enable_unity_sync=bool(args.client),
             tactile_fallback=not bool(args.strict_tactile),
+            log_timing=bool(
+                args.scene_load_timing and args.scene_load_include_build
+            ),
         )
         if tactile_aliases:
             print(

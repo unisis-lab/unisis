@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """
-Simple import test for Unisis with Unity sync integration
+Simple import test for Unisis (no physics init; Unity optional via config).
 """
 
 import os
 import sys
+
+# Headless CI: do not require Unity TCP / config service for a bare Unisis().
+os.environ.setdefault("UNISIS_DISABLE_UNITY", "1")
 
 # Add project root directory to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -14,22 +17,8 @@ try:
 
     print("✓ Successfully imported Unisis")
 
-    # Test creating instance
     sim = Unisis(backend="genesis")
     print("✓ Successfully created Unisis instance")
-
-    # Test Unity sync methods exist
-    print(f"\n✓ Unity sync enabled: {sim.is_unity_sync_enabled()}")
-    print(f"✓ Unity sync started: {sim.is_unity_sync_started()}")
-
-    # Test that we can enable Unity sync
-    try:
-        sim.enable_unity_sync()
-        print("✓ Unity sync enabled (plugin created)")
-        print(f"✓ Unity sync enabled after enable: {sim.is_unity_sync_enabled()}")
-    except Exception as e:
-        print(f"✗ Error enabling Unity sync: {e}")
-        print("  (This might be expected if plugin module is not available)")
 
     print("\n✅ All import tests passed!")
 
