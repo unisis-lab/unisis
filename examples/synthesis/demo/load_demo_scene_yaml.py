@@ -51,8 +51,8 @@ env = UnisisBaseEnv(
 )
 
 try:
-    # env.load_scene_from_yaml("output/lab/franka_0_cube.yaml")
-    env.load_scene_from_yaml("output/lab/rizon4_0_cube.yaml")
+    env.load_scene_from_yaml("output/lab/franka_0_cube.yaml")
+    # env.load_scene_from_yaml("output/lab/rizon4_0_cube.yaml")
     # env.load_scene_from_yaml("output/lab/dual_0_cube.yaml")
     open_gripper(env)
     move_relative_pose(
