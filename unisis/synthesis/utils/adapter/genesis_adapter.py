@@ -326,6 +326,7 @@ class GenesisAdapter(RobotAdapter):
         init_qpos: Any | None = None,
         pos_tol: float | None = None,
         rot_tol: float | None = None,
+        max_samples: int | None = None,
     ) -> np.ndarray:
         robot = self.get_backend_robot()
         ee_link = self.get_ee_link()
@@ -336,6 +337,11 @@ class GenesisAdapter(RobotAdapter):
             ik_kwargs["pos_tol"] = float(pos_tol)
         if rot_tol is not None:
             ik_kwargs["rot_tol"] = float(rot_tol)
+        if max_samples is not None:
+            ik_kwargs["max_samples"] = int(max_samples)
+        motion_joint_indices = self._resolve_motion_joint_indices()
+        if motion_joint_indices:
+            ik_kwargs["dofs_idx_local"] = motion_joint_indices
         qpos_goal = robot.inverse_kinematics(
             link=ee_link,
             pos=np.asarray(target_pos, dtype=np.float64),
@@ -358,12 +364,13 @@ class GenesisAdapter(RobotAdapter):
         qpos_goal = self.solve_ik_to_pose(
             target_pos=target_pos,
             target_quat=target_quat,
+            init_qpos=self.get_current_qpos(),
         )
         qpos_goal = self._with_gripper_width(qpos_goal, open_width)
         path, is_valid = robot.plan_path(
             qpos_goal=qpos_goal,
             num_waypoints=num_waypoints,
-            smooth_path=False,
+            smooth_path=True,
             return_valid_mask=True,
             ee_link_name=self.get_ee_link_name()
             if attached_entity is not None
@@ -372,7 +379,7 @@ class GenesisAdapter(RobotAdapter):
         )
         valid = bool(to_numpy(is_valid).reshape(-1)[0])
         if not valid:
-            print("Genesis motion planner returned no valid path (smooth_path=False).")
+            print("Genesis motion planner returned no valid path.")
 
         waypoints = [to_numpy(waypoint).reshape(-1) for waypoint in path]
         waypoints.append(qpos_goal)
@@ -408,6 +415,7 @@ class GenesisAdapter(RobotAdapter):
                 init_qpos=qpos_goal,
                 pos_tol=pos_tol,
                 rot_tol=rot_tol,
+                max_samples=1,
             )
             qpos_goal = self._with_gripper_width(qpos_goal, open_width)
             path.append(qpos_goal.copy())

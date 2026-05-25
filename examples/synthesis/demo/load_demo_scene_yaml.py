@@ -14,20 +14,24 @@ STACK_STEPS = (
     ("cube_green", "cube_red"),
     ("cube_blue", "cube_green"),
 )
-LIFT_HEIGHT = 0.08
 
 
 def stack_cube_on_target(env: UnisisBaseEnv, cube_name: str, target_name: str) -> None:
     open_gripper(env)
-    grasp_object(env, cube_name)
+    grasp_object(
+        env,
+        cube_name,
+        grasp_kwargs={"num_waypoints": 300},
+    )
     close_gripper(env)
 
     move_relative_pose(
         env,
-        position=[0.0, 0.0, LIFT_HEIGHT],
+        position=[0.0, 0.0, 0.08],
         planner="plan",
         grasped_object_name=cube_name,
     )
+    return
     move_to_contact(
         env,
         grasped_object_name=cube_name,
@@ -51,13 +55,13 @@ env = UnisisBaseEnv(
 )
 
 try:
-    env.load_scene_from_yaml("output/lab/franka_0_cube.yaml")
-    # env.load_scene_from_yaml("output/lab/rizon4_0_cube.yaml")
+    # env.load_scene_from_yaml("output/lab/franka_0_cube.yaml")
+    env.load_scene_from_yaml("output/lab/rizon4_0_cube.yaml")
     # env.load_scene_from_yaml("output/lab/dual_0_cube.yaml")
     open_gripper(env)
     move_relative_pose(
         env,
-        position=[0.0, 0.0, LIFT_HEIGHT],
+        position=[0.0, 0.0, 0.2],
         planner="cartesian_push",
         # grasped_object_name=cube_name,
     )

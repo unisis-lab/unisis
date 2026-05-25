@@ -120,6 +120,7 @@ class RobotAdapter:
         init_qpos: Any | None = None,
         pos_tol: float | None = None,
         rot_tol: float | None = None,
+        max_samples: int | None = None,
     ) -> np.ndarray:
         raise NotImplementedError
 

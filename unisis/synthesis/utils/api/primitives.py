@@ -176,6 +176,7 @@ def move_relative_pose(
             target_pos=target_pos,
             target_quat=target_quat,
             open_width=open_width,
+            step_size=0.002,
         )
         control_mode = "position_velocity"
     else:
@@ -565,6 +566,7 @@ def grasp_object(
     target_pos = to_numpy(target_object.get_pos()).reshape(-1)
     target_quat = to_numpy(target_object.get_quat()).reshape(-1)
     grasp_kwargs = dict(grasp_kwargs or {})
+    pregrasp_num_waypoints = int(grasp_kwargs.get("num_waypoints", 100))
 
     # TODO: The current grasp API mixes shared GraspContext fields at the top
     # level with engine-constructor args nested under `grasp_engine`. This works
@@ -609,6 +611,7 @@ def grasp_object(
     )
     context_kwargs = dict(grasp_kwargs)
     context_kwargs.pop("grasp_engine", None)
+    context_kwargs.pop("num_waypoints", None)
     candidates = grasp_engine.run(
         object_mesh_local,
         GraspContext(
@@ -675,14 +678,14 @@ def grasp_object(
         target_pos=hand_pregrasp_pos,
         target_quat=hand_pregrasp_quat,
         open_width=open_width,
-        num_waypoints=100,  # TODO:根据距离和速度自动计算步数，按照目标更新频率计算
+        num_waypoints=pregrasp_num_waypoints,  # TODO:根据距离和速度自动计算步数，按照目标更新频率计算
     )
     execute_joint_path(env, pregrasp_path)
     grasp_path = robot_adapter.cartesian_push_to_pose(
         target_pos=hand_grasp_pos,
         target_quat=hand_grasp_quat,
         open_width=open_width,
-        step_size=0.01,
+        step_size=0.002,
     )
     update_grasp_debug_frames(
         env,
