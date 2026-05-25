@@ -54,7 +54,7 @@ class BaseEnvConfig:
     genesis_precision: str | None = "64"
     genesis_init_kwargs: dict[str, Any] = field(default_factory=dict)
     show_viewer: bool = False
-    enable_unity_sync: bool = False
+    enable_unity_sync: bool = True
     auto_add_ground: bool = True
     dt: float = 0.002
     gravity: tuple[float, float, float] = (0.0, 0.0, -9.81)
@@ -77,6 +77,7 @@ class BaseEnvConfig:
     dataset_record_hz: float | None = None
     dataset_action_mode: str = "libero_eef_delta"
     dataset_camera_key: str = "front"
+    dataset_camera_configs: list[dict[str, Any]] = field(default_factory=list)
 
 
 class UnisisBaseEnv:
@@ -550,7 +551,7 @@ class UnisisBaseEnv:
         hz = (
             float(self.config.dataset_record_hz)
             if self.config.dataset_record_hz is not None
-            else float(self.get_dataset_recording_fps())
+            else float(self.config.target_update_hz)
         )
         if hz <= 0.0:
             raise RuntimeError("Dataset recording Hz must be positive.")
@@ -567,6 +568,125 @@ class UnisisBaseEnv:
         if camera_config:
             config.update(camera_config)
         return config
+
+    @staticmethod
+    def _camera_metadata_from_config(config: dict[str, Any]) -> dict[str, int]:
+        res = config.get("res", (96, 96))
+        if isinstance(res, (list, tuple)) and len(res) >= 2:
+            width, height = int(res[0]), int(res[1])
+        else:
+            width, height = 96, 96
+        return {"width": width, "height": height, "channels": 3}
+
+    def _get_dataset_camera_defaults(self, key: str, kind: str) -> dict[str, Any]:
+        if kind == "entity":
+            return {
+                "type": "camera",
+                "link": "auto",
+                "pos": (0.0, 0.0, 0.05),
+                "lookat": (0.0, 0.0, 0.2),
+                "up": (1.0, 0.0, 0.0),
+                "res": self.config.recording_camera_res,
+                "fov": 75,
+                "near": 0.01,
+                "output": ("rgb",),
+            }
+
+        config = dict(self._get_recording_camera_config())
+        if key == "top":
+            config.update(
+                {
+                    "pos": (0.0, 0.0, 2.0),
+                    "lookat": (0.0, 0.0, 0.3),
+                    "up": (1.0, 0.0, 0.0),
+                    "fov": 45,
+                }
+            )
+        return config
+
+    def _resolve_dataset_camera_recording_inputs(
+        self,
+        camera_configs: list[dict[str, Any]] | None,
+        *,
+        camera_key: str | None = None,
+        camera_config: dict[str, Any] | None = None,
+    ) -> tuple[list[dict[str, Any]], dict[str, str], dict[str, dict[str, int]]]:
+        raw_configs = (
+            camera_configs
+            if camera_configs is not None
+            else self.config.dataset_camera_configs
+        )
+        if not raw_configs:
+            config = self._get_dataset_recording_camera_config(
+                camera_key=camera_key,
+                camera_config=camera_config,
+            )
+            key = str(config["key"])
+            return [config], {}, {key: self._camera_metadata_from_config(config)}
+
+        scene_camera_configs: list[dict[str, Any]] = []
+        camera_handles: dict[str, str] = {}
+        camera_metadata: dict[str, dict[str, int]] = {}
+        seen_keys: set[str] = set()
+
+        for index, raw_config in enumerate(raw_configs):
+            if "key" not in raw_config:
+                raise ValueError(
+                    f"Dataset camera config at index {index} is missing 'key'."
+                )
+            key = str(raw_config["key"])
+            if key in seen_keys:
+                raise ValueError(f"Duplicate dataset camera key {key!r}.")
+            seen_keys.add(key)
+
+            kind = str(
+                raw_config.get("kind", "entity" if key == "wrist" else "scene")
+            ).lower()
+            if kind not in {"scene", "entity"}:
+                raise ValueError(
+                    f"Unsupported dataset camera kind {kind!r} for camera {key!r}."
+                )
+
+            config = self._get_dataset_camera_defaults(key, kind)
+            config.update(raw_config)
+            config["key"] = key
+            config["kind"] = kind
+            camera_metadata[key] = self._camera_metadata_from_config(config)
+
+            if kind == "scene":
+                scene_camera_configs.append(config)
+                continue
+
+            robot_name = config.pop("robot", None)
+            link = config.get("link", "auto")
+            if link == "auto":
+                adapter = (
+                    self.require_robot_adapter()
+                    if robot_name is None
+                    else self.get_robot_adapter(str(robot_name))
+                )
+                if adapter is None:
+                    raise KeyError(
+                        f"Robot adapter {robot_name!r} was not found for dataset camera {key!r}."
+                    )
+                config["link"] = adapter.get_ee_link_name()
+
+            robot = (
+                self.require_robot()
+                if robot_name is None
+                else self.get_robot(str(robot_name))
+            )
+            if robot is None:
+                raise KeyError(
+                    f"Robot {robot_name!r} was not found for dataset camera {key!r}."
+                )
+
+            sensor_config = {
+                k: v for k, v in config.items() if k not in {"key", "kind"}
+            }
+            camera_handles[key] = self.sim.add_entity_sensor(robot, sensor_config)
+
+        return scene_camera_configs, camera_handles, camera_metadata
 
     @staticmethod
     def _quat_to_rotmat_wxyz(quat: Any) -> np.ndarray:
@@ -626,32 +746,76 @@ class UnisisBaseEnv:
             return 0.0
         return float(qpos[-1])
 
+    def _get_libero_gripper_action(
+        self,
+        previous_action: float | None,
+    ) -> float:
+        adapter = self.require_robot_adapter()
+        fingers_dof = getattr(adapter, "fingers_dof", None)
+        if fingers_dof is None:
+            return 1.0 if previous_action is None else float(previous_action)
+
+        backend_robot = (
+            adapter.get_backend_robot()
+            if hasattr(adapter, "get_backend_robot")
+            else getattr(adapter, "robot_entity", None)
+        )
+        if backend_robot is None or not hasattr(
+            backend_robot, "get_dofs_control_force"
+        ):
+            return 1.0 if previous_action is None else float(previous_action)
+
+        control_force = backend_robot.get_dofs_control_force(list(fingers_dof))
+        if hasattr(control_force, "detach"):
+            control_force = control_force.detach()
+        if hasattr(control_force, "cpu"):
+            control_force = control_force.cpu()
+        if hasattr(control_force, "numpy"):
+            control_force = control_force.numpy()
+        force = np.asarray(control_force, dtype=np.float64).reshape(-1)
+        if force.size == 0:
+            return 1.0 if previous_action is None else float(previous_action)
+
+        mean_force = float(np.mean(force))
+        if abs(mean_force) <= 1e-6:
+            return 1.0 if previous_action is None else float(previous_action)
+        # print(control_force, mean_force)
+        return 1.0 if mean_force > -0.5 else -1.0
+
     def _compute_libero_eef_delta_action(self) -> list[float]:
         adapter = self.require_robot_adapter()
         current_pos, current_quat = adapter.get_ee_pose()
+        current_gripper_opening = self._get_dataset_gripper_opening()
+        previous_state = self._dataset_action_previous_state
+        previous_gripper_action = (
+            None
+            if previous_state is None
+            else float(previous_state.get("gripper_action", 1.0))
+        )
+        gripper_action = self._get_libero_gripper_action(previous_gripper_action)
         current_state = {
             "pos": np.asarray(current_pos, dtype=np.float64).reshape(3),
             "quat": np.asarray(current_quat, dtype=np.float64).reshape(4),
-            "gripper": np.asarray(
-                [self._get_dataset_gripper_opening()], dtype=np.float64
-            ),
+            "gripper": np.asarray([current_gripper_opening], dtype=np.float64),
+            "gripper_action": gripper_action,
         }
 
-        previous_state = self._dataset_action_previous_state
         self._dataset_action_previous_state = current_state
         if previous_state is None:
-            return [0.0] * 7
+            return [
+                *([0.0] * 6),
+                gripper_action,
+            ]
 
         delta_pos = current_state["pos"] - previous_state["pos"]
         prev_rot = self._quat_to_rotmat_wxyz(previous_state["quat"])
         current_rot = self._quat_to_rotmat_wxyz(current_state["quat"])
         delta_rot = current_rot @ prev_rot.T
         delta_rotvec = self._rotmat_to_axis_angle(delta_rot)
-        delta_gripper = current_state["gripper"] - previous_state["gripper"]
         return [
             *delta_pos.astype(float).tolist(),
             *delta_rotvec.astype(float).tolist(),
-            float(delta_gripper[0]),
+            gripper_action,
         ]
 
     def _get_dataset_action_provider(self, action_mode: str | None) -> Any | None:
@@ -679,6 +843,7 @@ class UnisisBaseEnv:
         action_mode: str | None = None,
         camera_key: str | None = None,
         camera_config: dict[str, Any] | None = None,
+        camera_configs: list[dict[str, Any]] | None = None,
         backend_config: dict[str, Any] | None = None,
         include_entity_states: bool = True,
         include_flat_state: bool = True,
@@ -714,6 +879,13 @@ class UnisisBaseEnv:
         )
         if dataset_record_hz <= 0.0:
             raise RuntimeError("Dataset recording Hz must be positive.")
+        scene_camera_configs, camera_handles, camera_metadata = (
+            self._resolve_dataset_camera_recording_inputs(
+                camera_configs,
+                camera_key=camera_key,
+                camera_config=camera_config,
+            )
+        )
         self.sim.register_recorder(
             backend=backend or self.config.dataset_recorder_backend,
             output_dir=str(output_dir or self.config.dataset_output_dir),
@@ -722,12 +894,9 @@ class UnisisBaseEnv:
             fps=dataset_fps,
             record_hz=dataset_record_hz,
             record_timing="after",
-            camera_configs=[
-                self._get_dataset_recording_camera_config(
-                    camera_key=camera_key,
-                    camera_config=camera_config,
-                )
-            ],
+            camera_configs=scene_camera_configs,
+            camera_handles=camera_handles,
+            camera_metadata=camera_metadata,
             include_entity_states=include_entity_states,
             include_flat_state=include_flat_state,
             backend_config=backend_config,

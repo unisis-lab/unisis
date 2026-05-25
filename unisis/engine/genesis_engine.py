@@ -79,7 +79,9 @@ def _apply_robot_adapter_defaults(backend_entity: Any, entity_config: dict) -> N
         if hasattr(backend_entity, "set_dofs_position"):
             backend_entity.set_dofs_position(positions, dofs_idx)
         else:
-            print("[GenesisEngine] default_qpos: backend entity has no set_dofs_position")
+            print(
+                "[GenesisEngine] default_qpos: backend entity has no set_dofs_position"
+            )
     except Exception as e:
         print(f"[GenesisEngine] default_qpos apply failed: {e}")
 
@@ -336,6 +338,7 @@ class GenesisEngine(BaseEngine):
                 "recompute_inertia",
                 "visualization",
                 "collision",
+                "fixed",
                 "prim_path",
                 "visual_mesh_prim_patterns",
                 "collision_mesh_prim_patterns",
@@ -626,6 +629,7 @@ class GenesisEngine(BaseEngine):
         # Camera sensor (default)
         pos = tuple(config.get("pos", (0.05, 0.0, 0.02)))[:3]
         lookat = tuple(config.get("lookat", (0.2, 0.0, 0.0)))[:3]
+        up = tuple(config.get("up", (0.0, 0.0, 1.0)))[:3]
         res = config.get("res", (320, 240))
         if isinstance(res, (list, tuple)) and len(res) >= 2:
             res = (int(res[0]), int(res[1]))
@@ -638,6 +642,7 @@ class GenesisEngine(BaseEngine):
             res=res,
             pos=pos,
             lookat=lookat,
+            up=up,
             fov=fov,
             near=near,
             far=far,
@@ -647,6 +652,42 @@ class GenesisEngine(BaseEngine):
         sensor = scene.add_sensor(opts)
         return sensor
 
+    def _resolve_elastomer_track_link_idxs(
+        self,
+        scene: Any,
+        entity_idx: int,
+        config: Dict[str, Any],
+    ) -> list[int]:
+        """Global link indices for Genesis 0.4.7+ ElastomerTaxel SDF / point-cloud tracking."""
+        explicit = config.get("track_link_idx")
+        if explicit is not None:
+            return [int(x) for x in explicit]
+
+        track_entity_idxs = config.get("track_entity_idx")
+        if track_entity_idxs is not None:
+            wanted = {int(x) for x in track_entity_idxs}
+            out: list[int] = []
+            for ent in scene.entities:
+                if ent.idx not in wanted:
+                    continue
+                for link in ent.links:
+                    out.append(int(link.idx))
+            if out:
+                return out
+
+        out = []
+        for ent in scene.entities:
+            if ent.idx == entity_idx:
+                continue
+            for link in ent.links:
+                out.append(int(link.idx))
+        if not out:
+            raise RuntimeError(
+                "ElastomerTaxel (genesis-world>=0.4.7) requires track_link_idx or other "
+                "scene entities to auto-track. Set track_link_idx / track_entity_idx in the tactile config."
+            )
+        return out
+
     def _add_tactile_sensor(
         self,
         scene: Any,
@@ -655,7 +696,7 @@ class GenesisEngine(BaseEngine):
         config: Dict[str, Any],
         gs: Any,
     ) -> Any:
-        """Add ElastomerDisplacement (FLOT) tactile sensor. Resolves layout and builds Genesis sensor."""
+        """Add elastomer tactile: ElastomerDisplacement (<=0.4.6) or ElastomerTaxel (>=0.4.7)."""
         from unisis.sensors.tactile import grid_on_plane, hemisphere
 
         layout = config.get("layout", "grid_on_plane")
@@ -703,25 +744,44 @@ class GenesisEngine(BaseEngine):
             )
 
         ElastomerDisplacementOpts = getattr(gs.sensors, "ElastomerDisplacement", None)
-        if ElastomerDisplacementOpts is None:
+        if ElastomerDisplacementOpts is not None:
+            opts = ElastomerDisplacementOpts(
+                entity_idx=entity_idx,
+                link_idx_local=link_idx_local,
+                probe_local_pos=probe_local_pos,
+                probe_local_normal=probe_local_normal,
+                probe_radius=probe_radius,
+                dilate_coefficient=dilate_coefficient,
+                shear_coefficient=shear_coefficient,
+                twist_coefficient=twist_coefficient,
+                draw_debug=draw_debug,
+            )
+            return scene.add_sensor(opts)
+
+        ElastomerTaxelOpts = getattr(gs.sensors, "ElastomerTaxel", None)
+        if ElastomerTaxelOpts is None:
             raise RuntimeError(
-                "Tactile sensor (ElastomerDisplacement) is not available in this Genesis build. "
-                "Use a Genesis version that includes FLOT/elastomer tactile sensors (e.g. from source or a release that exports gs.sensors.ElastomerDisplacement)."
+                "Tactile sensor is not available in this Genesis build. "
+                "Need gs.sensors.ElastomerDisplacement (genesis-world<=0.4.6) or "
+                "gs.sensors.ElastomerTaxel (genesis-world>=0.4.7)."
             )
 
-        opts = ElastomerDisplacementOpts(
+        track_link_idx = self._resolve_elastomer_track_link_idxs(scene, entity_idx, config)
+        taxel_kwargs: Dict[str, Any] = dict(
             entity_idx=entity_idx,
             link_idx_local=link_idx_local,
             probe_local_pos=probe_local_pos,
             probe_local_normal=probe_local_normal,
-            probe_radius=probe_radius,
-            dilate_coefficient=dilate_coefficient,
-            shear_coefficient=shear_coefficient,
-            twist_coefficient=twist_coefficient,
-            draw_debug=draw_debug,
+            track_link_idx=track_link_idx,
+            n_sample_points=int(config.get("n_sample_points", 500)),
+            dilate_scale=float(config.get("dilate_scale", dilate_coefficient)),
+            shear_scale=float(config.get("shear_scale", shear_coefficient)),
         )
-        sensor = scene.add_sensor(opts)
-        return sensor
+        if "lambda_d" in config:
+            taxel_kwargs["lambda_d"] = float(config["lambda_d"])
+        if "lambda_s" in config:
+            taxel_kwargs["lambda_s"] = float(config["lambda_s"])
+        return scene.add_sensor(ElastomerTaxelOpts(**taxel_kwargs))
 
     def get_sensor_output(
         self, scene: Any, backend_sensor: Any, config: Dict[str, Any]
@@ -740,7 +800,9 @@ class GenesisEngine(BaseEngine):
                 disp = disp.numpy()
             disp = np.asarray(disp, dtype=np.float64)
             if disp.ndim == 3:
-                disp = disp[0]
+                disp = disp.reshape(-1, 3)
+            elif disp.ndim == 2 and disp.shape[-1] != 3 and disp.size % 3 == 0:
+                disp = disp.reshape(-1, 3)
             n_probes = int(disp.shape[0]) if disp.ndim >= 1 else 0
             return {"displacement": disp, "n_probes": n_probes}
 
@@ -766,6 +828,7 @@ class GenesisEngine(BaseEngine):
         """Add scene-level camera (headless). Must be called before scene is built."""
         pos = tuple(config.get("pos", (0.0, -2.0, 1.0)))[:3]
         lookat = tuple(config.get("lookat", (0.0, 0.0, 0.5)))[:3]
+        up = tuple(config.get("up", (0.0, 0.0, 1.0)))[:3]
         res = config.get("res", (320, 240))
         if isinstance(res, (list, tuple)) and len(res) >= 2:
             res = (int(res[0]), int(res[1]))
@@ -778,6 +841,7 @@ class GenesisEngine(BaseEngine):
         cam = scene.add_camera(
             pos=pos,
             lookat=lookat,
+            up=up,
             res=res,
             fov=fov,
             near=near,

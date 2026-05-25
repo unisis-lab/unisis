@@ -492,7 +492,10 @@ class Unisis:
                         if be_idx is not None and be_idx >= 0:
                             entity._set_idx(be_idx)
         # robot_adapter_kwargs.default_qpos (YAML): apply after build when n_dofs is valid
-        if self._backend is not None and getattr(self._backend, "name", None) == "genesis":
+        if (
+            self._backend is not None
+            and getattr(self._backend, "name", None) == "genesis"
+        ):
             from unisis.engine.genesis_engine import _apply_robot_adapter_defaults
 
             for entity in self._entity_manager.get_all_entities():
@@ -726,6 +729,7 @@ class Unisis:
         record_timing: str = "after",
         camera_configs: Optional[List[Dict[str, Any]]] = None,
         camera_handles: Optional[Dict[str, str]] = None,
+        camera_metadata: Optional[Dict[str, Dict[str, Any]]] = None,
         include_entity_states: bool = True,
         include_flat_state: bool = True,
         backend_config: Optional[Dict[str, Any]] = None,
@@ -745,6 +749,7 @@ class Unisis:
             record_timing: Hook timing, "before" or "after".
             camera_configs: Optional scene camera configs to create before build.
             camera_handles: Optional mapping of image_key -> existing sensor handle.
+            camera_metadata: Optional mapping of image_key -> width/height/channels.
             include_entity_states: Whether to include raw entity states in observations.
             include_flat_state: Whether to build observation.state automatically.
             backend_config: Extra backend-specific kwargs.
@@ -760,7 +765,7 @@ class Unisis:
 
         backend_config = dict(backend_config or {})
         camera_handle_map = dict(camera_handles or {})
-        camera_config_map: Dict[str, Dict[str, Any]] = {}
+        camera_config_map: Dict[str, Dict[str, Any]] = dict(camera_metadata or {})
 
         if camera_configs:
             if not self.is_scene_open():
@@ -777,8 +782,8 @@ class Unisis:
                 camera_handle_map[image_key] = handle
                 res = config.get("res", (96, 96))
                 camera_config_map[image_key] = {
-                    "width": res[0],
-                    "height": res[1],
+                    "width": int(res[0]),
+                    "height": int(res[1]),
                     "channels": 3,
                 }
 
@@ -1015,6 +1020,60 @@ class Unisis:
         if tl and not self._unity_plugin.send_tactile_sensors(tl):
             ok = False
         return ok
+
+    def send_ui_log(
+        self,
+        text: str,
+        *,
+        time: str | None = None,
+        color: str | None = None,
+        entries: list[dict[str, str]] | None = None,
+    ) -> bool:
+        """
+        Append log line(s) to the Unity log ScrollView (``UnisisLogScrollUi``).
+
+        Pass ``text`` for one line, or ``entries`` as
+        [{"time": "...", "text": "...", "color": "green"}, ...].
+        ``color`` is optional (Unity default white): names ``green``/``red``/… or ``#RRGGBB``.
+        """
+        if self._unity_plugin is None:
+            return False
+        if entries is not None:
+            batch = entries
+        else:
+            from datetime import datetime
+
+            stamp = time if time is not None else datetime.now().strftime("%H:%M:%S")
+            row: dict[str, str] = {"time": stamp, "text": str(text)}
+            if color is not None and str(color).strip():
+                row["color"] = str(color).strip()
+            batch = [row]
+        return self._unity_plugin.send_ui_log(batch)
+
+    def send_ui_robot_telemetry_schema(
+        self,
+        robot: str,
+        end_effector: str,
+        dimensions: list[str],
+    ) -> bool:
+        if self._unity_plugin is None:
+            return False
+        return self._unity_plugin.send_ui_robot_telemetry_schema(
+            robot, end_effector, dimensions
+        )
+
+    def send_ui_robot_telemetry(
+        self,
+        robot: str,
+        values: list[float],
+        *,
+        dimensions: list[str] | None = None,
+    ) -> bool:
+        if self._unity_plugin is None:
+            return False
+        return self._unity_plugin.send_ui_robot_telemetry(
+            robot, values, dimensions=dimensions
+        )
 
     def get_tactile_sensor_backend(self, handle_id: str) -> Any:
         """

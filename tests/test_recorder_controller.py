@@ -6,12 +6,14 @@ Focused tests for recorder collector/controller behavior.
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 # Add project root directory to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from unisis.engine.data.recording.collectors import DefaultObservationCollector
 from unisis.engine.data.recording.controller import RecorderController
+from unisis.engine.unisis import Unisis
 
 
 class FakeEntity:
@@ -43,6 +45,7 @@ class FakeSim:
         )
         self._sensor_outputs = {
             "cam_front": {"rgb": [[[1, 2, 3]]]},
+            "cam_wrist": {"rgb": [[[4, 5, 6]]]},
         }
         self._dt = dt
 
@@ -95,12 +98,21 @@ class FakeRecordingBackend:
         self.cleaned = True
 
 
+class FakeLeRobotBackend(FakeRecordingBackend):
+    created_kwargs = None
+
+    def __init__(self, **kwargs):
+        super().__init__()
+        self.created_kwargs = kwargs
+        FakeLeRobotBackend.created_kwargs = kwargs
+
+
 class RecorderControllerTests(unittest.TestCase):
     def test_default_collector_collects_state_and_images(self):
         sim = FakeSim()
         collector = DefaultObservationCollector(
             sim=sim,
-            camera_handles={"front": "cam_front"},
+            camera_handles={"front": "cam_front", "wrist": "cam_wrist"},
         )
 
         obs = collector.collect()
@@ -111,6 +123,8 @@ class RecorderControllerTests(unittest.TestCase):
         self.assertIn("state", obs["observation"])
         self.assertIn("images", obs["observation"])
         self.assertIn("front", obs["observation"]["images"])
+        self.assertIn("wrist", obs["observation"]["images"])
+        self.assertEqual(obs["observation"]["images"]["wrist"], [[[4, 5, 6]]])
         self.assertGreater(len(obs["observation"]["state"]), 0)
 
     def test_controller_records_steps_and_finalizes(self):
@@ -210,6 +224,35 @@ class RecorderControllerTests(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "dt unknown"):
             controller.start_episode(episode=0)
+
+    def test_unisis_register_recorder_preserves_existing_camera_metadata(self):
+        sim = object.__new__(Unisis)
+        sim._recorder_controller = None
+        sim._before_step_callbacks = []
+        sim._after_step_callbacks = []
+
+        with patch(
+            "unisis.engine.unisis.LeRobotDatasetBackend",
+            FakeLeRobotBackend,
+        ):
+            controller = sim.register_recorder(
+                backend="lerobot",
+                output_dir="outputs",
+                repo_id="user/dataset",
+                task="observe",
+                fps=30,
+                camera_handles={"wrist": "sensor_1"},
+                camera_metadata={"wrist": {"width": 320, "height": 240, "channels": 3}},
+                include_entity_states=False,
+                include_flat_state=False,
+            )
+
+        self.assertEqual(controller.collector.camera_handles, {"wrist": "sensor_1"})
+        self.assertEqual(
+            controller.camera_configs,
+            {"wrist": {"width": 320, "height": 240, "channels": 3}},
+        )
+        self.assertEqual(FakeLeRobotBackend.created_kwargs["image_keys"], ["wrist"])
 
 
 if __name__ == "__main__":

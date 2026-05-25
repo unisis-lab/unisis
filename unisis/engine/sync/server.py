@@ -295,6 +295,7 @@ class UnitySyncServer:
         # Camera frames pushed from Unity (on-demand). Keyed by handle_id.
         self._camera_frame_lock = threading.Lock()
         self._camera_frames = {}  # handle_id -> dict(payload)
+        self._pending_ui_log_entries: list[dict[str, str | None]] = []
 
         # Create command router and register default handlers
         self.command_router = Router()
@@ -409,6 +410,8 @@ class UnitySyncServer:
                 cb()
             except Exception as e:
                 print(f"[UnitySync] on_client_connected callback failed: {e}")
+
+        self._flush_pending_ui_logs()
 
         # Ensure Unity applies scene.offset even if the next SceneState is dropped or parsed without origin fields.
         self.push_scene_origin_to_unity()
@@ -896,6 +899,108 @@ class UnitySyncServer:
             return False
         print(f"[UnitySync] Sent {len(sensors_list)} tactile sensor(s) to Unity")
         return True
+
+    def send_ui_log(self, entries: list) -> bool:
+        """
+        Append log lines to Unity ScrollView (UnisisLogScrollUi).
+        Each entry: {"time": "HH:mm:ss", "text": "message", "color": "green"} (color optional).
+
+        If Unity is not connected yet, entries are queued and flushed on connect.
+        """
+        if not entries:
+            return False
+        normalized: list[dict[str, str | None]] = []
+        for raw in entries:
+            if not isinstance(raw, dict):
+                continue
+            entry: dict[str, str | None] = {
+                "time": str(raw.get("time", "")),
+                "text": str(raw.get("text", "")),
+            }
+            color = raw.get("color")
+            if color is not None and str(color).strip():
+                entry["color"] = str(color).strip()
+            normalized.append(entry)
+        if not normalized:
+            return False
+        if not self.transport.is_connected():
+            self._pending_ui_log_entries.extend(normalized)
+            print(
+                f"[UnitySync] ui_log queued ({len(normalized)} line(s); "
+                f"{len(self._pending_ui_log_entries)} pending — waiting for Unity)"
+            )
+            return True
+        ok = True
+        for entry in normalized:
+            if not self._send_ui_log_line_immediate(entry):
+                ok = False
+        return ok
+
+    def _send_ui_log_line_immediate(self, entry: dict[str, str | None]) -> bool:
+        """One flat JSON object per line — reliable for Unity JsonUtility."""
+        if not self.transport.is_connected():
+            return False
+        msg: dict[str, str] = {
+            "type": "ui_log_line",
+            "time": str(entry.get("time") or ""),
+            "text": str(entry.get("text") or ""),
+        }
+        color = entry.get("color")
+        if color:
+            msg["color"] = str(color)
+        json_str = json.dumps(msg, ensure_ascii=False) + "\n"
+        send_fn = getattr(self.transport, "send_immediate", self.transport.send)
+        return bool(send_fn(json_str))
+
+    def send_ui_robot_telemetry_schema(
+        self,
+        robot: str,
+        end_effector: str,
+        dimensions: list[str],
+    ) -> bool:
+        if not self.transport.is_connected() or not dimensions:
+            return False
+        msg = {
+            "type": "ui_robot_telemetry_schema",
+            "robot": str(robot),
+            "end_effector": str(end_effector),
+            "dimensions": [str(d) for d in dimensions],
+        }
+        json_str = json.dumps(msg, ensure_ascii=False, separators=(",", ":")) + "\n"
+        send_fn = getattr(self.transport, "send_immediate", self.transport.send)
+        return bool(send_fn(json_str))
+
+    def send_ui_robot_telemetry(
+        self,
+        robot: str,
+        values: list[float],
+        *,
+        dimensions: list[str] | None = None,
+    ) -> bool:
+        if not self.transport.is_connected() or not values:
+            return False
+        msg: dict = {
+            "type": "ui_robot_telemetry",
+            "robot": str(robot),
+            "values": [float(v) for v in values],
+        }
+        if dimensions:
+            msg["dimensions"] = [str(d) for d in dimensions]
+        json_str = json.dumps(msg, ensure_ascii=False, separators=(",", ":")) + "\n"
+        send_fn = getattr(self.transport, "send_immediate", self.transport.send)
+        return bool(send_fn(json_str))
+
+    def _flush_pending_ui_logs(self) -> None:
+        if not self._pending_ui_log_entries or not self.transport.is_connected():
+            return
+        pending = self._pending_ui_log_entries
+        self._pending_ui_log_entries = []
+        sent = 0
+        for entry in pending:
+            if self._send_ui_log_line_immediate(entry):
+                sent += 1
+        if sent > 0:
+            print(f"[UnitySync] Flushed {sent} pending ui_log line(s) to Unity")
 
     def _is_mesh_entity(self, entity):
         """Check if entity is mesh type (MJCF/URDF/Drone, etc.), not primitive geometry"""

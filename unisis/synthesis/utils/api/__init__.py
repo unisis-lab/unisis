@@ -19,8 +19,12 @@ from .primitives import (
 )
 from .robot_state import (
     check_grasped,
+    describe_robot_telemetry,
+    format_robot_telemetry_schema_for_log,
+    format_robot_telemetry_values_for_log,
     get_eef_pose,
     get_grasped_object,
+    get_robot_telemetry,
 )
 from .scene_queries import (
     get_joint_limit,
@@ -41,8 +45,12 @@ __all__ = [
     "compute_success",
     "execute_joint_path",
     "get_bounding_box",
+    "describe_robot_telemetry",
+    "format_robot_telemetry_schema_for_log",
+    "format_robot_telemetry_values_for_log",
     "get_eef_pose",
     "get_grasped_object",
+    "get_robot_telemetry",
     "get_joint_limit",
     "get_joint_state",
     "get_link_bounding_box",

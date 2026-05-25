@@ -41,7 +41,7 @@ Minimal VALID scene object (JSON). Copy structure; pick mesh OR primitive for th
   },
   "create_scene": {
     "show_viewer": false,
-    "enable_unity_sync": false,
+    "enable_unity_sync": true,
     "auto_build": false
   },
   "entities": [

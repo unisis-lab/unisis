@@ -14,8 +14,9 @@ dependencies = [
     "mediapipe>=0.10.33",
     "opencv-python>=4.13.0.92",
     "grpcio>=1.80.0",
-    "openai>=2.31.0",
-    "genesis-world==0.4.2",
+    "openai>=2.37.0",
+    "genesis-world==0.4.7",
+    "imgui-bundle>=1.92.601", # both genesis-plugin and newton
     "lerobot>=0.5.1",
 ]
 
@@ -37,7 +38,6 @@ go2 = ["rsl-rl-lib==2.2.4"]
 newton = [
     "warp-lang>=1.12.0",
     "newton",
-    "imgui-bundle>=1.92.0",
     "usd-core>=25.5",
     "mujoco-warp>=3.5.0.2; python_version < '3.14'",
     "mujoco>=3.5.0; python_version < '3.14'",

@@ -342,6 +342,35 @@ class UnitySyncPlugin:
             return False
         return self.server.send_tactile_sensors(sensors_list)
 
+    def send_ui_log(self, entries: list) -> bool:
+        """Push log rows to Unity UnisisLogScrollUi. entries: list of {time, text}."""
+        if not self.server:
+            return False
+        return self.server.send_ui_log(entries)
+
+    def send_ui_robot_telemetry_schema(
+        self,
+        robot: str,
+        end_effector: str,
+        dimensions: list[str],
+    ) -> bool:
+        if not self.server:
+            return False
+        return self.server.send_ui_robot_telemetry_schema(robot, end_effector, dimensions)
+
+    def send_ui_robot_telemetry(
+        self,
+        robot: str,
+        values: list[float],
+        *,
+        dimensions: list[str] | None = None,
+    ) -> bool:
+        if not self.server:
+            return False
+        return self.server.send_ui_robot_telemetry(
+            robot, values, dimensions=dimensions
+        )
+
     def set_state_enricher(self, enricher):
         """
         Set callback to enrich state dict before sending (e.g. add tactile displacement).

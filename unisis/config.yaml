@@ -1,5 +1,6 @@
 # Unisis default config: sync address/port, camera, simulation parameters.
 # Loaded via load_default() (examples and scripts can use it); override with another yaml path via env var UNISIS_CONFIG.
+# Unity sync is on by default for Unisis() / BaseEnv / validation materialize_scene. Set UNISIS_DISABLE_UNITY=1 for headless CI.
 
 service:
   host: "127.0.0.1"

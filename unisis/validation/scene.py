@@ -144,7 +144,7 @@ def materialize_scene(
     show_viewer_flag = bool(create_kwargs.pop("show_viewer", False))
     if show_viewer is not None:
         show_viewer_flag = bool(show_viewer)
-    enable_unity_flag = bool(create_kwargs.pop("enable_unity_sync", False))
+    enable_unity_flag = bool(create_kwargs.pop("enable_unity_sync", True))
     if enable_unity_sync is not None:
         enable_unity_flag = bool(enable_unity_sync)
     auto_build = bool(create_kwargs.pop("auto_build", False))

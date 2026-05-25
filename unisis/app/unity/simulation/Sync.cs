@@ -160,12 +160,244 @@ public class Sync : MonoBehaviour
     private bool isConnecting = false;
     private bool networkCleanupRequested = false;
     private string lastDisconnectReason = null;
+    private static int s_mainThreadId = -1;
 
     private string LogTag()
     {
         string h = string.IsNullOrEmpty(connectedHost) ? GetActiveHost() : connectedHost;
         int p = connectedPort > 0 ? connectedPort : GetActivePort();
         return $"[Sync:{gameObject.name}#{GetInstanceID()}@{h}:{p}]";
+    }
+
+    /// <summary>Safe for TCP receive thread — never touches UnityEngine objects off the main thread.</summary>
+    private string LogTagSafe()
+    {
+        if (s_mainThreadId >= 0 && System.Threading.Thread.CurrentThread.ManagedThreadId != s_mainThreadId)
+            return "[Sync]";
+        return LogTag();
+    }
+
+    static bool TryParseUiLogLineMessage(string json, out string time, out string text, out string color)
+    {
+        time = string.Empty;
+        text = string.Empty;
+        color = null;
+        if (string.IsNullOrEmpty(json))
+            return false;
+        if (!json.Contains("ui_log_line"))
+            return false;
+
+        UiLogLineMessage parsed = JsonUtility.FromJson<UiLogLineMessage>(json);
+        if (parsed != null && !string.IsNullOrEmpty(parsed.text))
+        {
+            time = parsed.time ?? string.Empty;
+            text = parsed.text;
+            color = parsed.color;
+            return true;
+        }
+
+        time = ExtractJsonStringField(json, "time");
+        text = ExtractJsonStringField(json, "text");
+        if (string.IsNullOrEmpty(text))
+            text = ExtractJsonStringField(json, "message");
+        color = ExtractJsonStringField(json, "color");
+        if (string.IsNullOrEmpty(color))
+            color = null;
+        return !string.IsNullOrEmpty(text);
+    }
+
+    static bool TryParseRobotTelemetrySchema(string json, out string robot, out string endEffector, out string[] dimensions)
+    {
+        robot = string.Empty;
+        endEffector = string.Empty;
+        dimensions = null;
+        if (string.IsNullOrEmpty(json) || !json.Contains("ui_robot_telemetry_schema"))
+            return false;
+
+        RobotTelemetrySchemaMessage parsed = JsonUtility.FromJson<RobotTelemetrySchemaMessage>(json);
+        robot = parsed != null ? (parsed.robot ?? string.Empty) : string.Empty;
+        endEffector = parsed != null ? (parsed.end_effector ?? string.Empty) : string.Empty;
+        dimensions = parsed != null ? parsed.dimensions : null;
+
+        if (string.IsNullOrEmpty(robot))
+            robot = ExtractJsonStringField(json, "robot");
+        if (string.IsNullOrEmpty(endEffector))
+            endEffector = ExtractJsonStringField(json, "end_effector");
+        if (dimensions == null || dimensions.Length == 0)
+            dimensions = ExtractJsonStringArrayField(json, "dimensions");
+
+        return dimensions != null && dimensions.Length > 0 && !string.IsNullOrEmpty(robot);
+    }
+
+    static bool TryParseRobotTelemetrySample(
+        string json,
+        out string robot,
+        out float[] values,
+        out string[] dimensions)
+    {
+        robot = string.Empty;
+        values = null;
+        dimensions = null;
+        if (string.IsNullOrEmpty(json))
+            return false;
+        if (!json.Contains("ui_robot_telemetry"))
+            return false;
+        if (json.Contains("ui_robot_telemetry_schema"))
+            return false;
+
+        RobotTelemetrySampleMessage parsed = JsonUtility.FromJson<RobotTelemetrySampleMessage>(json);
+        robot = parsed != null ? (parsed.robot ?? string.Empty) : string.Empty;
+        values = parsed != null ? parsed.values : null;
+        dimensions = parsed != null ? parsed.dimensions : null;
+
+        if (string.IsNullOrEmpty(robot))
+            robot = ExtractJsonStringField(json, "robot");
+        if (values == null || values.Length == 0)
+            values = ExtractJsonFloatArrayField(json, "values");
+        if (dimensions == null || dimensions.Length == 0)
+            dimensions = ExtractJsonStringArrayField(json, "dimensions");
+
+        return values != null && values.Length > 0 && !string.IsNullOrEmpty(robot);
+    }
+
+    static string[] ExtractJsonStringArrayField(string json, string key)
+    {
+        if (!TryExtractJsonArraySlice(json, key, out string slice))
+            return null;
+        var items = new List<string>();
+        int i = 0;
+        while (i < slice.Length)
+        {
+            while (i < slice.Length && char.IsWhiteSpace(slice[i]))
+                i++;
+            if (i >= slice.Length)
+                break;
+            if (slice[i] != '"')
+                break;
+            i++;
+            var sb = new System.Text.StringBuilder();
+            while (i < slice.Length)
+            {
+                char c = slice[i];
+                if (c == '\\' && i + 1 < slice.Length)
+                {
+                    sb.Append(slice[i + 1]);
+                    i += 2;
+                    continue;
+                }
+                if (c == '"')
+                {
+                    i++;
+                    break;
+                }
+                sb.Append(c);
+                i++;
+            }
+            items.Add(sb.ToString());
+            while (i < slice.Length && (char.IsWhiteSpace(slice[i]) || slice[i] == ','))
+                i++;
+        }
+        return items.Count > 0 ? items.ToArray() : null;
+    }
+
+    static float[] ExtractJsonFloatArrayField(string json, string key)
+    {
+        if (!TryExtractJsonArraySlice(json, key, out string slice))
+            return null;
+        var items = new List<float>();
+        int i = 0;
+        while (i < slice.Length)
+        {
+            while (i < slice.Length && (char.IsWhiteSpace(slice[i]) || slice[i] == ','))
+                i++;
+            if (i >= slice.Length)
+                break;
+            int start = i;
+            while (i < slice.Length && slice[i] != ',')
+                i++;
+            string token = slice.Substring(start, i - start).Trim();
+            if (token.Length == 0)
+                continue;
+            if (float.TryParse(token, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v))
+                items.Add(v);
+        }
+        return items.Count > 0 ? items.ToArray() : null;
+    }
+
+    static bool TryExtractJsonArraySlice(string json, string key, out string slice)
+    {
+        slice = string.Empty;
+        if (string.IsNullOrEmpty(json) || string.IsNullOrEmpty(key))
+            return false;
+        string needle = "\"" + key + "\"";
+        int keyIdx = json.IndexOf(needle, System.StringComparison.Ordinal);
+        if (keyIdx < 0)
+            return false;
+        int bracket = json.IndexOf('[', keyIdx + needle.Length);
+        if (bracket < 0)
+            return false;
+        int depth = 0;
+        for (int i = bracket; i < json.Length; i++)
+        {
+            char c = json[i];
+            if (c == '[')
+                depth++;
+            else if (c == ']')
+            {
+                depth--;
+                if (depth == 0)
+                {
+                    slice = json.Substring(bracket + 1, i - bracket - 1);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static string ExtractJsonStringField(string json, string key)
+    {
+        if (string.IsNullOrEmpty(json) || string.IsNullOrEmpty(key))
+            return string.Empty;
+        string needle = "\"" + key + "\"";
+        int keyIdx = json.IndexOf(needle, System.StringComparison.Ordinal);
+        if (keyIdx < 0)
+            return string.Empty;
+        int colon = json.IndexOf(':', keyIdx + needle.Length);
+        if (colon < 0)
+            return string.Empty;
+        int i = colon + 1;
+        while (i < json.Length && char.IsWhiteSpace(json[i]))
+            i++;
+        if (i >= json.Length || json[i] != '"')
+            return string.Empty;
+        i++;
+        var sb = new System.Text.StringBuilder();
+        while (i < json.Length)
+        {
+            char c = json[i];
+            if (c == '\\' && i + 1 < json.Length)
+            {
+                char n = json[i + 1];
+                if (n == '"' || n == '\\' || n == '/')
+                    sb.Append(n);
+                else if (n == 'n')
+                    sb.Append('\n');
+                else if (n == 'r')
+                    sb.Append('\r');
+                else if (n == 't')
+                    sb.Append('\t');
+                else
+                    sb.Append(n);
+                i += 2;
+                continue;
+            }
+            if (c == '"')
+                break;
+            sb.Append(c);
+            i++;
+        }
+        return sb.ToString();
     }
 
     private void ScheduleReconnect(string reason)
@@ -760,6 +992,48 @@ public class Sync : MonoBehaviour
     }
 
     [System.Serializable]
+    public class UiLogEntry
+    {
+        public string time;
+        public string text;
+        public string color;
+    }
+
+    [System.Serializable]
+    public class UiLogMessage
+    {
+        public string type; // "ui_log"
+        public UiLogEntry[] entries;
+    }
+
+    [System.Serializable]
+    public class UiLogLineMessage
+    {
+        public string type; // "ui_log_line"
+        public string time;
+        public string text;
+        public string color;
+    }
+
+    [System.Serializable]
+    public class RobotTelemetrySchemaMessage
+    {
+        public string type; // "ui_robot_telemetry_schema"
+        public string robot;
+        public string end_effector;
+        public string[] dimensions;
+    }
+
+    [System.Serializable]
+    public class RobotTelemetrySampleMessage
+    {
+        public string type; // "ui_robot_telemetry"
+        public string robot;
+        public string[] dimensions;
+        public float[] values;
+    }
+
+    [System.Serializable]
     public class TactileDataEntry
     {
         public string handle_id;
@@ -848,6 +1122,9 @@ public class Sync : MonoBehaviour
 
     void Start()
     {
+        if (s_mainThreadId < 0)
+            s_mainThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
+
         // Ensure ElectronEventManager exists (auto-attach if not present)
         EnsureElectronEventManager();
 
@@ -1192,6 +1469,7 @@ public class Sync : MonoBehaviour
             {
                 CaptureAndSendCameraFrame(frameReq);
             }
+
         }
 
         PiPFullscreenManager.EnforceRuntimeState();
@@ -1694,7 +1972,7 @@ public class Sync : MonoBehaviour
                                         else
                                         {
                                             // Compatible with old format (send all data at once)
-                                            Debug.Log($"{LogTag()} Detected old format mesh data message! Length={msg.Length}");
+                                            Debug.Log($"{LogTagSafe()} Detected old format mesh data message! Length={msg.Length}");
                                             MeshDataMessage meshData = JsonUtility.FromJson<MeshDataMessage>(msg);
                                             if (meshData != null && meshData.links != null && meshData.links.Length > 0)
                                             {
@@ -1702,7 +1980,7 @@ public class Sync : MonoBehaviour
                                                 {
                                                     latestMeshData = meshData;
                                                 }
-                                                Debug.Log($"{LogTag()} Mesh data set (old format)");
+                                                Debug.Log($"{LogTagSafe()} Mesh data set (old format)");
                                             }
                                         }
                                     }
@@ -1711,7 +1989,7 @@ public class Sync : MonoBehaviour
                                         // Handle joint info response (needs to be processed in main thread to avoid thread safety issues)
                                         if (showDebugLog)
                                         {
-                                            Debug.Log($"{LogTag()} Received joint info response");
+                                            Debug.Log($"{LogTagSafe()} Received joint info response");
                                         }
                                         
                                         // Store to latestJointInfoResponse, process in main thread's Update
@@ -1744,7 +2022,7 @@ public class Sync : MonoBehaviour
                                                 latestCameraSensors = camMsg;
                                             }
                                             if (showDebugLog)
-                                                Debug.Log($"{LogTag()} Received camera_sensors: {camMsg.sensors.Length} sensor(s)");
+                                                Debug.Log($"{LogTagSafe()} Received camera_sensors: {camMsg.sensors.Length} sensor(s)");
                                         }
                                     }
                                     else if (msg.Contains("\"type\":\"camera_frame_request\"") || msg.Contains("\"type\": \"camera_frame_request\""))
@@ -1757,7 +2035,42 @@ public class Sync : MonoBehaviour
                                                 latestCameraFrameRequest = req;
                                             }
                                             if (showDebugLog)
-                                                Debug.Log($"{LogTag()} Received camera_frame_request: handle_id={req.handle_id}");
+                                                Debug.Log($"{LogTagSafe()} Received camera_frame_request: handle_id={req.handle_id}");
+                                        }
+                                    }
+                                    else if (TryParseUiLogLineMessage(msg, out string logTime, out string logText, out string logColor))
+                                    {
+                                        UnisisLogScrollUi.EnqueueFromBackground(logTime, logText, logColor);
+                                        if (showDebugLog)
+                                            Debug.Log("[Sync] Received ui_log_line");
+                                    }
+                                    else if (TryParseRobotTelemetrySchema(msg, out string schemaRobot, out string schemaEe, out string[] schemaDims))
+                                    {
+                                        UnisisRobotTimelineUi.EnqueueSchemaFromBackground(schemaRobot, schemaEe, schemaDims);
+                                        if (showDebugLog)
+                                            Debug.Log($"[Sync] Received ui_robot_telemetry_schema robot={schemaRobot} dims={schemaDims.Length}");
+                                    }
+                                    else if (TryParseRobotTelemetrySample(msg, out string sampleRobot, out float[] sampleValues, out string[] sampleDims))
+                                    {
+                                        if (sampleDims != null && sampleDims.Length > 0)
+                                            UnisisRobotTimelineUi.EnqueueSchemaFromBackground(sampleRobot, string.Empty, sampleDims);
+                                        UnisisRobotTimelineUi.EnqueueSampleFromBackground(sampleRobot, sampleValues, 0f);
+                                        if (showDebugLog)
+                                            Debug.Log($"[Sync] Received ui_robot_telemetry robot={sampleRobot} values={sampleValues.Length} dims={(sampleDims != null ? sampleDims.Length : 0)}");
+                                    }
+                                    else if (msg.Contains("\"type\":\"ui_log\"") || msg.Contains("\"type\": \"ui_log\""))
+                                    {
+                                        UiLogMessage logMsg = JsonUtility.FromJson<UiLogMessage>(msg);
+                                        if (logMsg != null && logMsg.entries != null && logMsg.entries.Length > 0)
+                                        {
+                                            for (int li = 0; li < logMsg.entries.Length; li++)
+                                            {
+                                                UiLogEntry entry = logMsg.entries[li];
+                                                if (entry != null && !string.IsNullOrEmpty(entry.text))
+                                                    UnisisLogScrollUi.EnqueueFromBackground(entry.time, entry.text, entry.color);
+                                            }
+                                            if (showDebugLog)
+                                                Debug.Log($"[Sync] Received ui_log: {logMsg.entries.Length} entry(ies)");
                                         }
                                     }
                                     else
