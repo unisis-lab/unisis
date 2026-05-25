@@ -1,3 +1,5 @@
+import os.path
+
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
     BaseEnvConfig,
@@ -59,9 +61,13 @@ env = UnisisBaseEnv(
 )
 
 try:
-    # env.load_scene_from_yaml("output/lab/franka_0_cube.yaml")
-    # env.load_scene_from_yaml("output/lab/rizon4_0_cube.yaml")
-    env.load_scene_from_yaml("output/lab/dual_0_cube.yaml")
+    # scene_yaml = "franka_0_cube.yaml"
+    scene_yaml = "rizon4_0_cube.yaml"
+    # scene_yaml = "dual_0_cube.yaml"
+    print(scene_yaml)
+    yaml_path = os.path.join("output", "lab", scene_yaml)
+    env.load_scene_from_yaml(yaml_path)
+    env.start_recording()
     open_gripper(env)
     move_relative_pose(
         env,
@@ -69,17 +75,13 @@ try:
         planner="cartesian_push",
         # grasped_object_name=cube_name,
     )
-    # env.step(1000)
-    # close_gripper(env)
-    # env.step(1000)
-    # open_gripper(env)
-    # grasp_object(env, "cube_red")
-    # while True:
-    #     env.step()
     for cube_name, target_name in STACK_STEPS:
         stack_cube_on_target(env, cube_name, target_name)
 
-    while True:
-        env.step()
+    output_file = os.path.join("output", scene_yaml.replace(".yaml", ".mp4"))
+    env.stop_recording(output_file)
+    env.step(1000)
+    # while True:
+    #     env.step()
 finally:
     env.close()

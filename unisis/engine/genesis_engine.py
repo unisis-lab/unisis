@@ -302,6 +302,19 @@ class GenesisEngine(BaseEngine):
                 morph_kwargs["fixed"] = bool(entity_config["fixed"])
             elif entity_config.get("use_fixed_base"):
                 morph_kwargs["fixed"] = True
+            for key in (
+                "scale",
+                "decimate",
+                "convexify",
+                "decimate_face_num",
+                "merge_submeshes_for_collision",
+                "decompose_object_error_threshold",
+                "decompose_robot_error_threshold",
+                "recompute_inertia",
+                "file_meshes_are_zup",
+            ):
+                if key in entity_config:
+                    morph_kwargs[key] = entity_config[key]
             morph = gs.morphs.URDF(**morph_kwargs)
         elif entity_type == "usd":
             file_path = entity_config.get("file")
