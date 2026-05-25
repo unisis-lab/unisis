@@ -50,7 +50,12 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
     public float labelWidth = 192f;
     public float checkboxSize = 28f;
     public float valueColumnWidth = 120f;
+    public float checkboxLabelGap = 8f;
+    public float plotGapBeforeDivider = 12f;
+    public float plotDividerWidth = 1f;
     public float timeRulerHeight = 40f;
+    [Tooltip("0 = auto from label/value font size.")]
+    public float columnHeaderHeight = 0f;
     public int timeRulerLabelEverySeconds = 5;
     public int timeRulerLabelFontSize = 16;
     [Tooltip("When enabled, each row height = panel height / dimension count.")]
@@ -79,8 +84,11 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
     GameObject _timeRulerRow;
     UnisisRobotTimelineTimeRuler _timeRuler;
     LayoutElement _rulerCheckboxSpacer;
-    LayoutElement _rulerLabelSpacer;
-    LayoutElement _rulerValueSpacer;
+    LayoutElement _rulerCheckboxGapSpacer;
+    Text _headerActionText;
+    Text _headerValueText;
+    LayoutElement _rulerPlotGapSpacer;
+    TimelineVerticalDividerGraphic _rulerPlotDivider;
     static Font s_defaultFont;
 
     /// <summary>Vector-drawn row checkbox: white box + blue check. No Image/Sprite.</summary>
@@ -181,6 +189,50 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
             v.position = b + n;
             vh.AddVert(v);
             v.position = b - n;
+            vh.AddVert(v);
+            vh.AddTriangle(idx, idx + 1, idx + 2);
+            vh.AddTriangle(idx, idx + 2, idx + 3);
+        }
+    }
+
+    [RequireComponent(typeof(CanvasRenderer))]
+    public sealed class TimelineVerticalDividerGraphic : MaskableGraphic
+    {
+        static readonly Color DividerColor = new Color(0.55f, 0.58f, 0.62f, 0.75f);
+
+        protected override void Awake()
+        {
+            if (GetComponent<CanvasRenderer>() == null)
+                gameObject.AddComponent<CanvasRenderer>();
+            base.Awake();
+            color = Color.white;
+            raycastTarget = false;
+        }
+
+        protected override void OnPopulateMesh(VertexHelper vh)
+        {
+            vh.Clear();
+            Rect r = rectTransform.rect;
+            if (r.width <= 0.01f || r.height <= 1f)
+                return;
+
+            float hw = r.width * 0.5f;
+            float hh = r.height * 0.5f;
+            AddQuad(vh, new Vector2(-hw, -hh), new Vector2(hw, hh), DividerColor);
+        }
+
+        static void AddQuad(VertexHelper vh, Vector2 min, Vector2 max, Color c)
+        {
+            int idx = vh.currentVertCount;
+            UIVertex v = UIVertex.simpleVert;
+            v.color = c;
+            v.position = new Vector2(min.x, min.y);
+            vh.AddVert(v);
+            v.position = new Vector2(min.x, max.y);
+            vh.AddVert(v);
+            v.position = new Vector2(max.x, max.y);
+            vh.AddVert(v);
+            v.position = new Vector2(max.x, min.y);
             vh.AddVert(v);
             vh.AddTriangle(idx, idx + 1, idx + 2);
             vh.AddTriangle(idx, idx + 2, idx + 3);
@@ -397,10 +449,22 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
         var vlg = rowContainer != null ? rowContainer.GetComponent<VerticalLayoutGroup>() : null;
         float paddingY = vlg != null ? vlg.padding.top + vlg.padding.bottom : 8f;
         float spacing = vlg != null ? vlg.spacing : rowSpacing;
-        float rulerH = Mathf.Max(0f, timeRulerHeight);
+        float topRowH = GetTopChromeRowHeight();
         int gapCount = rowCount > 0 ? rowCount : 0;
-        float available = totalHeight - paddingY - rulerH - spacing * gapCount;
+        float available = totalHeight - paddingY - topRowH - spacing * gapCount;
         return Mathf.Max(minRowHeight, available / Mathf.Max(1, rowCount));
+    }
+
+    float GetTopChromeRowHeight()
+    {
+        return Mathf.Max(timeRulerHeight, GetColumnHeaderHeight());
+    }
+
+    float GetColumnHeaderHeight()
+    {
+        if (columnHeaderHeight > 0f)
+            return columnHeaderHeight;
+        return Mathf.Max(labelFontSize, valueFontSize) + 10f;
     }
 
     void ApplyTimeRulerLayout()
@@ -408,21 +472,57 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
         if (_timeRulerRow == null)
             return;
 
+        float h = GetTopChromeRowHeight();
         var rulerLe = _timeRulerRow.GetComponent<LayoutElement>();
         if (rulerLe == null)
             rulerLe = _timeRulerRow.AddComponent<LayoutElement>();
-        rulerLe.minHeight = timeRulerHeight;
-        rulerLe.preferredHeight = timeRulerHeight;
+        rulerLe.minHeight = h;
+        rulerLe.preferredHeight = h;
         rulerLe.flexibleHeight = 0f;
 
         SetSpacerWidth(_rulerCheckboxSpacer, checkboxSize);
-        SetSpacerWidth(_rulerLabelSpacer, labelWidth);
-        SetSpacerWidth(_rulerValueSpacer, valueColumnWidth);
+        SetSpacerWidth(_rulerCheckboxGapSpacer, checkboxLabelGap);
+        ApplyColumnHeader(_headerActionText, "Action", labelWidth, labelFontSize, TextAnchor.MiddleLeft, h);
+        ApplyColumnHeader(_headerValueText, "Value", valueColumnWidth, valueFontSize, TextAnchor.MiddleRight, h);
+        SetSpacerWidth(_rulerPlotGapSpacer, plotGapBeforeDivider);
+        SetSpacerHeight(_rulerCheckboxSpacer, h);
+        SetSpacerHeight(_rulerCheckboxGapSpacer, h);
+        SetSpacerHeight(_rulerPlotGapSpacer, h);
+        SetDividerHeight(_rulerPlotDivider, h);
 
         if (_timeRuler != null)
         {
             _timeRuler.Configure(historySeconds, GetDefaultFont(), timeRulerLabelFontSize, timeRulerLabelEverySeconds);
             _timeRuler.Refresh(Time.unscaledTime);
+        }
+    }
+
+    void DestroyLegacyColumnHeaderRow()
+    {
+        if (rowContainer == null)
+            return;
+        Transform legacy = rowContainer.Find("ColumnHeader");
+        if (legacy != null)
+            Destroy(legacy.gameObject);
+    }
+
+    static void ApplyColumnHeader(Text header, string title, float width, int fontSize, TextAnchor alignment, float rowHeight)
+    {
+        if (header == null)
+            return;
+        header.text = title;
+        header.font = GetDefaultFont();
+        header.fontStyle = FontStyle.Bold;
+        header.fontSize = fontSize;
+        header.color = Color.white;
+        header.alignment = alignment;
+        var le = header.GetComponent<LayoutElement>();
+        if (le != null)
+        {
+            le.minWidth = width;
+            le.preferredWidth = width;
+            le.minHeight = rowHeight;
+            le.preferredHeight = rowHeight;
         }
     }
 
@@ -432,6 +532,27 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
             return;
         spacer.minWidth = width;
         spacer.preferredWidth = width;
+    }
+
+    static void SetSpacerHeight(LayoutElement spacer, float height)
+    {
+        if (spacer == null)
+            return;
+        spacer.minHeight = height;
+        spacer.preferredHeight = height;
+    }
+
+    static void SetDividerHeight(TimelineVerticalDividerGraphic divider, float height)
+    {
+        if (divider == null)
+            return;
+        var le = divider.GetComponent<LayoutElement>();
+        if (le != null)
+        {
+            le.minHeight = height;
+            le.preferredHeight = height;
+        }
+        divider.SetAllDirty();
     }
 
     void ApplyRowHeights()
@@ -455,7 +576,7 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
                 _rows[i].SetValueColumnWidth(valueColumnWidth);
             }
             _rows[i].SetCheckboxSize(checkboxSize);
-            _rows[i].SetRowHeight(h);
+            _rows[i].SetRowHeight(h, checkboxLabelGap, plotGapBeforeDivider);
         }
         ApplyTimeRulerLayout();
     }
@@ -482,6 +603,7 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
         rowLayout.padding = new RectOffset(4, 4, 0, 0);
 
         TimelineCheckboxGraphic checkbox = CreateCheckbox(rowGo.transform, checkboxSize);
+        CreateChromeSpacer(rowGo.transform, "Spacer_CheckboxGap", checkboxLabelGap, rowH);
 
         var labelGo = new GameObject("Label", typeof(RectTransform));
         labelGo.transform.SetParent(rowGo.transform, false);
@@ -515,28 +637,33 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
         valueLe.preferredWidth = valueColumnWidth;
         valueLe.flexibleWidth = 0f;
 
-        var plotGo = new GameObject("Plot", typeof(RectTransform));
-        plotGo.transform.SetParent(rowGo.transform, false);
-        var plotRt = plotGo.GetComponent<RectTransform>();
-        plotRt.anchorMin = Vector2.zero;
-        plotRt.anchorMax = Vector2.one;
-        plotRt.offsetMin = Vector2.zero;
-        plotRt.offsetMax = Vector2.zero;
-        var plotLe = plotGo.AddComponent<LayoutElement>();
-        plotLe.flexibleWidth = 1f;
-        plotLe.flexibleHeight = 1f;
-        plotLe.minWidth = 120f;
-        plotLe.minHeight = Mathf.Max(4f, rowH - 2f);
+        CreateChromeSpacer(rowGo.transform, "Spacer_PlotGap", plotGapBeforeDivider, rowH);
+        CreatePlotDivider(rowGo.transform, rowH);
 
-        var waveform = plotGo.AddComponent<UnisisRobotTimelineWaveform>();
-        waveform.raycastTarget = false;
+        UnisisRobotTimelineWaveform waveform = CreateWaveformPlot(rowGo.transform, Mathf.Max(4f, rowH - 2f), out GameObject plotGo);
 
         var row = rowGo.AddComponent<UnisisRobotTimelineRow>();
         row.Bind(checkbox, label, valueLabel, plotGo, waveform);
         row.Configure(dimensionName, waveColor, historySeconds, labelFontSize, valueFontSize);
-        row.SetRowHeight(rowH);
+        row.SetRowHeight(rowH, checkboxLabelGap, plotGapBeforeDivider);
 
         return row;
+    }
+
+    TimelineVerticalDividerGraphic CreatePlotDivider(Transform parent, float rowHeight)
+    {
+        var go = new GameObject("PlotDivider", typeof(RectTransform), typeof(CanvasRenderer));
+        go.transform.SetParent(parent, false);
+        var le = go.AddComponent<LayoutElement>();
+        le.minWidth = plotDividerWidth;
+        le.preferredWidth = plotDividerWidth;
+        le.flexibleWidth = 0f;
+        le.minHeight = rowHeight;
+        le.preferredHeight = rowHeight;
+        le.flexibleHeight = 1f;
+        var divider = go.AddComponent<TimelineVerticalDividerGraphic>();
+        divider.SetAllDirty();
+        return divider;
     }
 
     TimelineCheckboxGraphic CreateCheckbox(Transform parent, float size)
@@ -562,15 +689,26 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
     void EnsureTimeRulerRow()
     {
         EnsureRowContainer();
+        DestroyLegacyColumnHeaderRow();
+
+        float h = GetTopChromeRowHeight();
+
         if (_timeRulerRow != null && _timeRuler != null)
+        {
+            UpgradeTopChromeRow(_timeRulerRow.transform, h);
+            CacheTopRowChrome(_timeRulerRow.transform);
+            _timeRulerRow.transform.SetAsFirstSibling();
+            ApplyTimeRulerLayout();
             return;
+        }
 
         Transform existing = rowContainer.Find("TimeRuler");
         if (existing != null)
         {
             _timeRulerRow = existing.gameObject;
             _timeRuler = _timeRulerRow.GetComponentInChildren<UnisisRobotTimelineTimeRuler>();
-            CacheRulerSpacers(_timeRulerRow.transform);
+            UpgradeTopChromeRow(_timeRulerRow.transform, h);
+            CacheTopRowChrome(_timeRulerRow.transform);
             _timeRulerRow.transform.SetAsFirstSibling();
             ApplyTimeRulerLayout();
             return;
@@ -579,43 +717,183 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
         _timeRulerRow = new GameObject("TimeRuler", typeof(RectTransform));
         _timeRulerRow.transform.SetParent(rowContainer, false);
         _timeRulerRow.transform.SetAsFirstSibling();
-
-        var rulerRowLe = _timeRulerRow.AddComponent<LayoutElement>();
-        rulerRowLe.minHeight = timeRulerHeight;
-        rulerRowLe.preferredHeight = timeRulerHeight;
-        rulerRowLe.flexibleHeight = 0f;
-
-        var rulerLayout = _timeRulerRow.AddComponent<HorizontalLayoutGroup>();
-        rulerLayout.spacing = 6f;
-        rulerLayout.childAlignment = TextAnchor.MiddleLeft;
-        rulerLayout.childControlWidth = true;
-        rulerLayout.childControlHeight = true;
-        rulerLayout.childForceExpandWidth = false;
-        rulerLayout.childForceExpandHeight = false;
-        rulerLayout.padding = new RectOffset(4, 4, 0, 0);
-
-        _rulerCheckboxSpacer = CreateChromeSpacer(_timeRulerRow.transform, "Spacer_Checkbox", checkboxSize);
-        _rulerLabelSpacer = CreateChromeSpacer(_timeRulerRow.transform, "Spacer_Label", labelWidth);
-        _rulerValueSpacer = CreateChromeSpacer(_timeRulerRow.transform, "Spacer_Value", valueColumnWidth);
-
-        var plotGo = new GameObject("RulerPlot", typeof(RectTransform));
-        plotGo.transform.SetParent(_timeRulerRow.transform, false);
-        var plotLe = plotGo.AddComponent<LayoutElement>();
-        plotLe.flexibleWidth = 1f;
-        plotLe.flexibleHeight = 1f;
-        plotLe.minWidth = 120f;
-        plotLe.minHeight = timeRulerHeight - 4f;
-
-        _timeRuler = plotGo.AddComponent<UnisisRobotTimelineTimeRuler>();
-        _timeRuler.raycastTarget = false;
+        BuildTopChromeRow(_timeRulerRow, h);
         ApplyTimeRulerLayout();
     }
 
-    void CacheRulerSpacers(Transform rulerRoot)
+    void BuildTopChromeRow(GameObject rowGo, float h)
     {
-        _rulerCheckboxSpacer = FindSpacer(rulerRoot, "Spacer_Checkbox");
-        _rulerLabelSpacer = FindSpacer(rulerRoot, "Spacer_Label");
-        _rulerValueSpacer = FindSpacer(rulerRoot, "Spacer_Value");
+        var rowLe = rowGo.AddComponent<LayoutElement>();
+        rowLe.minHeight = h;
+        rowLe.preferredHeight = h;
+        rowLe.flexibleHeight = 0f;
+
+        var layout = rowGo.AddComponent<HorizontalLayoutGroup>();
+        layout.spacing = 6f;
+        layout.childAlignment = TextAnchor.MiddleLeft;
+        layout.childControlWidth = true;
+        layout.childControlHeight = true;
+        layout.childForceExpandWidth = false;
+        layout.childForceExpandHeight = true;
+        layout.padding = new RectOffset(4, 4, 0, 0);
+
+        _rulerCheckboxSpacer = CreateChromeSpacer(rowGo.transform, "Spacer_Checkbox", checkboxSize, h);
+        _rulerCheckboxGapSpacer = CreateChromeSpacer(rowGo.transform, "Spacer_CheckboxGap", checkboxLabelGap, h);
+        _headerActionText = CreateColumnHeader(rowGo.transform, "Header_Action", "Action", TextAnchor.MiddleLeft, labelWidth, labelFontSize, h);
+        _headerValueText = CreateColumnHeader(rowGo.transform, "Header_Value", "Value", TextAnchor.MiddleRight, valueColumnWidth, valueFontSize, h);
+        _rulerPlotGapSpacer = CreateChromeSpacer(rowGo.transform, "Spacer_PlotGap", plotGapBeforeDivider, h);
+        _rulerPlotDivider = CreatePlotDivider(rowGo.transform, h);
+
+        GameObject rulerPlotRoot = CreatePlotContainer(rowGo.transform, "RulerPlot", h - 4f, out LayoutElement _);
+        _timeRuler = CreateRulerGraphic(rulerPlotRoot.transform);
+    }
+
+    static void StretchToParent(RectTransform rt)
+    {
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+    }
+
+    GameObject CreatePlotContainer(Transform parent, string name, float minHeight, out LayoutElement plotLe)
+    {
+        var plotGo = new GameObject(name, typeof(RectTransform));
+        plotGo.transform.SetParent(parent, false);
+        plotLe = plotGo.AddComponent<LayoutElement>();
+        plotLe.flexibleWidth = 1f;
+        plotLe.flexibleHeight = 1f;
+        plotLe.minWidth = 120f;
+        plotLe.minHeight = minHeight;
+        if (plotGo.GetComponent<RectMask2D>() == null)
+            plotGo.AddComponent<RectMask2D>();
+        return plotGo;
+    }
+
+    UnisisRobotTimelineWaveform CreateWaveformPlot(Transform parent, float minHeight, out GameObject plotRoot)
+    {
+        plotRoot = CreatePlotContainer(parent, "Plot", minHeight, out _);
+        var waveGo = new GameObject("Waveform", typeof(RectTransform));
+        waveGo.transform.SetParent(plotRoot.transform, false);
+        StretchToParent(waveGo.GetComponent<RectTransform>());
+        var waveform = waveGo.AddComponent<UnisisRobotTimelineWaveform>();
+        waveform.raycastTarget = false;
+        return waveform;
+    }
+
+    UnisisRobotTimelineTimeRuler CreateRulerGraphic(Transform plotRoot)
+    {
+        var rulerGo = new GameObject("RulerGraphic", typeof(RectTransform));
+        rulerGo.transform.SetParent(plotRoot, false);
+        StretchToParent(rulerGo.GetComponent<RectTransform>());
+        var ruler = rulerGo.AddComponent<UnisisRobotTimelineTimeRuler>();
+        ruler.raycastTarget = false;
+        return ruler;
+    }
+
+    void UpgradeTopChromeRow(Transform root, float h)
+    {
+        DestroyLegacyColumnHeaderRow();
+        RemoveChildIfExists(root, "Spacer_Label");
+        RemoveChildIfExists(root, "Spacer_Value");
+        RemoveChildIfExists(root, "Spacer_Plot");
+
+        EnsureChromeSpacer(root, "Spacer_Checkbox", checkboxSize, h, 0);
+        EnsureChromeSpacer(root, "Spacer_CheckboxGap", checkboxLabelGap, h, 1);
+        EnsureColumnHeaderChild(root, "Header_Action", "Action", TextAnchor.MiddleLeft, labelWidth, labelFontSize, h, 2);
+        EnsureColumnHeaderChild(root, "Header_Value", "Value", TextAnchor.MiddleRight, valueColumnWidth, valueFontSize, h, 3);
+        EnsureChromeSpacer(root, "Spacer_PlotGap", plotGapBeforeDivider, h, 4);
+        EnsurePlotDividerChild(root, h, 5);
+
+        Transform plot = root.Find("RulerPlot");
+        if (plot != null)
+            plot.SetSiblingIndex(6);
+    }
+
+    void CacheTopRowChrome(Transform root)
+    {
+        _rulerCheckboxSpacer = FindSpacer(root, "Spacer_Checkbox");
+        _rulerCheckboxGapSpacer = FindSpacer(root, "Spacer_CheckboxGap");
+        _headerActionText = FindHeader(root, "Header_Action");
+        _headerValueText = FindHeader(root, "Header_Value");
+        _rulerPlotGapSpacer = FindSpacer(root, "Spacer_PlotGap");
+        Transform divider = root.Find("PlotDivider");
+        _rulerPlotDivider = divider != null ? divider.GetComponent<TimelineVerticalDividerGraphic>() : null;
+        if (_timeRuler == null)
+        {
+            Transform plot = root.Find("RulerPlot");
+            if (plot != null)
+                _timeRuler = plot.GetComponent<UnisisRobotTimelineTimeRuler>();
+        }
+    }
+
+    static void RemoveChildIfExists(Transform root, string name)
+    {
+        Transform t = root.Find(name);
+        if (t != null)
+            Destroy(t.gameObject);
+    }
+
+    void EnsureChromeSpacer(Transform root, string name, float width, float height, int siblingIndex)
+    {
+        LayoutElement le = FindSpacer(root, name);
+        if (le == null)
+            le = CreateChromeSpacer(root, name, width, height);
+        le.transform.SetSiblingIndex(siblingIndex);
+        SetSpacerWidth(le, width);
+        SetSpacerHeight(le, height);
+    }
+
+    void EnsureColumnHeaderChild(Transform root, string name, string title, TextAnchor alignment, float width, int fontSize, float rowHeight, int siblingIndex)
+    {
+        Text header = FindHeader(root, name);
+        if (header == null)
+            header = CreateColumnHeader(root, name, title, alignment, width, fontSize, rowHeight);
+        header.transform.SetSiblingIndex(siblingIndex);
+        ApplyColumnHeader(header, title, width, fontSize, alignment, rowHeight);
+    }
+
+    void EnsurePlotDividerChild(Transform root, float rowHeight, int siblingIndex)
+    {
+        Transform divider = root.Find("PlotDivider");
+        TimelineVerticalDividerGraphic graphic;
+        if (divider == null)
+            graphic = CreatePlotDivider(root, rowHeight);
+        else
+            graphic = divider.GetComponent<TimelineVerticalDividerGraphic>() ?? divider.gameObject.AddComponent<TimelineVerticalDividerGraphic>();
+        graphic.transform.SetSiblingIndex(siblingIndex);
+        SetDividerHeight(graphic, rowHeight);
+        var le = graphic.GetComponent<LayoutElement>();
+        if (le != null)
+        {
+            le.minWidth = plotDividerWidth;
+            le.preferredWidth = plotDividerWidth;
+        }
+    }
+
+    static Text FindHeader(Transform root, string name)
+    {
+        Transform t = root.Find(name);
+        return t != null ? t.GetComponent<Text>() : null;
+    }
+
+    Text CreateColumnHeader(Transform parent, string name, string title, TextAnchor alignment, float width, int fontSize, float rowHeight)
+    {
+        var go = new GameObject(name, typeof(RectTransform));
+        go.transform.SetParent(parent, false);
+        var text = go.AddComponent<Text>();
+        text.raycastTarget = false;
+        text.supportRichText = false;
+        text.horizontalOverflow = HorizontalWrapMode.Overflow;
+        text.verticalOverflow = VerticalWrapMode.Truncate;
+        ApplyColumnHeader(text, title, width, fontSize, alignment, rowHeight);
+        var le = go.AddComponent<LayoutElement>();
+        le.minWidth = width;
+        le.preferredWidth = width;
+        le.flexibleWidth = 0f;
+        le.minHeight = rowHeight;
+        le.preferredHeight = rowHeight;
+        return text;
     }
 
     static LayoutElement FindSpacer(Transform root, string name)
@@ -624,7 +902,7 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
         return t != null ? t.GetComponent<LayoutElement>() : null;
     }
 
-    static LayoutElement CreateChromeSpacer(Transform parent, string name, float width)
+    static LayoutElement CreateChromeSpacer(Transform parent, string name, float width, float rowHeight)
     {
         var go = new GameObject(name, typeof(RectTransform));
         go.transform.SetParent(parent, false);
@@ -632,8 +910,8 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
         le.minWidth = width;
         le.preferredWidth = width;
         le.flexibleWidth = 0f;
-        le.minHeight = 1f;
-        le.preferredHeight = 1f;
+        le.minHeight = rowHeight;
+        le.preferredHeight = rowHeight;
         return le;
     }
 

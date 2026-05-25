@@ -1039,6 +1039,12 @@ public class Sync : MonoBehaviour
         public string handle_id;
         public float[] displacement; // flat [dx,dy,dz,...]
     }
+
+    [System.Serializable]
+    class SceneStateTactilePayload
+    {
+        public TactileDataEntry[] tactile;
+    }
     
     private EntityCreatedMessage latestEntityCreated = null;
     private CreateEntityLimitMessage latestCreateLimit = null;
@@ -1046,6 +1052,9 @@ public class Sync : MonoBehaviour
     private CameraFrameRequestMessage latestCameraFrameRequest = null;
     // Keep last camera_sensors so we can re-apply after mesh load (links may not exist when message first arrives)
     private CameraSensorsMessage storedCameraSensorsForReapply = null;
+    private TactileSensorsMessage latestTactileSensors = null;
+    private TactileSensorsMessage storedTactileSensorsForReapply = null;
+    private TactileDataEntry[] latestTactileData = null;
 
     /// <summary>
     /// Cache references to helper scripts that are controlled by InteractionControlMode.
@@ -1082,6 +1091,24 @@ public class Sync : MonoBehaviour
         CameraSensorViewUi.ReceiveCameraSensors(storedCameraSensorsForReapply, this);
         if (showDebugLog)
             Debug.Log($"[Sync] Re-applied camera sensors {logContext}");
+    }
+
+    void ReapplyStoredTactileSensors(string logContext)
+    {
+        if (storedTactileSensorsForReapply == null)
+            return;
+        TactileSensorViewUi.ReceiveTactileSensors(storedTactileSensorsForReapply, this);
+        if (showDebugLog)
+            Debug.Log($"[Sync] Re-applied tactile sensors {logContext}");
+    }
+
+    static void TryStoreTactileDataFromStateJson(string msg, ref TactileDataEntry[] target)
+    {
+        if (string.IsNullOrEmpty(msg) || !msg.Contains("\"tactile\""))
+            return;
+        SceneStateTactilePayload payload = JsonUtility.FromJson<SceneStateTactilePayload>(msg);
+        if (payload != null && payload.tactile != null && payload.tactile.Length > 0)
+            target = payload.tactile;
     }
 
     /// <summary>
@@ -1455,6 +1482,38 @@ public class Sync : MonoBehaviour
                     Debug.LogWarning("[Sync] No CameraSensorViewUi with View Slots bound on Canvas");
             }
 
+            // Process tactile sensors (probe layout metadata → bindable UI slots)
+            TactileSensorsMessage tactileSensorsMsg = null;
+            lock (stateLock)
+            {
+                if (latestTactileSensors != null)
+                {
+                    tactileSensorsMsg = latestTactileSensors;
+                    latestTactileSensors = null;
+                }
+            }
+            if (tactileSensorsMsg != null)
+            {
+                storedTactileSensorsForReapply = tactileSensorsMsg;
+                TactileSensorViewUi.ReceiveTactileSensors(tactileSensorsMsg, this);
+                if (TactileSensorViewUi.ResolveDisplayHost() == null && showDebugLog)
+                    Debug.LogWarning("[Sync] No TactileSensorViewUi with View Slots bound on Canvas");
+            }
+
+            TactileDataEntry[] tactileDataMsg = null;
+            lock (stateLock)
+            {
+                if (latestTactileData != null)
+                {
+                    tactileDataMsg = latestTactileData;
+                    latestTactileData = null;
+                }
+            }
+            if (tactileDataMsg != null)
+            {
+                TactileSensorViewUi.ReceiveTactileData(tactileDataMsg, this);
+            }
+
             // Process on-demand camera frame requests (Python asks for Unity-rendered frame)
             CameraFrameRequestMessage frameReq = null;
             lock (stateLock)
@@ -1700,9 +1759,13 @@ public class Sync : MonoBehaviour
                                             bool hasOrigin = sceneStateEarly.scene_origin_active != 0;
                                             if (hasEnt || hasOrigin)
                                             {
+                                                TactileDataEntry[] tactileDataEarly = null;
+                                                TryStoreTactileDataFromStateJson(msg, ref tactileDataEarly);
                                                 lock (stateLock)
                                                 {
                                                     latestState = sceneStateEarly;
+                                                    if (tactileDataEarly != null)
+                                                        latestTactileData = tactileDataEarly;
                                                 }
                                             }
                                             else if (showDebugLog)
@@ -2023,6 +2086,19 @@ public class Sync : MonoBehaviour
                                             }
                                             if (showDebugLog)
                                                 Debug.Log($"{LogTagSafe()} Received camera_sensors: {camMsg.sensors.Length} sensor(s)");
+                                        }
+                                    }
+                                    else if (msg.Contains("\"type\":\"tactile_sensors\"") || msg.Contains("\"type\": \"tactile_sensors\""))
+                                    {
+                                        TactileSensorsMessage tactileMsg = JsonUtility.FromJson<TactileSensorsMessage>(msg);
+                                        if (tactileMsg != null && tactileMsg.sensors != null)
+                                        {
+                                            lock (stateLock)
+                                            {
+                                                latestTactileSensors = tactileMsg;
+                                            }
+                                            if (showDebugLog)
+                                                Debug.Log($"{LogTagSafe()} Received tactile_sensors: {tactileMsg.sensors.Length} sensor(s)");
                                         }
                                     }
                                     else if (msg.Contains("\"type\":\"camera_frame_request\"") || msg.Contains("\"type\": \"camera_frame_request\""))
@@ -2527,6 +2603,7 @@ public class Sync : MonoBehaviour
             entityRoot.SetActive(true);
         meshDataReceived[entityIdx] = true;
         ReapplyStoredCameraSensors($"after mesh load for entity {entityIdx}");
+        ReapplyStoredTactileSensors($"after mesh load for entity {entityIdx}");
 
         NotifyRobotPreviewUiRefresh();
     }
@@ -2926,6 +3003,7 @@ public class Sync : MonoBehaviour
         entityRoot.SetActive(true);
         
         ReapplyStoredCameraSensors($"after mesh load for entity {entityIdx}");
+        ReapplyStoredTactileSensors($"after mesh load for entity {entityIdx}");
     }
     
     // Removed: AttachCameraToLastMesh method - no longer create automatic head camera
@@ -3528,6 +3606,12 @@ public class Sync : MonoBehaviour
     public void RefreshCameraSensorViews()
     {
         ReapplyStoredCameraSensors("scene selected");
+    }
+
+    /// <summary>Re-push tactile_sensors to this instance's TactileSensorViewUi (e.g. after scene click).</summary>
+    public void RefreshTactileSensorViews()
+    {
+        ReapplyStoredTactileSensors("scene selected");
     }
 
     static void ClearDefaultSyncIf(Sync instance)

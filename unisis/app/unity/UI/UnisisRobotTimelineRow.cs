@@ -116,7 +116,7 @@ public sealed class UnisisRobotTimelineRow : MonoBehaviour
         }
     }
 
-    public void SetRowHeight(float height)
+    public void SetRowHeight(float height, float checkboxGap, float plotGap)
     {
         height = Mathf.Max(8f, height);
         var rowLe = GetComponent<LayoutElement>();
@@ -126,14 +126,49 @@ public sealed class UnisisRobotTimelineRow : MonoBehaviour
             rowLe.preferredHeight = height;
         }
 
-        if (waveform != null)
+        SyncChildSpacerHeight("Spacer_CheckboxGap", height, checkboxGap);
+        SyncChildSpacerHeight("Spacer_PlotGap", height, plotGap);
+        SyncChildDividerHeight("PlotDivider", height);
+
+        if (plotRoot != null)
         {
-            var plotLe = waveform.GetComponent<LayoutElement>();
+            var plotLe = plotRoot.GetComponent<LayoutElement>();
             if (plotLe != null)
+            {
                 plotLe.minHeight = Mathf.Max(4f, height - 2f);
-            var plotRt = waveform.rectTransform;
-            plotRt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, Mathf.Max(4f, height - 2f));
+                plotLe.preferredHeight = Mathf.Max(4f, height - 2f);
+            }
         }
+    }
+
+    void SyncChildSpacerHeight(string childName, float height, float width)
+    {
+        Transform t = transform.Find(childName);
+        if (t == null)
+            return;
+        var le = t.GetComponent<LayoutElement>();
+        if (le == null)
+            return;
+        le.minWidth = width;
+        le.preferredWidth = width;
+        le.minHeight = height;
+        le.preferredHeight = height;
+    }
+
+    void SyncChildDividerHeight(string childName, float height)
+    {
+        Transform t = transform.Find(childName);
+        if (t == null)
+            return;
+        var le = t.GetComponent<LayoutElement>();
+        if (le != null)
+        {
+            le.minHeight = height;
+            le.preferredHeight = height;
+        }
+        var divider = t.GetComponent<UnisisRobotTimelineUi.TimelineVerticalDividerGraphic>();
+        if (divider != null)
+            divider.SetAllDirty();
     }
 
     void OnVisibilityChanged(bool visible)

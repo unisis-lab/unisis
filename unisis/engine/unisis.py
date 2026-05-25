@@ -1334,7 +1334,7 @@ class Unisis:
 
                     disp = np.asarray(disp)
                     if disp.ndim == 3:
-                        disp = disp[0]
+                        disp = disp.reshape(-1, 3)
                     tactile_list.append(
                         {
                             "handle_id": handle_id,

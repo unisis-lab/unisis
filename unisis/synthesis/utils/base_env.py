@@ -55,6 +55,8 @@ class BaseEnvConfig:
     genesis_init_kwargs: dict[str, Any] = field(default_factory=dict)
     show_viewer: bool = False
     enable_unity_sync: bool = True
+    # Skip tactile sensors when Genesis lacks ElastomerDisplacement (scene still loads).
+    tactile_fallback: bool = True
     auto_add_ground: bool = True
     dt: float = 0.002
     gravity: tuple[float, float, float] = (0.0, 0.0, -9.81)
@@ -397,7 +399,27 @@ class UnisisBaseEnv:
             entity = self.sim.get_entity(entity_id)
             if entity is None:
                 raise ValueError(f"Sensor references unknown entity_id {entity_id!r}")
-            handle = self.sim.add_entity_sensor(entity, dict(sensor["config"]))
+            cfg = dict(sensor["config"])
+            try:
+                handle = self.sim.add_entity_sensor(entity, cfg)
+            except RuntimeError as exc:
+                err = str(exc)
+                err_lower = err.lower()
+                if self.config.tactile_fallback and cfg.get("type") == "tactile" and (
+                    "Tactile" in err
+                    or "Elastomer" in err
+                    or "newton backend: tactile" in err_lower
+                    or "tactile sensors are not implemented" in err_lower
+                ):
+                    warnings.warn(
+                        "Tactile sensors skipped (Genesis: no ElastomerDisplacement in build, "
+                        "or Newton: tactile not implemented). Scene still builds; install a "
+                        "Genesis build with FLOT/elastomer tactile support for live tactile UI.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
+                    continue
+                raise
             alias = sensor.get("alias")
             if alias is not None:
                 sensor_handles[str(alias)] = handle

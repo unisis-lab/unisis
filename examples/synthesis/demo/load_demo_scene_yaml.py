@@ -112,7 +112,7 @@ env = UnisisBaseEnv(
     BaseEnvConfig(
         device=Device.CPU,
         genesis_precision="32",
-        show_viewer=True,
+        show_viewer=False,
         enable_unity_sync=True,
     )
 )

@@ -16,9 +16,12 @@ public sealed class UnisisRobotTimelineWaveform : MaskableGraphic
 
     [SerializeField] float lineThickness = 2f;
     [SerializeField] float historySeconds = 20f;
+    [SerializeField] float edgeBleedFraction = 0.035f;
 
     readonly List<Sample> _samples = new List<Sample>(256);
+    readonly List<Vector2> _drawPoints = new List<Vector2>(256);
     Color _waveColor = new Color(0.35f, 0.85f, 1f, 1f);
+    float _drawNow = -1f;
 
     public float HistorySeconds
     {
@@ -40,6 +43,7 @@ public sealed class UnisisRobotTimelineWaveform : MaskableGraphic
 
     public void AppendSample(float unscaledTime, float value)
     {
+        _drawNow = unscaledTime;
         _samples.Add(new Sample { time = unscaledTime, value = value });
         TrimOld(unscaledTime);
         SetVerticesDirty();
@@ -47,7 +51,7 @@ public sealed class UnisisRobotTimelineWaveform : MaskableGraphic
 
     public void TrimOld(float now)
     {
-        float cutoff = now - historySeconds;
+        float cutoff = now - historySeconds - EdgeBleedSeconds();
         int remove = 0;
         while (remove < _samples.Count && _samples[remove].time < cutoff)
             remove++;
@@ -57,8 +61,14 @@ public sealed class UnisisRobotTimelineWaveform : MaskableGraphic
 
     public void RefreshScroll(float now)
     {
+        _drawNow = now;
         TrimOld(now);
         SetVerticesDirty();
+    }
+
+    float EdgeBleedSeconds()
+    {
+        return Mathf.Max(0.05f, historySeconds * edgeBleedFraction);
     }
 
     protected override void OnRectTransformDimensionsChange()
@@ -74,13 +84,17 @@ public sealed class UnisisRobotTimelineWaveform : MaskableGraphic
         if (r.width <= 1f || r.height <= 1f || _samples.Count == 0)
             return;
 
-        float now = Time.unscaledTime;
+        float now = _drawNow >= 0f ? _drawNow : Time.unscaledTime;
         TrimOld(now);
 
         float minV = float.PositiveInfinity;
         float maxV = float.NegativeInfinity;
+        float maxAge = historySeconds + EdgeBleedSeconds();
         for (int i = 0; i < _samples.Count; i++)
         {
+            float age = now - _samples[i].time;
+            if (age < 0f || age > maxAge)
+                continue;
             float v = _samples[i].value;
             if (v < minV) minV = v;
             if (v > maxV) maxV = v;
@@ -95,32 +109,74 @@ public sealed class UnisisRobotTimelineWaveform : MaskableGraphic
         maxV += range * 0.08f;
         range = maxV - minV;
 
+        float halfW = r.width * 0.5f;
         float halfH = r.height * 0.5f;
+        float bleed = Mathf.Max(lineThickness * 2f, r.width * edgeBleedFraction);
+        float xLeft = -halfW - bleed;
+        float xRight = halfW + bleed;
         float y0 = -halfH;
 
-        Vector2 prev = default;
-        bool hasPrev = false;
-
+        _drawPoints.Clear();
         for (int i = 0; i < _samples.Count; i++)
         {
             Sample s = _samples[i];
             float age = now - s.time;
-            if (age < 0f || age > historySeconds)
+            if (age < 0f || age > maxAge)
                 continue;
 
             float xNorm = 1f - (age / historySeconds);
-            float x = (xNorm - 0.5f) * r.width;
+            float x = xLeft + xNorm * (xRight - xLeft);
             float yNorm = (s.value - minV) / range;
             float y = y0 + yNorm * r.height;
-
-            Vector2 p = new Vector2(x, y);
-            if (hasPrev)
-                AddLineSegment(vh, prev, p, lineThickness, _waveColor);
-            else
-                AddDot(vh, p, lineThickness * 1.5f, _waveColor);
-            prev = p;
-            hasPrev = true;
+            _drawPoints.Add(new Vector2(x, y));
         }
+
+        if (_drawPoints.Count == 0)
+            return;
+
+        ExtendDrawPointsToEdges(_drawPoints, xLeft, xRight);
+
+        Vector2 prev = _drawPoints[0];
+        for (int i = 1; i < _drawPoints.Count; i++)
+        {
+            Vector2 p = _drawPoints[i];
+            AddLineSegment(vh, prev, p, lineThickness, _waveColor);
+            prev = p;
+        }
+        if (_drawPoints.Count == 1)
+            AddDot(vh, prev, lineThickness * 1.5f, _waveColor);
+    }
+
+    static void ExtendDrawPointsToEdges(List<Vector2> points, float xLeft, float xRight)
+    {
+        if (points.Count == 0)
+            return;
+
+        if (points.Count == 1)
+        {
+            float y = points[0].y;
+            points[0] = new Vector2(xLeft, y);
+            points.Add(new Vector2(xRight, y));
+            return;
+        }
+
+        Vector2 first = points[0];
+        Vector2 second = points[1];
+        points[0] = ExtrapolateToX(first, second, xLeft);
+
+        int last = points.Count - 1;
+        Vector2 end = points[last];
+        Vector2 beforeEnd = points[last - 1];
+        points[last] = ExtrapolateToX(end, beforeEnd, xRight);
+    }
+
+    static Vector2 ExtrapolateToX(Vector2 from, Vector2 toward, float x)
+    {
+        float dx = toward.x - from.x;
+        if (Mathf.Abs(dx) < 0.0001f)
+            return new Vector2(x, from.y);
+        float t = (x - from.x) / dx;
+        return from + (toward - from) * t;
     }
 
     static void AddDot(VertexHelper vh, Vector2 center, float radius, Color color)

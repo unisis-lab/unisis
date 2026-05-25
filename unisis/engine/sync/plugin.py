@@ -150,6 +150,14 @@ class UnitySyncPlugin:
 
     def register_entity_for_mesh(self, entity):
         """Register entity that needs mesh data sent (Unisis or backend entity)."""
+        idx = self._entity_backend_idx(entity)
+        if idx is not None:
+            try:
+                eid = getattr(entity, "id", None)
+                if eid:
+                    self.server.register_entity_cache_key(idx, str(eid))
+            except Exception:
+                pass
         if entity not in self.server.entities_for_mesh:
             self.server.entities_for_mesh.append(entity)
             idx = self._entity_backend_idx(entity)

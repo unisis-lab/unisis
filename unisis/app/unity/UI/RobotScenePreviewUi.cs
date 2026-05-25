@@ -256,6 +256,7 @@ public class RobotScenePreviewUi : MonoBehaviour
 
         Sync.SetDefaultSync(hitSyncChosen, forceNotify: true);
         hitSyncChosen.RefreshCameraSensorViews();
+        hitSyncChosen.RefreshTactileSensorViews();
 
         RobotScenePreviewUi target = ResolvePreviewUiForSync(hitSyncChosen);
         if (target == null)

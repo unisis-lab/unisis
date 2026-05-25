@@ -264,7 +264,7 @@ class UnitySyncServer:
         self._mesh_http_thread = None
 
         # Business logic related state
-        self.mesh_sent_map = {}  # Track whether mesh data has been sent per backend entity index
+        self.mesh_sent_map = {}  # Per entity_idx: TCP mesh path delivered to current Unity connection
         self.mesh_sending_map = {}  # Track whether mesh data is being sent per backend entity index
         self.entities_for_mesh = []  # Store entity references that need mesh data sent
         self.mesh_send_lock = threading.Lock()  # Lock for mesh sending
@@ -272,6 +272,7 @@ class UnitySyncServer:
         self.entity_names = {}  # entity_idx -> display name string, sent to Unity as EntityState.name
         self.entity_colors = {}  # entity_idx -> [r,g,b,a], prefer scene-config color (e.g. surface_color)
         self.link_color_overrides = {}  # (entity_idx, link_name) -> [r,g,b,a] RGBA 0-1, override link colors when sending mesh
+        self.entity_cache_keys = {}  # backend entity_idx -> stable mesh cache key (YAML id, etc.)
         self._scene = None  # Save scene reference for mesh collector to get model
         # Optional [x,y,z]: forwarded in state JSON for Unity only (does not affect physics).
         self._unity_visual_scene_offset: Optional[Tuple[float, float, float]] = None
@@ -325,9 +326,16 @@ class UnitySyncServer:
         self.transport.set_disconnected_callback(self._on_disconnected)
 
     def start(self):
-        """Start server (via transport layer). Clears unity_mesh_data before run.
+        """Start server (via transport layer). Mesh JSON cache persists under unity_mesh_data/.
         If mesh_http_port is set, starts HTTP server to serve mesh files by URL."""
-        self._clear_unity_mesh_data()
+        try:
+            from unisis.engine.data.collectors.mesh_cache import mesh_cache_dir
+
+            cache_dir = mesh_cache_dir(self.mesh_data_collector.project_root)
+            os.makedirs(cache_dir, exist_ok=True)
+            print(f"[UnitySync] Mesh cache directory (persistent): {cache_dir}")
+        except Exception as e:
+            print(f"[UnitySync] Warning: could not resolve mesh cache directory: {e}")
         started = self.transport.start()
         if not started:
             return False
@@ -396,13 +404,25 @@ class UnitySyncServer:
         The step wrapper (plugin) will send mesh on the next sim step when it sees connected + unsent.
         """
         print(f"[UnitySync] Unity connected")
-        self.mesh_sent_map.clear()  # Reset flags, prepare to send mesh
         self.mesh_sending_map.clear()  # Reset in-flight flags on reconnect
 
         if len(self.entities_for_mesh) > 0:
-            print(
-                f"[UnitySync] Unity connected, mesh will be sent on next sim step (main thread)."
+            pending = sum(
+                1
+                for e in self.entities_for_mesh
+                if self._resolve_backend_entity(e)[1] not in self.mesh_sent_map
+                or not self.mesh_sent_map.get(self._resolve_backend_entity(e)[1])
             )
+            if pending:
+                print(
+                    f"[UnitySync] Unity connected, {pending} entity mesh(es) pending "
+                    "(will send on next sim step; cached JSON reused when available)."
+                )
+            else:
+                print(
+                    "[UnitySync] Unity connected, all entity mesh paths already delivered "
+                    "to this connection (disk cache preserved; no re-collect)."
+                )
 
         cb = self.on_client_connected
         if cb is not None:
@@ -468,6 +488,14 @@ class UnitySyncServer:
     def _on_disconnected(self):
         """Transport layer disconnection callback"""
         print(f"[UnitySync] Unity connection disconnected")
+        # Unity lost mesh state on disconnect/restart; allow path re-delivery without re-collect.
+        if self.mesh_sent_map:
+            print(
+                f"[UnitySync] Cleared mesh delivery flags for {len(self.mesh_sent_map)} "
+                "entity(ies); disk cache preserved."
+            )
+        self.mesh_sent_map.clear()
+        self.mesh_sending_map.clear()
 
     def _on_receive(self, cmd: dict):
         """
@@ -1055,10 +1083,35 @@ class UnitySyncServer:
             with self.mesh_send_lock:
                 self.mesh_sending_map[idx] = False
 
+    def _resolve_mesh_cache_key(self, entity, backend_entity, entity_idx: int) -> str:
+        from unisis.engine.data.collectors.mesh_cache import resolve_cache_key
+
+        if entity_idx in self.entity_cache_keys:
+            return self.entity_cache_keys[entity_idx]
+        key = resolve_cache_key(
+            entity,
+            backend_entity,
+            entity_idx,
+            link_color_overrides=self.link_color_overrides,
+        )
+        self.entity_cache_keys[entity_idx] = key
+        return key
+
+    def register_entity_cache_key(self, entity_idx: int, cache_key: str) -> None:
+        from unisis.engine.data.collectors.mesh_cache import sanitize_cache_key
+
+        self.entity_cache_keys[int(entity_idx)] = sanitize_cache_key(cache_key)
+
     def _send_mesh_data_via_file(self, entity, backend_entity, entity_idx: int):
         """
         Mesh type: save to JSON file, send file path. Uses backend_entity for collector.
         """
+        from unisis.engine.data.collectors.mesh_cache import (
+            compute_source_fingerprint,
+            save_mesh_cache,
+            try_load_cached_mesh,
+        )
+
         print(f"[UnitySync] ===== Sending mesh data via file =====")
 
         # Force getting model from scene (MuJoCo entity may not have _model)
@@ -1073,21 +1126,54 @@ class UnitySyncServer:
             backend_entity._model = scene.model
             backend_entity._data = getattr(scene, "data", None)
 
-        mesh_data = self.mesh_data_collector.collect_mesh_data(
-            backend_entity, link_color_overrides=self.link_color_overrides
+        project_root = self.mesh_data_collector.project_root
+        cache_key = self._resolve_mesh_cache_key(entity, backend_entity, entity_idx)
+        source_fingerprint = compute_source_fingerprint(
+            backend_entity,
+            entity_idx=entity_idx,
+            link_color_overrides=self.link_color_overrides,
         )
-        if (
-            not mesh_data
-            or not isinstance(mesh_data, dict)
-            or "type" not in mesh_data
-            or not mesh_data.get("links")
-        ):
-            with self.mesh_send_lock:
-                self.mesh_sent_map[entity_idx] = True
-            print(f"[UnitySync] No mesh data for entity {entity_idx}, skip file send")
-            return True
+        entity_uid = str(getattr(backend_entity, "uid", "0"))
+        entity_name = (
+            self.entity_names.get(entity_idx)
+            or getattr(backend_entity, "name", None)
+            or f"Entity_{entity_idx}"
+        )
 
-        file_path, relative_path = self.mesh_data_collector.save_to_file(mesh_data)
+        cached = try_load_cached_mesh(
+            project_root,
+            cache_key,
+            source_fingerprint=source_fingerprint,
+            entity_idx=entity_idx,
+            entity_uid=entity_uid,
+            entity_name=str(entity_name),
+        )
+        if cached is not None:
+            mesh_data, file_path, relative_path = cached
+        else:
+            mesh_data = self.mesh_data_collector.collect_mesh_data(
+                backend_entity, link_color_overrides=self.link_color_overrides
+            )
+            if (
+                not mesh_data
+                or not isinstance(mesh_data, dict)
+                or "type" not in mesh_data
+                or not mesh_data.get("links")
+            ):
+                with self.mesh_send_lock:
+                    self.mesh_sent_map[entity_idx] = True
+                print(
+                    f"[UnitySync] No mesh data for entity {entity_idx}, skip file send"
+                )
+                return True
+
+            file_path, relative_path = save_mesh_cache(
+                project_root,
+                cache_key,
+                mesh_data,
+                source_fingerprint=source_fingerprint,
+            )
+
         if not file_path:
             with self.mesh_send_lock:
                 self.mesh_sent_map[entity_idx] = True
@@ -1095,7 +1181,7 @@ class UnitySyncServer:
 
         file_size_mb = os.path.getsize(file_path) / (1024 * 1024)
         print(
-            f"[UnitySync] ✓ Mesh data saved to file: {file_path} ({file_size_mb:.2f} MB)"
+            f"[UnitySync] ✓ Mesh data ready: {file_path} ({file_size_mb:.2f} MB)"
         )
 
         file_msg = self.mesh_data_collector.create_file_message(
