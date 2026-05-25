@@ -21,7 +21,7 @@ def stack_cube_on_target(env: UnisisBaseEnv, cube_name: str, target_name: str) -
     grasp_object(
         env,
         cube_name,
-        grasp_kwargs={"num_waypoints": 300},
+        grasp_kwargs={"num_waypoints": 100},
     )
     close_gripper(env)
 
@@ -43,7 +43,7 @@ def stack_cube_on_target(env: UnisisBaseEnv, cube_name: str, target_name: str) -
     )
     open_gripper(env)
     env.step(80)
-    move_relative_pose(env, position=[0.0, 0.0, LIFT_HEIGHT], planner="plan")
+    move_relative_pose(env, position=[0.0, 0.0, 0.05], planner="plan")
 
 
 env = UnisisBaseEnv(

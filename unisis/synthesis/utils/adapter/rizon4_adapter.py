@@ -4,7 +4,6 @@ from typing import Any
 
 import numpy as np
 
-from ..grasp.geometry import to_numpy
 from .genesis_adapter import GenesisAdapter
 
 
@@ -146,29 +145,22 @@ class GenesisRizon4Adapter(GenesisAdapter):
         return list(self._motion_joint_indices_cache)
 
     def open_gripper(self, width: float | None = None) -> None:
-        target_width = self.gripper_open_width if width is None else float(width)
+        _ = width
         self.release_grasp_force()
+        target_pos = self._gn01_width_to_qpos(self.gripper_open_width)
         self.get_backend_robot().control_dofs_position(
-            self._gn01_width_to_qpos(target_width),
+            target_pos,
             self._require_fingers_dof(),
         )
+        self._last_gripper_pos = target_pos
 
     def close_gripper(self) -> None:
+        target_pos = self._gn01_width_to_qpos(0.0)
         self.get_backend_robot().control_dofs_position(
-            self._gn01_width_to_qpos(0.0),
+            target_pos,
             self._require_fingers_dof(),
         )
-
-    def _with_gripper_width(self, qpos: Any, open_width: float) -> np.ndarray:
-        qpos_arr = to_numpy(qpos).reshape(-1).copy()
-        for finger_idx, finger_qpos in zip(
-            self._require_fingers_dof(),
-            self._gn01_width_to_qpos(open_width),
-            strict=True,
-        ):
-            if finger_idx < qpos_arr.shape[0]:
-                qpos_arr[finger_idx] = finger_qpos
-        return qpos_arr
+        self._last_gripper_pos = target_pos
 
     def _gn01_width_to_qpos(self, width: float) -> np.ndarray:
         knuckle = (

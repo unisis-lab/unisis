@@ -380,7 +380,7 @@ class SynthesisUnifiedInterfaceTests(unittest.TestCase):
             open_width=0.02,
         )
         self.assertEqual(path[-1].shape[0], 9)
-        self.assertTrue(np.allclose(path[-1][-2:], [0.02, 0.02]))
+        self.assertTrue(np.allclose(path[-1][-2:], [0.03, 0.03]))
 
     def test_genesis_r5a_adapter_uses_arm_and_finger_joints(self) -> None:
         robot = FakeGenesisRobot(GenesisR5aAdapter.DEFAULT_JOINT_NAMES)
@@ -409,7 +409,7 @@ class SynthesisUnifiedInterfaceTests(unittest.TestCase):
             open_width=0.018,
         )
         self.assertGreater(len(path), 0)
-        self.assertTrue(np.allclose(path[-1][6:8], [0.018, 0.018]))
+        self.assertTrue(np.allclose(path[-1][6:8], [0.025, 0.025]))
 
     def test_genesis_rizon4_adapter_uses_gn01_gripper(self) -> None:
         robot = FakeGenesisRobot(GenesisRizon4Adapter.DEFAULT_JOINT_NAMES)
@@ -449,7 +449,7 @@ class SynthesisUnifiedInterfaceTests(unittest.TestCase):
         self.assertTrue(
             np.allclose(
                 robot.last_position_cmd[0],
-                [0.59732, 0.59732, -0.59732, 0.59732, 0.59732, -0.59732],
+                [0.7854, 0.7854, -0.7854, 0.7854, 0.7854, -0.7854],
             )
         )
         adapter.close_gripper()
@@ -472,7 +472,7 @@ class SynthesisUnifiedInterfaceTests(unittest.TestCase):
         self.assertTrue(
             np.allclose(
                 path[-1][-6:],
-                [0.03308, 0.03308, -0.03308, 0.03308, 0.03308, -0.03308],
+                [-0.155, -0.155, 0.155, -0.155, -0.155, 0.155],
             )
         )
 
@@ -501,7 +501,19 @@ class SynthesisUnifiedInterfaceTests(unittest.TestCase):
         self.assertTrue(
             np.allclose(
                 actual_robot.last_position_cmd[0],
-                [0.59732, 0.59732, -0.59732, 0.59732, 0.59732, -0.59732],
+                [0.7854, 0.7854, -0.7854, 0.7854, 0.7854, -0.7854],
+            )
+        )
+
+        actual_path = actual_adapter.plan_to_pose(
+            target_pos=[0.45, 0.0, 0.32],
+            target_quat=[1.0, 0.0, 0.0, 0.0],
+            open_width=0.02,
+        )
+        self.assertTrue(
+            np.allclose(
+                actual_path[-1][actual_adapter._require_fingers_dof()],
+                [0.7854, 0.7854, -0.7854, 0.7854, 0.7854, -0.7854],
             )
         )
 

@@ -100,6 +100,7 @@ class GenesisAdapter(RobotAdapter):
         self.default_qpos = self._default_qpos(default_qpos)
         self._joint_indices_cache: list[int] | None = None
         self._motion_joint_indices_cache: list[int] | None = None
+        self._last_gripper_pos: np.ndarray | None = None
 
     @staticmethod
     def _array_or_default(
@@ -187,17 +188,15 @@ class GenesisAdapter(RobotAdapter):
         fingers_dof = self._require_fingers_dof()
         target_width = self.gripper_open_width if width is None else float(width)
         self.release_grasp_force()
-        self.get_backend_robot().control_dofs_position(
-            np.full(len(fingers_dof), target_width, dtype=np.float32),
-            fingers_dof,
-        )
+        target_pos = np.full(len(fingers_dof), target_width, dtype=np.float32)
+        self.get_backend_robot().control_dofs_position(target_pos, fingers_dof)
+        self._last_gripper_pos = target_pos
 
     def close_gripper(self) -> None:
         fingers_dof = self._require_fingers_dof()
-        self.get_backend_robot().control_dofs_position(
-            np.zeros(len(fingers_dof), dtype=np.float32),
-            fingers_dof,
-        )
+        target_pos = np.zeros(len(fingers_dof), dtype=np.float32)
+        self.get_backend_robot().control_dofs_position(target_pos, fingers_dof)
+        self._last_gripper_pos = target_pos
 
     def apply_grasp_force(self, grasp_force: Any | None = None) -> None:
         fingers_dof = self._require_fingers_dof()
@@ -219,6 +218,18 @@ class GenesisAdapter(RobotAdapter):
             np.zeros(len(fingers_dof), dtype=np.float32),
             fingers_dof,
         )
+
+    def maintain_gripper(self) -> None:
+        """Re-assert the last commanded gripper position target.
+
+        Call this after any operation that may have internally reset the
+        robot's joint state (e.g. motion planning with set_qpos).
+        """
+        if self._last_gripper_pos is not None:
+            self.get_backend_robot().control_dofs_position(
+                self._last_gripper_pos,
+                self._require_fingers_dof(),
+            )
 
     def _require_fingers_dof(self) -> list[int]:
         if self.fingers_dof is None:
@@ -366,7 +377,6 @@ class GenesisAdapter(RobotAdapter):
             target_quat=target_quat,
             init_qpos=self.get_current_qpos(),
         )
-        qpos_goal = self._with_gripper_width(qpos_goal, open_width)
         path, is_valid = robot.plan_path(
             qpos_goal=qpos_goal,
             num_waypoints=num_waypoints,
@@ -380,6 +390,8 @@ class GenesisAdapter(RobotAdapter):
         valid = bool(to_numpy(is_valid).reshape(-1)[0])
         if not valid:
             print("Genesis motion planner returned no valid path.")
+
+        self.maintain_gripper()
 
         waypoints = [to_numpy(waypoint).reshape(-1) for waypoint in path]
         waypoints.append(qpos_goal)
@@ -417,15 +429,5 @@ class GenesisAdapter(RobotAdapter):
                 rot_tol=rot_tol,
                 max_samples=1,
             )
-            qpos_goal = self._with_gripper_width(qpos_goal, open_width)
             path.append(qpos_goal.copy())
         return path
-
-    def _with_gripper_width(self, qpos: Any, open_width: float) -> np.ndarray:
-        qpos_arr = to_numpy(qpos).reshape(-1).copy()
-        if self.fingers_dof is None:
-            return qpos_arr
-        for finger_idx in self.fingers_dof:
-            if finger_idx < qpos_arr.shape[0]:
-                qpos_arr[finger_idx] = open_width
-        return qpos_arr
