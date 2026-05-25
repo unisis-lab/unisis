@@ -38,7 +38,7 @@ class GenesisRizon4Adapter(GenesisAdapter):
         "right_inner_knuckle_joint",
         "right_inner_finger_joint",
     )
-    DEFAULT_HAND_TO_GRASP_CENTER_LOCAL = (0.0, 0.0, 0.239)
+    DEFAULT_HAND_TO_GRASP_CENTER_LOCAL = (0.0, 0.0, 0.27)
     DEFAULT_GRIPPER_OPEN_WIDTH = 0.1
     DEFAULT_QPOS = (
         0.0,

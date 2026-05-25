@@ -239,6 +239,14 @@ def move_to_contact(
     approach_step_size = float(contact_kwargs.get("approach_step_size", 0.0025))
     if approach_step_size <= 0.0:
         raise ValueError("contact_kwargs['approach_step_size'] must be positive.")
+    precontact_num_waypoints = int(contact_kwargs.get("num_waypoints", 100))
+    if precontact_num_waypoints < 2:
+        raise ValueError("contact_kwargs['num_waypoints'] must be at least 2.")
+    precontact_offset = float(
+        contact_kwargs.get("precontact_offset", min(0.5, max_approach_distance))
+    )
+    if precontact_offset <= 0.0:
+        raise ValueError("contact_kwargs['precontact_offset'] must be positive.")
     grasped_object = env.require_entity(grasped_object_name)
     target_object = env.require_entity(target_object_name)
     grasped_mesh_entity = grasped_object
@@ -263,7 +271,7 @@ def move_to_contact(
         ContactContext(
             contact_mode=contact_mode,
             budget=1,
-            precontact_offset=min(0.5, max_approach_distance),
+            precontact_offset=precontact_offset,
             max_approach_distance=max_approach_distance,
             grasped_object_pos=to_numpy(grasped_object.get_pos()).reshape(-1),
             grasped_object_quat_wxyz=to_numpy(grasped_object.get_quat()).reshape(-1),
@@ -362,7 +370,7 @@ def move_to_contact(
         target_quat=precontact_hand_quat,
         open_width=0.0,
         attached_entity=env.resolve_backend_entity(grasped_object),
-        num_waypoints=100,
+        num_waypoints=precontact_num_waypoints,
     )
     execute_joint_path(env, precontact_path, final_hold_ms=100)
     precontact_result = {

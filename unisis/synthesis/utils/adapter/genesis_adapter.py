@@ -391,6 +391,8 @@ class GenesisAdapter(RobotAdapter):
         if not valid:
             print("Genesis motion planner returned no valid path.")
 
+        # TODO: Remove once Genesis plan_path stops mutating joint state via
+        # internal set_qpos() calls during collision checking.
         self.maintain_gripper()
 
         waypoints = [to_numpy(waypoint).reshape(-1) for waypoint in path]
