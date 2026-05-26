@@ -1,4 +1,5 @@
 import os.path
+from pathlib import Path
 
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
@@ -30,7 +31,7 @@ def stack_cube_on_target(env: UnisisBaseEnv, cube_name: str, target_name: str) -
     move_relative_pose(
         env,
         position=[0.0, 0.0, 0.08],
-        planner="plan",
+        planner="cartesian_push",
         grasped_object_name=cube_name,
     )
     # return
@@ -49,7 +50,7 @@ def stack_cube_on_target(env: UnisisBaseEnv, cube_name: str, target_name: str) -
     )
     open_gripper(env)
     env.step(80)
-    move_relative_pose(env, position=[0.0, 0.0, 0.05], planner="plan")
+    move_relative_pose(env, position=[0.0, 0.0, 0.05], planner="cartesian_push")
 
 
 env = UnisisBaseEnv(
@@ -61,11 +62,12 @@ env = UnisisBaseEnv(
 )
 
 try:
-    # scene_yaml = "franka_0_cube.yaml"
-    scene_yaml = "rizon4_0_cube.yaml"
+    scene_yaml = "franka_0_cube.yaml"
+    # scene_yaml = "rizon4_0_cube.yaml"
     # scene_yaml = "dual_0_cube.yaml"
     print(scene_yaml)
-    yaml_path = os.path.join("output", "lab", scene_yaml)
+    repo_root = Path(__file__).resolve().parents[3]
+    yaml_path = repo_root / "examples" / "lab" / scene_yaml
     env.load_scene_from_yaml(yaml_path)
     env.start_recording()
     open_gripper(env)
