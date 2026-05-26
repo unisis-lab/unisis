@@ -152,7 +152,6 @@ class GenesisRizon4Adapter(GenesisAdapter):
             target_pos,
             self._require_fingers_dof(),
         )
-        self._last_gripper_pos = target_pos
 
     def close_gripper(self) -> None:
         target_pos = self._gn01_width_to_qpos(0.0)
@@ -160,7 +159,6 @@ class GenesisRizon4Adapter(GenesisAdapter):
             target_pos,
             self._require_fingers_dof(),
         )
-        self._last_gripper_pos = target_pos
 
     def _gn01_width_to_qpos(self, width: float) -> np.ndarray:
         knuckle = (

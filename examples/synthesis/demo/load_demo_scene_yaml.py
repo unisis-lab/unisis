@@ -62,8 +62,8 @@ env = UnisisBaseEnv(
 )
 
 try:
-    scene_yaml = "franka_0_cube.yaml"
-    # scene_yaml = "rizon4_0_cube.yaml"
+    # scene_yaml = "franka_0_cube.yaml"
+    scene_yaml = "rizon4_0_cube.yaml"
     # scene_yaml = "dual_0_cube.yaml"
     print(scene_yaml)
     repo_root = Path(__file__).resolve().parents[3]
@@ -83,7 +83,7 @@ try:
     output_file = os.path.join("output", scene_yaml.replace(".yaml", ".mp4"))
     env.stop_recording(output_file)
     env.step(1000)
-    # while True:
-    #     env.step()
+    while True:
+        env.step()
 finally:
     env.close()

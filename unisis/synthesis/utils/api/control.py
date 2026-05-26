@@ -165,7 +165,6 @@ def execute_joint_path(
                     target_qvel=active_velocity,
                     control_mode=control_mode,
                 )
-                robot_adapter.maintain_gripper()
 
             env.step()
             sim_step += 1
@@ -365,7 +364,6 @@ def servo_to_ee_pose(
 
         for _ in range(max(1, int(settle_steps))):
             robot_adapter.control_motion_qpos(qpos_goal)
-            robot_adapter.maintain_gripper()
             env.step(4)
 
         iterations.append(

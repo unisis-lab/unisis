@@ -27,7 +27,7 @@ scene:
     type: urdf
     material:
       type: Rigid
-    file: ../../assets/rizon4/Rizon4_Flexiv-GN01_nomimic.urdf
+    file: ../../assets/rizon4/Rizon4_Flexiv-GN01.urdf
     position: [0, 0.45, 0.79]
     rotation: [0.7071, 0, 0, -0.7071]
     scale: 1.0

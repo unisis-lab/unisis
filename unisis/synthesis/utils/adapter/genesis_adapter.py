@@ -100,7 +100,6 @@ class GenesisAdapter(RobotAdapter):
         self.default_qpos = self._default_qpos(default_qpos)
         self._joint_indices_cache: list[int] | None = None
         self._motion_joint_indices_cache: list[int] | None = None
-        self._last_gripper_pos: np.ndarray | None = None
 
     @staticmethod
     def _array_or_default(
@@ -190,13 +189,11 @@ class GenesisAdapter(RobotAdapter):
         self.release_grasp_force()
         target_pos = np.full(len(fingers_dof), target_width, dtype=np.float32)
         self.get_backend_robot().control_dofs_position(target_pos, fingers_dof)
-        self._last_gripper_pos = target_pos
 
     def close_gripper(self) -> None:
         fingers_dof = self._require_fingers_dof()
         target_pos = np.zeros(len(fingers_dof), dtype=np.float32)
         self.get_backend_robot().control_dofs_position(target_pos, fingers_dof)
-        self._last_gripper_pos = target_pos
 
     def apply_grasp_force(self, grasp_force: Any | None = None) -> None:
         fingers_dof = self._require_fingers_dof()
@@ -218,18 +215,6 @@ class GenesisAdapter(RobotAdapter):
             np.zeros(len(fingers_dof), dtype=np.float32),
             fingers_dof,
         )
-
-    def maintain_gripper(self) -> None:
-        """Re-assert the last commanded gripper position target.
-
-        Call this after any operation that may have internally reset the
-        robot's joint state (e.g. motion planning with set_qpos).
-        """
-        if self._last_gripper_pos is not None:
-            self.get_backend_robot().control_dofs_position(
-                self._last_gripper_pos,
-                self._require_fingers_dof(),
-            )
 
     def _require_fingers_dof(self) -> list[int]:
         if self.fingers_dof is None:
@@ -390,10 +375,6 @@ class GenesisAdapter(RobotAdapter):
         valid = bool(to_numpy(is_valid).reshape(-1)[0])
         if not valid:
             print("Genesis motion planner returned no valid path.")
-
-        # TODO: Remove once Genesis plan_path stops mutating joint state via
-        # internal set_qpos() calls during collision checking.
-        self.maintain_gripper()
 
         waypoints = [to_numpy(waypoint).reshape(-1) for waypoint in path]
         waypoints.append(qpos_goal)
