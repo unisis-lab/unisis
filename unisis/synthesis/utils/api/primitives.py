@@ -710,15 +710,24 @@ def open_gripper(env: UnisisBaseEnv) -> dict[str, Any]:
     return {"gripper_state": "open"}
 
 
-def close_gripper(env: UnisisBaseEnv, grasp_force=None) -> dict[str, Any]:
+def close_gripper(
+    env: UnisisBaseEnv,
+    grasp_force=None,
+    *,
+    gripper_width: float | None = None,
+) -> dict[str, Any]:
     robot_adapter = env.require_robot_adapter()
     pre_force_steps = 250
     post_force_steps = 100
 
-    robot_adapter.close_gripper()
+    if gripper_width is None:
+        robot_adapter.close_gripper()
+    else:
+        robot_adapter.close_gripper(gripper_width)
     env.step(pre_force_steps)
-    robot_adapter.apply_grasp_force(grasp_force)
-    env.step(post_force_steps)
+    if hasattr(robot_adapter, "apply_grasp_force"):
+        robot_adapter.apply_grasp_force(grasp_force)
+        env.step(post_force_steps)
     return {
         "gripper_state": "closed",
         "pre_force_steps": pre_force_steps,

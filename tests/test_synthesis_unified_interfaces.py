@@ -434,6 +434,7 @@ class SynthesisUnifiedInterfaceTests(unittest.TestCase):
                     0.0,
                     0.0,
                     0.0,
+                    0.1,
                     0.7854,
                     0.7854,
                     -0.7854,
@@ -445,21 +446,11 @@ class SynthesisUnifiedInterfaceTests(unittest.TestCase):
         )
 
         adapter.open_gripper(0.08)
-        self.assertEqual(robot.last_position_cmd[1], [7, 8, 9, 10, 11, 12])
-        self.assertTrue(
-            np.allclose(
-                robot.last_position_cmd[0],
-                [0.7854, 0.7854, -0.7854, 0.7854, 0.7854, -0.7854],
-            )
-        )
+        self.assertEqual(robot.last_position_cmd[1], [7])
+        self.assertTrue(np.allclose(robot.last_position_cmd[0], [0.08]))
         adapter.close_gripper()
-        self.assertEqual(robot.last_position_cmd[1], [7, 8, 9, 10, 11, 12])
-        self.assertTrue(
-            np.allclose(
-                robot.last_position_cmd[0],
-                [-0.155, -0.155, 0.155, -0.155, -0.155, 0.155],
-            )
-        )
+        self.assertEqual(robot.last_position_cmd[1], [7])
+        self.assertTrue(np.allclose(robot.last_position_cmd[0], [0.0]))
 
         path = adapter.plan_to_pose(
             target_pos=[0.45, 0.0, 0.32],
@@ -469,12 +460,6 @@ class SynthesisUnifiedInterfaceTests(unittest.TestCase):
         self.assertEqual(robot.last_ik_kwargs["dofs_idx_local"], list(range(7)))
         self.assertGreater(len(path), 0)
         self.assertEqual(path[-1].shape[0], 13)
-        self.assertTrue(
-            np.allclose(
-                path[-1][-6:],
-                [-0.155, -0.155, 0.155, -0.155, -0.155, 0.155],
-            )
-        )
 
         actual_genesis_joint_order = (
             "joint1",
@@ -497,25 +482,16 @@ class SynthesisUnifiedInterfaceTests(unittest.TestCase):
         self.assertEqual(actual_adapter.get_motion_joint_indices(), list(range(7)))
 
         actual_adapter.open_gripper(0.08)
-        self.assertEqual(actual_robot.last_position_cmd[1], [7, 8, 12, 9, 10, 13])
-        self.assertTrue(
-            np.allclose(
-                actual_robot.last_position_cmd[0],
-                [0.7854, 0.7854, -0.7854, 0.7854, 0.7854, -0.7854],
-            )
-        )
+        self.assertEqual(actual_robot.last_position_cmd[1], [11])
+        self.assertTrue(np.allclose(actual_robot.last_position_cmd[0], [0.08]))
 
         actual_path = actual_adapter.plan_to_pose(
             target_pos=[0.45, 0.0, 0.32],
             target_quat=[1.0, 0.0, 0.0, 0.0],
             open_width=0.02,
         )
-        self.assertTrue(
-            np.allclose(
-                actual_path[-1][actual_adapter._require_fingers_dof()],
-                [0.7854, 0.7854, -0.7854, 0.7854, 0.7854, -0.7854],
-            )
-        )
+        self.assertGreater(len(actual_path), 0)
+        self.assertEqual(actual_path[-1].shape[0], 14)
 
 
 if __name__ == "__main__":

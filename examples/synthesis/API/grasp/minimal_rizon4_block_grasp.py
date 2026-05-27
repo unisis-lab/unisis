@@ -21,6 +21,8 @@ WOOD_BLOCK_POSITION = [-0.2999437, -0.6299587, WOOD_BLOCK_SIZE[2] * 0.5]
 INITIAL_GRIPPER_WIDTH = 0.1
 FINGER_WIDTH_JOINT_NAME = "finger_width_joint"
 GRIPPER_WIDTH_LOG_INTERVAL_STEPS = 100
+# finger_width_joint master value in [0, 0.1] (URDF), not pad gap in meters.
+CLOSE_GRASP_WIDTH = 0.0
 
 RIZON4_READY_QPOS = np.array(
     [
@@ -95,16 +97,8 @@ class MinimalRizon4BlockGraspEnv(UnisisBaseEnv):
 
 def _rizon4_qpos(width: float) -> list[float]:
     width = float(np.clip(width, 0.0, 0.1))
-    knuckle = 9.404 * width - 0.155
-    return [
-        *RIZON4_READY_QPOS.tolist(),
-        knuckle,
-        knuckle,
-        -knuckle,
-        knuckle,
-        knuckle,
-        -knuckle,
-    ]
+    knuckle_qpos = GenesisRizon4Adapter.knuckle_qpos_from_width(width)
+    return [*RIZON4_READY_QPOS.tolist(), width, *knuckle_qpos.tolist()]
 
 
 def _finger_width_dof(robot) -> int:
@@ -143,19 +137,19 @@ def main() -> None:
         print(f"wood_block initial position: {WOOD_BLOCK_POSITION}")
         env.step(2)
 
-        close_gripper(env)
-        step_count = 0
-        while True:
+        close_gripper(env, gripper_width=CLOSE_GRASP_WIDTH)
+        for step_count in range(1, 40001):
             env.step()
-            step_count += 1
             if step_count % GRIPPER_WIDTH_LOG_INTERVAL_STEPS == 0:
                 print(f"gripper width: {_current_gripper_width(env):.6f}")
+
         move_relative_pose(
             env,
             position=[0.0, 0.0, 0.06],
             planner="cartesian_push",
             grasped_object_name="wood_block",
         )
+        env.step(500)
 
 
 if __name__ == "__main__":
