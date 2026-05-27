@@ -26,7 +26,7 @@ def stack_cube_on_target(env: UnisisBaseEnv, cube_name: str, target_name: str) -
         cube_name,
         grasp_kwargs={"num_waypoints": 200},
     )
-    close_gripper(env)
+    close_gripper(env, gripper_width=0.03)
 
     move_relative_pose(
         env,
@@ -44,7 +44,7 @@ def stack_cube_on_target(env: UnisisBaseEnv, cube_name: str, target_name: str) -
         target_shape_engine={"z_aligned": {"feature_point": "top"}},
         contact_kwargs={
             "approach_step_size": 0.0015,
-            "num_waypoints": 400,
+            "num_waypoints": 200,
             "precontact_offset": 0.05,
         },
     )
@@ -63,25 +63,24 @@ env = UnisisBaseEnv(
 
 try:
     # scene_yaml = "franka_0_cube.yaml"
-    scene_yaml = "rizon4_0_cube.yaml"
-    # scene_yaml = "dual_0_cube.yaml"
+    # scene_yaml = "rizon4_0_cube.yaml"
+    scene_yaml = "dual_0_cube.yaml"
     print(scene_yaml)
     repo_root = Path(__file__).resolve().parents[3]
     yaml_path = repo_root / "examples" / "lab" / scene_yaml
     env.load_scene_from_yaml(yaml_path)
-    env.start_recording()
+    # env.start_recording()
     open_gripper(env)
     move_relative_pose(
         env,
-        position=[0.0, 0.0, 0.2],
+        position=[0.0, 0.0, 0.05],
         planner="cartesian_push",
-        # grasped_object_name=cube_name,
     )
     for cube_name, target_name in STACK_STEPS:
         stack_cube_on_target(env, cube_name, target_name)
 
     output_file = os.path.join("output", scene_yaml.replace(".yaml", ".mp4"))
-    env.stop_recording(output_file)
+    # env.stop_recording(output_file)
     env.step(1000)
     while True:
         env.step()

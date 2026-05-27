@@ -717,14 +717,14 @@ def close_gripper(
     gripper_width: float | None = None,
 ) -> dict[str, Any]:
     robot_adapter = env.require_robot_adapter()
-    pre_force_steps = 250
-    post_force_steps = 100
-
-    if gripper_width is None:
-        robot_adapter.close_gripper()
-    else:
-        robot_adapter.close_gripper(gripper_width)
+    pre_force_steps = 500
+    post_force_steps = 200
+    # TODO: Automatically determine the number of pre/post force steps based on the expected time to complete the gripper close action and the expected time for forces to stabilize after closing, possibly with some safety margin. This could be done by measuring the time taken for these phases in a few test runs and then using those measurements to set the step counts.
+    robot_adapter.close_gripper(gripper_width)
     env.step(pre_force_steps)
+    print(
+        f"Applied gripper close command, now applying grasp force and stepping for {post_force_steps} steps."
+    )
     if hasattr(robot_adapter, "apply_grasp_force"):
         robot_adapter.apply_grasp_force(grasp_force)
         env.step(post_force_steps)

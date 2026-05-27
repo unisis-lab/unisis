@@ -21,8 +21,10 @@ WOOD_BLOCK_POSITION = [-0.2999437, -0.6299587, WOOD_BLOCK_SIZE[2] * 0.5]
 INITIAL_GRIPPER_WIDTH = 0.1
 FINGER_WIDTH_JOINT_NAME = "finger_width_joint"
 GRIPPER_WIDTH_LOG_INTERVAL_STEPS = 100
-# finger_width_joint master value in [0, 0.1] (URDF), not pad gap in meters.
-CLOSE_GRASP_WIDTH = 0.0
+# finger_width_joint is a virtual master in [0, 0.1] (URDF), NOT fingertip gap in meters.
+# With soft contact, commanding 0.0 lets collision meshes overlap while the joint still moves.
+# Stop near the wood-block contact plateau (~0.02) instead of driving through the block.
+CLOSE_GRASP_WIDTH = 0.023
 
 RIZON4_READY_QPOS = np.array(
     [
@@ -138,10 +140,13 @@ def main() -> None:
         env.step(2)
 
         close_gripper(env, gripper_width=CLOSE_GRASP_WIDTH)
-        for step_count in range(1, 40001):
-            env.step()
-            if step_count % GRIPPER_WIDTH_LOG_INTERVAL_STEPS == 0:
-                print(f"gripper width: {_current_gripper_width(env):.6f}")
+        # for step_count in range(1, 40001):
+        #     env.step()
+        #     if step_count % GRIPPER_WIDTH_LOG_INTERVAL_STEPS == 0:
+        #         print(
+        #             "finger_width_joint (0=closed, 0.1=open, not meters): "
+        #             f"{_current_gripper_width(env):.6f}"
+        #         )
 
         move_relative_pose(
             env,
