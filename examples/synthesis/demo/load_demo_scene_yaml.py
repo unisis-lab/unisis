@@ -62,27 +62,30 @@ env = UnisisBaseEnv(
 )
 
 try:
-    # scene_yaml = "franka_0_cube.yaml"
+    scene_yaml = "franka_0_cube.yaml"
     # scene_yaml = "rizon4_0_cube.yaml"
-    scene_yaml = "dual_0_cube.yaml"
+    # scene_yaml = "dual_0_cube.yaml"
     print(scene_yaml)
     repo_root = Path(__file__).resolve().parents[3]
     yaml_path = repo_root / "examples" / "lab" / scene_yaml
     env.load_scene_from_yaml(yaml_path)
     # env.start_recording()
-    open_gripper(env)
-    move_relative_pose(
-        env,
-        position=[0.0, 0.0, 0.05],
-        planner="cartesian_push",
-    )
-    for cube_name, target_name in STACK_STEPS:
-        stack_cube_on_target(env, cube_name, target_name)
-
-    output_file = os.path.join("output", scene_yaml.replace(".yaml", ".mp4"))
-    # env.stop_recording(output_file)
-    env.step(1000)
     while True:
-        env.step()
+        open_gripper(env)
+        move_relative_pose(
+            env,
+            position=[0.0, 0.0, 0.05],
+            planner="cartesian_push",
+        )
+        for cube_name, target_name in STACK_STEPS:
+            stack_cube_on_target(env, cube_name, target_name)
+
+        output_file = os.path.join("output", scene_yaml.replace(".yaml", ".mp4"))
+        # env.stop_recording(output_file)
+        env.step(1000)
+
+        env.sim.reset_scene()
+    # while True:
+    #     env.step()
 finally:
     env.close()
