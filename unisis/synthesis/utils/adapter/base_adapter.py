@@ -88,7 +88,7 @@ class RobotAdapter:
     def open_gripper(self, width: float | None = None) -> None:
         raise NotImplementedError
 
-    def close_gripper(self) -> None:
+    def close_gripper(self, width: float | None = None) -> None:
         raise NotImplementedError
 
     def apply_grasp_force(self, grasp_force: Any | None = None) -> None:

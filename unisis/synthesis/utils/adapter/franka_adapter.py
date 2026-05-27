@@ -176,7 +176,8 @@ class NewtonFrankaAdapter(RobotAdapter):
             self.fingers_dof,
         )
 
-    def close_gripper(self) -> None:
+    def close_gripper(self, width: float | None = None) -> None:
+        del width  # Target width mapping TBD.
         self.robot_entity.control_joint_positions(
             np.array([0.0, 0.0], dtype=np.float32),
             self.fingers_dof,

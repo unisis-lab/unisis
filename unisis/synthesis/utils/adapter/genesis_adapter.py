@@ -190,7 +190,8 @@ class GenesisAdapter(RobotAdapter):
         target_pos = np.full(len(fingers_dof), target_width, dtype=np.float32)
         self.get_backend_robot().control_dofs_position(target_pos, fingers_dof)
 
-    def close_gripper(self) -> None:
+    def close_gripper(self, width: float | None = None) -> None:
+        del width  # Target width mapping is adapter-specific; see subclasses.
         fingers_dof = self._require_fingers_dof()
         target_pos = np.zeros(len(fingers_dof), dtype=np.float32)
         self.get_backend_robot().control_dofs_position(target_pos, fingers_dof)
