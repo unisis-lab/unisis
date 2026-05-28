@@ -10,9 +10,6 @@ from .genesis_adapter import GenesisAdapter
 class GenesisRizon4Adapter(GenesisAdapter):
     """Genesis Rizon4 adapter with a Flexiv GN01 gripper."""
 
-    GN01_WIDTH_TO_KNUCKLE = 9.404
-    GN01_KNUCKLE_OFFSET = -0.155
-
     DEFAULT_JOINT_NAMES = (
         "joint1",
         "joint2",
@@ -156,28 +153,11 @@ class GenesisRizon4Adapter(GenesisAdapter):
             ).reshape(7)
         self._grasp_width_target: float | None = None
 
-    def get_default_open_width(self) -> float:
+    def get_max_opening_width(self) -> float:
         return self.gripper_open_width
 
-    @classmethod
-    def knuckle_qpos_from_width(cls, width: float) -> np.ndarray:
-        """Mimic-consistent knuckle angles for a ``finger_width_joint`` value."""
-        knuckle = (
-            cls.GN01_WIDTH_TO_KNUCKLE
-            * float(np.clip(width, 0.0, cls.DEFAULT_GRIPPER_OPEN_WIDTH))
-            + cls.GN01_KNUCKLE_OFFSET
-        )
-        return np.array(
-            [
-                knuckle,
-                knuckle,
-                -knuckle,
-                knuckle,
-                knuckle,
-                -knuckle,
-            ],
-            dtype=np.float32,
-        )
+    def _clip_opening_width(self, opening_width: float) -> float:
+        return float(np.clip(opening_width, 0.0, self.gripper_open_width))
 
     def _require_fingers_dof(self) -> list[int]:
         if self.fingers_dof is not None:
@@ -221,7 +201,6 @@ class GenesisRizon4Adapter(GenesisAdapter):
         self.reset_to_default_pose(joint_indices=joint_indices)
         self._configure_knuckle_passive_dynamics(backend_robot)
         self._configure_finger_tip_contact(backend_robot)
-        self._configure_finger_width_actuation(backend_robot)
 
     def _configure_knuckle_passive_dynamics(self, backend_robot: Any) -> None:
         knuckle_dof_indices = self._knuckle_dof_indices()
@@ -234,24 +213,6 @@ class GenesisRizon4Adapter(GenesisAdapter):
         backend_robot.control_dofs_force(
             np.zeros(n_knuckles, dtype=np.float32),
             knuckle_dof_indices,
-        )
-
-    def _configure_finger_width_actuation(self, backend_robot: Any) -> None:
-        fingers_dof = self._require_fingers_dof()
-        width_idx = self.joint_names.index(self.FINGER_WIDTH_JOINT_NAME)
-        backend_robot.set_dofs_kp(
-            np.array([self.joint_kp[width_idx]], dtype=np.float32),
-            fingers_dof,
-        )
-        backend_robot.set_dofs_kv(
-            np.array([self.joint_kv[width_idx]], dtype=np.float32),
-            fingers_dof,
-        )
-        force_max = float(self.force_upper[width_idx])
-        backend_robot.set_dofs_force_range(
-            np.array([-force_max], dtype=np.float32),
-            np.array([force_max], dtype=np.float32),
-            fingers_dof,
         )
 
     def _configure_finger_tip_contact(self, backend_robot: Any) -> None:
@@ -297,22 +258,23 @@ class GenesisRizon4Adapter(GenesisAdapter):
         return list(self._motion_joint_indices_cache)
 
     def open_gripper(self, width: float | None = None) -> None:
-        target_width = self.gripper_open_width if width is None else float(width)
-        target_width = float(np.clip(target_width, 0.0, self.gripper_open_width))
+        opening_width = (
+            self.gripper_open_width
+            if width is None
+            else self._clip_opening_width(width)
+        )
         self.release_grasp_force()
         self.get_backend_robot().control_dofs_position(
-            np.array([target_width], dtype=np.float32),
+            np.array([opening_width], dtype=np.float32),
             self._require_fingers_dof(),
         )
 
     def close_gripper(self, width: float | None = None) -> None:
-        if width is None:
-            width = 0.0
-        target_width = float(np.clip(width, 0.0, self.gripper_open_width))
-        self._grasp_width_target = target_width
+        opening_width = 0.0 if width is None else self._clip_opening_width(width)
+        self._grasp_width_target = opening_width
         self.release_grasp_force()
         self.get_backend_robot().control_dofs_position(
-            np.array([target_width], dtype=np.float32),
+            np.array([opening_width], dtype=np.float32),
             self._require_fingers_dof(),
         )
 

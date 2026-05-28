@@ -703,9 +703,19 @@ def grasp_object_link(env: UnisisBaseEnv, object_name: str, link_name: str) -> A
     not_implemented("grasp_object_link")
 
 
-def open_gripper(env: UnisisBaseEnv) -> dict[str, Any]:
+def open_gripper(
+    env: UnisisBaseEnv,
+    *,
+    gripper_width: float | None = None,
+) -> dict[str, Any]:
+    """Open the gripper.
+
+    ``gripper_width`` is the target fingertip opening span in meters, using the
+    same convention as ``GraspCandidate.width``. ``None`` opens fully. The
+    robot adapter converts this span to joint commands internally.
+    """
     robot_adapter = env.require_robot_adapter()
-    robot_adapter.open_gripper()
+    robot_adapter.open_gripper(gripper_width)
     env.step(80)
     return {"gripper_state": "open"}
 
@@ -716,6 +726,12 @@ def close_gripper(
     *,
     gripper_width: float | None = None,
 ) -> dict[str, Any]:
+    """Close the gripper and optionally apply a sustained grasp force.
+
+    ``gripper_width`` is the target fingertip opening span in meters, using the
+    same convention as ``GraspCandidate.width``. ``None`` closes fully. The
+    robot adapter converts this span to joint commands internally.
+    """
     robot_adapter = env.require_robot_adapter()
     pre_force_steps = 500
     post_force_steps = 200

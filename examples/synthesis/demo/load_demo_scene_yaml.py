@@ -24,7 +24,7 @@ def stack_cube_on_target(env: UnisisBaseEnv, cube_name: str, target_name: str) -
     grasp_object(
         env,
         cube_name,
-        grasp_kwargs={"num_waypoints": 200},
+        grasp_kwargs={"num_waypoints": 250},
     )
     close_gripper(env, gripper_width=0.03)
 
@@ -44,7 +44,7 @@ def stack_cube_on_target(env: UnisisBaseEnv, cube_name: str, target_name: str) -
         target_shape_engine={"z_aligned": {"feature_point": "top"}},
         contact_kwargs={
             "approach_step_size": 0.0015,
-            "num_waypoints": 200,
+            "num_waypoints": 250,
             "precontact_offset": 0.05,
         },
     )

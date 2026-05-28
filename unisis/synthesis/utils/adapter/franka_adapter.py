@@ -146,7 +146,13 @@ class NewtonFrankaAdapter(RobotAdapter):
         return self.hand_to_grasp_center_local.copy()
 
     def get_default_open_width(self) -> float:
-        return self.gripper_open_width
+        return 2.0 * self.gripper_open_width
+
+    def _opening_width_to_finger_qpos(self, opening_width: float) -> float:
+        opening_width = float(
+            np.clip(opening_width, 0.0, 2.0 * self.gripper_open_width)
+        )
+        return opening_width / 2.0
 
     def get_default_qpos(self) -> np.ndarray:
         return self.default_qpos.copy()
@@ -169,17 +175,20 @@ class NewtonFrankaAdapter(RobotAdapter):
         self.robot_entity.control_joint_positions(default_qpos, joint_indices)
 
     def open_gripper(self, width: float | None = None) -> None:
-        target_width = self.gripper_open_width if width is None else float(width)
+        max_opening = 2.0 * self.gripper_open_width
+        opening_width = max_opening if width is None else float(width)
+        finger_qpos = self._opening_width_to_finger_qpos(opening_width)
         self.release_grasp_force()
         self.robot_entity.control_joint_positions(
-            np.array([target_width, target_width], dtype=np.float32),
+            np.array([finger_qpos, finger_qpos], dtype=np.float32),
             self.fingers_dof,
         )
 
     def close_gripper(self, width: float | None = None) -> None:
-        del width  # Target width mapping TBD.
+        opening_width = 0.0 if width is None else float(width)
+        finger_qpos = self._opening_width_to_finger_qpos(opening_width)
         self.robot_entity.control_joint_positions(
-            np.array([0.0, 0.0], dtype=np.float32),
+            np.array([finger_qpos, finger_qpos], dtype=np.float32),
             self.fingers_dof,
         )
 

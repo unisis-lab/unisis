@@ -17,8 +17,8 @@ Available high-level APIs from unisis.synthesis.utils.api:
 - move_to_contact(env, grasped_object_name, target_object_name, target_link_name=None, contact_mode="axis_to_hole", max_approach_distance=0.05, grasped_shape_engine=None, target_shape_engine=None, contact_kwargs=None)
 - move_relative_pose(env, position=None, orientation=None, frame="world", planner="cartesian_push", grasped_object_name=None)
 - move_to_pose(env, position=None, orientation=None, grasped_object_name=None)
-- open_gripper(env)
-- close_gripper(env)
+- open_gripper(env, gripper_width=None)
+- close_gripper(env, gripper_width=None)
 - Only the primitives listed above are confirmed implemented right now.
 - Many exported query helpers are still placeholders; do not rely on them unless explicitly provided in the prompt.
 """.strip()

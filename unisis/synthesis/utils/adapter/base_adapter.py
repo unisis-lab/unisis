@@ -86,9 +86,21 @@ class RobotAdapter:
         return 24
 
     def open_gripper(self, width: float | None = None) -> None:
+        """Open the gripper, optionally stopping at a target opening span.
+
+        ``width`` is the total fingertip opening in meters (same convention as
+        ``GraspCandidate.width``). ``None`` opens fully. Adapters map this span
+        to robot-specific joint targets internally.
+        """
         raise NotImplementedError
 
     def close_gripper(self, width: float | None = None) -> None:
+        """Close the gripper, optionally stopping at a target opening span.
+
+        ``width`` is the total fingertip opening in meters (same convention as
+        ``GraspCandidate.width``). ``None`` means fully closed. Adapters map
+        this span to robot-specific joint targets internally.
+        """
         raise NotImplementedError
 
     def apply_grasp_force(self, grasp_force: Any | None = None) -> None:

@@ -39,7 +39,7 @@ class GenesisR5aAdapter(GenesisAdapter):
     DEFAULT_JOINT_KV = (450, 450, 350, 350, 200, 200, 10, 10)
     DEFAULT_FORCE_LOWER = (-100, -100, -100, -100, -100, -100, -10, -10)
     DEFAULT_FORCE_UPPER = (100, 100, 100, 100, 100, 100, 10, 10)
-    DEFAULT_GRASP_FORCE = (-10, -10)
+    DEFAULT_GRASP_FORCE = (-3, -3)
 
     def grasp_center_to_hand_pose(
         self,

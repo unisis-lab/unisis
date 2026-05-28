@@ -21,10 +21,8 @@ WOOD_BLOCK_POSITION = [-0.2999437, -0.6299587, WOOD_BLOCK_SIZE[2] * 0.5]
 INITIAL_GRIPPER_WIDTH = 0.1
 FINGER_WIDTH_JOINT_NAME = "finger_width_joint"
 GRIPPER_WIDTH_LOG_INTERVAL_STEPS = 100
-# finger_width_joint is a virtual master in [0, 0.1] (URDF), NOT fingertip gap in meters.
-# With soft contact, commanding 0.0 lets collision meshes overlap while the joint still moves.
-# Stop near the wood-block contact plateau (~0.02) instead of driving through the block.
-CLOSE_GRASP_WIDTH = 0.023
+# Target gripper opening (m) for partial close on the wood block.
+CLOSE_GRASP_OPENING_WIDTH = 0.018
 
 RIZON4_READY_QPOS = np.array(
     [
@@ -97,10 +95,10 @@ class MinimalRizon4BlockGraspEnv(UnisisBaseEnv):
         )
 
 
-def _rizon4_qpos(width: float) -> list[float]:
-    width = float(np.clip(width, 0.0, 0.1))
-    knuckle_qpos = GenesisRizon4Adapter.knuckle_qpos_from_width(width)
-    return [*RIZON4_READY_QPOS.tolist(), width, *knuckle_qpos.tolist()]
+def _rizon4_qpos(finger_width: float) -> list[float]:
+    finger_width = float(np.clip(finger_width, 0.0, 0.1))
+    knuckle_qpos = GenesisRizon4Adapter.DEFAULT_QPOS[8:]
+    return [*RIZON4_READY_QPOS.tolist(), finger_width, *knuckle_qpos]
 
 
 def _finger_width_dof(robot) -> int:
@@ -139,7 +137,7 @@ def main() -> None:
         print(f"wood_block initial position: {WOOD_BLOCK_POSITION}")
         env.step(2)
 
-        close_gripper(env, gripper_width=CLOSE_GRASP_WIDTH)
+        close_gripper(env, gripper_width=CLOSE_GRASP_OPENING_WIDTH)
         # for step_count in range(1, 40001):
         #     env.step()
         #     if step_count % GRIPPER_WIDTH_LOG_INTERVAL_STEPS == 0:
