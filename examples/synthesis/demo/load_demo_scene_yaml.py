@@ -7,6 +7,7 @@ from unisis.synthesis.utils import (
     UnisisBaseEnv,
     close_gripper,
     grasp_object,
+    is_on_top_of,
     move_relative_pose,
     move_to_contact,
     open_gripper,
@@ -17,6 +18,18 @@ STACK_STEPS = (
     ("cube_green", "cube_red"),
     ("cube_blue", "cube_green"),
 )
+
+
+def check_stack(env: UnisisBaseEnv) -> bool:
+    results = [
+        (cube_name, target_name, is_on_top_of(env, cube_name, target_name))
+        for cube_name, target_name in STACK_STEPS
+    ]
+    for cube_name, target_name, is_stacked in results:
+        print(f"[stack-check] {cube_name} on {target_name}: {is_stacked}")
+    success = all(is_stacked for _, _, is_stacked in results)
+    print(f"[stack-check] success: {success}")
+    return success
 
 
 def stack_cube_on_target(env: UnisisBaseEnv, cube_name: str, target_name: str) -> None:
@@ -62,8 +75,8 @@ env = UnisisBaseEnv(
 )
 
 try:
-    scene_yaml = "franka_0_cube.yaml"
-    # scene_yaml = "rizon4_0_cube.yaml"
+    # scene_yaml = "franka_0_ cube.yaml"
+    scene_yaml = "rizon4_0_cube.yaml"
     # scene_yaml = "dual_0_cube.yaml"
     print(scene_yaml)
     repo_root = Path(__file__).resolve().parents[3]
@@ -83,6 +96,9 @@ try:
         output_file = os.path.join("output", scene_yaml.replace(".yaml", ".mp4"))
         # env.stop_recording(output_file)
         env.step(1000)
+
+        if not check_stack(env):
+            input()
 
         env.sim.reset_scene()
     # while True:

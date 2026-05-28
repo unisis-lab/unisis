@@ -18,6 +18,7 @@ dependencies = [
     "genesis-world==0.4.7",
     "imgui-bundle>=1.92.601", # both genesis-plugin and newton
     "lerobot>=0.5.1",
+    "pytest>=9.0.3",
 ]
 
 [project.scripts]

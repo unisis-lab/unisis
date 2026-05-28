@@ -1,45 +1,10 @@
 from __future__ import annotations
 
-from typing import Any
-
 import numpy as np
 
-from ..base_env import UnisisBaseEnv
-from ..grasp.geometry import to_numpy
-
-
-def get_object_pose(env: UnisisBaseEnv, name: str) -> tuple[Any, Any]:
-    entity = env.require_entity(name)
-    return entity.get_pose()
-
-
-def get_object_position(env: UnisisBaseEnv, name: str) -> Any:
-    pos, _ = get_object_pose(env, name)
-    return pos
-
-
-def get_object_orientation(env: UnisisBaseEnv, name: str) -> Any:
-    _, quat = get_object_pose(env, name)
-    return quat
-
-
-def get_link_pose(
-    env: UnisisBaseEnv, object_name: str, link_name: str
-) -> tuple[Any, Any]:
-    entity = env.require_entity(object_name)
-    return entity.get_link_pose(link_name)
-
-
-def get_joint_state(env: UnisisBaseEnv, object_name: str, joint_name: str) -> Any:
-    entity = env.require_entity(object_name)
-    return entity.get_joint_state_value(joint_name)
-
-
-def get_joint_limit(
-    env: UnisisBaseEnv, object_name: str, joint_name: str
-) -> tuple[Any, Any]:
-    entity = env.require_entity(object_name)
-    return entity.get_joint_limit_value(joint_name)
+from ...base_env import UnisisBaseEnv
+from ...grasp.geometry import to_numpy
+from ..common import not_implemented
 
 
 def has_collision(env: UnisisBaseEnv, object_name: str) -> bool:
@@ -77,3 +42,9 @@ def is_in_contact(
         return len(contacts) > 0
     except TypeError:
         return bool(contacts)
+
+
+def check_grasped(
+    env: UnisisBaseEnv, object_name: str, link_name: str | None = None
+) -> bool:
+    not_implemented("check_grasped")

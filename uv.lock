@@ -4359,6 +4359,7 @@ dependencies = [
     { name = "mediapipe" },
     { name = "openai" },
     { name = "opencv-python" },
+    { name = "pytest" },
     { name = "pyyaml" },
     { name = "torch" },
 ]
@@ -4425,6 +4426,7 @@ requires-dist = [
     { name = "openai", specifier = ">=2.37.0" },
     { name = "opencv-python", specifier = ">=4.13.0.92" },
     { name = "pybullet", marker = "extra == 'pybullet'" },
+    { name = "pytest", specifier = ">=9.0.3" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "robosuite", marker = "extra == 'libero'", specifier = ">=1.4.0,<1.5" },
     { name = "rsl-rl-lib", marker = "extra == 'go2'", specifier = "==2.2.4" },

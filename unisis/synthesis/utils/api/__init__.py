@@ -1,13 +1,5 @@
 from .control import execute_joint_path, servo_to_ee_pose
-from .env_ops import compute_reward, compute_success, get_task_observation, reset, step
-from .geometry_queries import (
-    compute_distance,
-    get_bounding_box,
-    get_link_bounding_box,
-    is_in_bbox,
-    is_inside,
-    is_on_top_of,
-)
+from .env_ops import compute_reward, compute_success, get_task_observation
 from .primitives import (
     close_gripper,
     grasp_object,
@@ -17,20 +9,24 @@ from .primitives import (
     move_to_pose,
     open_gripper,
 )
-from .robot_state import (
+from .queries import (
     check_grasped,
+    compute_distance,
+    get_bounding_box,
     get_eef_pose,
     get_grasped_object,
-)
-from .scene_queries import (
     get_joint_limit,
     get_joint_state,
+    get_link_bounding_box,
     get_link_pose,
     get_object_orientation,
     get_object_pose,
     get_object_position,
     has_collision,
+    is_in_bbox,
     is_in_contact,
+    is_inside,
+    is_on_top_of,
 )
 
 __all__ = [
@@ -62,7 +58,5 @@ __all__ = [
     "move_relative_pose",
     "move_to_pose",
     "open_gripper",
-    "reset",
     "servo_to_ee_pose",
-    "step",
 ]

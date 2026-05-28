@@ -39,9 +39,7 @@ from .api import (
     move_to_contact,
     move_to_pose,
     open_gripper,
-    reset,
     servo_to_ee_pose,
-    step,
 )
 from .base_env import BaseEnvConfig, UnisisBaseEnv
 
@@ -82,7 +80,5 @@ __all__ = [
     "move_relative_pose",
     "move_to_pose",
     "open_gripper",
-    "reset",
     "servo_to_ee_pose",
-    "step",
 ]

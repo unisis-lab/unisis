@@ -36,7 +36,7 @@ from .common import (
     sync_candidates_to_world,
 )
 from .control import execute_joint_path, servo_to_ee_pose
-from .scene_queries import is_in_contact
+from .queries import is_in_contact
 
 
 def move_to_pose(

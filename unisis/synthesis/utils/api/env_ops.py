@@ -6,14 +6,6 @@ from ..base_env import UnisisBaseEnv
 from .common import not_implemented
 
 
-def reset(env: UnisisBaseEnv) -> Any:
-    not_implemented("reset")
-
-
-def step(env: UnisisBaseEnv, action: Any) -> Any:
-    not_implemented("step")
-
-
 def compute_success(env: UnisisBaseEnv) -> bool:
     not_implemented("compute_success")
 
