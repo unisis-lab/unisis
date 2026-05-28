@@ -4,12 +4,12 @@ os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
 # os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
 # os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 _local_asset_root = os.path.abspath(
-    os.path.join(os.getcwd(), "assets", "libero_assest")
+    os.path.join(os.getcwd(), "assets", "libero_inference_asset")
 )
 LIBERO_ASSET_ROOT = (
     _local_asset_root
     if os.path.isdir(_local_asset_root)
-    else "/mnt/ssd/assets/libero_assest"
+    else "/mnt/ssd/assets/libero_inference_asset"
 )
 
 print(f"LIBERO_ASSET_ROOT: {LIBERO_ASSET_ROOT}")

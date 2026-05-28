@@ -564,7 +564,7 @@ if __name__ == "__main__":
 
     env = ENV(
         show_viewer=True,
-        LIBERO_ASSET_ROOT="/Users/shiinarikka/PycharmProjects/TestGenesis/test/Resource/libero_assest",
+        LIBERO_ASSET_ROOT="/Users/shiinarikka/PycharmProjects/TestGenesis/test/Resource/libero_inference_asset",
     )
 
     env.reset()

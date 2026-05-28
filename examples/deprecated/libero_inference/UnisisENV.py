@@ -656,12 +656,12 @@ if __name__ == "__main__":
     # Try to create environment with dummy asset path (will fail on file loading)
     try:
         _local_asset_root = os.path.abspath(
-            os.path.join(os.getcwd(), "assets", "libero_assest")
+            os.path.join(os.getcwd(), "assets", "libero_inference_asset")
         )
         LIBERO_ASSET_ROOT = (
             _local_asset_root
             if os.path.isdir(_local_asset_root)
-            else "/mnt/ssd/assets/libero_assest"
+            else "/mnt/ssd/assets/libero_inference_asset"
         )
 
         print(f"LIBERO_ASSET_ROOT: {LIBERO_ASSET_ROOT}")

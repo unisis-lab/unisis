@@ -94,7 +94,7 @@ def main():
     # 2) Use the same frame's state to reset environment (if applicable), then take env observation and apply the same preprocessing
     libero_root = os.environ.get(
         "LIBERO_ASSET_ROOT",
-        "/Users/shiinarikka/PycharmProjects/TestGenesis/test/Resource/libero_assest",
+        "/Users/shiinarikka/PycharmProjects/TestGenesis/test/Resource/libero_inference_asset",
     )
     env = ENV(
         show_viewer=False,
