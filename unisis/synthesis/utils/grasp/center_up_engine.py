@@ -19,7 +19,10 @@ class CenterUpGraspEngine(BaseGraspEngine):
     name = "center_up"
 
     def _generate_raw_candidates(
-        self, mesh, context: GraspContext
+        self,
+        mesh,
+        common_context: GraspContext,
+        private_context: dict[str, object] | None = None,
     ) -> list[GraspCandidate]:
         mesh = merge_trimesh(mesh)
         # Bounding box corners: [[min_x, min_y, min_z], [max_x, max_y, max_z]].
@@ -43,8 +46,8 @@ class CenterUpGraspEngine(BaseGraspEngine):
 
         # Transform the local grasp point into world coordinates.
         grasp_center_world = transform_point(
-            context.object_pos,
-            context.object_quat_wxyz,
+            common_context.object_pos,
+            common_context.object_quat_wxyz,
             local_grasp_center,
         )
 
@@ -58,9 +61,9 @@ class CenterUpGraspEngine(BaseGraspEngine):
         # Estimate a gripper width from the smaller horizontal extent and add a
         # small clearance margin, then clamp it to the supported width range.
         width = np.clip(
-            min(extents[0], extents[1]) + context.width_clearance,
-            context.min_gripper_width,
-            context.max_gripper_width,
+            min(extents[0], extents[1]) + common_context.width_clearance,
+            common_context.min_gripper_width,
+            common_context.max_gripper_width,
         )
 
         return [
@@ -74,7 +77,7 @@ class CenterUpGraspEngine(BaseGraspEngine):
                 # Move backward along -approach. Since approach = -Z, the
                 # pregrasp position ends up directly above the grasp point.
                 pregrasp_pos=grasp_center_world
-                - world_approach * context.pregrasp_offset,
+                - world_approach * common_context.pregrasp_offset,
                 approach_axis=world_approach,
                 closing_axis=normalize(world_closing),
                 metadata={

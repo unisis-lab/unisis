@@ -30,6 +30,7 @@ rigid_options:
   noslip_iterations: 5
   constraint_timeconst: 0.01
   tolerance: 0.000001
+  enable_mujoco_compatibility: true
 
 entities:
   - id: ground
@@ -40,7 +41,7 @@ entities:
     robot: true
     type: mjcf
     file: xml/franka_emika_panda/panda.xml
-    position: [-0.32, 0.0, 0.82]
+    position: [-0.66, 0.0, 0.82]
 
   - id: kitchen_table
     type: mjcf
@@ -50,12 +51,12 @@ entities:
   - id: flat_stove_1
     type: mjcf
     file: ../../../../../assets/libero/assets/articulated_objects/flat_stove.xml
-    position: [-0.2, 0.2, 0.82]
+    position: [-0.2, -0.2, 0.82]
 
   - id: chefmate_8_frypan_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/chefmate_8_frypan/chefmate_8_frypan.xml
-    position: [-0.05, -0.25, 0.82]
+    position: [-0.05, 0.25, 0.82]
 
   - id: moka_pot_1
     type: mjcf

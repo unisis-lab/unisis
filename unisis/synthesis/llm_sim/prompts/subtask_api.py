@@ -14,11 +14,17 @@ Generate a single Python function that can be dynamically loaded by the runtime.
 API_REFERENCE = """
 Available high-level APIs from unisis.synthesis.utils.api:
 - grasp_object(env, name, grasp_kwargs=None)
+- grasp_object_link(env, object_name, link_name, grasp_kwargs=None)
 - move_to_contact(env, grasped_object_name, target_object_name, target_link_name=None, contact_mode="axis_to_hole", max_approach_distance=0.05, grasped_shape_engine=None, target_shape_engine=None, contact_kwargs=None)
 - move_relative_pose(env, position=None, orientation=None, frame="world", planner="cartesian_push", grasped_object_name=None)
 - move_to_pose(env, position=None, orientation=None, grasped_object_name=None)
 - open_gripper(env, gripper_width=None)
 - close_gripper(env, gripper_width=None)
+- grasp_kwargs for grasp_object/grasp_object_link must use strict schema:
+  - top-level keys: num_waypoints, grasp_context, grasp_engine
+  - grasp_context keys: budget, pregrasp_offset, width_clearance, max_gripper_width, min_gripper_width, random_seed, dedup_pos_tol, dedup_rot_tol_deg, dedup_width_tol
+  - grasp_engine is a non-empty mapping: {engine_name: {"init": {...}, "context": {...}}}
+  - unknown keys cause errors; do not emit legacy fields.
 - Only the primitives listed above are confirmed implemented right now.
 - Many exported query helpers are still placeholders; do not rely on them unless explicitly provided in the prompt.
 """.strip()

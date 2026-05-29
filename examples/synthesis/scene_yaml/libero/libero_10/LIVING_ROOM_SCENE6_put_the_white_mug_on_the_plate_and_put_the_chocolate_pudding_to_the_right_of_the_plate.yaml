@@ -40,7 +40,7 @@ entities:
     robot: true
     type: mjcf
     file: xml/franka_emika_panda/panda.xml
-    position: [-0.32, 0.0, 0.54]
+    position: [-0.51, 0.0, 0.54]
 
   - id: living_room_table
     type: mjcf
@@ -68,13 +68,13 @@ entities:
   - id: porcelain_mug_1
     type: mjcf
     file: ../../../../../assets/libero/assets/turbosquid_objects/porcelain_mug/porcelain_mug.xml
-    position: [-0.1, -0.15, 0.54]
+    position: [-0.1, 0.15, 0.54]
     euler: [0.0, 0.0, 90.0]
 
   - id: chocolate_pudding_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_hope_objects/chocolate_pudding/chocolate_pudding.xml
-    position: [-0.05, 0.1, 0.54]
+    position: [-0.05, -0.1, 0.54]
 
   - id: red_coffee_mug_1
     type: mjcf

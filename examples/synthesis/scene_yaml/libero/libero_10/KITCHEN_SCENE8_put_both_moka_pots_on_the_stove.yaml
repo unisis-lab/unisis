@@ -40,7 +40,7 @@ entities:
     robot: true
     type: mjcf
     file: xml/franka_emika_panda/panda.xml
-    position: [-0.32, 0.0, 0.82]
+    position: [-0.66, 0.0, 0.82]
 
   - id: kitchen_table
     type: mjcf
@@ -50,17 +50,17 @@ entities:
   - id: flat_stove_1
     type: mjcf
     file: ../../../../../assets/libero/assets/articulated_objects/flat_stove.xml
-    position: [-0.2, -0.2, 0.82]
+    position: [-0.2, 0.2, 0.82]
 
   - id: moka_pot_1
     type: mjcf
     file: ../../../../../assets/libero/assets/turbosquid_objects/moka_pot/moka_pot.xml
-    position: [-0.05, 0.25, 0.82]
+    position: [-0.05, -0.25, 0.82]
 
   - id: moka_pot_2
     type: mjcf
     file: ../../../../../assets/libero/assets/turbosquid_objects/moka_pot/moka_pot.xml
-    position: [0.05, 0.05, 0.82]
+    position: [0.05, -0.05, 0.82]
 
 sensors:
   - alias: agentview

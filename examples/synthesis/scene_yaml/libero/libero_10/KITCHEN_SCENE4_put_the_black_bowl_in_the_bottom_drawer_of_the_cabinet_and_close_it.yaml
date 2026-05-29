@@ -40,7 +40,7 @@ entities:
     robot: true
     type: mjcf
     file: xml/franka_emika_panda/panda.xml
-    position: [-0.32, 0.0, 0.82]
+    position: [-0.66, 0.0, 0.82]
 
   - id: kitchen_table
     type: mjcf
@@ -50,23 +50,23 @@ entities:
   - id: white_cabinet_1
     type: mjcf
     file: ../../../../../assets/libero/assets/articulated_objects/white_cabinet.xml
-    position: [0.0, 0.3, 0.82]
+    position: [0.0, -0.3, 0.82]
 
   - id: wine_rack_1
     type: mjcf
     file: ../../../../../assets/libero/assets/turbosquid_objects/wine_rack/wine_rack.xml
-    position: [-0.1, -0.3, 0.82]
+    position: [-0.1, 0.3, 0.82]
     euler: [0.0, 0.0, 180.0]
 
   - id: akita_black_bowl_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl.xml
-    position: [0.03, -0.05, 0.82]
+    position: [0.03, 0.05, 0.82]
 
   - id: wine_bottle_1
     type: mjcf
     file: ../../../../../assets/libero/assets/turbosquid_objects/wine_bottle/wine_bottle.xml
-    position: [-0.15, 0.05, 0.82]
+    position: [-0.15, -0.05, 0.82]
 
 sensors:
   - alias: agentview

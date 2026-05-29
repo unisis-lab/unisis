@@ -54,9 +54,11 @@ def main() -> None:
             "screw",
             grasp_kwargs={
                 "grasp_engine": {
-                    "world_center_up": {},
+                    "world_center_up": {
+                        "init": {},
+                        "context": {"world_top_inset": 0.0},
+                    },
                 },
-                "world_top_inset": 0.0,
             },
         )
         close_gripper(env)

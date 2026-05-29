@@ -20,33 +20,50 @@ class SurfaceSamplingGraspEngine(BaseGraspEngine):
 
     name = "surface_sampling"
 
+    @classmethod
+    def allowed_call_keys(cls) -> set[str]:
+        return {
+            "surface_sample_count",
+            "surface_candidate_count",
+            "surface_fixed_width",
+            "surface_inset",
+        }
+
     def _generate_raw_candidates(
-        self, mesh, context: GraspContext
+        self,
+        mesh,
+        common_context: GraspContext,
+        private_context: dict[str, object] | None = None,
     ) -> list[GraspCandidate]:
+        private_context = dict(private_context or {})
+        surface_sample_count = int(private_context.get("surface_sample_count", 200))
+        surface_candidate_count = int(
+            private_context.get("surface_candidate_count", 64)
+        )
+        surface_fixed_width = float(private_context.get("surface_fixed_width", 0.055))
+        surface_inset = float(private_context.get("surface_inset", 0.008))
         trimesh = _require_trimesh()
         mesh = merge_trimesh(mesh)
         if mesh.faces.shape[0] == 0:
             return []
 
-        rng = np.random.default_rng(context.random_seed)
-        sample_count = max(
-            context.surface_sample_count, context.surface_candidate_count
-        )
+        rng = np.random.default_rng(common_context.random_seed)
+        sample_count = max(surface_sample_count, surface_candidate_count)
         points_local, face_idx = trimesh.sample.sample_surface(mesh, sample_count)
         normals_local = mesh.face_normals[np.asarray(face_idx, dtype=np.int64)]
 
         candidate_indices = rng.choice(
             sample_count,
-            size=min(context.surface_candidate_count, sample_count),
+            size=min(surface_candidate_count, sample_count),
             replace=False,
         )
 
         candidates = []
         width = float(
             np.clip(
-                context.surface_fixed_width,
-                context.min_gripper_width,
-                context.max_gripper_width,
+                surface_fixed_width,
+                common_context.min_gripper_width,
+                common_context.max_gripper_width,
             )
         )
         for candidate_idx in candidate_indices:
@@ -65,17 +82,17 @@ class SurfaceSamplingGraspEngine(BaseGraspEngine):
 
             grasp_center_local = (
                 np.asarray(points_local[candidate_idx], dtype=np.float64)
-                + approach_local * context.surface_inset
+                + approach_local * surface_inset
             )
             world_approach = normalize(
-                transform_dir(context.object_quat_wxyz, approach_local)
+                transform_dir(common_context.object_quat_wxyz, approach_local)
             )
             world_closing = normalize(
-                transform_dir(context.object_quat_wxyz, closing_local)
+                transform_dir(common_context.object_quat_wxyz, closing_local)
             )
             grasp_center_world = transform_point(
-                context.object_pos,
-                context.object_quat_wxyz,
+                common_context.object_pos,
+                common_context.object_quat_wxyz,
                 grasp_center_local,
             )
 
@@ -98,7 +115,7 @@ class SurfaceSamplingGraspEngine(BaseGraspEngine):
                     source=self.name,
                     label=f"surface_{candidate_idx}",
                     pregrasp_pos=grasp_center_world
-                    - world_approach * context.pregrasp_offset,
+                    - world_approach * common_context.pregrasp_offset,
                     approach_axis=world_approach,
                     closing_axis=world_closing,
                     metadata={"surface_index": int(candidate_idx)},
