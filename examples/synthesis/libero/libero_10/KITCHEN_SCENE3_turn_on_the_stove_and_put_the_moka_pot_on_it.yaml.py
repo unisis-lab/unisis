@@ -21,6 +21,7 @@ from unisis.synthesis.utils import (
 
 STOVE_NAME = "flat_stove_1"
 STOVE_SWITCH_LINK_NAME = "button"
+STOVE_COOK_LINK_NAME = "burner"
 MOKA_POT_NAME = "moka_pot_1"
 
 
@@ -214,7 +215,7 @@ def put_moka_pot_on_stove(env: UnisisBaseEnv) -> None:
             },
         },
     )
-    close_gripper(env)
+    close_gripper(env, grasp_force=(-10, -10))
 
     move_relative_pose(
         env,
@@ -226,13 +227,14 @@ def put_moka_pot_on_stove(env: UnisisBaseEnv) -> None:
         env,
         grasped_object_name=MOKA_POT_NAME,
         target_object_name=STOVE_NAME,
+        target_link_name=STOVE_COOK_LINK_NAME,
         max_approach_distance=0.25,
         grasped_shape_engine={"z_aligned": {}},
         target_shape_engine={"z_aligned": {"feature_point": "top"}},
         contact_kwargs={
-            "approach_step_size": 0.0015,
-            "num_waypoints": 250,
-            "precontact_offset": 0.05,
+            # "approach_step_size": 0.0015,
+            # "num_waypoints": 250,
+            "precontact_offset": 0.1,
             "contact_end": "down",
         },
     )
@@ -257,7 +259,7 @@ def main() -> None:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
         print_button_physics(env, scene_yaml_path)
         # input("Press Enter to turn on the stove...")
-        # turn_on_the_stove(env)
+        turn_on_the_stove(env)
         # input("Press Enter to put the moka pot on the stove...")
         put_moka_pot_on_stove(env)
 

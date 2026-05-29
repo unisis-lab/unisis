@@ -70,6 +70,8 @@ def move_to_contact(
     target_object = env.require_entity(target_object_name)
     grasped_mesh_entity = grasped_object
     target_mesh_entity = target_object
+    target_mesh_pos = target_object.get_pos()
+    target_mesh_quat = target_object.get_quat()
     if target_link_name is not None:
         if not hasattr(target_object, "get_link"):
             raise ValueError(
@@ -80,6 +82,10 @@ def move_to_contact(
             raise ValueError(
                 f"Link {target_link_name!r} was not found on target object {target_object_name!r}."
             )
+        if hasattr(target_mesh_entity, "get_pos"):
+            target_mesh_pos = target_mesh_entity.get_pos()
+        if hasattr(target_mesh_entity, "get_quat"):
+            target_mesh_quat = target_mesh_entity.get_quat()
 
     grasped_mesh = extract_entity_trimesh(grasped_mesh_entity, prefer_visual=True)
     target_mesh = extract_entity_trimesh(target_mesh_entity, prefer_visual=True)
@@ -94,8 +100,8 @@ def move_to_contact(
             max_approach_distance=max_approach_distance,
             grasped_object_pos=to_numpy(grasped_object.get_pos()).reshape(-1),
             grasped_object_quat_wxyz=to_numpy(grasped_object.get_quat()).reshape(-1),
-            target_object_pos=to_numpy(target_object.get_pos()).reshape(-1),
-            target_object_quat_wxyz=to_numpy(target_object.get_quat()).reshape(-1),
+            target_object_pos=to_numpy(target_mesh_pos).reshape(-1),
+            target_object_quat_wxyz=to_numpy(target_mesh_quat).reshape(-1),
             metadata={
                 "contact_kwargs": contact_kwargs,
                 "grasped_shape_engine": grasped_shape_engine,
@@ -188,7 +194,7 @@ def move_to_contact(
         target_pos=precontact_hand_pos,
         target_quat=precontact_hand_quat,
         open_width=0.0,
-        attached_entity=env.resolve_backend_entity(grasped_object),
+        # attached_entity=env.resolve_backend_entity(grasped_object), # TODO: support attached_entity link in plan_to_pose for better collision checking
         num_waypoints=precontact_num_waypoints,
     )
     execute_joint_path(env, precontact_path, final_hold_ms=100)
