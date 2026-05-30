@@ -162,6 +162,9 @@ def print_button_physics(env: UnisisBaseEnv, scene_yaml_path: Path) -> None:
 
 
 def turn_on_the_stove(env: UnisisBaseEnv) -> None:
+    # TODO: Libero toggles flat_stove "burner" MuJoCo site alpha via set_visualization()
+    # when button qpos >= 0.5; Genesis does not render MJCF sites, so the burner stays
+    # metal-colored. Sync a red-on indicator (geom/debug draw/Unity link color) here.
     grasp_object_link(
         env,
         STOVE_NAME,
