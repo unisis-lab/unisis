@@ -28,6 +28,12 @@ def get_link_pose(
     return entity.get_link_pose(link_name)
 
 
+def get_site_pose(
+    env: UnisisBaseEnv, object_name: str, site_name: str
+) -> tuple[Any, Any]:
+    not_implemented("get_site_pose")
+
+
 def get_joint_state(env: UnisisBaseEnv, object_name: str, joint_name: str) -> Any:
     entity = env.require_entity(object_name)
     return entity.get_joint_state_value(joint_name)

@@ -98,3 +98,34 @@ def is_on_top_of(env: UnisisBaseEnv, object_a: str, object_b: str) -> bool:
 
 def is_inside(env: UnisisBaseEnv, object_a: str, object_b: str) -> bool:
     not_implemented("is_inside")
+
+
+def is_in_region(env: UnisisBaseEnv, object_name: str, region_name: str) -> bool:
+    not_implemented("is_in_region")
+
+
+def is_in_site_region(
+    env: UnisisBaseEnv,
+    object_name: str,
+    target_object_name: str,
+    site_name: str,
+) -> bool:
+    not_implemented("is_in_site_region")
+
+
+def is_open(
+    env: UnisisBaseEnv, object_name: str, joint_name: str | None = None
+) -> bool:
+    not_implemented("is_open")
+
+
+def is_closed(
+    env: UnisisBaseEnv, object_name: str, joint_name: str | None = None
+) -> bool:
+    not_implemented("is_closed")
+
+
+def is_turned_on(
+    env: UnisisBaseEnv, object_name: str, joint_name: str | None = None
+) -> bool:
+    not_implemented("is_turned_on")

@@ -16,6 +16,12 @@ def get_link_bounding_box(
     not_implemented("get_link_bounding_box")
 
 
+def get_site_bounding_box(
+    env: UnisisBaseEnv, object_name: str, site_name: str
+) -> tuple[Any, Any]:
+    not_implemented("get_site_bounding_box")
+
+
 def is_in_bbox(env: UnisisBaseEnv, position: Any, bbox_min: Any, bbox_max: Any) -> bool:
     not_implemented("is_in_bbox")
 

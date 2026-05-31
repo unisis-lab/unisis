@@ -1,11 +1,20 @@
-from .contact_queries import check_grasped, has_collision, is_in_contact
+from .contact_queries import check_grasped, has_collision, is_grasped, is_in_contact
 from .geometry_queries import (
     compute_distance,
     get_bounding_box,
     get_link_bounding_box,
+    get_site_bounding_box,
     is_in_bbox,
 )
-from .relation_queries import is_inside, is_on_top_of
+from .relation_queries import (
+    is_closed,
+    is_in_region,
+    is_in_site_region,
+    is_inside,
+    is_on_top_of,
+    is_open,
+    is_turned_on,
+)
 from .state_queries import (
     get_eef_pose,
     get_grasped_object,
@@ -15,6 +24,7 @@ from .state_queries import (
     get_object_orientation,
     get_object_pose,
     get_object_position,
+    get_site_pose,
 )
 
 __all__ = [
@@ -30,9 +40,17 @@ __all__ = [
     "get_object_orientation",
     "get_object_pose",
     "get_object_position",
+    "get_site_bounding_box",
+    "get_site_pose",
     "has_collision",
+    "is_closed",
+    "is_grasped",
     "is_in_bbox",
     "is_in_contact",
+    "is_in_region",
+    "is_in_site_region",
     "is_inside",
     "is_on_top_of",
+    "is_open",
+    "is_turned_on",
 ]

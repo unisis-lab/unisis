@@ -48,3 +48,9 @@ def check_grasped(
     env: UnisisBaseEnv, object_name: str, link_name: str | None = None
 ) -> bool:
     not_implemented("check_grasped")
+
+
+def is_grasped(
+    env: UnisisBaseEnv, object_name: str, link_name: str | None = None
+) -> bool:
+    not_implemented("is_grasped")
