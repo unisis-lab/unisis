@@ -159,6 +159,18 @@ class GenesisEngine(BaseEngine):
 
         # Create scene
         scene = gs.Scene(**kwargs)
+
+        # Viewer plugins only apply when the interactive viewer is enabled.
+        if scene.viewer is not None:
+            scene.viewer.add_plugin(gs.ext.pyrender.overlay.ImGuiOverlayPlugin())
+            scene.viewer.add_plugin(
+                gs.vis.viewer_plugins.MouseInteractionPlugin(
+                    use_force=True,  # False = set position, True = spring force
+                    spring_const=1000.0,
+                    color=(0.1, 0.6, 0.8, 0.6),  # rgba
+                )
+            )
+
         return scene
 
     def create_entity(
