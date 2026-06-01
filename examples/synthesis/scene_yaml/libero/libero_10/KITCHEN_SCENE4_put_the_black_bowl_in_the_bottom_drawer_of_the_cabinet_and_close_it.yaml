@@ -51,6 +51,9 @@ entities:
     type: mjcf
     file: ../../../../../assets/libero/assets/articulated_objects/white_cabinet.xml
     position: [0.0, -0.3, 0.82]
+    euler: [0.0, 0.0, 180.0]
+    initial_joints:
+      bottom_level: -0.15
 
   - id: wine_rack_1
     type: mjcf
@@ -61,7 +64,7 @@ entities:
   - id: akita_black_bowl_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl.xml
-    position: [0.03, 0.05, 0.82]
+    position: [0.03, 0.18, 0.82]
 
   - id: wine_bottle_1
     type: mjcf

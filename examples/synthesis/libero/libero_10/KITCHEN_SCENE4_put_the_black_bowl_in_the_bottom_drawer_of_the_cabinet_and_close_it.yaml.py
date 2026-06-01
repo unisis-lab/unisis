@@ -17,18 +17,22 @@ from unisis.synthesis.utils import (
 CABINET_NAME = "white_cabinet_1"
 BOTTOM_DRAWER_LINK_NAME = "cabinet_bottom"
 BOWL_NAME = "akita_black_bowl_1"
-
-
-def pull_bottom_drawer_open(env: UnisisBaseEnv) -> None:
-    # TODO: Replace this with a drawer articulation primitive that controls
-    # white_cabinet_1.bottom_level directly.
-    grasp_object_link(env, CABINET_NAME, BOTTOM_DRAWER_LINK_NAME)
-    close_gripper(env)
-    move_relative_pose(
-        env, position=(0.0, -0.16, 0.0), grasped_object_name=CABINET_NAME
-    )
-    open_gripper(env)
-    move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
+BOTTOM_DRAWER_HANDLE_GRASP_KWARGS = {
+    "grasp_context": {
+        "pregrasp_offset": 0.06,
+        "width_clearance": 0.01,
+        "max_gripper_width": 0.08,
+    },
+    "grasp_engine": {
+        "local_aabb": {
+            "init": {},
+            "context": {
+                "local_aabb_direction": "-y",
+                "local_aabb_surface_offset": 0.006,
+            },
+        }
+    },
+}
 
 
 def put_bowl_in_bottom_drawer(env: UnisisBaseEnv) -> None:
@@ -49,7 +53,12 @@ def put_bowl_in_bottom_drawer(env: UnisisBaseEnv) -> None:
 def push_bottom_drawer_closed(env: UnisisBaseEnv) -> None:
     # TODO: Replace this with a drawer articulation primitive that closes the
     # bottom drawer to its joint limit.
-    grasp_object_link(env, CABINET_NAME, BOTTOM_DRAWER_LINK_NAME)
+    grasp_object_link(
+        env,
+        CABINET_NAME,
+        BOTTOM_DRAWER_LINK_NAME,
+        grasp_kwargs=BOTTOM_DRAWER_HANDLE_GRASP_KWARGS,
+    )
     close_gripper(env)
     move_relative_pose(env, position=(0.0, 0.16, 0.0), grasped_object_name=CABINET_NAME)
     open_gripper(env)
@@ -70,7 +79,6 @@ def main() -> None:
 
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
-        pull_bottom_drawer_open(env)
         put_bowl_in_bottom_drawer(env)
         push_bottom_drawer_closed(env)
 
