@@ -1,0 +1,114 @@
+# Source BDDL:
+# assets/libero/bddl_files/libero_90/LIVING_ROOM_SCENE2_pick_up_the_milk_and_put_it_in_the_basket.bddl
+# Language:
+# pick up the milk and put it in the basket
+# Goal:
+# (And (In milk_1 basket_1_contain_region))
+
+metadata:
+  source: libero
+  source_bddl: assets/libero/bddl_files/libero_90/LIVING_ROOM_SCENE2_pick_up_the_milk_and_put_it_in_the_basket.bddl
+  language: pick up the milk and put it in the basket
+  goal: (And (In milk_1 basket_1_contain_region))
+  fixture_ids: [living_room_table]
+  object_ids: [alphabet_soup_1, cream_cheese_1, tomato_sauce_1, ketchup_1, orange_juice_1, milk_1, butter_1, basket_1]
+  assets_root: assets/libero/assets
+
+camera:
+  camera_pos: [2.0, 0.0, 2.5]
+  camera_lookat: [0.0, 0.0, 0.5]
+  camera_fov: 40
+  max_FPS: 60
+
+sim_options:
+  dt: 0.002
+  gravity: [0.0, 0.0, -9.81]
+
+rigid_options:
+  iterations: 100
+  ls_iterations: 100
+  noslip_iterations: 5
+  constraint_timeconst: 0.01
+  tolerance: 0.000001
+
+entities:
+  - id: ground
+    type: plane
+    position: [0.0, 0.0, 0.0]
+
+  - id: franka
+    robot: true
+    type: mjcf
+    file: xml/franka_emika_panda/panda.xml
+    position: [-0.51, 0.0, 0.54]
+
+  - id: living_room_table
+    type: mjcf
+    file: ../../../../../assets/libero/assets/scenes/living_room_table/living_room_table.xml
+    position: [0.0, 0.0, 0.1]
+    euler: [0.0, 0.0, -90.0]
+
+  - id: living_room_background
+    type: mjcf
+    file: ../../../../../assets/libero/assets/scenes/living_room/living_room.xml
+    position: [-1.7, 0.0, 0.1]
+
+  - id: wall_rear
+    type: box
+    size: [0.02, 3.0, 3.0]
+    position: [-2.0, 0.0, 1.5]
+    fixed: true
+    surface_color: [0.72, 0.72, 0.7]
+
+  - id: alphabet_soup_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_hope_objects/alphabet_soup/alphabet_soup.xml
+    position: [-0.1, 0.15, 0.57]
+
+  - id: cream_cheese_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_hope_objects/cream_cheese/cream_cheese.xml
+    position: [0.1, 0.2, 0.57]
+
+  - id: tomato_sauce_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_hope_objects/tomato_sauce/tomato_sauce.xml
+    position: [-0.1, -0.05, 0.57]
+
+  - id: ketchup_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_hope_objects/ketchup/ketchup.xml
+    position: [-0.25, 0.15, 0.57]
+
+  - id: orange_juice_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_hope_objects/orange_juice/orange_juice.xml
+    position: [0.0, 0.25, 0.57]
+
+  - id: milk_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_hope_objects/milk/milk.xml
+    position: [0.05, 0.1, 0.57]
+
+  - id: butter_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_hope_objects/butter/butter.xml
+    position: [0.05, -0.05, 0.57]
+
+  - id: basket_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/basket/basket.xml
+    position: [0.0, 0.0, 0.57]
+
+sensors:
+  - alias: agentview
+    entity_id: franka
+    config:
+      type: camera
+      link: hand
+      pos: [0.05, 0.0, 0.0]
+      lookat: [0.2, 0.0, 0.0]
+      res: [224, 224]
+      fov: 75
+      near: 0.01
+      output: [rgb]

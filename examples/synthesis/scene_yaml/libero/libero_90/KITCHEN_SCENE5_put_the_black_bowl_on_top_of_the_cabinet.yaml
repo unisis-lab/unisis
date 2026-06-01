@@ -1,0 +1,81 @@
+# Source BDDL:
+# assets/libero/bddl_files/libero_90/KITCHEN_SCENE5_put_the_black_bowl_on_top_of_the_cabinet.bddl
+# Language:
+# put the black bowl on top of the cabinet
+# Goal:
+# (And (On akita_black_bowl_1 white_cabinet_1_top_side))
+
+metadata:
+  source: libero
+  source_bddl: assets/libero/bddl_files/libero_90/KITCHEN_SCENE5_put_the_black_bowl_on_top_of_the_cabinet.bddl
+  language: put the black bowl on top of the cabinet
+  goal: (And (On akita_black_bowl_1 white_cabinet_1_top_side))
+  fixture_ids: [kitchen_table, white_cabinet_1]
+  object_ids: [akita_black_bowl_1, plate_1, ketchup_1]
+  assets_root: assets/libero/assets
+
+camera:
+  camera_pos: [2.0, 0.0, 2.5]
+  camera_lookat: [0.0, 0.0, 0.8]
+  camera_fov: 40
+  max_FPS: 60
+
+sim_options:
+  dt: 0.002
+  gravity: [0.0, 0.0, -9.81]
+
+rigid_options:
+  iterations: 100
+  ls_iterations: 100
+  noslip_iterations: 5
+  constraint_timeconst: 0.01
+  tolerance: 0.000001
+
+entities:
+  - id: ground
+    type: plane
+    position: [0.0, 0.0, 0.0]
+
+  - id: franka
+    robot: true
+    type: mjcf
+    file: xml/franka_emika_panda/panda.xml
+    position: [-0.66, 0.0, 0.82]
+
+  - id: kitchen_table
+    type: mjcf
+    file: ../../../../../assets/libero/assets/scenes/libero_kitchen_tabletop_base_style.xml
+    position: [0.0, 0.0, 0.0]
+
+  - id: white_cabinet_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/articulated_objects/white_cabinet.xml
+    position: [0.0, 0.0, 0.82]
+
+  - id: akita_black_bowl_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl.xml
+    position: [0.03, 0.05, 0.82]
+
+  - id: plate_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/plate/plate.xml
+    position: [-0.05, 0.25, 0.82]
+
+  - id: ketchup_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_hope_objects/ketchup/ketchup.xml
+    position: [-0.1, 0.1, 0.82]
+
+sensors:
+  - alias: agentview
+    entity_id: franka
+    config:
+      type: camera
+      link: hand
+      pos: [0.05, 0.0, 0.0]
+      lookat: [0.2, 0.0, 0.0]
+      res: [224, 224]
+      fov: 75
+      near: 0.01
+      output: [rgb]

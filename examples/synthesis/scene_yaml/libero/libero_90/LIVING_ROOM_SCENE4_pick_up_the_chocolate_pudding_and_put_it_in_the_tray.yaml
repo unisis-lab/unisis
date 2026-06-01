@@ -1,0 +1,99 @@
+# Source BDDL:
+# assets/libero/bddl_files/libero_90/LIVING_ROOM_SCENE4_pick_up_the_chocolate_pudding_and_put_it_in_the_tray.bddl
+# Language:
+# pick up the chocolate pudding and put it in the tray
+# Goal:
+# (And (In chocolate_pudding_1 wooden_tray_1_contain_region))
+
+metadata:
+  source: libero
+  source_bddl: assets/libero/bddl_files/libero_90/LIVING_ROOM_SCENE4_pick_up_the_chocolate_pudding_and_put_it_in_the_tray.bddl
+  language: pick up the chocolate pudding and put it in the tray
+  goal: (And (In chocolate_pudding_1 wooden_tray_1_contain_region))
+  fixture_ids: [living_room_table]
+  object_ids: [akita_black_bowl_1, akita_black_bowl_2, new_salad_dressing_1, chocolate_pudding_1, wooden_tray_1]
+  assets_root: assets/libero/assets
+
+camera:
+  camera_pos: [2.0, 0.0, 2.5]
+  camera_lookat: [0.0, 0.0, 0.5]
+  camera_fov: 40
+  max_FPS: 60
+
+sim_options:
+  dt: 0.002
+  gravity: [0.0, 0.0, -9.81]
+
+rigid_options:
+  iterations: 100
+  ls_iterations: 100
+  noslip_iterations: 5
+  constraint_timeconst: 0.01
+  tolerance: 0.000001
+
+entities:
+  - id: ground
+    type: plane
+    position: [0.0, 0.0, 0.0]
+
+  - id: franka
+    robot: true
+    type: mjcf
+    file: xml/franka_emika_panda/panda.xml
+    position: [-0.51, 0.0, 0.54]
+
+  - id: living_room_table
+    type: mjcf
+    file: ../../../../../assets/libero/assets/scenes/living_room_table/living_room_table.xml
+    position: [0.0, 0.0, 0.1]
+    euler: [0.0, 0.0, -90.0]
+
+  - id: living_room_background
+    type: mjcf
+    file: ../../../../../assets/libero/assets/scenes/living_room/living_room.xml
+    position: [-1.7, 0.0, 0.1]
+
+  - id: wall_rear
+    type: box
+    size: [0.02, 3.0, 3.0]
+    position: [-2.0, 0.0, 1.5]
+    fixed: true
+    surface_color: [0.72, 0.72, 0.7]
+
+  - id: akita_black_bowl_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl.xml
+    position: [-0.1, 0.15, 0.57]
+
+  - id: akita_black_bowl_2
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl.xml
+    position: [-0.1, -0.05, 0.57]
+
+  - id: new_salad_dressing_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_hope_objects/new_salad_dressing/new_salad_dressing.xml
+    position: [-0.25, 0.1, 0.57]
+
+  - id: chocolate_pudding_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_hope_objects/chocolate_pudding/chocolate_pudding.xml
+    position: [0.1, 0.2, 0.57]
+
+  - id: wooden_tray_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/turbosquid_objects/wooden_tray/wooden_tray.xml
+    position: [0.0, 0.0, 0.57]
+
+sensors:
+  - alias: agentview
+    entity_id: franka
+    config:
+      type: camera
+      link: hand
+      pos: [0.05, 0.0, 0.0]
+      lookat: [0.2, 0.0, 0.0]
+      res: [224, 224]
+      fov: 75
+      near: 0.01
+      output: [rgb]
