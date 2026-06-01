@@ -15,9 +15,18 @@ def main() -> None:
         type=str,
         help="Path to the scene YAML file to load.",
     )
+    parser.add_argument(
+        "--steps",
+        type=int,
+        default=None,
+        help="Number of simulation steps to run before exiting. Omit for preview loop.",
+    )
     args = parser.parse_args()
 
     scene_yaml_path = Path(args.scene_yaml).expanduser().resolve()
+    if args.steps is not None and args.steps <= 0:
+        raise ValueError("--steps must be positive.")
+
     env = UnisisBaseEnv(
         BaseEnvConfig(
             device=Device.CPU,
@@ -29,8 +38,12 @@ def main() -> None:
 
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
-        while True:
-            env.step(1000)
+        if args.steps is None:
+            while True:
+                env.step(1000)
+        else:
+            for _ in range(args.steps):
+                env.step()
     finally:
         env.close()
 
