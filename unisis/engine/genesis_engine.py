@@ -87,6 +87,55 @@ def _normalize_surface_color(value: Any) -> Optional[Tuple[float, float, float]]
         return None
 
 
+_RIGID_MATERIAL_PARAMS = (
+    "sdf_cell_size",
+    "sdf_min_res",
+    "sdf_max_res",
+)
+
+
+def _collect_rigid_material_kwargs(entity_config: dict) -> Tuple[Dict[str, Any], bool]:
+    """Collect Unisis YAML fields that map to ``gs.materials.Rigid`` kwargs."""
+    material_cfg = entity_config.get("material")
+    if not isinstance(material_cfg, dict):
+        material_cfg = {}
+
+    material_type = material_cfg.get("type")
+    material_requested = (
+        str(material_type).lower() == "rigid" if material_type else False
+    )
+    material_kw: Dict[str, Any] = {}
+
+    custom_rho = material_cfg.get("density")
+    if custom_rho is None:
+        custom_rho = material_cfg.get("rho")
+    if entity_config.get("density") is not None:
+        custom_rho = entity_config["density"]
+    elif entity_config.get("rho") is not None:
+        custom_rho = entity_config["rho"]
+    if custom_rho is not None:
+        material_kw["rho"] = custom_rho
+        material_requested = True
+
+    gravity_compensation = material_cfg.get("gravity_compensation")
+    if entity_config.get("gravity_compensation") is not None:
+        gravity_compensation = entity_config["gravity_compensation"]
+    if gravity_compensation is not None:
+        material_kw["gravity_compensation"] = float(gravity_compensation)
+        material_requested = True
+
+    for key in _RIGID_MATERIAL_PARAMS:
+        value = material_cfg.get(key)
+        if entity_config.get(key) is not None:
+            value = entity_config[key]
+        if value is None:
+            continue
+        material_kw[key] = int(value) if key.endswith("_res") else float(value)
+        material_requested = True
+
+    return material_kw, material_requested
+
+
 class GenesisEngine(BaseEngine):
     """Genesis Backend"""
 
@@ -193,6 +242,7 @@ class GenesisEngine(BaseEngine):
                   ``gs.surfaces.Default()`` without a preset diffuse so GLB/GLTF embedded materials apply.
                 - scale (mesh only): uniform number, or ``[sx, sy, sz]`` for non-uniform scaling.
                 - rho / density: Rigid-body density; optional, defaults when using material branch.
+                - sdf_cell_size / sdf_min_res / sdf_max_res: Rigid material SDF grid controls, passed to Genesis.
                 - Any other custom parameters will be passed to gs.morphs constructors
             set_pose: Whether to set position and rotation immediately (requires scene to be built)
 
@@ -222,6 +272,9 @@ class GenesisEngine(BaseEngine):
             "surface_color",
             "density",
             "rho",
+            "sdf_cell_size",
+            "sdf_min_res",
+            "sdf_max_res",
             "use_fixed_base",  # Mapped to gs.morphs.URDF ``fixed`` for type urdf (see below)
             # gs.morphs.Mesh optional kwargs (passed when type == mesh)
             "scale",
@@ -237,8 +290,8 @@ class GenesisEngine(BaseEngine):
             "robot_adapter",
             "robot_adapter_kwargs",
         }
-        gravity_compensation = entity_config.get("gravity_compensation")
         surface_color = _normalize_surface_color(entity_config.get("surface_color"))
+        material_kw, material_requested = _collect_rigid_material_kwargs(entity_config)
 
         # Extract position and rotation (if present) - these are converted to pos/quat
         # Genesis does not allow both euler and quat; use only one (euler takes precedence)
@@ -403,17 +456,11 @@ class GenesisEngine(BaseEngine):
             "usd",
         )
         if entity_type in rigid_material_entity_types and (
-            gravity_compensation is not None
-            or surface_color is not None
-            or entity_config.get("density") is not None
-            or entity_config.get("rho") is not None
+            material_requested or surface_color is not None
         ):
-            # Support custom density (rho), default 300, can be set via density or rho parameters
-            default_rho = 300
-            custom_rho = entity_config.get("density") or entity_config.get("rho")
-            material_kw = {"rho": custom_rho if custom_rho is not None else default_rho}
-            if gravity_compensation is not None:
-                material_kw["gravity_compensation"] = float(gravity_compensation)
+            # Preserve the existing material-branch density default when a material is requested for color only.
+            if "rho" not in material_kw:
+                material_kw["rho"] = 300
             material = gs.materials.Rigid(**material_kw)
             surface = (
                 gs.surfaces.Default(color=tuple(surface_color))

@@ -55,7 +55,7 @@ def move_to_contact(
         ),
         "settle_steps": int(contact_kwargs.get("ee_servo_settle_steps", 8)),
     }
-    approach_step_size = float(contact_kwargs.get("approach_step_size", 0.0025))
+    approach_step_size = float(contact_kwargs.get("approach_step_size", 0.001))
     if approach_step_size <= 0.0:
         raise ValueError("contact_kwargs['approach_step_size'] must be positive.")
     precontact_num_waypoints = int(contact_kwargs.get("num_waypoints", 100))

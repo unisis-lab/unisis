@@ -22,6 +22,84 @@ def _default_scene_yaml() -> Path:
     return Path(__file__).resolve().parents[2] / "scene_yaml" / "franka_screw.yaml"
 
 
+def insert_screw_to_rack(env: UnisisBaseEnv) -> dict[str, object]:
+    grasp_object(
+        env,
+        "screw",
+        grasp_kwargs={
+            "grasp_engine": {
+                "world_center_up": {
+                    "init": {},
+                    "context": {"world_top_inset": 0.001},
+                },
+            },
+        },
+    )
+    close_gripper(env, grasp_force=(-0.4, -0.4))
+    move_relative_pose(
+        env,
+        grasped_object_name="screw",
+        position=(0, 0, 0.1),
+    )
+    result = move_to_contact(
+        env,
+        grasped_object_name="screw",
+        target_object_name="rack",
+        contact_mode="axis_to_hole",
+        target_shape_engine={"screw_rack_hole": {"hole_index": 2}},
+        max_approach_distance=0.04,
+        ee_servo=3,
+        contact_kwargs={
+            "contact_end": "down",
+        },
+        # debug_set_object_contact_pose=True,
+    )
+    open_gripper(env)
+    move_relative_pose(
+        env,
+        grasped_object_name="screw",
+        position=(0, 0, 0.1),
+    )
+    env.step(300)
+    return result
+
+
+def move_screwdriver_to_screw(env: UnisisBaseEnv) -> dict[str, object]:
+    grasp_object(
+        env,
+        "screw_driver",
+        grasp_kwargs={
+            "grasp_engine": {
+                "world_center_up": {
+                    "init": {},
+                    # "context": {"world_top_inset": 0.01},
+                },
+            },
+        },
+    )
+    close_gripper(env, grasp_force=(-5, -5.5))
+    move_relative_pose(
+        env,
+        grasped_object_name="screw",
+        position=(0, 0, 0.05),
+    )
+    move_to_contact(
+        env,
+        grasped_object_name="screw_driver",
+        target_object_name="screw",
+        contact_mode="axis_to_hole",
+        target_shape_engine={"z_aligned": {"feature_point": "bottom"}},
+        max_approach_distance=0.12,
+        ee_servo=3,
+        contact_kwargs={
+            "contact_end": "up",
+            "precontact_offset": 0.12,
+        },
+        # debug_set_object_contact_pose=True,
+    )
+    return
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Test screw-to-rack contact using the synthesis contact API."
@@ -49,50 +127,8 @@ def main() -> None:
         )
         # env.start_recording()
         env.step(200)
-        grasp_object(
-            env,
-            "screw",
-            grasp_kwargs={
-                "grasp_engine": {
-                    "world_center_up": {
-                        "init": {},
-                        "context": {"world_top_inset": 0.0},
-                    },
-                },
-            },
-        )
-        close_gripper(env)
-        move_relative_pose(
-            env,
-            grasped_object_name="screw",
-            position=(0, 0, 0.1),
-        )
-        res = move_to_contact(
-            env,
-            grasped_object_name="screw",
-            target_object_name="rack",
-            contact_mode="axis_to_hole",
-            target_shape_engine={"screw_rack_hole": {"hole_index": 2}},
-            max_approach_distance=0.04,
-            ee_servo=3,
-            contact_kwargs={
-                "contact_end": "down",
-            },
-            # debug_set_object_contact_pose=True,
-        )
-        env.step(300)
-        # while True:
-        #     env.step(300)
-        #     user_choice = input("Continue stepping? [Enter=continue, q=quit]: ")
-        #     if user_choice.strip().lower() in {"q", "quit", "exit", "n", "no"}:
-        #         break
-        # TODO: 这里如果是while  True scene.step() 其实他会自己下滑 不知道为什么
-        open_gripper(env)
-        move_relative_pose(
-            env,
-            grasped_object_name="screw",
-            position=(0, 0, 0.1),
-        )
+        insert_screw_to_rack(env)
+        move_screwdriver_to_screw(env)
         # env.stop_recording("output/screw_to_rack_contact.mp4")
         env.step(1000)
     finally:
