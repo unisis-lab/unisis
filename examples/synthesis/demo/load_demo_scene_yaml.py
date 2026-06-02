@@ -83,7 +83,7 @@ try:
     yaml_path = repo_root / "examples" / "lab" / scene_yaml
     env.load_scene_from_yaml(yaml_path)
     # env.start_recording()
-    while True:
+    while True:  # run multiple episodes in the same scene
         open_gripper(env)
         move_relative_pose(
             env,
