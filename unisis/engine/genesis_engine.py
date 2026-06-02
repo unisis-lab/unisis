@@ -243,6 +243,7 @@ class GenesisEngine(BaseEngine):
                 - scale (mesh only): uniform number, or ``[sx, sy, sz]`` for non-uniform scaling.
                 - rho / density: Rigid-body density; optional, defaults when using material branch.
                 - sdf_cell_size / sdf_min_res / sdf_max_res: Rigid material SDF grid controls, passed to Genesis.
+                - watertighten: FileMorph collision preprocess (0–8, or null); passed to Genesis when set.
                 - Any other custom parameters will be passed to gs.morphs constructors
             set_pose: Whether to set position and rotation immediately (requires scene to be built)
 
@@ -282,6 +283,7 @@ class GenesisEngine(BaseEngine):
             "decimate",
             "convexify",
             "decimate_face_num",
+            "watertighten",
             "file_meshes_are_zup",
             "merge_submeshes_for_collision",
             "decompose_object_error_threshold",
@@ -356,6 +358,18 @@ class GenesisEngine(BaseEngine):
             morph_kwargs = custom_params.copy()
             morph_kwargs["file"] = file_path
             _apply_pose(morph_kwargs)
+            for key in (
+                "decimate",
+                "convexify",
+                "decimate_face_num",
+                "watertighten",
+                "decompose_object_error_threshold",
+                "decompose_robot_error_threshold",
+                "recompute_inertia",
+                "file_meshes_are_zup",
+            ):
+                if key in entity_config:
+                    morph_kwargs[key] = entity_config[key]
             morph = gs.morphs.MJCF(**morph_kwargs)
         elif entity_type == "urdf":
             file_path = entity_config.get("file")
@@ -373,6 +387,7 @@ class GenesisEngine(BaseEngine):
                 "decimate",
                 "convexify",
                 "decimate_face_num",
+                "watertighten",
                 "merge_submeshes_for_collision",
                 "decompose_object_error_threshold",
                 "decompose_robot_error_threshold",
@@ -397,6 +412,7 @@ class GenesisEngine(BaseEngine):
                 "convexify",
                 "decimate_face_num",
                 "decimate_aggressiveness",
+                "watertighten",
                 "file_meshes_are_zup",
                 "decompose_object_error_threshold",
                 "decompose_robot_error_threshold",
@@ -431,6 +447,7 @@ class GenesisEngine(BaseEngine):
                 "decimate",
                 "convexify",
                 "decimate_face_num",
+                "watertighten",
                 "file_meshes_are_zup",
                 "merge_submeshes_for_collision",
                 "decompose_object_error_threshold",
