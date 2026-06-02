@@ -37,9 +37,9 @@ def stack_cube_on_target(env: UnisisBaseEnv, cube_name: str, target_name: str) -
     grasp_object(
         env,
         cube_name,
-        grasp_kwargs={"num_waypoints": 250},
+        grasp_kwargs={"num_waypoints": 150},
     )
-    close_gripper(env, gripper_width=0.03)
+    close_gripper(env, gripper_width=0.025)
 
     move_relative_pose(
         env,
@@ -76,8 +76,8 @@ env = UnisisBaseEnv(
 
 try:
     # scene_yaml = "franka_0_ cube.yaml"
-    scene_yaml = "rizon4_0_cube.yaml"
-    # scene_yaml = "dual_0_cube.yaml"
+    # scene_yaml = "rizon4_0_cube.yaml"
+    scene_yaml = "dual_0_cube.yaml"
     print(scene_yaml)
     repo_root = Path(__file__).resolve().parents[3]
     yaml_path = repo_root / "examples" / "lab" / scene_yaml

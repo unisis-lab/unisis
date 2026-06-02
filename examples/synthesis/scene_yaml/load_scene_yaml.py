@@ -40,7 +40,7 @@ def main() -> None:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
         if args.steps is None:
             while True:
-                env.step(1000)
+                env.step()
         else:
             for _ in range(args.steps):
                 env.step()
