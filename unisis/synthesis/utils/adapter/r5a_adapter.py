@@ -4,7 +4,7 @@ from typing import Any
 
 import numpy as np
 
-from ..grasp.geometry import quat_to_rotmat_wxyz, rotmat_to_quat_wxyz
+from ..engines.grasp.geometry import quat_to_rotmat_wxyz, rotmat_to_quat_wxyz
 from .genesis_adapter import GenesisAdapter
 
 

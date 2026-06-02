@@ -3,14 +3,14 @@ from __future__ import annotations
 from typing import Any
 
 from ...base_env import UnisisBaseEnv
-from ...contact import AxisToHoleContactEngine, ContactContext, ContactEngine
 from ...debug import (
     build_contact_axis_debug_pose,
     log_ee_pose_error,
     update_contact_axis_debug_frames,
     update_grasp_debug_frames,
 )
-from ...grasp.geometry import (
+from ...engines.contact import AxisToHoleContactEngine, ContactContext, ContactEngine
+from ...engines.grasp.geometry import (
     extract_entity_trimesh,
     invert_transform,
     make_transform,

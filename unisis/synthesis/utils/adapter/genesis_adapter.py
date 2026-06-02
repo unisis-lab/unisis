@@ -4,7 +4,7 @@ from typing import Any
 
 import numpy as np
 
-from ..grasp.geometry import to_numpy
+from ..engines.grasp.geometry import to_numpy
 from .base_adapter import RobotAdapter
 
 
@@ -100,6 +100,7 @@ class GenesisAdapter(RobotAdapter):
         self.default_qpos = self._default_qpos(default_qpos)
         self._joint_indices_cache: list[int] | None = None
         self._motion_joint_indices_cache: list[int] | None = None
+        self._gripper_weld_bindings: dict[int, tuple[int, int]] = {}
 
     @staticmethod
     def _array_or_default(
@@ -227,6 +228,31 @@ class GenesisAdapter(RobotAdapter):
             np.zeros(len(fingers_dof), dtype=np.float32),
             fingers_dof,
         )
+
+    def bind_object_to_gripper(self, object_entity: Any) -> None:
+        """Weld the object's base link to the end-effector after the scene is built."""
+        object_link_idx = int(object_entity.base_link_idx)
+        if object_link_idx in self._gripper_weld_bindings:
+            return
+
+        parent_link_idx = int(self.get_ee_link().idx)
+        self.get_backend_robot()._solver.add_weld_constraint(
+            object_link_idx,
+            parent_link_idx,
+        )
+        self._gripper_weld_bindings[object_link_idx] = (
+            object_link_idx,
+            parent_link_idx,
+        )
+
+    def unbind_object_from_gripper(self, object_entity: Any) -> None:
+        """Remove a weld constraint previously created by bind_object_to_gripper."""
+        object_link_idx = int(object_entity.base_link_idx)
+        binding = self._gripper_weld_bindings.pop(object_link_idx, None)
+        if binding is None:
+            return
+
+        self.get_backend_robot()._solver.delete_weld_constraint(*binding)
 
     def _require_fingers_dof(self) -> list[int]:
         if self.fingers_dof is None:

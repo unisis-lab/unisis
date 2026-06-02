@@ -1,0 +1,210 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+from xml.etree import ElementTree as ET
+
+import numpy as np
+
+from ..grasp.geometry import make_transform, pose_from_transform, to_numpy
+from .base import BasePlacementRegionEngine
+from .geometry import (
+    parse_axis_spec,
+    placement_point_from_box_region,
+    transform_from_mjcf_attrs,
+)
+from .models import PlacementContext, PlacementRegionCandidate
+
+
+class SitePlacementRegionEngine(BasePlacementRegionEngine):
+    """Generate placement regions from explicit asset sites."""
+
+    name = "site"
+
+    def _generate_raw_candidates(
+        self,
+        object_mesh,
+        target_mesh,
+        context: PlacementContext,
+    ) -> list[PlacementRegionCandidate]:
+        target_entity = context.metadata.get("target_entity")
+        if target_entity is None:
+            return []
+
+        site_names = _candidate_site_names(context)
+        if not site_names:
+            return []
+
+        site_records = _load_mjcf_sites(target_entity)
+        placement_kwargs = dict(context.metadata.get("placement_kwargs", {}))
+        clearance = float(placement_kwargs.get("clearance", 0.005))
+        bottom_clearance = float(placement_kwargs.get("bottom_clearance", 0.01))
+        xy_offset = placement_kwargs.get("xy_offset", (0.0, 0.0))
+        approach_axis_spec = placement_kwargs.get("approach_axis")
+
+        target_tf = make_transform(context.target_pos, context.target_quat_wxyz)
+        candidates: list[PlacementRegionCandidate] = []
+        for site_name in site_names:
+            record = site_records.get(site_name)
+            if record is None:
+                continue
+            half_size = record["half_size"]
+            if half_size is None:
+                half_size = np.array([0.01, 0.01, 0.01], dtype=np.float64)
+            site_world_tf = target_tf @ record["transform"]
+            center_pos, quat_wxyz = pose_from_transform(site_world_tf)
+            placement_point = placement_point_from_box_region(
+                center_pos=center_pos,
+                quat_wxyz=quat_wxyz,
+                half_size=half_size,
+                relation=context.relation,
+                clearance=clearance,
+                bottom_clearance=bottom_clearance,
+                xy_offset=xy_offset,
+            )
+            approach_axis = parse_axis_spec(approach_axis_spec, quat_wxyz)
+            if approach_axis_spec is None:
+                approach_axis = -site_world_tf[:3, 2]
+
+            candidates.append(
+                PlacementRegionCandidate(
+                    center_pos=center_pos,
+                    quat_wxyz=quat_wxyz,
+                    half_size=half_size,
+                    placement_point=placement_point,
+                    approach_dir=approach_axis / np.linalg.norm(approach_axis),
+                    relation=context.relation,
+                    score=2.0,
+                    source=self.name,
+                    label=f"site:{site_name}",
+                    metadata={
+                        "site_name": site_name,
+                        "site_type": record["site_type"],
+                        "site_half_size": half_size,
+                    },
+                )
+            )
+        return candidates
+
+
+def _candidate_site_names(context: PlacementContext) -> list[str]:
+    names: list[str] = []
+    if context.target_site_name:
+        names.append(context.target_site_name)
+    if context.region_name and context.target_object_name:
+        prefix = f"{context.target_object_name}_"
+        if context.region_name.startswith(prefix):
+            names.append(context.region_name[len(prefix) :])
+    if not names:
+        if context.relation == "in":
+            names.extend(["contain_region", "heating_region", "bottom_region"])
+        else:
+            names.extend(["cook_region", "center_region", "top_side", "table_top"])
+    return list(dict.fromkeys(names))
+
+
+def _load_mjcf_sites(target_entity: Any) -> dict[str, dict[str, Any]]:
+    config = getattr(target_entity, "config", {}) or {}
+    file_path = config.get("file")
+    if not isinstance(file_path, str):
+        return {}
+    path = Path(file_path).expanduser()
+    if not path.exists():
+        return {}
+
+    root = ET.parse(path).getroot()
+    compiler = root.find("compiler")
+    compiler_angle = "degree"
+    if compiler is not None:
+        compiler_angle = str(compiler.attrib.get("angle", "degree")).lower()
+
+    worldbody = root.find("worldbody")
+    if worldbody is None:
+        return {}
+
+    sites: dict[str, dict[str, Any]] = {}
+    for child in list(worldbody):
+        if child.tag == "body":
+            _collect_body_sites(
+                child,
+                parent_tf=np.eye(4, dtype=np.float64),
+                compiler_angle=compiler_angle,
+                sites=sites,
+            )
+        elif child.tag == "site":
+            _collect_site(
+                child,
+                parent_tf=np.eye(4, dtype=np.float64),
+                compiler_angle=compiler_angle,
+                sites=sites,
+            )
+    return sites
+
+
+def _collect_body_sites(
+    body: ET.Element,
+    *,
+    parent_tf: np.ndarray,
+    compiler_angle: str,
+    sites: dict[str, dict[str, Any]],
+) -> None:
+    body_tf = parent_tf @ transform_from_mjcf_attrs(
+        body.attrib,
+        compiler_angle=compiler_angle,
+    )
+    for child in list(body):
+        if child.tag == "body":
+            _collect_body_sites(
+                child,
+                parent_tf=body_tf,
+                compiler_angle=compiler_angle,
+                sites=sites,
+            )
+        elif child.tag == "site":
+            _collect_site(
+                child,
+                parent_tf=body_tf,
+                compiler_angle=compiler_angle,
+                sites=sites,
+            )
+
+
+def _collect_site(
+    site: ET.Element,
+    *,
+    parent_tf: np.ndarray,
+    compiler_angle: str,
+    sites: dict[str, dict[str, Any]],
+) -> None:
+    name = site.attrib.get("name")
+    if not name:
+        return
+    site_tf = parent_tf @ transform_from_mjcf_attrs(
+        site.attrib,
+        compiler_angle=compiler_angle,
+    )
+    site_type = str(site.attrib.get("type", "sphere")).lower()
+    half_size = _site_half_size(site.attrib.get("size"), site_type)
+    sites[name] = {
+        "transform": site_tf,
+        "site_type": site_type,
+        "half_size": half_size,
+    }
+
+
+def _site_half_size(raw_size: str | None, site_type: str) -> np.ndarray | None:
+    if raw_size is None:
+        return None
+    values = to_numpy(np.fromstring(raw_size.replace(",", " "), sep=" ")).reshape(-1)
+    if values.size == 0:
+        return None
+    if site_type == "box":
+        if values.size < 3:
+            return np.pad(values, (0, 3 - values.size), constant_values=values[-1])
+        return values[:3].astype(np.float64)
+    if site_type == "cylinder":
+        radius = float(values[0])
+        half_height = float(values[1]) if values.size > 1 else radius
+        return np.array([radius, radius, half_height], dtype=np.float64)
+    radius = float(values[0])
+    return np.array([radius, radius, radius], dtype=np.float64)

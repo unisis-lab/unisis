@@ -16,7 +16,7 @@ from unisis.synthesis.utils import (
     UnisisBaseEnv,
     execute_joint_path,
 )
-from unisis.synthesis.utils.grasp.geometry import to_numpy
+from unisis.synthesis.utils.engines.grasp.geometry import to_numpy
 
 DEFAULT_QPOS = np.array(
     [0.0, -0.161, 0.0, -2.44, 0.0, 2.23, np.pi / 4.0, 0.04, 0.04],

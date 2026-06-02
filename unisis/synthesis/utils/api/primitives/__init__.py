@@ -1,6 +1,7 @@
 from .contact import move_to_contact
 from .grasp import grasp_object, grasp_object_link
 from .gripper import close_gripper, open_gripper
+from .placement import put_into_region, put_on_region
 from .pose import move_relative_pose, move_to_pose
 
 __all__ = [
@@ -11,4 +12,6 @@ __all__ = [
     "move_to_contact",
     "move_to_pose",
     "open_gripper",
+    "put_into_region",
+    "put_on_region",
 ]

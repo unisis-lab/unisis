@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 
 from ...base_env import UnisisBaseEnv
-from ...grasp.geometry import to_numpy
+from ...engines.grasp.geometry import to_numpy
 from ..common import not_implemented
 
 
