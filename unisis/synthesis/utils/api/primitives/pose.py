@@ -6,7 +6,7 @@ import numpy as np
 
 from ...base_env import UnisisBaseEnv
 from ...debug import update_grasp_debug_frames
-from ...grasp.geometry import (
+from ...engines.grasp.geometry import (
     euler_deg_to_quat_wxyz,
     quat_to_rotmat_wxyz,
     rotmat_to_quat_wxyz,

@@ -4,7 +4,7 @@ from typing import Any
 
 import numpy as np
 
-from ..grasp.geometry import (
+from ..engines.grasp.geometry import (
     quat_to_rotmat_wxyz,
     to_numpy,
     transform_point,

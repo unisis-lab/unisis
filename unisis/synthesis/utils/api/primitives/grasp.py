@@ -7,21 +7,21 @@ import numpy as np
 
 from ...base_env import UnisisBaseEnv
 from ...debug import update_grasp_debug_frames
-from ...grasp import (
+from ...engines.grasp import (
     CenterUpGraspEngine,
     LocalAABBGraspEngine,
     OBBGraspEngine,
     SurfaceSamplingGraspEngine,
     WorldCenterUpGraspEngine,
 )
-from ...grasp.base import BaseGraspEngine
-from ...grasp.geometry import (
+from ...engines.grasp.base import BaseGraspEngine
+from ...engines.grasp.geometry import (
     extract_entity_trimesh,
     quat_to_rotmat_wxyz,
     rotmat_to_quat_wxyz,
     to_numpy,
 )
-from ...grasp.models import GraspCandidate, GraspContext
+from ...engines.grasp.models import GraspCandidate, GraspContext
 from ..common import quat_angular_error_deg, sync_candidates_to_world
 from ..control import execute_joint_path
 
@@ -291,6 +291,8 @@ def grasp_object(
     name: str,
     grasp_kwargs: dict[str, Any] | None = None,
 ) -> Any:
+    # TODO: Until stable grasp is solved, callers should follow with
+    # close_gripper(env, bound_object=name); see gripper.py module TODO.
     target_object = env.require_entity(name)
     result = _grasp_entity(
         env,

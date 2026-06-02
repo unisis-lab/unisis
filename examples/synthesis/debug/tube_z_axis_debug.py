@@ -6,8 +6,11 @@ from pathlib import Path
 import genesis as gs
 import numpy as np
 
-from unisis.synthesis.utils.grasp.geometry import extract_entity_trimesh, to_numpy
-from unisis.synthesis.utils.shape import (
+from unisis.synthesis.utils.engines.grasp.geometry import (
+    extract_entity_trimesh,
+    to_numpy,
+)
+from unisis.synthesis.utils.engines.shape import (
     MediumTubeRackShapeEngine,
     PcaShapeEngine,
     ScrewRackHoleShapeEngine,

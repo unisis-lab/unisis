@@ -10,13 +10,31 @@ from unisis.synthesis.utils import (
     grasp_object,
     grasp_object_link,
     move_relative_pose,
-    move_to_contact,
     open_gripper,
+    put_into_region,
 )
 
 CABINET_NAME = "white_cabinet_1"
 BOTTOM_DRAWER_LINK_NAME = "cabinet_bottom"
 BOWL_NAME = "akita_black_bowl_1"
+BOWL_GRASP_KWARGS = {
+    "grasp_context": {
+        "pregrasp_offset": 0.08,
+        "width_clearance": 0.005,
+        "max_gripper_width": 0.078,
+    },
+    "grasp_engine": {
+        "local_aabb": {
+            "init": {},
+            "context": {
+                "local_aabb_direction": "+z",
+                "local_aabb_surface_offset": -0.006,
+                "local_aabb_center_offset": (-0.02, 0.0, 0.0),
+                "local_aabb_approach_rotation_deg": 90.0,
+            },
+        }
+    },
+}
 BOTTOM_DRAWER_HANDLE_GRASP_KWARGS = {
     "grasp_context": {
         "pregrasp_offset": 0.06,
@@ -36,17 +54,15 @@ BOTTOM_DRAWER_HANDLE_GRASP_KWARGS = {
 
 
 def put_bowl_in_bottom_drawer(env: UnisisBaseEnv) -> None:
-    grasp_object(env, BOWL_NAME)
-    close_gripper(env)
-    # TODO: move_to_contact is a poor fit for placing into drawer regions.
-    # Replace this with a dedicated "put into container/region" primitive.
-    move_to_contact(
+    grasp_object(env, BOWL_NAME, grasp_kwargs=BOWL_GRASP_KWARGS)
+    close_gripper(env, bound_object=BOWL_NAME)
+    put_into_region(
         env,
         grasped_object_name=BOWL_NAME,
         target_object_name=CABINET_NAME,
         target_link_name=BOTTOM_DRAWER_LINK_NAME,
     )
-    open_gripper(env)
+    open_gripper(env, bound_object=BOWL_NAME)
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 
@@ -79,6 +95,7 @@ def main() -> None:
 
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
+        env.step(200)
         put_bowl_in_bottom_drawer(env)
         push_bottom_drawer_closed(env)
 

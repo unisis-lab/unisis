@@ -16,7 +16,7 @@ from ..debug import (
     log_joint_path_qpos_state,
     measure_joint_path_tracking_error,
 )
-from ..grasp.geometry import to_numpy
+from ..engines.grasp.geometry import to_numpy
 from .common import measure_ee_pose_error
 
 # Legacy qpos-tolerance-gated executor kept here as a reference while the new

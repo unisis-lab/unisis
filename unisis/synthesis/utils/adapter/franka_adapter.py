@@ -5,7 +5,7 @@ from typing import Any
 
 import numpy as np
 
-from ..grasp.geometry import to_numpy
+from ..engines.grasp.geometry import to_numpy
 from .base_adapter import RobotAdapter
 from .genesis_adapter import GenesisAdapter
 

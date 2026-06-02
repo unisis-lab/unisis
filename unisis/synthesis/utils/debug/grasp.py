@@ -5,7 +5,7 @@ from typing import Any
 import numpy as np
 
 from ..base_env import UnisisBaseEnv
-from ..grasp.geometry import normalize, quat_to_rotmat_wxyz
+from ..engines.grasp.geometry import normalize, quat_to_rotmat_wxyz
 
 _HIDDEN_TRANSLATION = np.array([1.0e6, 1.0e6, 1.0e6], dtype=np.float64)
 

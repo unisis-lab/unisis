@@ -21,8 +21,8 @@ from unisis.synthesis.utils import BaseEnvConfig, UnisisBaseEnv
 from unisis.synthesis.utils.api.common import sync_candidates_to_world
 from unisis.synthesis.utils.api.primitives.grasp import _resolve_symmetric_grasp_pose
 from unisis.synthesis.utils.debug import update_grasp_debug_frames
-from unisis.synthesis.utils.grasp import LocalAABBGraspEngine
-from unisis.synthesis.utils.grasp.geometry import (
+from unisis.synthesis.utils.engines.grasp import LocalAABBGraspEngine
+from unisis.synthesis.utils.engines.grasp.geometry import (
     extract_entity_trimesh,
     make_transform,
     merge_trimesh,
@@ -30,7 +30,7 @@ from unisis.synthesis.utils.grasp.geometry import (
     to_numpy,
     transform_point,
 )
-from unisis.synthesis.utils.grasp.models import GraspCandidate, GraspContext
+from unisis.synthesis.utils.engines.grasp.models import GraspCandidate, GraspContext
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 SCENE_YAML = (

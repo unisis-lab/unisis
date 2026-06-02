@@ -28,6 +28,7 @@ class LocalAABBGraspEngine(BaseGraspEngine):
     @classmethod
     def allowed_call_keys(cls) -> set[str]:
         return {
+            "local_aabb_approach_rotation_deg",
             "local_aabb_center_offset",
             "local_aabb_direction",
             "local_aabb_surface_offset",
@@ -64,6 +65,9 @@ class LocalAABBGraspEngine(BaseGraspEngine):
         shifted_local_center = local_center + center_offset
         extents = bounds[1] - bounds[0]
         local_axes = np.eye(3, dtype=np.float64)
+        approach_rotation_deg = float(
+            private_context.get("local_aabb_approach_rotation_deg", 0.0)
+        )
 
         candidates = []
         for axis_idx in range(3):
@@ -86,6 +90,22 @@ class LocalAABBGraspEngine(BaseGraspEngine):
                 local_surface_normal = local_axes[:, axis_idx] * direction
                 local_approach = -local_surface_normal
                 local_closing = local_axes[:, closing_idx]
+                if approach_rotation_deg != 0.0:
+                    local_closing = _rotate_about_axis(
+                        local_closing,
+                        axis=local_approach,
+                        angle_rad=np.deg2rad(approach_rotation_deg),
+                    )
+                    local_closing = normalize(
+                        local_closing
+                        - local_approach * np.dot(local_closing, local_approach)
+                    )
+                    width = np.clip(
+                        float(np.sum(np.abs(local_closing) * extents))
+                        + common_context.width_clearance,
+                        common_context.min_gripper_width,
+                        common_context.max_gripper_width,
+                    )
                 grasp_center_local = (
                     shifted_local_center + local_surface_normal * local_face_offset
                 )
@@ -131,7 +151,18 @@ class LocalAABBGraspEngine(BaseGraspEngine):
                             "direction_name": direction_name,
                             "closing_idx": closing_idx,
                             "surface_offset": surface_offset,
+                            "approach_rotation_deg": approach_rotation_deg,
                         },
                     )
                 )
         return candidates
+
+
+def _rotate_about_axis(vec, *, axis, angle_rad: float) -> np.ndarray:
+    vec = np.asarray(vec, dtype=np.float64)
+    axis = normalize(axis)
+    return (
+        vec * np.cos(angle_rad)
+        + np.cross(axis, vec) * np.sin(angle_rad)
+        + axis * np.dot(axis, vec) * (1.0 - np.cos(angle_rad))
+    )
