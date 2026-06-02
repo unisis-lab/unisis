@@ -186,6 +186,7 @@ def main() -> None:
     args = _parse_args()
     scene_yaml_path = _resolve_scene_yaml(args.scene_yaml)
     scene_yaml_name = scene_yaml_path.name
+    print(scene_yaml_name)
 
     env = UnisisBaseEnv(
         BaseEnvConfig(
@@ -209,28 +210,36 @@ def main() -> None:
         telemetry_ui.publish_schema()
         telemetry_ui.install_step_hook()
 
-        env.start_recording()
+        # env.start_recording()
+        while True:  # run multiple episodes in the same scene
+            _ui_log(env, "episode begin")
 
-        _ui_log(env, "open_gripper initial (before)")
-        open_gripper(env)
-        _ui_log(env, "open_gripper initial (done)", color=LOG_SUCCESS)
+            _ui_log(env, "open_gripper initial (before)")
+            open_gripper(env)
+            _ui_log(env, "open_gripper initial (done)", color=LOG_SUCCESS)
 
-        _ui_log(env, f"move_relative_pose warmup +{LIFT_HEIGHT}m (before)")
-        move_relative_pose(
-            env,
-            position=[0.0, 0.0, LIFT_HEIGHT],
-            planner="cartesian_push",
-        )
-        _ui_log(env, "move_relative_pose warmup (done)", color=LOG_SUCCESS)
+            _ui_log(env, f"move_relative_pose warmup +{LIFT_HEIGHT}m (before)")
+            move_relative_pose(
+                env,
+                position=[0.0, 0.0, LIFT_HEIGHT],
+                planner="cartesian_push",
+            )
+            _ui_log(env, "move_relative_pose warmup (done)", color=LOG_SUCCESS)
 
-        for cube_name, target_name in STACK_STEPS:
-            stack_cube_on_target(env, cube_name, target_name)
+            for cube_name, target_name in STACK_STEPS:
+                stack_cube_on_target(env, cube_name, target_name)
 
-        check_stack(env)
+            output_file = os.path.join(
+                "output", scene_yaml_name.replace(".yaml", ".mp4")
+            )
+            # env.stop_recording(output_file)
+            env.step(1000)
 
-        output_file = os.path.join("output", scene_yaml_name.replace(".yaml", ".mp4"))
-        env.stop_recording(output_file)
-        env.step(1000)
+            if not check_stack(env):
+                input()
+
+            env.sim.reset_scene()
+            _ui_log(env, "scene reset, next episode", color=LOG_SUCCESS)
     finally:
         env.close()
 
