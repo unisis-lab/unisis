@@ -16,6 +16,7 @@ scene:
       type: Rigid
     scale: [1.5906556844711304, 1.5906556844711304, 1.5906556844711304]
     position: [0, 0, 0.4]
+    decompose_object_error_threshold: 0.02
   - id: franka
     robot: true
     robot_adapter: franka
@@ -26,6 +27,7 @@ scene:
     position: [0, 0.4, 0.79]
     rotation: [0.7071, 0, 0, -0.7071]
     scale: 1.0
+    gravity_compensation: 1.0
   - id: 'table_computer'
     type: mesh
     file: ../../assets/mesh_resource/lab/table_computer.glb
