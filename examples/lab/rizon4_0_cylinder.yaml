@@ -83,7 +83,7 @@ scene:
       type: Rigid
     scale: [0.3017244338989258, 0.3017244338989258, 0.3017244338989258]
     position: [-0.4, -0.9, 0.15]
-  - id: 'cylinder_red'
+  - id: 'object_red'
     type: cylinder
     radius: 0.015
     height: 0.03
@@ -91,7 +91,7 @@ scene:
       type: Rigid
     position: [-0.30, -0.18, 0.815]
     surface_color: [0.95, 0.18, 0.16]
-  - id: 'cylinder_green'
+  - id: 'object_green'
     type: cylinder
     radius: 0.015
     height: 0.03
@@ -99,7 +99,7 @@ scene:
       type: Rigid
     position: [-0.18, -0.14, 0.815]
     surface_color: [0.18, 0.75, 0.28]
-  - id: 'cylinder_blue'
+  - id: 'object_blue'
     type: cylinder
     radius: 0.015
     height: 0.03
@@ -107,7 +107,7 @@ scene:
       type: Rigid
     position: [-0.10, -0.18, 0.815]
     surface_color: [0.18, 0.38, 0.95]
-  - id: 'flat_yellow_cylinder'
+  - id: 'object_yellow'
     type: cylinder
     radius: 0.025
     height: 0.01
