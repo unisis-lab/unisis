@@ -139,6 +139,7 @@ def execute_joint_path(
     motion_joint_indices = robot_adapter.get_motion_joint_indices()
     dt = env.get_sim_dt_seconds()
     pd_interval_steps = pd_control_hz_to_steps(dt, env.config.pd_control_hz)
+    log_steps = pd_interval_steps * 2
     target_interval_steps = target_update_hz_to_steps(dt, env.config.target_update_hz)
     target_interval_seconds = dt * target_interval_steps
     waypoint_velocities = _compute_joint_path_velocities(
@@ -165,20 +166,19 @@ def execute_joint_path(
                     target_qvel=active_velocity,
                     control_mode=control_mode,
                 )
-                robot_adapter.maintain_gripper()
 
             env.step()
+            if sim_step % log_steps == 0:
+                _log_qpos_tracking_state(
+                    robot_adapter=robot_adapter,
+                    target_qpos=active_target,
+                    waypoint_index=waypoint_index,
+                    waypoint_count=len(waypoints),
+                    sim_step=sim_step,
+                    phase="path",
+                    motion_joint_indices=motion_joint_indices,
+                )
             sim_step += 1
-
-            _log_qpos_tracking_state(
-                robot_adapter=robot_adapter,
-                target_qpos=active_target,
-                waypoint_index=waypoint_index,
-                waypoint_count=len(waypoints),
-                sim_step=sim_step,
-                phase="path",
-                motion_joint_indices=motion_joint_indices,
-            )
 
         completed_waypoints = waypoint_index
         if stop_condition is not None and stop_condition():
@@ -365,7 +365,6 @@ def servo_to_ee_pose(
 
         for _ in range(max(1, int(settle_steps))):
             robot_adapter.control_motion_qpos(qpos_goal)
-            robot_adapter.maintain_gripper()
             env.step(4)
 
         iterations.append(

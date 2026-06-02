@@ -12,15 +12,44 @@ class BaseGraspEngine:
 
     name = "base"
 
-    def run(self, mesh, context: GraspContext) -> list[GraspCandidate]:
-        return self.generate_candidates(mesh=mesh, context=context)
+    @classmethod
+    def allowed_init_keys(cls) -> set[str]:
+        return set()
 
-    def generate_candidates(self, mesh, context: GraspContext) -> list[GraspCandidate]:
-        candidates = self._generate_raw_candidates(mesh=mesh, context=context)
-        return self.postprocess_candidates(candidates, context)
+    @classmethod
+    def allowed_call_keys(cls) -> set[str]:
+        return set()
+
+    def run(
+        self,
+        mesh,
+        common_context: GraspContext,
+        private_context: dict[str, object] | None = None,
+    ) -> list[GraspCandidate]:
+        return self.generate_candidates(
+            mesh=mesh,
+            common_context=common_context,
+            private_context=private_context,
+        )
+
+    def generate_candidates(
+        self,
+        mesh,
+        common_context: GraspContext,
+        private_context: dict[str, object] | None = None,
+    ) -> list[GraspCandidate]:
+        candidates = self._generate_raw_candidates(
+            mesh=mesh,
+            common_context=common_context,
+            private_context=private_context,
+        )
+        return self.postprocess_candidates(candidates, common_context)
 
     def _generate_raw_candidates(
-        self, mesh, context: GraspContext
+        self,
+        mesh,
+        common_context: GraspContext,
+        private_context: dict[str, object] | None = None,
     ) -> list[GraspCandidate]:
         raise NotImplementedError
 
@@ -67,11 +96,17 @@ class CompositeGraspEngine(BaseGraspEngine):
         self.engines = list(engines)
 
     def _generate_raw_candidates(
-        self, mesh, context: GraspContext
+        self, mesh, common_context: GraspContext
     ) -> list[GraspCandidate]:
         candidates: list[GraspCandidate] = []
         for engine in self.engines:
-            candidates.extend(engine._generate_raw_candidates(mesh, context))
+            candidates.extend(
+                engine._generate_raw_candidates(
+                    mesh,
+                    common_context,
+                    private_context=None,
+                )
+            )
         return candidates
 
 

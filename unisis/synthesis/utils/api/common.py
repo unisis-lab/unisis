@@ -17,7 +17,8 @@ def not_implemented(api_name: str) -> None:
 
 
 def candidate_to_finger_joint(candidate_width: float) -> float:
-    return float(np.clip(0.5 * candidate_width + 0.006, 0.005, 0.04))
+    """Deprecated: pass ``candidate_width`` directly to ``open_gripper``."""
+    return float(np.clip(0.5 * candidate_width, 0.0, 0.04))
 
 
 def sync_candidates_to_world(

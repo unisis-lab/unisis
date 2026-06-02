@@ -97,18 +97,6 @@ def _resolve_adapters(
     return getattr(env, "robot_adapters_by_name", None) or {}
 
 
-def get_eef_pose(env: UnisisBaseEnv, robot_name: str | None = None) -> tuple[Any, Any]:
-    """Default or named robot end-effector pose (position, quaternion wxyz)."""
-    adapter = (
-        env.require_robot_adapter()
-        if robot_name is None
-        else env.get_robot_adapter(robot_name)
-    )
-    if adapter is None:
-        raise KeyError(f"Robot adapter {robot_name!r} was not found.")
-    return adapter.get_ee_pose()
-
-
 def format_robot_telemetry_schema_for_log(schema: list[dict[str, Any]]) -> str:
     return "robot_telemetry_schema: " + json.dumps(schema, ensure_ascii=False)
 
@@ -129,17 +117,3 @@ def _read_gripper_width(adapter: Any) -> float:
             return float(np.mean(qpos[indices]))
 
     return float(qpos[-1])
-
-
-def get_grasped_object(env: UnisisBaseEnv) -> str | None:
-    from .common import not_implemented
-
-    not_implemented("get_grasped_object")
-
-
-def check_grasped(
-    env: UnisisBaseEnv, object_name: str, link_name: str | None = None
-) -> bool:
-    from .common import not_implemented
-
-    not_implemented("check_grasped")

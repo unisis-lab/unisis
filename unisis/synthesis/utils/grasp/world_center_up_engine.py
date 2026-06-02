@@ -20,10 +20,46 @@ class WorldCenterUpGraspEngine(BaseGraspEngine):
     """Generate one simple top-down grasp using world-space up/down."""
 
     name = "world_center_up"
+    _WORLD_CLOSING_AXES = {
+        "world_x": np.array([1.0, 0.0, 0.0], dtype=np.float64),
+        "world_y": np.array([0.0, 1.0, 0.0], dtype=np.float64),
+    }
+
+    @classmethod
+    def allowed_call_keys(cls) -> set[str]:
+        return {"closing_axis", "world_top_inset"}
+
+    def _resolve_world_closing_axis(self, strategy: object) -> np.ndarray:
+        strategy_name = str(strategy)
+        if strategy_name in self._WORLD_CLOSING_AXES:
+            return self._WORLD_CLOSING_AXES[strategy_name].copy()
+
+        # TODO: Support object_x/object_y by projecting the object's local axes
+        # into the world horizontal plane.
+        # TODO: Support object_short_axis/object_long_axis by choosing from the
+        # local XY extents before projecting the selected axis into world space.
+        if strategy_name in {
+            "object_x",
+            "object_y",
+            "object_short_axis",
+            "object_long_axis",
+        }:
+            raise ValueError(
+                f"WorldCenterUpGraspEngine closing_axis={strategy_name!r} is planned but not implemented yet."
+            )
+
+        raise ValueError(
+            "WorldCenterUpGraspEngine closing_axis must be one of "
+            f"{sorted(self._WORLD_CLOSING_AXES)}."
+        )
 
     def _generate_raw_candidates(
-        self, mesh, context: GraspContext
+        self,
+        mesh,
+        common_context: GraspContext,
+        private_context: dict[str, object] | None = None,
     ) -> list[GraspCandidate]:
+        private_context = dict(private_context or {})
         mesh = merge_trimesh(mesh)
         # Build the local AABB corners and transform them into world space.
         # The final grasp pose is defined entirely with respect to world up/down.
@@ -33,8 +69,8 @@ class WorldCenterUpGraspEngine(BaseGraspEngine):
         world_corners = np.asarray(
             [
                 transform_point(
-                    context.object_pos,
-                    context.object_quat_wxyz,
+                    common_context.object_pos,
+                    common_context.object_quat_wxyz,
                     local_corner,
                 )
                 for local_corner in local_corners
@@ -47,7 +83,7 @@ class WorldCenterUpGraspEngine(BaseGraspEngine):
         world_extents = world_bounds[1] - world_bounds[0]
         world_mesh = mesh.copy()
         world_mesh.apply_transform(
-            make_transform(context.object_pos, context.object_quat_wxyz)
+            make_transform(common_context.object_pos, common_context.object_quat_wxyz)
         )
 
         # First try a vertical ray through the world-space center. If the center
@@ -76,16 +112,21 @@ class WorldCenterUpGraspEngine(BaseGraspEngine):
         # Keep the grasp point strictly below the contacted top surface by a
         # small inset. Allow callers to override the inset explicitly for
         # special scenes; otherwise use a simple size-based heuristic.
-        top_inset = context.world_top_inset
+        top_inset = private_context.get("world_top_inset")
         if top_inset is None:
             top_inset = min(max(world_extents[2] * 0.1, 0.005), 0.02)
+        else:
+            top_inset = float(top_inset)
         grasp_center_world = np.asarray(top_contact_world, dtype=np.float64).copy()
         grasp_center_world[2] -= top_inset
 
         # Use a fixed top-down grasp pose: the hand approaches along world -Z.
         world_approach = np.array([0.0, 0.0, -1.0], dtype=np.float64)
-        # Use a fixed horizontal closing axis for a simple API smoke test.
-        world_closing = np.array([1.0, 0.0, 0.0], dtype=np.float64)
+        # Use a configurable horizontal closing axis while keeping the
+        # top-down approach fixed in world space.
+        world_closing = self._resolve_world_closing_axis(
+            private_context.get("closing_axis", "world_x")
+        )
         hand_rotmat = build_hand_rotmat(world_approach, world_closing)
         hand_quat = rotmat_to_quat_wxyz(hand_rotmat)
 
@@ -98,9 +139,9 @@ class WorldCenterUpGraspEngine(BaseGraspEngine):
                 local_extents[0],
                 local_extents[1],
             )
-            + context.width_clearance,
-            context.min_gripper_width,
-            context.max_gripper_width,
+            + common_context.width_clearance,
+            common_context.min_gripper_width,
+            common_context.max_gripper_width,
         )
 
         return [
@@ -115,7 +156,7 @@ class WorldCenterUpGraspEngine(BaseGraspEngine):
                 # Move backward along -approach. Since approach = -Z, the
                 # pregrasp position ends up directly above the grasp point.
                 pregrasp_pos=grasp_center_world
-                - world_approach * context.pregrasp_offset,
+                - world_approach * common_context.pregrasp_offset,
                 approach_axis=world_approach,
                 closing_axis=normalize(world_closing),
                 metadata={
@@ -126,6 +167,7 @@ class WorldCenterUpGraspEngine(BaseGraspEngine):
                     "local_bounds": bounds,
                     "local_extents": local_extents,
                     "top_inset": top_inset,
+                    "closing_axis": private_context.get("closing_axis", "world_x"),
                 },
             )
         ]

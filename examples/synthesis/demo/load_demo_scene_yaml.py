@@ -10,6 +10,7 @@ from unisis.synthesis.utils import (
     UnisisBaseEnv,
     close_gripper,
     grasp_object,
+    is_on_top_of,
     move_relative_pose,
     move_to_contact,
     open_gripper,
@@ -107,6 +108,18 @@ def _send_ui_log_when_ready(env: UnisisBaseEnv, text: str, *, wait_s: float = 15
     _ui_log(env, text)
 
 
+def check_stack(env: UnisisBaseEnv) -> bool:
+    results = [
+        (cube_name, target_name, is_on_top_of(env, cube_name, target_name))
+        for cube_name, target_name in STACK_STEPS
+    ]
+    for cube_name, target_name, is_stacked in results:
+        print(f"[stack-check] {cube_name} on {target_name}: {is_stacked}")
+    success = all(is_stacked for _, _, is_stacked in results)
+    print(f"[stack-check] success: {success}")
+    return success
+
+
 def stack_cube_on_target(env: UnisisBaseEnv, cube_name: str, target_name: str) -> None:
     _ui_log(env, f"stack begin: {cube_name} -> {target_name}")
 
@@ -115,18 +128,18 @@ def stack_cube_on_target(env: UnisisBaseEnv, cube_name: str, target_name: str) -
     _ui_log(env, "open_gripper (done)", color=LOG_SUCCESS)
 
     _ui_log(env, f"grasp_object {cube_name} (before)")
-    grasp_object(env, cube_name, grasp_kwargs={"num_waypoints": 200})
+    grasp_object(env, cube_name, grasp_kwargs={"num_waypoints": 250})
     _ui_log(env, f"grasp_object {cube_name} (done)", color=LOG_SUCCESS)
 
     _ui_log(env, f"close_gripper on {cube_name} (before)")
-    close_gripper(env)
+    close_gripper(env, gripper_width=0.03)
     _ui_log(env, f"close_gripper on {cube_name} (done)", color=LOG_SUCCESS)
 
     _ui_log(env, f"lift {cube_name} +{LIFT_HEIGHT}m (before)")
     move_relative_pose(
         env,
         position=[0.0, 0.0, LIFT_HEIGHT],
-        planner="plan",
+        planner="cartesian_push",
         grasped_object_name=cube_name,
     )
     _ui_log(env, f"lift {cube_name} (done)", color=LOG_SUCCESS)
@@ -141,7 +154,7 @@ def stack_cube_on_target(env: UnisisBaseEnv, cube_name: str, target_name: str) -
         target_shape_engine={"z_aligned": {"feature_point": "top"}},
         contact_kwargs={
             "approach_step_size": 0.0015,
-            "num_waypoints": 400,
+            "num_waypoints": 250,
             "precontact_offset": 0.05,
         },
     )
@@ -159,7 +172,11 @@ def stack_cube_on_target(env: UnisisBaseEnv, cube_name: str, target_name: str) -
     _ui_log(env, "settle after release (done)", color=LOG_SUCCESS)
 
     _ui_log(env, f"retreat +{LIFT_HEIGHT}m (before)")
-    move_relative_pose(env, position=[0.0, 0.0, LIFT_HEIGHT], planner="plan")
+    move_relative_pose(
+        env,
+        position=[0.0, 0.0, 0.05],
+        planner="cartesian_push",
+    )
     _ui_log(env, "retreat (done)", color=LOG_SUCCESS)
 
     _ui_log(env, f"stack end: {cube_name} on {target_name}", color=LOG_SUCCESS)
@@ -208,6 +225,8 @@ def main() -> None:
 
         for cube_name, target_name in STACK_STEPS:
             stack_cube_on_target(env, cube_name, target_name)
+
+        check_stack(env)
 
         output_file = os.path.join("output", scene_yaml_name.replace(".yaml", ".mp4"))
         env.stop_recording(output_file)

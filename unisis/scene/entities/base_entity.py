@@ -502,18 +502,92 @@ class BaseEntity(ABC):
             return None
 
     def get_trimesh(self, prefer_visual: bool = True) -> Any:
-        """Best-effort trimesh extraction in the entity-local frame."""
+        """Best-effort trimesh extraction in the entity-local frame.
+
+        Genesis stores mesh vertices in a geom frame and the geom transform in its
+        parent link frame.  For nested MJCF/URDF assets (for example LIBERO
+        ``akita_black_bowl`` has a visual body offset from the freejoint body),
+        applying only ``geom.init_pos/init_quat`` drops the link/body transform and
+        shifts the reconstructed mesh toward the entity root.  Grasp synthesis uses
+        this mesh in the entity-local frame, so we first compose
+        ``T_entity^-1 * T_link * T_geom`` when link information is available.
+        """
         try:
             import trimesh
         except ImportError as exc:
             raise ImportError("trimesh is required to extract entity geometry") from exc
+        import numpy as np
 
         backend_entity = self._backend_entity
+
+        def _as_pose_array(value: Any, length: int, default: list[float]) -> Any:
+            import numpy as np
+
+            if value is None:
+                return np.asarray(default, dtype=np.float64)
+            if hasattr(value, "detach"):
+                value = value.detach()
+            if hasattr(value, "cpu"):
+                value = value.cpu()
+            if hasattr(value, "numpy"):
+                value = value.numpy()
+            arr = np.asarray(value, dtype=np.float64)
+            if arr.ndim > 1:
+                arr = arr.reshape(-1, arr.shape[-1])[0]
+            arr = arr.reshape(-1)
+            out = np.asarray(default, dtype=np.float64)
+            out[: min(length, arr.size)] = arr[: min(length, arr.size)]
+            return out
+
+        def _geom_iter(container: Any) -> list[Any]:
+            visual = list(getattr(container, "vgeoms", []) or [])
+            collision = list(getattr(container, "geoms", []) or [])
+            return visual if prefer_visual and visual else collision
+
+        if backend_entity is not None and hasattr(backend_entity, "links"):
+            meshes = []
+            entity_tf = self._make_transform(self.get_pos(), self.get_quat())
+            entity_tf_inv = np.linalg.inv(entity_tf)
+
+            for link in list(getattr(backend_entity, "links", []) or []):
+                geom_candidates = _geom_iter(link)
+                if not geom_candidates:
+                    continue
+
+                try:
+                    link_pos = link.get_pos()
+                    link_quat = link.get_quat()
+                    link_tf = self._make_transform(
+                        _as_pose_array(link_pos, 3, [0.0, 0.0, 0.0]),
+                        _as_pose_array(link_quat, 4, [1.0, 0.0, 0.0, 0.0]),
+                    )
+                    link_tf_entity = entity_tf_inv @ link_tf
+                except Exception:
+                    link_tf_entity = np.eye(4, dtype=np.float64)
+
+                for geom in geom_candidates:
+                    if not hasattr(geom, "get_trimesh"):
+                        continue
+                    mesh = geom.get_trimesh()
+                    if isinstance(mesh, trimesh.Scene):
+                        mesh = mesh.dump(concatenate=True)
+                    mesh = mesh.copy()
+                    init_pos = _as_pose_array(
+                        getattr(geom, "init_pos", None), 3, [0.0, 0.0, 0.0]
+                    )
+                    init_quat = _as_pose_array(
+                        getattr(geom, "init_quat", None), 4, [1.0, 0.0, 0.0, 0.0]
+                    )
+                    mesh.apply_transform(
+                        link_tf_entity @ self._make_transform(init_pos, init_quat)
+                    )
+                    meshes.append(mesh)
+            if meshes:
+                return trimesh.util.concatenate(meshes)
+
         geom_candidates = []
         if backend_entity is not None:
-            visual = list(getattr(backend_entity, "vgeoms", []) or [])
-            collision = list(getattr(backend_entity, "geoms", []) or [])
-            geom_candidates = visual if prefer_visual and visual else collision
+            geom_candidates = _geom_iter(backend_entity)
 
         if geom_candidates:
             meshes = []
@@ -524,8 +598,12 @@ class BaseEntity(ABC):
                 if isinstance(mesh, trimesh.Scene):
                     mesh = mesh.dump(concatenate=True)
                 mesh = mesh.copy()
-                init_pos = getattr(geom, "init_pos", [0.0, 0.0, 0.0])
-                init_quat = getattr(geom, "init_quat", [1.0, 0.0, 0.0, 0.0])
+                init_pos = _as_pose_array(
+                    getattr(geom, "init_pos", None), 3, [0.0, 0.0, 0.0]
+                )
+                init_quat = _as_pose_array(
+                    getattr(geom, "init_quat", None), 4, [1.0, 0.0, 0.0, 0.0]
+                )
                 mesh.apply_transform(self._make_transform(init_pos, init_quat))
                 meshes.append(mesh)
             if meshes:

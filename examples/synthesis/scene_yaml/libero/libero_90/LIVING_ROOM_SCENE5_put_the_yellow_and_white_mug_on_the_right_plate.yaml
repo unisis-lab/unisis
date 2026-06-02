@@ -1,0 +1,99 @@
+# Source BDDL:
+# assets/libero/bddl_files/libero_90/LIVING_ROOM_SCENE5_put_the_yellow_and_white_mug_on_the_right_plate.bddl
+# Language:
+# put the yellow and white mug on the right plate
+# Goal:
+# (And (On white_yellow_mug_1 plate_2))
+
+metadata:
+  source: libero
+  source_bddl: assets/libero/bddl_files/libero_90/LIVING_ROOM_SCENE5_put_the_yellow_and_white_mug_on_the_right_plate.bddl
+  language: put the yellow and white mug on the right plate
+  goal: (And (On white_yellow_mug_1 plate_2))
+  fixture_ids: [living_room_table]
+  object_ids: [porcelain_mug_1, red_coffee_mug_1, white_yellow_mug_1, plate_1, plate_2]
+  assets_root: assets/libero/assets
+
+camera:
+  camera_pos: [2.0, 0.0, 2.5]
+  camera_lookat: [0.0, 0.0, 0.5]
+  camera_fov: 40
+  max_FPS: 60
+
+sim_options:
+  dt: 0.002
+  gravity: [0.0, 0.0, -9.81]
+
+rigid_options:
+  iterations: 100
+  ls_iterations: 100
+  noslip_iterations: 5
+  constraint_timeconst: 0.01
+  tolerance: 0.000001
+
+entities:
+  - id: ground
+    type: plane
+    position: [0.0, 0.0, 0.0]
+
+  - id: franka
+    robot: true
+    type: mjcf
+    file: xml/franka_emika_panda/panda.xml
+    position: [-0.51, 0.0, 0.54]
+
+  - id: living_room_table
+    type: mjcf
+    file: ../../../../../assets/libero/assets/scenes/living_room_table/living_room_table.xml
+    position: [0.0, 0.0, 0.1]
+    euler: [0.0, 0.0, -90.0]
+
+  - id: living_room_background
+    type: mjcf
+    file: ../../../../../assets/libero/assets/scenes/living_room/living_room.xml
+    position: [-1.7, 0.0, 0.1]
+
+  - id: wall_rear
+    type: box
+    size: [0.02, 3.0, 3.0]
+    position: [-2.0, 0.0, 1.5]
+    fixed: true
+    surface_color: [0.72, 0.72, 0.7]
+
+  - id: porcelain_mug_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/turbosquid_objects/porcelain_mug/porcelain_mug.xml
+    position: [-0.1, 0.15, 0.57]
+
+  - id: red_coffee_mug_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/turbosquid_objects/red_coffee_mug/red_coffee_mug.xml
+    position: [-0.2, -0.0, 0.57]
+
+  - id: white_yellow_mug_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/turbosquid_objects/white_yellow_mug/white_yellow_mug.xml
+    position: [-0.05, -0.1, 0.57]
+
+  - id: plate_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/plate/plate.xml
+    position: [0.0, 0.0, 0.57]
+
+  - id: plate_2
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/plate/plate.xml
+    position: [0.0, -0.3, 0.57]
+
+sensors:
+  - alias: agentview
+    entity_id: franka
+    config:
+      type: camera
+      link: hand
+      pos: [0.05, 0.0, 0.0]
+      lookat: [0.2, 0.0, 0.0]
+      res: [224, 224]
+      fov: 75
+      near: 0.01
+      output: [rgb]

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
 
 import numpy as np
 
@@ -26,17 +25,10 @@ class GraspContext:
     width_clearance: float = 0.01
     max_gripper_width: float = 0.078
     min_gripper_width: float = 0.005
-    obb_surface_offset: float = 0.01
-    surface_sample_count: int = 200
-    surface_candidate_count: int = 80
-    surface_fixed_width: float = 0.055
-    surface_inset: float = 0.008
-    world_top_inset: float | None = None
     random_seed: int = 0
     dedup_pos_tol: float = 0.008
     dedup_rot_tol_deg: float = 12.0
     dedup_width_tol: float = 0.006
-    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass

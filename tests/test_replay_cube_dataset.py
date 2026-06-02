@@ -12,8 +12,8 @@ class FakeGripperAdapter:
     def __init__(self) -> None:
         self.calls: list[tuple[str, float | None]] = []
 
-    def close_gripper(self) -> None:
-        self.calls.append(("close_gripper", None))
+    def close_gripper(self, width: float | None = None) -> None:
+        self.calls.append(("close_gripper", width))
 
     def apply_grasp_force(self) -> None:
         self.calls.append(("apply_grasp_force", None))

@@ -200,8 +200,39 @@ class UnisisBaseEnv:
         return resolved
 
     def _strip_yaml_only_entity_fields(self, config: dict[str, Any]) -> dict[str, Any]:
-        yaml_only_keys = {"robot", "robot_adapter", "robot_adapter_kwargs"}
+        yaml_only_keys = {
+            "robot",
+            "robot_adapter",
+            "robot_adapter_kwargs",
+            "initial_joints",
+            "joint_positions",
+        }
         return {k: v for k, v in config.items() if k not in yaml_only_keys}
+
+    def _apply_yaml_initial_joints(
+        self, entity: Any, entity_config: dict[str, Any]
+    ) -> None:
+        initial_joints = entity_config.get("initial_joints")
+        if initial_joints is None:
+            initial_joints = entity_config.get("joint_positions")
+        if initial_joints is None:
+            return
+        if not isinstance(initial_joints, dict):
+            raise ValueError(
+                "initial_joints must be a mapping from joint name to position."
+            )
+
+        for joint_name, joint_config in initial_joints.items():
+            if isinstance(joint_config, dict):
+                if "position" not in joint_config:
+                    raise ValueError(
+                        f"initial_joints[{joint_name!r}] must contain "
+                        "a 'position' value."
+                    )
+                joint_position = joint_config["position"]
+            else:
+                joint_position = joint_config
+            entity.set_joint_position(str(joint_name), float(joint_position))
 
     def _resolve_robot_adapter_cls(self, config: dict[str, Any]) -> Type[Any]:
         from .adapter import (
@@ -282,6 +313,7 @@ class UnisisBaseEnv:
             )
         else:
             entity = self.add_entity(self._strip_yaml_only_entity_fields(entity_config))
+        self._apply_yaml_initial_joints(entity, entity_config)
         return entity
 
     def _camera_config_from_yaml(self, raw: dict[str, Any]) -> CameraConfig:

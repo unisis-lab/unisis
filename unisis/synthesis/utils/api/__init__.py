@@ -1,13 +1,5 @@
 from .control import execute_joint_path, servo_to_ee_pose
-from .env_ops import compute_reward, compute_success, get_task_observation, reset, step
-from .geometry_queries import (
-    compute_distance,
-    get_bounding_box,
-    get_link_bounding_box,
-    is_in_bbox,
-    is_inside,
-    is_on_top_of,
-)
+from .env_ops import compute_reward, compute_success, get_task_observation
 from .primitives import (
     close_gripper,
     grasp_object,
@@ -17,24 +9,38 @@ from .primitives import (
     move_to_pose,
     open_gripper,
 )
-from .robot_state import (
+from .queries import (
     check_grasped,
-    describe_robot_telemetry,
-    format_robot_telemetry_schema_for_log,
-    format_robot_telemetry_values_for_log,
+    compute_distance,
+    get_bounding_box,
     get_eef_pose,
     get_grasped_object,
-    get_robot_telemetry,
-)
-from .scene_queries import (
     get_joint_limit,
     get_joint_state,
+    get_link_bounding_box,
     get_link_pose,
     get_object_orientation,
     get_object_pose,
     get_object_position,
+    get_site_bounding_box,
+    get_site_pose,
     has_collision,
+    is_closed,
+    is_grasped,
+    is_in_bbox,
     is_in_contact,
+    is_in_region,
+    is_in_site_region,
+    is_inside,
+    is_on_top_of,
+    is_open,
+    is_turned_on,
+)
+from .robot_state import (
+    describe_robot_telemetry,
+    format_robot_telemetry_schema_for_log,
+    format_robot_telemetry_values_for_log,
+    get_robot_telemetry,
 )
 
 __all__ = [
@@ -43,14 +49,13 @@ __all__ = [
     "compute_distance",
     "compute_reward",
     "compute_success",
-    "execute_joint_path",
-    "get_bounding_box",
     "describe_robot_telemetry",
+    "execute_joint_path",
     "format_robot_telemetry_schema_for_log",
     "format_robot_telemetry_values_for_log",
+    "get_bounding_box",
     "get_eef_pose",
     "get_grasped_object",
-    "get_robot_telemetry",
     "get_joint_limit",
     "get_joint_state",
     "get_link_bounding_box",
@@ -58,19 +63,26 @@ __all__ = [
     "get_object_orientation",
     "get_object_pose",
     "get_object_position",
+    "get_robot_telemetry",
+    "get_site_bounding_box",
+    "get_site_pose",
     "get_task_observation",
     "grasp_object",
     "grasp_object_link",
     "has_collision",
+    "is_closed",
+    "is_grasped",
     "is_in_bbox",
     "is_in_contact",
+    "is_in_region",
+    "is_in_site_region",
     "is_inside",
     "is_on_top_of",
+    "is_open",
+    "is_turned_on",
     "move_to_contact",
     "move_relative_pose",
     "move_to_pose",
     "open_gripper",
-    "reset",
     "servo_to_ee_pose",
-    "step",
 ]

@@ -6,7 +6,7 @@ camera:
 
 sim_options:
   dt: 0.002
-  substeps: 4
+  substeps: 40
 
 rigid_options:
   constraint_timeconst: 0.001
@@ -39,6 +39,10 @@ entities:
     euler: [ 0,0,90 ]
     scale: 0.001
     surface_color: [ 0.72, 0.74, 0.78 ]
+    density: 7850.0
+    sdf_cell_size: 0.001
+    sdf_min_res: 64
+    sdf_max_res: 256
     decimate: false
     convexify: false
   #  - id: screw
@@ -58,5 +62,21 @@ entities:
     scale: 0.001
     fixed: true
     surface_color: [ 0.12, 0.12, 0.15 ]
+    sdf_cell_size: 0.001
+    sdf_min_res: 64
+    sdf_max_res: 256
+    decimate: false
+    convexify: false
+
+  - id: screw_driver
+    type: mesh
+    file: ../../../assets/mesh_resource/screw/7020A77_Electrically Insulating Screwdriver.obj
+    position: [ 0.45, 0.3, 0.4 ]
+    euler: [ 180,0,0 ]
+    scale: 0.001
+#    surface_color: [ 0.12, 0.12, 0.15 ]
+    sdf_cell_size: 0.001
+    sdf_min_res: 64
+    sdf_max_res: 256
     decimate: false
     convexify: false

@@ -1,0 +1,85 @@
+# Source BDDL:
+# assets/libero/bddl_files/libero_10/KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it.bddl
+# Language:
+# put the black bowl in the bottom drawer of the cabinet and close it
+# Goal:
+# (And (Close white_cabinet_1_bottom_region) (In akita_black_bowl_1 white_cabinet_1_bottom_region))
+
+metadata:
+  source: libero
+  source_bddl: assets/libero/bddl_files/libero_10/KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it.bddl
+  language: put the black bowl in the bottom drawer of the cabinet and close it
+  goal: (And (Close white_cabinet_1_bottom_region) (In akita_black_bowl_1 white_cabinet_1_bottom_region))
+  fixture_ids: [kitchen_table, white_cabinet_1, wine_rack_1]
+  object_ids: [akita_black_bowl_1, wine_bottle_1]
+  assets_root: assets/libero/assets
+
+camera:
+  camera_pos: [2.0, 0.0, 2.5]
+  camera_lookat: [0.0, 0.0, 0.8]
+  camera_fov: 40
+  max_FPS: 60
+
+sim_options:
+  dt: 0.002
+  gravity: [0.0, 0.0, -9.81]
+
+rigid_options:
+  iterations: 100
+  ls_iterations: 100
+  noslip_iterations: 5
+  constraint_timeconst: 0.01
+  tolerance: 0.000001
+
+entities:
+  - id: ground
+    type: plane
+    position: [0.0, 0.0, 0.0]
+
+  - id: franka
+    robot: true
+    type: mjcf
+    file: xml/franka_emika_panda/panda.xml
+    position: [-0.66, 0.0, 0.82]
+
+  - id: kitchen_table
+    type: mjcf
+    file: ../../../../../assets/libero/assets/scenes/libero_kitchen_tabletop_base_style.xml
+    position: [0.0, 0.0, 0.0]
+
+  - id: white_cabinet_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/articulated_objects/white_cabinet.xml
+    position: [0.0, -0.3, 0.82]
+    euler: [0.0, 0.0, 180.0]
+    initial_joints:
+      bottom_level: -0.15
+
+  - id: wine_rack_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/turbosquid_objects/wine_rack/wine_rack.xml
+    position: [-0.1, 0.3, 0.82]
+    euler: [0.0, 0.0, 180.0]
+
+  - id: akita_black_bowl_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl.xml
+    position: [0.03, 0.18, 0.82]
+
+  - id: wine_bottle_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/turbosquid_objects/wine_bottle/wine_bottle.xml
+    position: [-0.15, -0.05, 0.82]
+
+sensors:
+  - alias: agentview
+    entity_id: franka
+    config:
+      type: camera
+      link: hand
+      pos: [0.05, 0.0, 0.0]
+      lookat: [0.2, 0.0, 0.0]
+      res: [224, 224]
+      fov: 75
+      near: 0.01
+      output: [rgb]

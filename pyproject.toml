@@ -15,9 +15,10 @@ dependencies = [
     "opencv-python>=4.13.0.92",
     "grpcio>=1.80.0",
     "openai>=2.37.0",
-    "genesis-world==0.4.7",
+    "genesis-world==1.0.0",
     "imgui-bundle>=1.92.601", # both genesis-plugin and newton
     "lerobot>=0.5.1",
+    "pytest>=9.0.3",
 ]
 
 [project.scripts]
