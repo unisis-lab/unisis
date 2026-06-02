@@ -39,7 +39,25 @@ class GenesisR5aAdapter(GenesisAdapter):
     DEFAULT_JOINT_KV = (450, 450, 350, 350, 200, 200, 10, 10)
     DEFAULT_FORCE_LOWER = (-100, -100, -100, -100, -100, -100, -10, -10)
     DEFAULT_FORCE_UPPER = (100, 100, 100, 100, 100, 100, 10, 10)
-    DEFAULT_GRASP_FORCE = (-3, -3)
+    DEFAULT_GRASP_FORCE = (-10, -10)
+
+    def apply_grasp_force(self, grasp_force: Any | None = None) -> None:
+        """
+        Keep R5a gripper stable after close command.
+
+        GenesisAdapter.apply_grasp_force switches finger dofs to force mode.
+        For R5a this often causes post-grasp drift/jitter in synthesis demos.
+        We instead hold the current finger qpos in position mode.
+
+        TODO: Add a configurable gripper-hold policy (e.g. position_hold vs
+        force_hold) in synthesis adapter settings and select default per robot.
+        """
+        fingers_dof = self._require_fingers_dof()
+        current_qpos = np.asarray(
+            self.get_backend_robot().get_qpos(), dtype=np.float32
+        ).reshape(-1)
+        hold_qpos = current_qpos[fingers_dof]
+        self.get_backend_robot().control_dofs_position([0, 0], fingers_dof)
 
     def grasp_center_to_hand_pose(
         self,

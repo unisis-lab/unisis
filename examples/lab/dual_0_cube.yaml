@@ -20,13 +20,13 @@ scene:
     rotation: [0.7071, 0, 0, 0.7071]
     scale: 1.0
 #    convexify: false
-    decompose_robot_error_threshold: 0.1
+    decompose_robot_error_threshold: 0.05
 #    decimate: false
 #    watertighten: 0
 #    sdf_cell_size: 0.001
 #    sdf_min_res: 64
 #    sdf_max_res: 256
-  
+
 #  - id: r5a_1
 #    robot: true
 #    type: urdf
