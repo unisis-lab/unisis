@@ -1,7 +1,10 @@
+import argparse
+import os.path
 import time
 from datetime import datetime
+from pathlib import Path
 
-from unisis.engine.config import Device
+from unisis.engine.config import Device, ServiceConfig, load_default
 from unisis.synthesis.utils import (
     BaseEnvConfig,
     UnisisBaseEnv,
@@ -19,10 +22,60 @@ STACK_STEPS = (
     ("cube_blue", "cube_green"),
 )
 LIFT_HEIGHT = 0.08
+DEFAULT_SCENE_YAML = "dual_0_cube.yaml"
+SCENE_BUNDLE_DIR = Path("benchmarks/tactile_benchmark_mini/bundles/lab3")
 
 # Unity log colors (optional; default white when omitted)
 LOG_SUCCESS = "green"
 LOG_FAILURE = "red"
+
+
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Load a lab3 scene YAML and run the cube-stacking demo."
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="Unity sync TCP port (default: from config.yaml).",
+    )
+    parser.add_argument(
+        "--scene-yaml",
+        type=str,
+        default=None,
+        help=(
+            "Scene YAML filename under lab3 bundle, or a full path "
+            f"(default: {DEFAULT_SCENE_YAML})."
+        ),
+    )
+    return parser.parse_args()
+
+
+def _resolve_scene_yaml(scene_yaml: str | None) -> Path:
+    name = scene_yaml or DEFAULT_SCENE_YAML
+    path = Path(name)
+    if path.is_file():
+        return path.resolve()
+    bundle_path = (SCENE_BUNDLE_DIR / name).resolve()
+    if bundle_path.is_file():
+        return bundle_path
+    raise FileNotFoundError(
+        f"Scene YAML not found: {name!r} (also tried {bundle_path})"
+    )
+
+
+def _apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
+    if port is None:
+        return
+    cfg = load_default()
+    base = cfg.get("service") or ServiceConfig()
+    env.sim._service = ServiceConfig(
+        host=str(getattr(base, "host", "127.0.0.1")),
+        port=int(port),
+        mesh_http_port=int(port) + 200,
+        mesh_url_host=getattr(base, "mesh_url_host", None),
+    )
 
 
 def _unity_is_connected(env: UnisisBaseEnv) -> bool:
@@ -62,7 +115,7 @@ def stack_cube_on_target(env: UnisisBaseEnv, cube_name: str, target_name: str) -
     _ui_log(env, "open_gripper (done)", color=LOG_SUCCESS)
 
     _ui_log(env, f"grasp_object {cube_name} (before)")
-    grasp_object(env, cube_name)
+    grasp_object(env, cube_name, grasp_kwargs={"num_waypoints": 200})
     _ui_log(env, f"grasp_object {cube_name} (done)", color=LOG_SUCCESS)
 
     _ui_log(env, f"close_gripper on {cube_name} (before)")
@@ -86,7 +139,11 @@ def stack_cube_on_target(env: UnisisBaseEnv, cube_name: str, target_name: str) -
         max_approach_distance=0.25,
         grasped_shape_engine={"z_aligned": {}},
         target_shape_engine={"z_aligned": {"feature_point": "top"}},
-        contact_kwargs={"approach_step_size": 0.0015},
+        contact_kwargs={
+            "approach_step_size": 0.0015,
+            "num_waypoints": 400,
+            "precontact_offset": 0.05,
+        },
     )
     if contact.get("target_contact_detected"):
         _ui_log(env, "move_to_contact (done, contact detected)", color=LOG_SUCCESS)
@@ -108,45 +165,56 @@ def stack_cube_on_target(env: UnisisBaseEnv, cube_name: str, target_name: str) -
     _ui_log(env, f"stack end: {cube_name} on {target_name}", color=LOG_SUCCESS)
 
 
-env = UnisisBaseEnv(
-    BaseEnvConfig(
-        device=Device.CPU,
-        genesis_precision="32",
-        show_viewer=False,
-        enable_unity_sync=True,
+def main() -> None:
+    args = _parse_args()
+    scene_yaml_path = _resolve_scene_yaml(args.scene_yaml)
+    scene_yaml_name = scene_yaml_path.name
+
+    env = UnisisBaseEnv(
+        BaseEnvConfig(
+            device=Device.CPU,
+            genesis_precision="32",
+            show_viewer=False,
+            enable_unity_sync=True,
+        )
     )
-)
+    _apply_unity_port(env, args.port)
 
-try:
-    env.load_scene_from_yaml(
-        "benchmarks/tactile_benchmark_mini/bundles/lab3/franka_0_cube.yaml"
-    )
-    _send_ui_log_when_ready(env, "Demo started")
-    telemetry_ui = RobotTelemetryUiLogger(
-        env.sim,
-        env.robot_adapters_by_name,
-        enabled=env.config.enable_unity_sync,
-    )
-    telemetry_ui.wait_until_unity_ready()
-    telemetry_ui.publish_schema()
-    telemetry_ui.install_step_hook()
+    try:
+        env.load_scene_from_yaml(str(scene_yaml_path))
+        _send_ui_log_when_ready(env, "Demo started")
+        telemetry_ui = RobotTelemetryUiLogger(
+            env.sim,
+            env.robot_adapters_by_name,
+            enabled=env.config.enable_unity_sync,
+        )
+        telemetry_ui.wait_until_unity_ready()
+        telemetry_ui.publish_schema()
+        telemetry_ui.install_step_hook()
 
-    _ui_log(env, "open_gripper initial (before)")
-    open_gripper(env)
-    _ui_log(env, "open_gripper initial (done)", color=LOG_SUCCESS)
+        env.start_recording()
 
-    _ui_log(env, f"move_relative_pose warmup +{LIFT_HEIGHT}m (before)")
-    move_relative_pose(
-        env,
-        position=[0.0, 0.0, LIFT_HEIGHT],
-        planner="cartesian_push",
-    )
-    _ui_log(env, "move_relative_pose warmup (done)", color=LOG_SUCCESS)
+        _ui_log(env, "open_gripper initial (before)")
+        open_gripper(env)
+        _ui_log(env, "open_gripper initial (done)", color=LOG_SUCCESS)
 
-    for cube_name, target_name in STACK_STEPS:
-        stack_cube_on_target(env, cube_name, target_name)
+        _ui_log(env, f"move_relative_pose warmup +{LIFT_HEIGHT}m (before)")
+        move_relative_pose(
+            env,
+            position=[0.0, 0.0, LIFT_HEIGHT],
+            planner="cartesian_push",
+        )
+        _ui_log(env, "move_relative_pose warmup (done)", color=LOG_SUCCESS)
 
-    while True:
-        env.step()
-finally:
-    env.close()
+        for cube_name, target_name in STACK_STEPS:
+            stack_cube_on_target(env, cube_name, target_name)
+
+        output_file = os.path.join("output", scene_yaml_name.replace(".yaml", ".mp4"))
+        env.stop_recording(output_file)
+        env.step(1000)
+    finally:
+        env.close()
+
+
+if __name__ == "__main__":
+    main()

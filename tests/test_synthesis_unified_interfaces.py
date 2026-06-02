@@ -234,6 +234,7 @@ class FakeGenesisRobot:
         self._write_qpos(qpos, indices)
 
     def inverse_kinematics(self, *, link, pos, quat, max_solver_iters, **kwargs):
+        self.last_ik_kwargs = dict(kwargs)
         qpos = np.asarray(kwargs.get("init_qpos", self.qpos), dtype=np.float64).copy()
         target = np.asarray(pos, dtype=np.float64).reshape(-1)
         qpos[: min(3, qpos.shape[0])] = target[: min(3, qpos.shape[0])]
@@ -379,7 +380,7 @@ class SynthesisUnifiedInterfaceTests(unittest.TestCase):
             open_width=0.02,
         )
         self.assertEqual(path[-1].shape[0], 9)
-        self.assertTrue(np.allclose(path[-1][-2:], [0.02, 0.02]))
+        self.assertTrue(np.allclose(path[-1][-2:], [0.03, 0.03]))
 
     def test_genesis_r5a_adapter_uses_arm_and_finger_joints(self) -> None:
         robot = FakeGenesisRobot(GenesisR5aAdapter.DEFAULT_JOINT_NAMES)
@@ -408,7 +409,7 @@ class SynthesisUnifiedInterfaceTests(unittest.TestCase):
             open_width=0.018,
         )
         self.assertGreater(len(path), 0)
-        self.assertTrue(np.allclose(path[-1][6:8], [0.018, 0.018]))
+        self.assertTrue(np.allclose(path[-1][6:8], [0.025, 0.025]))
 
     def test_genesis_rizon4_adapter_uses_gn01_gripper(self) -> None:
         robot = FakeGenesisRobot(GenesisRizon4Adapter.DEFAULT_JOINT_NAMES)
@@ -448,7 +449,7 @@ class SynthesisUnifiedInterfaceTests(unittest.TestCase):
         self.assertTrue(
             np.allclose(
                 robot.last_position_cmd[0],
-                [0.59732, 0.59732, -0.59732, 0.59732, 0.59732, -0.59732],
+                [0.7854, 0.7854, -0.7854, 0.7854, 0.7854, -0.7854],
             )
         )
         adapter.close_gripper()
@@ -465,12 +466,54 @@ class SynthesisUnifiedInterfaceTests(unittest.TestCase):
             target_quat=[1.0, 0.0, 0.0, 0.0],
             open_width=0.02,
         )
+        self.assertEqual(robot.last_ik_kwargs["dofs_idx_local"], list(range(7)))
         self.assertGreater(len(path), 0)
         self.assertEqual(path[-1].shape[0], 13)
         self.assertTrue(
             np.allclose(
                 path[-1][-6:],
-                [0.03308, 0.03308, -0.03308, 0.03308, 0.03308, -0.03308],
+                [-0.155, -0.155, 0.155, -0.155, -0.155, 0.155],
+            )
+        )
+
+        actual_genesis_joint_order = (
+            "joint1",
+            "joint2",
+            "joint3",
+            "joint4",
+            "joint5",
+            "joint6",
+            "joint7",
+            "left_outer_knuckle_joint",
+            "left_inner_knuckle_joint",
+            "right_outer_knuckle_joint",
+            "right_inner_knuckle_joint",
+            "finger_width_joint",
+            "left_inner_finger_joint",
+            "right_inner_finger_joint",
+        )
+        actual_robot = FakeGenesisRobot(actual_genesis_joint_order)
+        actual_adapter = GenesisRizon4Adapter(actual_robot)
+        self.assertEqual(actual_adapter.get_motion_joint_indices(), list(range(7)))
+
+        actual_adapter.open_gripper(0.08)
+        self.assertEqual(actual_robot.last_position_cmd[1], [7, 8, 12, 9, 10, 13])
+        self.assertTrue(
+            np.allclose(
+                actual_robot.last_position_cmd[0],
+                [0.7854, 0.7854, -0.7854, 0.7854, 0.7854, -0.7854],
+            )
+        )
+
+        actual_path = actual_adapter.plan_to_pose(
+            target_pos=[0.45, 0.0, 0.32],
+            target_quat=[1.0, 0.0, 0.0, 0.0],
+            open_width=0.02,
+        )
+        self.assertTrue(
+            np.allclose(
+                actual_path[-1][actual_adapter._require_fingers_dof()],
+                [0.7854, 0.7854, -0.7854, 0.7854, 0.7854, -0.7854],
             )
         )
 

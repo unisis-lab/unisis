@@ -31,7 +31,6 @@ from ..grasp.geometry import (
 )
 from ..grasp.models import GraspContext
 from .common import (
-    candidate_to_finger_joint,
     measure_ee_pose_error,
     not_implemented,
     sync_candidates_to_world,
@@ -78,8 +77,6 @@ def move_to_pose(
     )
     env.step()
 
-    current_qpos = to_numpy(robot_adapter.get_current_qpos()).reshape(-1)
-    open_width = float(current_qpos[-1]) if current_qpos.size >= 2 else 0.0
     attached_entity = None
     if grasped_object_name is not None:
         grasped_object = env.require_entity(grasped_object_name)
@@ -87,7 +84,7 @@ def move_to_pose(
     path = robot_adapter.plan_to_pose(
         target_pos=target_pos,
         target_quat=target_quat,
-        open_width=open_width,
+        open_width=0.0,
         attached_entity=attached_entity,
     )
     # env.step(1)
@@ -100,7 +97,7 @@ def move_to_pose(
         "target_pos": target_pos,
         "target_quat": target_quat,
         "target_euler_deg": target_euler_deg,
-        "open_width": open_width,
+        "gripper_state": "unchanged",
     }
 
 
@@ -164,8 +161,6 @@ def move_relative_pose(
     )
     env.step()
 
-    current_qpos = to_numpy(robot_adapter.get_current_qpos()).reshape(-1)
-    open_width = float(current_qpos[-1]) if current_qpos.size >= 2 else 0.0
     attached_entity = None
     if grasped_object_name is not None:
         grasped_object = env.require_entity(grasped_object_name)
@@ -175,14 +170,15 @@ def move_relative_pose(
         path = robot_adapter.cartesian_push_to_pose(
             target_pos=target_pos,
             target_quat=target_quat,
-            open_width=open_width,
+            open_width=0.0,
+            step_size=0.002,
         )
         control_mode = "position_velocity"
     else:
         path = robot_adapter.plan_to_pose(
             target_pos=target_pos,
             target_quat=target_quat,
-            open_width=open_width,
+            open_width=0.0,
             attached_entity=attached_entity,
         )
         control_mode = "position"
@@ -203,7 +199,7 @@ def move_relative_pose(
         "delta_orientation": delta_orientation,
         "target_pos": target_pos,
         "target_quat": target_quat,
-        "open_width": open_width,
+        "gripper_state": "unchanged",
     }
 
 
@@ -243,6 +239,14 @@ def move_to_contact(
     approach_step_size = float(contact_kwargs.get("approach_step_size", 0.0025))
     if approach_step_size <= 0.0:
         raise ValueError("contact_kwargs['approach_step_size'] must be positive.")
+    precontact_num_waypoints = int(contact_kwargs.get("num_waypoints", 100))
+    if precontact_num_waypoints < 2:
+        raise ValueError("contact_kwargs['num_waypoints'] must be at least 2.")
+    precontact_offset = float(
+        contact_kwargs.get("precontact_offset", min(0.5, max_approach_distance))
+    )
+    if precontact_offset <= 0.0:
+        raise ValueError("contact_kwargs['precontact_offset'] must be positive.")
     grasped_object = env.require_entity(grasped_object_name)
     target_object = env.require_entity(target_object_name)
     grasped_mesh_entity = grasped_object
@@ -267,7 +271,7 @@ def move_to_contact(
         ContactContext(
             contact_mode=contact_mode,
             budget=1,
-            precontact_offset=min(0.5, max_approach_distance),
+            precontact_offset=precontact_offset,
             max_approach_distance=max_approach_distance,
             grasped_object_pos=to_numpy(grasped_object.get_pos()).reshape(-1),
             grasped_object_quat_wxyz=to_numpy(grasped_object.get_quat()).reshape(-1),
@@ -361,14 +365,12 @@ def move_to_contact(
         ),
     )
     env.step()
-    current_qpos = to_numpy(robot_adapter.get_current_qpos()).reshape(-1)
-    open_width = float(current_qpos[-1]) if current_qpos.size >= 2 else 0.0
     precontact_path = robot_adapter.plan_to_pose(
         target_pos=precontact_hand_pos,
         target_quat=precontact_hand_quat,
-        open_width=open_width,
+        open_width=0.0,
         attached_entity=env.resolve_backend_entity(grasped_object),
-        num_waypoints=100,
+        num_waypoints=precontact_num_waypoints,
     )
     execute_joint_path(env, precontact_path, final_hold_ms=100)
     precontact_result = {
@@ -378,7 +380,7 @@ def move_to_contact(
         "target_pos": precontact_hand_pos,
         "target_quat": precontact_hand_quat,
         "target_euler_deg": None,
-        "open_width": open_width,
+        "gripper_state": "unchanged",
     }
 
     # Re-sample the grasp relationship after the first pre-contact move to
@@ -421,19 +423,15 @@ def move_to_contact(
         ),
     )
     env.step()
-    current_qpos = to_numpy(robot_adapter.get_current_qpos()).reshape(-1)
-    open_width = float(current_qpos[-1]) if current_qpos.size >= 2 else 0.0
     precontact_refine_servo_results: list[dict[str, Any]] = []
     for servo_round in range(ee_servo_rounds):
-        current_qpos = to_numpy(robot_adapter.get_current_qpos()).reshape(-1)
-        open_width = float(current_qpos[-1]) if current_qpos.size >= 2 else 0.0
         precontact_refine_servo_results.append(
             servo_to_ee_pose(
                 env,
                 phase=f"precontact_refine[{servo_round + 1}/{ee_servo_rounds}]",
                 target_pos=refined_precontact_hand_pos,
                 target_quat=refined_precontact_hand_quat,
-                open_width=open_width,
+                open_width=0.0,
                 **ee_servo_kwargs,
             )
         )
@@ -457,7 +455,7 @@ def move_to_contact(
         "target_pos": refined_precontact_hand_pos,
         "target_quat": refined_precontact_hand_quat,
         "target_euler_deg": None,
-        "open_width": open_width,
+        "gripper_state": "unchanged",
         "ee_servo_rounds": ee_servo_rounds,
         "ee_servo_results": precontact_refine_servo_results,
         "ee_servo_result": (
@@ -468,8 +466,6 @@ def move_to_contact(
     }
     current_object_to_hand = refined_object_to_hand
 
-    current_qpos = to_numpy(robot_adapter.get_current_qpos()).reshape(-1)
-    open_width = float(current_qpos[-1]) if current_qpos.size >= 2 else 0.0
     contact_hand_transform = (
         make_transform(candidate.object_contact_pos, candidate.object_contact_quat)
         @ current_object_to_hand
@@ -478,7 +474,7 @@ def move_to_contact(
     approach_path = robot_adapter.cartesian_push_to_pose(
         target_pos=contact_hand_pos,
         target_quat=contact_hand_quat,
-        open_width=open_width,
+        open_width=0.0,
         step_size=approach_step_size,
         pos_tol=1.0e-4,
         rot_tol=1.0e-3,
@@ -519,7 +515,7 @@ def move_to_contact(
             "target_pos": hand_pos,
             "commanded_target_pos": hand_pos,
             "target_quat": hand_quat,
-            "open_width": open_width,
+            "gripper_state": "unchanged",
             "target_contact_detected": target_contact_detected,
             "execution": approach_execution,
         }
@@ -560,11 +556,11 @@ def grasp_object(
             f"End-effector link '{robot_adapter.get_ee_link_name()}' not found."
         )
 
-    gripper_open_width = robot_adapter.get_default_open_width()
     grasp_budget = robot_adapter.get_grasp_budget()
     target_pos = to_numpy(target_object.get_pos()).reshape(-1)
     target_quat = to_numpy(target_object.get_quat()).reshape(-1)
     grasp_kwargs = dict(grasp_kwargs or {})
+    pregrasp_num_waypoints = int(grasp_kwargs.get("num_waypoints", 100))
 
     # TODO: The current grasp API mixes shared GraspContext fields at the top
     # level with engine-constructor args nested under `grasp_engine`. This works
@@ -609,6 +605,7 @@ def grasp_object(
     )
     context_kwargs = dict(grasp_kwargs)
     context_kwargs.pop("grasp_engine", None)
+    context_kwargs.pop("num_waypoints", None)
     candidates = grasp_engine.run(
         object_mesh_local,
         GraspContext(
@@ -663,26 +660,19 @@ def grasp_object(
         robot_target_quat=hand_pregrasp_quat,
     )
     env.step()
-    grasp_width = candidate_to_finger_joint(candidate.width)
-    # TODO: Revisit the grasp opening strategy for very small objects such as
-    # screws. The current width mapping and open-width policy are tuned for
-    # larger objects and can leave the gripper too open before closing, which
-    # makes thin-object grasps unstable.
-    open_width = max(gripper_open_width, grasp_width)
-
-    robot_adapter.open_gripper(open_width)
+    robot_adapter.open_gripper()
     pregrasp_path = robot_adapter.plan_to_pose(
         target_pos=hand_pregrasp_pos,
         target_quat=hand_pregrasp_quat,
-        open_width=open_width,
-        num_waypoints=100,  # TODO:根据距离和速度自动计算步数，按照目标更新频率计算
+        open_width=0.0,
+        num_waypoints=pregrasp_num_waypoints,  # TODO:根据距离和速度自动计算步数，按照目标更新频率计算
     )
     execute_joint_path(env, pregrasp_path)
     grasp_path = robot_adapter.cartesian_push_to_pose(
         target_pos=hand_grasp_pos,
         target_quat=hand_grasp_quat,
-        open_width=open_width,
-        step_size=0.01,
+        open_width=0.0,
+        step_size=0.002,
     )
     update_grasp_debug_frames(
         env,
@@ -705,7 +695,7 @@ def grasp_object(
         "pregrasp_quat": hand_pregrasp_quat,
         "grasp_pos": hand_grasp_pos,
         "grasp_quat": hand_grasp_quat,
-        "gripper_width": open_width,
+        "gripper_state": "open",
     }
 
 
@@ -715,10 +705,9 @@ def grasp_object_link(env: UnisisBaseEnv, object_name: str, link_name: str) -> A
 
 def open_gripper(env: UnisisBaseEnv) -> dict[str, Any]:
     robot_adapter = env.require_robot_adapter()
-    target_width = robot_adapter.get_default_open_width()
-    robot_adapter.open_gripper(target_width)
+    robot_adapter.open_gripper()
     env.step(80)
-    return {"open_width": target_width}
+    return {"gripper_state": "open"}
 
 
 def close_gripper(env: UnisisBaseEnv, grasp_force=None) -> dict[str, Any]:
@@ -731,7 +720,7 @@ def close_gripper(env: UnisisBaseEnv, grasp_force=None) -> dict[str, Any]:
     robot_adapter.apply_grasp_force(grasp_force)
     env.step(post_force_steps)
     return {
-        "open_width": 0.0,
+        "gripper_state": "closed",
         "pre_force_steps": pre_force_steps,
         "post_force_steps": post_force_steps,
     }

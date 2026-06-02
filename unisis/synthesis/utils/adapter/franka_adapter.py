@@ -266,7 +266,6 @@ class NewtonFrankaAdapter(RobotAdapter):
                 target_quat=target_quat,
                 init_qpos=q_seed,
             )
-            q_seed[-2:] = open_width
             path.append(q_seed.copy())
         return path
 
@@ -338,6 +337,5 @@ class NewtonFrankaAdapter(RobotAdapter):
                 pos_tol=pos_tol,
                 rot_tol=rot_tol,
             )
-            qpos_goal[-2:] = open_width
             path.append(qpos_goal.copy())
         return path

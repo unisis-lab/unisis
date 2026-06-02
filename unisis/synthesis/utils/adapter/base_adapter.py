@@ -98,6 +98,10 @@ class RobotAdapter:
     def release_grasp_force(self) -> None:
         """Clear any sustained grasp force before opening the gripper."""
 
+    def maintain_gripper(self) -> None:
+        """Re-assert the last gripper position target after operations that may
+        have internally reset the robot's joint state (e.g. motion planning)."""
+
     def control_motion_qpos(self, target_qpos: Any) -> None:
         """Control the robot motion joints while leaving gripper handling to the adapter."""
         self.robot_entity.control_joint_positions(target_qpos)
@@ -120,6 +124,7 @@ class RobotAdapter:
         init_qpos: Any | None = None,
         pos_tol: float | None = None,
         rot_tol: float | None = None,
+        max_samples: int | None = None,
     ) -> np.ndarray:
         raise NotImplementedError
 
