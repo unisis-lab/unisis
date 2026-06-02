@@ -76,28 +76,28 @@ scene:
       type: Rigid
     scale: [0.3017244338989258, 0.3017244338989258, 0.3017244338989258]
     position: [-0.4, -0.9, 0.15]
-  - id: 'cube_red'
+  - id: 'object_red'
     type: box
     size: [0.03, 0.03, 0.03]
     material:
       type: Rigid
     position: [-0.30, -0.18, 0.815]
     surface_color: [0.95, 0.18, 0.16]
-  - id: 'cube_green'
+  - id: 'object_green'
     type: box
     size: [0.03, 0.03, 0.03]
     material:
       type: Rigid
     position: [-0.18, -0.14, 0.815]
     surface_color: [0.18, 0.75, 0.28]
-  - id: 'cube_blue'
+  - id: 'object_blue'
     type: box
     size: [0.03, 0.03, 0.03]
     material:
       type: Rigid
     position: [-0.10, -0.18, 0.815]
     surface_color: [0.18, 0.38, 0.95]
-  - id: 'flat_yellow_block'
+  - id: 'object_yellow'
     type: box
     size: [0.05, 0.05, 0.01]
     material:

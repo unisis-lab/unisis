@@ -23,9 +23,9 @@ SCENE_YAMLS = (
 )
 
 STACK_STEPS = (
-    ("cube_red", "flat_yellow_block"),
-    ("cube_green", "cube_red"),
-    ("cube_blue", "cube_green"),
+    ("object_red", "object_yellow"),
+    ("object_green", "object_red"),
+    ("object_blue", "object_green"),
 )
 
 REPEAT_COUNT = 3
