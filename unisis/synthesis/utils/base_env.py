@@ -19,6 +19,8 @@ from unisis.engine.config import (
     load_default,
 )
 from unisis.utils import resolve_asset_path_preset
+from unisis.validation.unity_scene_client import apply_unity_scene_client_settings
+from unisis.validation.scene_cache import try_export_offline_scene_manifest_after_materialize
 from unisis.validation.spec import load_scene_yaml
 
 
@@ -57,7 +59,7 @@ class BaseEnvConfig:
     enable_unity_sync: bool = True
     # Skip tactile sensors when Genesis lacks ElastomerDisplacement (scene still loads).
     tactile_fallback: bool = True
-    auto_add_ground: bool = True
+    auto_add_ground: bool = False
     dt: float = 0.002
     gravity: tuple[float, float, float] = (0.0, 0.0, -9.81)
     camera_pos: tuple[float, float, float] = (3.5, 0.0, 2.5)
@@ -427,6 +429,11 @@ class UnisisBaseEnv:
 
         if auto_build:
             self.build_scene(sync_entity_pose=bool(raw.get("sync_entity_pose", True)))
+
+        apply_unity_scene_client_settings(self.sim, raw)
+        try_export_offline_scene_manifest_after_materialize(
+            self.sim, raw, entities_by_id, bundle_path=path
+        )
 
         return entities_by_id, sensor_handles
 

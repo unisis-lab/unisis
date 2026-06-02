@@ -255,8 +255,28 @@ public class RobotScenePreviewUi : MonoBehaviour
         Sync hitSyncChosen = hit.collider.GetComponentInParent<Sync>();
 
         Sync.SetDefaultSync(hitSyncChosen, forceNotify: true);
+
+        if (hitSyncChosen.ShouldClickOpenGodView)
+        {
+            UnisisFocusModeInput.RequestGodView(pickCamera);
+            hitSyncChosen.RefreshCameraSensorViews();
+            hitSyncChosen.RefreshTactileSensorViews();
+            hitSyncChosen.RefreshRobotTelemetry();
+            RobotScenePreviewUi godTarget = ResolvePreviewUiForSync(hitSyncChosen);
+            if (godTarget != null)
+            {
+                godTarget.sync = hitSyncChosen;
+                Log($"Click OK (god view): hit={hit.collider.name} sync={hitSyncChosen.gameObject.name}");
+                godTarget.RefreshRobotPreview();
+            }
+            return;
+        }
+
+        UnisisFocusModeInput.NotifySceneFocused(pickCamera);
+        UnisisObservationCameraFly.RequestFlyTo(hitSyncChosen, pickCamera);
         hitSyncChosen.RefreshCameraSensorViews();
         hitSyncChosen.RefreshTactileSensorViews();
+        hitSyncChosen.RefreshRobotTelemetry();
 
         RobotScenePreviewUi target = ResolvePreviewUiForSync(hitSyncChosen);
         if (target == null)

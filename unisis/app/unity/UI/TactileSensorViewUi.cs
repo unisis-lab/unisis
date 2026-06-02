@@ -24,8 +24,8 @@ public class TactileSensorViewUi : MonoBehaviour
     [Header("Unused Slots")]
     public bool disableUnusedSlots = true;
 
-    [Header("Fallback Overlay (no View Slots bound)")]
-    public bool enableFallbackOverlay = true;
+    [Header("Fallback Overlay (legacy; off by default — bind View Slots instead)")]
+    public bool enableFallbackOverlay = false;
     public Vector2 fallbackViewSize = new Vector2(160, 120);
     public float fallbackViewSpacing = 10f;
     public Vector2 fallbackViewOffset = new Vector2(-20, -20);
@@ -536,8 +536,8 @@ public class TactileSensorViewUi : MonoBehaviour
 
     RawImage AcquireRawImage(int index, bool useBoundSlots, int sensorIndex, bool isHeatmap)
     {
-        if (useBoundSlots && TryGetSlot(index, out RawImage bound))
-            return bound;
+        if (useBoundSlots)
+            return TryGetSlot(index, out RawImage bound) ? bound : null;
         if (!enableFallbackOverlay)
             return null;
         return CreateFallbackRawImage(sensorIndex, isHeatmap);
@@ -610,6 +610,15 @@ public class TactileSensorViewUi : MonoBehaviour
         }
         _sensors.Clear();
         ClearAllSlots();
+        DestroyFallbackCanvas();
+    }
+
+    void DestroyFallbackCanvas()
+    {
+        if (_fallbackCanvas == null)
+            return;
+        Destroy(_fallbackCanvas.gameObject);
+        _fallbackCanvas = null;
     }
 
     bool IsBoundSlot(RawImage rawImage)

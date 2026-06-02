@@ -50,6 +50,24 @@ def _apply_yaml_fixed_prop(
     morph_kwargs["fixed"] = bool(entity_config["fixed"])
 
 
+def _plane_size_from_entity_config(entity_config: dict) -> tuple[float, float] | None:
+    """YAML ``size`` or ``plane_size`` → Genesis ``plane_size`` (width, length) in meters."""
+    raw = entity_config.get("plane_size")
+    if raw is None:
+        raw = entity_config.get("size")
+    if raw is None:
+        return None
+    if isinstance(raw, (list, tuple)):
+        if len(raw) >= 2:
+            return (float(raw[0]), float(raw[1]))
+        if len(raw) >= 1:
+            s = float(raw[0])
+            return (s, s)
+        return None
+    s = float(raw)
+    return (s, s)
+
+
 def _apply_robot_adapter_defaults(backend_entity: Any, entity_config: dict) -> None:
     """
     YAML may specify robot_adapter_kwargs.default_qpos for MJCF/URDF robots.
@@ -272,6 +290,10 @@ class GenesisEngine(BaseEngine):
 
         if entity_type == "plane":
             morph_kwargs = custom_params.copy()
+            if "plane_size" not in morph_kwargs:
+                plane_size = _plane_size_from_entity_config(entity_config)
+                if plane_size is not None:
+                    morph_kwargs["plane_size"] = plane_size
             _apply_pose(morph_kwargs)
             morph = gs.morphs.Plane(**morph_kwargs)
         elif entity_type == "box":

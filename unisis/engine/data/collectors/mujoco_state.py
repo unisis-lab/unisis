@@ -163,6 +163,17 @@ class MuJoCoStateCollector(IStateCollector):
             size = config.get("size", [0.04, 0.04, 0.04])
             return (ShapeType.BOX.value, {"size": list(size)[:3]})
         if etype == "plane":
+            size = config.get("plane_size")
+            if size is None:
+                size = config.get("size")
+            if isinstance(size, (list, tuple)) and len(size) >= 2:
+                return (ShapeType.PLANE.value, {"size": [float(size[0]), float(size[1])]})
+            if isinstance(size, (list, tuple)) and len(size) >= 1:
+                s = float(size[0])
+                return (ShapeType.PLANE.value, {"size": [s, s]})
+            if size is not None:
+                s = float(size)
+                return (ShapeType.PLANE.value, {"size": [s, s]})
             return (ShapeType.PLANE.value, {})
         if etype in ("sphere", "cylinder"):
             return (etype, {})

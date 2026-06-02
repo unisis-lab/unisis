@@ -16,8 +16,10 @@ Shader "Unisis/DepthVisualize"
 
             sampler2D _MainTex;
             sampler2D _CameraDepthTexture;
-            float _Near;
-            float _Far;
+            float _ClipNear;
+            float _ClipFar;
+            float _VisNear;
+            float _VisFar;
 
             float SampleRawZ(float2 uv)
             {
@@ -28,21 +30,30 @@ Shader "Unisis/DepthVisualize"
                 #endif
             }
 
+            float EyeDepthFromHardwareZ(float z)
+            {
+                #if defined(UNITY_REVERSED_Z)
+                return _ClipNear * _ClipFar / (_ClipFar - z * (_ClipFar - _ClipNear));
+                #else
+                return _ClipNear * _ClipFar / (_ClipNear + z * (_ClipFar - _ClipNear));
+                #endif
+            }
+
             float4 frag(v2f_img i) : SV_Target
             {
                 float z = SampleRawZ(i.uv);
 
                 #if defined(UNITY_REVERSED_Z)
-                if (z <= 1e-4)
+                if (z <= 0.00001)
                     return float4(0, 0, 0, 1);
                 #else
-                if (z >= 1.0 - 1e-4)
+                if (z >= 0.99999)
                     return float4(0, 0, 0, 1);
                 #endif
 
-                float eye = LinearEyeDepth(z);
-                float range = max(_Far - _Near, 1e-4);
-                float t = saturate((eye - _Near) / range);
+                float eye = EyeDepthFromHardwareZ(z);
+                float range = max(_VisFar - _VisNear, 1e-4);
+                float t = saturate((eye - _VisNear) / range);
                 float vis = 1.0 - t;
                 return float4(vis, vis, vis, 1);
             }

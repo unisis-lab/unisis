@@ -43,7 +43,7 @@ public enum InteractionControlMode
 /// <summary>
 /// Sync script - Receive entity states from Python Genesis and update Unity GameObjects
 /// </summary>
-public class Sync : MonoBehaviour
+public partial class Sync : MonoBehaviour
 {
     /// <summary>First connected / first scene-bearing instance when no explicit default is set.</summary>
     private static Sync s_defaultSync;
@@ -110,6 +110,20 @@ public class Sync : MonoBehaviour
     [Header("Scene")]
     [Tooltip("Base local position of the UnisisScene root. Python sends scene_origin_x/y/z from scene.offset; root uses (this + that). All synced entities live under this root.")]
     public Vector3 unisisScenePosition = Vector3.zero;
+
+    [Header("Observation View (main camera on scene select)")]
+    [Tooltip("When this Sync becomes the selected scene, fly the clicked viewport camera to the pose below.")]
+    public bool enableObservationViewOnSelect = true;
+
+    [Tooltip("Camera position in this Sync root's local space. Match Scene view: InverseTransformPoint(camera.worldPosition).")]
+    public Vector3 observationViewLocalPosition = new Vector3(2f, 1.4f, -2f);
+
+    [Tooltip("Camera rotation in this Sync root's local space. Match Scene view: Inverse(sync.rotation) * camera.rotation.")]
+    public Quaternion observationViewLocalRotation = default;
+
+    [Header("Scene selection")]
+    [Tooltip("Inspector override: click this Sync → god view (no focus dim). YAML scene.unity.click_mode: god_view sets this from Python.")]
+    public bool clickOpensGodView;
 
     [Header("Mesh Loading (smoothness)")]
     [Tooltip("Max mesh geoms to create per frame. Lower = smoother frame rate during load; higher = faster total load. Set to 0 to load all geoms in one frame (old behavior).")]
@@ -723,6 +737,10 @@ public class Sync : MonoBehaviour
     private GameObject unisisSceneRoot;
     // Optional [x,y,z] from Python state JSON (validation scene.offset); visual only, same frame as physics poses
     private Vector3 _pythonVisualSceneOffset = Vector3.zero;
+    private bool _pythonClickOpensGodView;
+
+    /// <summary>Clicking this scene should behave like ESC (god view), not workstation focus.</summary>
+    public bool ShouldClickOpenGodView => clickOpensGodView || _pythonClickOpensGodView;
 
     // Latest IK gizmos command (processed in main thread)
     private string latestIKGizmosCommand = null;
@@ -888,6 +906,7 @@ public class Sync : MonoBehaviour
         public float x;
         public float y;
         public float z;
+        public int click_god_view;
     }
 
     private SceneState latestState = null;
@@ -1055,6 +1074,9 @@ public class Sync : MonoBehaviour
     private TactileSensorsMessage latestTactileSensors = null;
     private TactileSensorsMessage storedTactileSensorsForReapply = null;
     private TactileDataEntry[] latestTactileData = null;
+    private string storedTelemetryRobotForReapply = null;
+    private string storedTelemetryEndEffectorForReapply = null;
+    private string[] storedTelemetryDimensionsForReapply = null;
 
     /// <summary>
     /// Cache references to helper scripts that are controlled by InteractionControlMode.
@@ -1100,6 +1122,30 @@ public class Sync : MonoBehaviour
         TactileSensorViewUi.ReceiveTactileSensors(storedTactileSensorsForReapply, this);
         if (showDebugLog)
             Debug.Log($"[Sync] Re-applied tactile sensors {logContext}");
+    }
+
+    void StoreTelemetrySchema(string robot, string endEffector, string[] dimensions)
+    {
+        if (string.IsNullOrEmpty(robot) || dimensions == null || dimensions.Length == 0)
+            return;
+        storedTelemetryRobotForReapply = robot;
+        storedTelemetryEndEffectorForReapply = endEffector ?? string.Empty;
+        storedTelemetryDimensionsForReapply = new string[dimensions.Length];
+        Array.Copy(dimensions, storedTelemetryDimensionsForReapply, dimensions.Length);
+    }
+
+    /// <summary>Re-push robot telemetry schema to the shared timeline UI (e.g. after scene click).</summary>
+    public void RefreshRobotTelemetry()
+    {
+        if (storedTelemetryDimensionsForReapply == null || storedTelemetryDimensionsForReapply.Length == 0)
+            return;
+        UnisisRobotTimelineUi.ReceiveTelemetrySchema(
+            this,
+            storedTelemetryRobotForReapply,
+            storedTelemetryEndEffectorForReapply,
+            storedTelemetryDimensionsForReapply);
+        if (showDebugLog)
+            Debug.Log($"[Sync] Re-applied robot telemetry schema (scene selected) robot={storedTelemetryRobotForReapply}");
     }
 
     static void TryStoreTactileDataFromStateJson(string msg, ref TactileDataEntry[] target)
@@ -1168,7 +1214,10 @@ public class Sync : MonoBehaviour
         // Register Unity log callback to send logs to Electron console
         Application.logMessageReceived += HandleUnityLog;
 
-        // Unity can start before backend; if autoReconnect is enabled we will keep retrying.
+        // Try Python first; offline manifest only if still disconnected after a short wait.
+        offlineFallbackAttempted = false;
+        offlineFallbackAfterTime = Time.realtimeSinceStartup + 2f;
+
         currentReconnectDelaySeconds = 0f;
         nextReconnectAttemptTime = Time.realtimeSinceStartup;
         ConnectToGenesis();
@@ -1333,7 +1382,9 @@ public class Sync : MonoBehaviour
                     ScheduleReconnect(lastDisconnectReason ?? "disconnected");
                 }
 
-                if (!isConnecting && Time.realtimeSinceStartup >= nextReconnectAttemptTime)
+                if (!offlineSceneActive &&
+                    !isConnecting &&
+                    Time.realtimeSinceStartup >= nextReconnectAttemptTime)
                 {
                     ConnectToGenesis();
                 }
@@ -1344,6 +1395,13 @@ public class Sync : MonoBehaviour
                 currentReconnectDelaySeconds = 0f;
                 lastDisconnectReason = null;
             }
+        }
+
+        if (!offlineSceneActive && !offlineFallbackAttempted && !IsConnected() &&
+            Time.realtimeSinceStartup >= offlineFallbackAfterTime)
+        {
+            offlineFallbackAttempted = true;
+            TryLoadOfflineSceneCache();
         }
 
         // Update GameObject in main thread (Unity requirement)
@@ -1363,8 +1421,11 @@ public class Sync : MonoBehaviour
                 latestMeshData = null;
             }
 
-            // Spread mesh build over frames to keep main thread responsive
+            // Spread mesh build over frames to keep main thread responsive (online + offline)
             ProcessMeshBuildQueue();
+
+            if (offlineSceneActive)
+                return;
 
             // Process entity creation related messages
             if (latestCreateLimit != null)
@@ -1396,11 +1457,12 @@ public class Sync : MonoBehaviour
                             _pythonVisualSceneOffset = new Vector3(om.x, om.y, om.z);
                         else
                             _pythonVisualSceneOffset = Vector3.zero;
+                        _pythonClickOpensGodView = om.click_god_view != 0;
                         GetOrCreateUnisisSceneRoot();
                         SendSceneOriginAck(om.seq);
                         if (showDebugLog)
                         {
-                            Debug.Log($"{LogTag()} scene_origin message: seq={om.seq}, active={om.active}, offset={_pythonVisualSceneOffset}");
+                            Debug.Log($"{LogTag()} scene_origin message: seq={om.seq}, active={om.active}, offset={_pythonVisualSceneOffset}, click_god_view={_pythonClickOpensGodView}");
                         }
                     }
                 }
@@ -2122,15 +2184,19 @@ public class Sync : MonoBehaviour
                                     }
                                     else if (TryParseRobotTelemetrySchema(msg, out string schemaRobot, out string schemaEe, out string[] schemaDims))
                                     {
-                                        UnisisRobotTimelineUi.EnqueueSchemaFromBackground(schemaRobot, schemaEe, schemaDims);
+                                        StoreTelemetrySchema(schemaRobot, schemaEe, schemaDims);
+                                        UnisisRobotTimelineUi.ReceiveTelemetrySchema(this, schemaRobot, schemaEe, schemaDims);
                                         if (showDebugLog)
                                             Debug.Log($"[Sync] Received ui_robot_telemetry_schema robot={schemaRobot} dims={schemaDims.Length}");
                                     }
                                     else if (TryParseRobotTelemetrySample(msg, out string sampleRobot, out float[] sampleValues, out string[] sampleDims))
                                     {
                                         if (sampleDims != null && sampleDims.Length > 0)
-                                            UnisisRobotTimelineUi.EnqueueSchemaFromBackground(sampleRobot, string.Empty, sampleDims);
-                                        UnisisRobotTimelineUi.EnqueueSampleFromBackground(sampleRobot, sampleValues, 0f);
+                                        {
+                                            StoreTelemetrySchema(sampleRobot, string.Empty, sampleDims);
+                                            UnisisRobotTimelineUi.ReceiveTelemetrySchema(this, sampleRobot, string.Empty, sampleDims);
+                                        }
+                                        UnisisRobotTimelineUi.ReceiveTelemetrySample(this, sampleRobot, sampleValues, 0f);
                                         if (showDebugLog)
                                             Debug.Log($"[Sync] Received ui_robot_telemetry robot={sampleRobot} values={sampleValues.Length} dims={(sampleDims != null ? sampleDims.Length : 0)}");
                                     }
@@ -3578,6 +3644,26 @@ public class Sync : MonoBehaviour
         return parts.Length >= 2 && int.TryParse(parts[1], out entityIdx);
     }
 
+    /// <summary>World pose for the overview camera when this scene is selected.</summary>
+    public bool TryGetObservationViewPose(out Vector3 worldPosition, out Quaternion worldRotation)
+    {
+        worldPosition = default;
+        worldRotation = Quaternion.identity;
+        if (!enableObservationViewOnSelect)
+            return false;
+
+        worldPosition = transform.TransformPoint(observationViewLocalPosition);
+        worldRotation = NormalizeQuaternion(transform.rotation * observationViewLocalRotation);
+        return true;
+    }
+
+    static Quaternion NormalizeQuaternion(Quaternion q)
+    {
+        if (q.x == 0f && q.y == 0f && q.z == 0f && q.w == 0f)
+            return Quaternion.identity;
+        return q.normalized;
+    }
+
     /// <summary>Set default Sync only if none is assigned yet (first connected / first scene).</summary>
     public static void RegisterAsDefaultSyncIfUnset(Sync candidate)
     {
@@ -3598,8 +3684,11 @@ public class Sync : MonoBehaviour
         bool changed = s_defaultSync != candidate;
         s_defaultSync = candidate;
         if (!changed && !forceNotify) return;
-        Debug.Log($"[Sync] Default Sync set to {candidate.gameObject.name} (#{candidate.GetInstanceID()})");
+        Debug.Log($"[Sync] Default Sync set to {candidate.gameObject.name} (#{candidate.GetInstanceID()}) changed={changed} force={forceNotify}");
         DefaultSyncChanged?.Invoke(s_defaultSync);
+        candidate.RefreshCameraSensorViews();
+        candidate.RefreshTactileSensorViews();
+        candidate.RefreshRobotTelemetry();
     }
 
     /// <summary>Re-push camera_sensors to this instance's CameraSensorViewUi (e.g. after scene click).</summary>

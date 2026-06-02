@@ -59,10 +59,22 @@ class NewtonStateCollector(IStateCollector):
                 },
             }
         if et == "plane":
+            shape_params: Dict[str, Any] = {}
+            size = cfg.get("plane_size")
+            if size is None:
+                size = cfg.get("size")
+            if isinstance(size, (list, tuple)) and len(size) >= 2:
+                shape_params["size"] = [float(size[0]), float(size[1])]
+            elif isinstance(size, (list, tuple)) and len(size) >= 1:
+                s = float(size[0])
+                shape_params["size"] = [s, s]
+            elif size is not None:
+                s = float(size)
+                shape_params["size"] = [s, s]
             return {
                 "shape_type": ShapeType.PLANE,
                 "shape_type_str": ShapeType.PLANE.value,
-                "shape_params": {},
+                "shape_params": shape_params,
             }
         if et == "mesh":
             return {

@@ -276,6 +276,9 @@ class UnitySyncServer:
         self._scene = None  # Save scene reference for mesh collector to get model
         # Optional [x,y,z]: forwarded in state JSON for Unity only (does not affect physics).
         self._unity_visual_scene_offset: Optional[Tuple[float, float, float]] = None
+        self._unity_click_god_view: bool = False
+        self._unity_cache_profile: Optional[str] = None
+        self._unity_sync_port: int = 0
         # scene_origin: monotonic seq + resend until Unity acks (avoids offset being wiped by SceneState defaults).
         self._scene_origin_seq_lock = threading.Lock()
         self._scene_origin_send_seq = 0
@@ -672,6 +675,11 @@ class UnitySyncServer:
                 "y": float(oy),
                 "z": float(oz),
             }
+        d["click_god_view"] = 1 if self._unity_click_god_view else 0
+        if self._unity_cache_profile:
+            d["cache_profile"] = self._unity_cache_profile
+        if self._unity_sync_port > 0:
+            d["sync_port"] = int(self._unity_sync_port)
         return json.dumps(d, separators=(",", ":")) + "\n"
 
     def _scene_origin_resend_worker(self, seq: int, line: str, my_gen: int) -> None:
@@ -741,6 +749,28 @@ class UnitySyncServer:
         except (TypeError, ValueError):
             pass
         self._unity_visual_scene_offset = None
+        self.push_scene_origin_to_unity()
+
+    def set_unity_click_god_view(self, enabled: bool) -> None:
+        """Unity: clicking this sync opens god view instead of workstation focus / scene dim."""
+        self._unity_click_god_view = bool(enabled)
+        self.push_scene_origin_to_unity()
+
+    def set_unity_scene_cache_meta(
+        self,
+        *,
+        cache_profile: Optional[str] = None,
+        sync_port: Optional[int] = None,
+    ) -> None:
+        from unisis.engine.data.collectors.mesh_cache import sanitize_cache_key
+
+        if cache_profile:
+            self._unity_cache_profile = sanitize_cache_key(str(cache_profile))
+        if sync_port is not None:
+            try:
+                self._unity_sync_port = int(sync_port)
+            except (TypeError, ValueError):
+                self._unity_sync_port = 0
         self.push_scene_origin_to_unity()
 
     def send_state(self, scene):

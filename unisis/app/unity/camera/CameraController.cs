@@ -29,6 +29,10 @@ public class CameraController : MonoBehaviour
     [Tooltip("Maximum Pitch Angle (upward looking limit)")]
     public float maxPitch = 89.0f;
 
+    [Header("External fly-to")]
+    [Tooltip("When true, manual look/move is paused (e.g. UnisisObservationCameraFly is animating).")]
+    public bool suppressManualControl;
+
     [Header("Mouse Control (more stable mode)")]
     [Tooltip("Cursor mode when rotating while holding right button. Confined is more stable (no first-frame delta jump caused by locking), and will automatically recenter when approaching edges to support infinite rotation.")]
     public CursorLockMode cursorModeWhileRotating = CursorLockMode.Confined;
@@ -89,6 +93,9 @@ public class CameraController : MonoBehaviour
 
     void Update()
     {
+        if (suppressManualControl)
+            return;
+
         // Scope JointVisualizer to this camera hierarchy (multi-Unisis / multi-view).
         JointVisualizer jointVisualizer = transform.root.GetComponentInChildren<JointVisualizer>(true);
         bool meshSelected = jointVisualizer != null && jointVisualizer.IsMeshSelected();
@@ -322,6 +329,14 @@ public class CameraController : MonoBehaviour
         }
     }
 
+
+    /// <summary>Sync yaw/pitch accumulators after an external script moved the camera (fly-to, etc.).</summary>
+    public void ApplyLookFromTransform()
+    {
+        Vector3 euler = transform.eulerAngles;
+        currentPitch = euler.x > 180f ? euler.x - 360f : euler.x;
+        currentYaw = euler.y;
+    }
 
     private void OnDisable()
     {

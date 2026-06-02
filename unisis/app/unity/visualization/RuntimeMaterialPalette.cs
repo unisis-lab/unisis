@@ -22,7 +22,7 @@ public class RuntimeMaterialPalette : MonoBehaviour
     public bool visibleOnStart = false;
     [Tooltip(
         "If true, Visible On Start is ignored and the panel stays hidden until the PiP fullscreen material chip opens it. Turn off when using this palette standalone (no PiP).")]
-    public bool deferVisibilityUntilPiPMaterialToolbar = true;
+    public bool deferVisibilityUntilPiPMaterialToolbar = false;
     public Vector2 panelMargin = new Vector2(12, 12);
     public int fontSize = 14;
     public int gridColumns = 2;

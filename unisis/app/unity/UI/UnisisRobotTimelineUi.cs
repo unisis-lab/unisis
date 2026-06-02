@@ -17,6 +17,7 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
 
     struct PendingSchema
     {
+        public Sync source;
         public string robot;
         public string endEffector;
         public string[] dimensions;
@@ -24,11 +25,13 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
 
     struct PendingSample
     {
+        public Sync source;
         public string robot;
         public float[] values;
         public float time;
     }
 
+    static readonly Dictionary<Sync, PendingSchema> s_schemaBySync = new Dictionary<Sync, PendingSchema>();
     static readonly ConcurrentQueue<PendingSchema> s_pendingSchemas = new ConcurrentQueue<PendingSchema>();
     static readonly ConcurrentQueue<PendingSample> s_pendingSamples = new ConcurrentQueue<PendingSample>();
 
@@ -251,6 +254,13 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
     void OnEnable()
     {
         RegisterInstance(this);
+        Sync.DefaultSyncChanged += OnDefaultSyncChanged;
+        ReapplySchemaForDefaultSync();
+    }
+
+    void OnDisable()
+    {
+        Sync.DefaultSyncChanged -= OnDefaultSyncChanged;
     }
 
     void OnDestroy()
@@ -304,32 +314,84 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
         return Instance;
     }
 
-    public static void EnqueueSchemaFromBackground(string robot, string endEffector, string[] dimensions)
+    public static void ReceiveTelemetrySchema(Sync source, string robot, string endEffector, string[] dimensions)
     {
-        if (dimensions == null || dimensions.Length == 0)
+        if (source == null || dimensions == null || dimensions.Length == 0)
             return;
+
         var copy = new string[dimensions.Length];
         Array.Copy(dimensions, copy, dimensions.Length);
-        s_pendingSchemas.Enqueue(new PendingSchema
+        var pending = new PendingSchema
         {
+            source = source,
             robot = robot ?? string.Empty,
             endEffector = endEffector ?? string.Empty,
             dimensions = copy
-        });
+        };
+        s_schemaBySync[source] = pending;
+
+        if (source != Sync.DefaultSync)
+            return;
+
+        s_pendingSchemas.Enqueue(pending);
     }
 
-    public static void EnqueueSampleFromBackground(string robot, float[] values, float time)
+    public static void ReceiveTelemetrySample(Sync source, string robot, float[] values, float time)
     {
-        if (values == null || values.Length == 0)
+        if (source == null || values == null || values.Length == 0)
             return;
+        if (source != Sync.DefaultSync)
+            return;
+
         var copy = new float[values.Length];
         Array.Copy(values, copy, values.Length);
         s_pendingSamples.Enqueue(new PendingSample
         {
+            source = source,
             robot = robot ?? string.Empty,
             values = copy,
             time = time
         });
+    }
+
+    /// <summary>Legacy queue entry point (no Sync routing).</summary>
+    public static void EnqueueSchemaFromBackground(string robot, string endEffector, string[] dimensions)
+    {
+        ReceiveTelemetrySchema(Sync.DefaultSync, robot, endEffector, dimensions);
+    }
+
+    /// <summary>Legacy queue entry point (no Sync routing).</summary>
+    public static void EnqueueSampleFromBackground(string robot, float[] values, float time)
+    {
+        ReceiveTelemetrySample(Sync.DefaultSync, robot, values, time);
+    }
+
+    void OnDefaultSyncChanged(Sync newDefault)
+    {
+        ReapplySchemaForDefaultSync();
+    }
+
+    void ReapplySchemaForDefaultSync()
+    {
+        UnisisRobotTimelineUi ui = ResolveInstance();
+        if (ui == null)
+            return;
+
+        ui.ResetForSyncSwitch();
+
+        Sync active = Sync.DefaultSync;
+        if (active == null)
+            return;
+
+        if (s_schemaBySync.TryGetValue(active, out PendingSchema schema))
+            ui.ApplySchema(schema.robot, schema.endEffector, schema.dimensions, force: true);
+    }
+
+    void ResetForSyncSwitch()
+    {
+        _activeRobot = string.Empty;
+        _dimensionOrder = Array.Empty<string>();
+        ClearRows();
     }
 
     void DrainNetworkQueue()
@@ -346,35 +408,47 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
         }
 
         while (s_pendingSchemas.TryDequeue(out PendingSchema schema))
-            ui.ApplySchema(schema.robot, schema.endEffector, schema.dimensions);
+        {
+            if (schema.source != null && schema.source != Sync.DefaultSync)
+                continue;
+            ui.ApplySchema(schema.robot, schema.endEffector, schema.dimensions, force: false);
+        }
 
         while (s_pendingSamples.TryDequeue(out PendingSample sample))
+        {
+            if (sample.source != null && sample.source != Sync.DefaultSync)
+                continue;
             ui.ApplySample(sample.robot, sample.values, sample.time);
+        }
     }
 
-    void ApplySchema(string robot, string endEffector, string[] dimensions)
+    void ApplySchema(string robot, string endEffector, string[] dimensions, bool force)
     {
         if (string.IsNullOrEmpty(robot) || dimensions == null || dimensions.Length == 0)
             return;
 
-        if (!string.IsNullOrWhiteSpace(robotId))
+        if (!force)
         {
-            if (!string.Equals(robot, robotId.Trim(), StringComparison.Ordinal))
+            if (!string.IsNullOrWhiteSpace(robotId))
+            {
+                if (!string.Equals(robot, robotId.Trim(), StringComparison.Ordinal))
+                    return;
+            }
+            else if (!string.IsNullOrEmpty(_activeRobot) && !string.Equals(robot, _activeRobot, StringComparison.Ordinal))
+            {
                 return;
-        }
-        else if (!string.IsNullOrEmpty(_activeRobot) && !string.Equals(robot, _activeRobot, StringComparison.Ordinal))
-        {
-            return;
+            }
         }
 
-        if (_rows.Count > 0 && DimensionsMatch(_dimensionOrder, dimensions))
+        if (!force && _rows.Count > 0 && DimensionsMatch(_dimensionOrder, dimensions))
             return;
 
         _activeRobot = robot;
         _dimensionOrder = dimensions;
         RebuildRows();
 
-        Debug.Log($"[UnisisRobotTimelineUi] schema robot={robot} rows={_rows.Count}");
+        if (showDebugLog)
+            Debug.Log($"[UnisisRobotTimelineUi] schema robot={robot} rows={_rows.Count}");
     }
 
     static bool DimensionsMatch(string[] a, string[] b)

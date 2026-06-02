@@ -31,6 +31,8 @@ if str(_PROJECT_ROOT) not in sys.path:
 from unisis import Unisis
 from unisis.engine.config import Device, ServiceConfig, load_default
 from unisis.engine.trajectory import TrajectoryConfig, TrajectoryEntityBinding
+from unisis.synthesis.utils.adapter_factory import build_robot_adapters_from_yaml_entities
+from unisis.synthesis.utils.robot_telemetry_ui import RobotTelemetryUiLogger
 from unisis.validation import ValidationEngine
 from unisis.validation.scene import materialize_scene
 from unisis.validation.spec import load_scene_yaml
@@ -63,6 +65,59 @@ def _maybe_extra_gripper_width(entities: dict) -> callable:
             return {}
 
     return extra
+
+
+def _tactile_sensor_aliases_from_yaml(scene_raw: dict) -> list[str]:
+    aliases: list[str] = []
+    for sensor in scene_raw.get("sensors", []) or []:
+        if not isinstance(sensor, dict):
+            continue
+        cfg = sensor.get("config", {})
+        if isinstance(cfg, dict) and cfg.get("type") == "tactile":
+            alias = sensor.get("alias")
+            if alias is not None:
+                aliases.append(str(alias))
+    return aliases
+
+
+def _unity_is_connected(sim: Unisis) -> bool:
+    plugin = getattr(sim, "_unity_plugin", None)
+    return bool(
+        plugin
+        and getattr(plugin, "server", None)
+        and plugin.server.transport.is_connected()
+    )
+
+
+def _wait_for_unity_client(sim: Unisis, *, timeout_s: float = 60.0) -> bool:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if _unity_is_connected(sim):
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def _report_tactile_sensor_status(scene_raw: dict, tactile_aliases: dict[str, str]) -> None:
+    expected = _tactile_sensor_aliases_from_yaml(scene_raw)
+    if not expected:
+        return
+    if tactile_aliases:
+        print(
+            "[validation_runner] tactile sensors created:",
+            sorted(tactile_aliases.keys()),
+        )
+        missing = sorted(set(expected) - set(tactile_aliases.keys()))
+        if missing:
+            print(
+                "[validation_runner] WARNING: tactile aliases missing from scene:",
+                missing,
+            )
+        return
+    print(
+        "[validation_runner] WARNING: tactile sensors not created; expected aliases:",
+        sorted(expected),
+    )
 
 
 def main() -> None:
@@ -116,7 +171,7 @@ def main() -> None:
         "--steps",
         type=int,
         default=None,
-        help="Max sim steps to run (default: task termination.max_steps from YAML)",
+        help="Max sim steps to run (default: task max_steps, or unlimited for --scene-only + Unity)",
     )
     parser.add_argument(
         "--scene-only",
@@ -162,8 +217,13 @@ def main() -> None:
         scene_only_spec = load_scene_yaml(
             str(yaml_path), log_timing=bool(args.scene_load_timing)
         )
-        # Scene-only runs are for debugging scene materialization, not task evaluation.
-        sim_step_limit = int(args.steps) if args.steps is not None else 100000
+        # Scene-only: keep sim alive for Unity inspection unless --steps is set.
+        if args.steps is not None:
+            sim_step_limit = int(args.steps)
+        elif args.client:
+            sim_step_limit = None
+        else:
+            sim_step_limit = 100000
     else:
         if args.scene_load_timing:
             from unisis.validation.spec import load_bundle
@@ -230,13 +290,7 @@ def main() -> None:
                 args.scene_load_timing and args.scene_load_include_build
             ),
         )
-        if tactile_aliases:
-            print(
-                "[validation_runner] tactile sensors created:",
-                sorted(tactile_aliases.keys()),
-            )
-        else:
-            print("[validation_runner] tactile sensors not created (left/right missing).")
+        _report_tactile_sensor_status(scene_only_spec.raw, tactile_aliases)
     else:
         # For visual debugging: enable tactile debug drawing for Genesis scenes when -v is on.
         if args.vis and engine.scene is not None:
@@ -258,13 +312,51 @@ def main() -> None:
                 args.scene_load_timing and args.scene_load_include_build
             ),
         )
-        if tactile_aliases:
-            print(
-                "[validation_runner] tactile sensors created:",
-                sorted(tactile_aliases.keys()),
-            )
+        scene_raw_for_tactile = (
+            engine.scene.raw if engine is not None and engine.scene is not None else {}
+        )
+        _report_tactile_sensor_status(scene_raw_for_tactile, tactile_aliases)
+
+    scene_raw = (
+        scene_only_spec.raw
+        if args.scene_only
+        else (engine.scene.raw if engine is not None and engine.scene is not None else {})
+    )
+    yaml_entities = scene_raw.get("entities", []) if isinstance(scene_raw, dict) else []
+    robot_adapters = build_robot_adapters_from_yaml_entities(
+        entities,
+        yaml_entities,
+        backend=str(args.backend),
+    )
+    if robot_adapters:
+        print(
+            "[validation_runner] robot telemetry adapters:",
+            sorted(robot_adapters.keys()),
+        )
+    telemetry_ui = RobotTelemetryUiLogger(
+        sim,
+        robot_adapters,
+        enabled=bool(args.client),
+    )
+    unity_sensor_defs_sent = False
+    if args.client and service:
+        tcp_port = int(service.port)
+        print(
+            f"[validation_runner] waiting for Unity TCP on port {tcp_port} "
+            "(up to 60s)..."
+        )
+        if _wait_for_unity_client(sim, timeout_s=60.0):
+            print("[validation_runner] Unity connected.")
+            if sim.push_unity_sensor_definitions():
+                unity_sensor_defs_sent = True
         else:
-            print("[validation_runner] tactile sensors not created (left/right missing).")
+            print(
+                "[validation_runner] Unity not connected yet; sim will keep "
+                f"running — connect Unity to port {tcp_port}."
+            )
+    if telemetry_ui.enabled:
+        telemetry_ui.publish_schema()
+        telemetry_ui.install_step_hook()
 
     # Optional quit key (ESC) if viewer exists.
     scene = sim.get_scene()
@@ -290,6 +382,11 @@ def main() -> None:
         except Exception:
             # Non-Genesis backends may not expose Genesis keybindings.
             pass
+    elif args.scene_only and args.client and sim_step_limit is None:
+        print(
+            "[validation_runner] scene-only + Unity: running until Ctrl+C "
+            "(use --steps N to cap)."
+        )
 
     output_root = _PROJECT_ROOT / "output"
     traj_dir = output_root / "trajectories"
@@ -311,11 +408,7 @@ def main() -> None:
             sim.enable_trajectory_recording(
                 TrajectoryConfig(
                     entities=bindings,
-                    tactile={
-                        k: tactile_aliases[k]
-                        for k in ("left", "right")
-                        if k in tactile_aliases
-                    },
+                    tactile=dict(tactile_aliases),
                     output_dir=str(traj_dir),
                     filename_prefix=f"runner_{Path(yaml_path).stem}",
                     every_n_steps=1,
@@ -330,7 +423,20 @@ def main() -> None:
 
     steps_done = 0
     try:
-        while is_running and steps_done < sim_step_limit:
+        while is_running:
+            if sim_step_limit is not None and steps_done >= sim_step_limit:
+                break
+            if (
+                args.client
+                and not unity_sensor_defs_sent
+                and _unity_is_connected(sim)
+            ):
+                if sim.push_unity_sensor_definitions():
+                    unity_sensor_defs_sent = True
+                    print(
+                        "[validation_runner] Unity connected; "
+                        "sensor definitions sent."
+                    )
             sim.step()
             steps_done += 1
     except KeyboardInterrupt:

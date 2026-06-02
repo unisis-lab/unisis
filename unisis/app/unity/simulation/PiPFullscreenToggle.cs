@@ -132,6 +132,9 @@ public class PiPFullscreenToggle : MonoBehaviour
     [Tooltip("If true, restores other cameras on exit fullscreen.")]
     public bool restoreOtherCamerasOnExit = true;
 
+    [Tooltip("Light / material panels can stay open without PiP fullscreen (for UnisisPiPToolbarTriggers).")]
+    public bool allowFloatersOutsideFullscreen = true;
+
     private Rect _baseRect;
     private bool _baseRectCaptured;
     private bool _baseEnabled;
@@ -204,11 +207,6 @@ public class PiPFullscreenToggle : MonoBehaviour
         // Capture after other scripts likely applied layout rects.
         StartCoroutine(CaptureBaseRectEndOfFrame());
         EnsureEventSystem();
-        EnsureButton();
-        EnsureLightButton();
-        EnsureMaterialToolbarButton();
-        EnsureMatrixLogButton();
-        EnsureReplayToolbarButton();
         PiPFullscreenManager.Register(this);
         RefreshButtonVisual();
         PiPFullscreenManager.RefreshButtonsVisibility();
@@ -524,7 +522,21 @@ public class PiPFullscreenToggle : MonoBehaviour
     /// </summary>
     bool ShouldForceHideFullscreenFloaterPanels()
     {
+        if (allowFloatersOutsideFullscreen)
+            return false;
         return !PiPFullscreenManager.IsFullscreen(this) && !ShouldShowExitIcon();
+    }
+
+    /// <summary>Toggle light-direction gizmo (for <see cref="UnisisPiPToolbarTriggers"/> or other UI).</summary>
+    public void ToggleLightDirectionPanel()
+    {
+        OnClickLightControl();
+    }
+
+    /// <summary>Toggle material palette (for <see cref="UnisisPiPToolbarTriggers"/> or other UI).</summary>
+    public void ToggleMaterialPalettePanel()
+    {
+        OnClickMaterialToolbarToggle();
     }
 
     void InstantiatePipToolbarPrefabChrome(

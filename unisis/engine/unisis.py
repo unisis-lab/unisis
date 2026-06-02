@@ -204,6 +204,28 @@ class Unisis:
             return
         self._unity_plugin.server.set_unity_visual_scene_offset(offset)
 
+    def set_unity_scene_cache_meta(
+        self,
+        *,
+        cache_profile: Optional[str] = None,
+        sync_port: Optional[int] = None,
+    ) -> None:
+        if self._unity_plugin is None:
+            return
+        self._unity_plugin.server.set_unity_scene_cache_meta(
+            cache_profile=cache_profile, sync_port=sync_port
+        )
+
+    def set_unity_click_god_view(self, enabled: bool) -> None:
+        """
+        When True, Unity treats clicks on this sync as god-view (no workstation focus / dim).
+
+        Typical source: ``scene.unity.click_mode: god_view`` in validation YAML.
+        """
+        if self._unity_plugin is None:
+            return
+        self._unity_plugin.server.set_unity_click_god_view(bool(enabled))
+
     def stop_sync(self) -> None:
         """Stop sync service."""
         if self._unity_plugin is not None:
@@ -391,7 +413,7 @@ class Unisis:
         rigid_options: Optional[RigidOptionsConfig] = None,
         show_viewer: bool = False,
         enable_unity_sync: bool = True,
-        add_default_ground: bool = True,
+        add_default_ground: bool = False,
         **kwargs: Any,
     ) -> Any:
         """
@@ -401,7 +423,7 @@ class Unisis:
         If ``add_default_ground`` is True and no entity has ``type=="plane"``, a default infinite
         plane at the origin is prepended (Genesis: explicit plane entity; Newton: matches an
         explicit plane so ``build()`` does not add a second ground).
-        Set to False for floating scenes, custom terrain, or when you add a plane yourself.
+        Defaults to False; set True when you want an implicit floor without a YAML plane entity.
         """
         if not self._backend:
             raise RuntimeError("Backend not initialized. Call initialize() first.")

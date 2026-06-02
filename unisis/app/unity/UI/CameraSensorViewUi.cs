@@ -26,8 +26,8 @@ public class CameraSensorViewUi : MonoBehaviour
     [Header("Unused Slots")]
     public bool disableUnusedSlots = true;
 
-    [Header("Fallback Overlay (no View Slots bound)")]
-    public bool enableFallbackOverlay = true;
+    [Header("Fallback Overlay (legacy; off by default — bind View Slots instead)")]
+    public bool enableFallbackOverlay = false;
     public Vector2 fallbackViewSize = new Vector2(160, 120);
     public float fallbackViewSpacing = 10f;
     public Vector2 fallbackViewOffset = new Vector2(20, -20);
@@ -257,9 +257,10 @@ public class CameraSensorViewUi : MonoBehaviour
             Camera cam = camRoot.AddComponent<Camera>();
             cam.fieldOfView = fov;
             cam.nearClipPlane = 0.01f;
-            cam.farClipPlane = 100f;
+            cam.farClipPlane = CameraSensorDepthBlit.DepthVisFarMaxMeters;
             cam.depth = 1;
-            cam.clearFlags = CameraClearFlags.Skybox;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = Color.black;
             cam.cullingMask = ~(1 << excludeCullingLayer);
 
             RenderTexture rtRgb = new RenderTexture(resW, resH, 24, RenderTextureFormat.ARGB32);
@@ -271,6 +272,11 @@ public class CameraSensorViewUi : MonoBehaviour
 
             var depthBlit = camRoot.AddComponent<CameraSensorDepthBlit>();
             depthBlit.depthDisplayTexture = rtDepth;
+            depthBlit.sceneSync = source;
+            depthBlit.excludeSubtree = camRoot.transform;
+            depthBlit.ConfigureVisualizationRange(s.pos, s.lookat);
+            cam.forceIntoRenderTexture = true;
+            cam.allowMSAA = false;
 
             RenderTexture rtSemantic = new RenderTexture(resW, resH, 24, RenderTextureFormat.ARGB32);
             rtSemantic.name = $"UnisisSensorSemantic_{i}";
@@ -502,6 +508,15 @@ public class CameraSensorViewUi : MonoBehaviour
         _sensorCameras.Clear();
         _renderTexturesByHandleId.Clear();
         ClearAllSlots();
+        DestroyFallbackCanvas();
+    }
+
+    void DestroyFallbackCanvas()
+    {
+        if (_fallbackCanvas == null)
+            return;
+        Destroy(_fallbackCanvas.gameObject);
+        _fallbackCanvas = null;
     }
 
     public bool TryGetSlot(int index, out RawImage rawImage)
@@ -555,8 +570,8 @@ public class CameraSensorViewUi : MonoBehaviour
 
     RawImage AcquireRawImage(int index, bool useBoundSlots)
     {
-        if (useBoundSlots && TryGetSlot(index, out RawImage bound))
-            return bound;
+        if (useBoundSlots)
+            return TryGetSlot(index, out RawImage bound) ? bound : null;
         if (!enableFallbackOverlay)
             return null;
         return CreateFallbackRawImage(index);
@@ -615,50 +630,103 @@ public class CameraSensorViewUi : MonoBehaviour
 [RequireComponent(typeof(Camera))]
 public class CameraSensorDepthBlit : MonoBehaviour
 {
-    // Close-range embodied / desktop: ~30cm span so near objects are not all white.
-    const float DepthVisNearMeters = 0.01f;
-    const float DepthVisFarMeters = 0.35f;
+    public const float DepthVisFarMaxMeters = 15f;
+    public const float DefaultVisNearMeters = 0.05f;
+    public const float DefaultVisFarMeters = 3f;
 
     public RenderTexture depthDisplayTexture;
+    public Sync sceneSync;
+    public Transform excludeSubtree;
 
-    Material _material;
+    static Shader s_visualizeShader;
+    static Shader s_replacementShader;
+    Material _visualizeMaterial;
+    Material _replacementMaterial;
     Camera _camera;
     bool _urp;
+    bool _renderingDepthPass;
+    bool _pendingBlit;
+    float _visNearMeters = DefaultVisNearMeters;
+    float _visFarMeters = DefaultVisFarMeters;
+
+    readonly List<(int entityIdx, Renderer renderer)> _depthRenderers = new List<(int, Renderer)>();
+    readonly List<DepthMatSwap> _depthSwaps = new List<DepthMatSwap>();
+
+    struct DepthMatSwap
+    {
+        public Renderer renderer;
+        public Material[] original;
+    }
+
+    public void ConfigureVisualizationRange(float[] pos, float[] lookat)
+    {
+        _visNearMeters = DefaultVisNearMeters;
+        _visFarMeters = DefaultVisFarMeters;
+
+        if (pos == null || pos.Length < 3 || lookat == null || lookat.Length < 3)
+            return;
+
+        Vector3 p = new Vector3(pos[0], pos[1], pos[2]);
+        Vector3 l = new Vector3(lookat[0], lookat[1], lookat[2]);
+        float lookDist = Vector3.Distance(p, l);
+        if (lookDist > 1e-4f)
+            _visFarMeters = Mathf.Clamp(Mathf.Max(lookDist * 2.5f, 0.6f), 0.6f, 8f);
+    }
 
     void OnEnable()
     {
         _camera = GetComponent<Camera>();
         _urp = GraphicsSettings.currentRenderPipeline != null;
+        EnsureShaders();
+        EnsureReplacementMaterial();
+        if (s_visualizeShader != null)
+            _visualizeMaterial = new Material(s_visualizeShader);
+
         if (_camera != null)
         {
             _camera.depthTextureMode = DepthTextureMode.Depth;
             EnsureUrpDepthTexture(_camera);
         }
 
-        Shader shader = ResolveDepthShader();
-        if (shader != null)
-            _material = new Material(shader);
-
         if (_urp)
             RenderPipelineManager.endCameraRendering += OnEndCameraRendering;
     }
 
-    static Shader ResolveDepthShader()
+    static void EnsureShaders()
     {
-        Shader s = Shader.Find("Unisis/DepthVisualize");
-        if (s != null)
-            return s;
-        return Shader.Find("Hidden/Universal Render Pipeline/CopyDepth");
+        if (s_visualizeShader == null)
+        {
+            s_visualizeShader = Shader.Find("Unisis/DepthVisualize");
+            if (s_visualizeShader == null)
+            {
+                Debug.LogWarning(
+                    "[CameraSensorDepthBlit] Missing Unisis/DepthVisualize shader.");
+            }
+        }
+        if (s_replacementShader == null)
+            s_replacementShader = Shader.Find("Unisis/DepthReplacement");
+    }
+
+    void EnsureReplacementMaterial()
+    {
+        if (_replacementMaterial == null && s_replacementShader != null)
+            _replacementMaterial = new Material(s_replacementShader) { hideFlags = HideFlags.HideAndDontSave };
     }
 
     void OnDisable()
     {
         if (_urp)
             RenderPipelineManager.endCameraRendering -= OnEndCameraRendering;
-        if (_material != null)
+        RestoreDepthMaterials();
+        if (_visualizeMaterial != null)
         {
-            Destroy(_material);
-            _material = null;
+            Destroy(_visualizeMaterial);
+            _visualizeMaterial = null;
+        }
+        if (_replacementMaterial != null)
+        {
+            Destroy(_replacementMaterial);
+            _replacementMaterial = null;
         }
     }
 
@@ -671,63 +739,209 @@ public class CameraSensorDepthBlit : MonoBehaviour
 
     void OnEndCameraRendering(ScriptableRenderContext context, Camera camera)
     {
-        if (!_urp || camera != _camera)
+        if (!_urp || camera != _camera || _renderingDepthPass)
             return;
+        // Never blit / Camera.Render here — URP is still iterating the camera stack.
+        _pendingBlit = true;
+    }
+
+    void LateUpdate()
+    {
+        if (!_pendingBlit || _camera == null || !isActiveAndEnabled)
+            return;
+        _pendingBlit = false;
         BlitDepth();
     }
 
     void BlitDepth()
     {
-        if (_camera == null || depthDisplayTexture == null || _material == null)
+        if (_camera == null || depthDisplayTexture == null)
             return;
 
-        _material.SetFloat("_Near", DepthVisNearMeters);
-        _material.SetFloat("_Far", DepthVisFarMeters);
-
-        if (TryBlitFromRgbDepthBuffer())
+        // URP depth textures are often flat/invalid; material-swap eye-depth pass is reliable.
+        if (_urp && TryReplacementDepthPass())
             return;
-        if (TryBlitFromGlobalDepthTexture())
+        if (TryBlitFromDepthTexture())
+            return;
+        if (!_urp && TryReplacementDepthPass())
             return;
 
         ClearDepthDisplayBlack();
     }
 
-    bool TryBlitFromRgbDepthBuffer()
+    bool TryBlitFromDepthTexture()
     {
-        RenderTexture rgb = _camera.targetTexture;
-        if (rgb == null || !rgb.IsCreated() || rgb.depth == 0 || _material == null)
+        if (_visualizeMaterial == null)
             return false;
 
-        CommandBuffer cmd = new CommandBuffer { name = "UnisisSensorDepth" };
-        cmd.SetRenderTarget(rgb);
-        _material.DisableKeyword("BLIT_SOURCE");
-        cmd.Blit(
-            new RenderTargetIdentifier(BuiltinRenderTextureType.Depth),
-            new RenderTargetIdentifier(depthDisplayTexture),
-            _material);
-        Graphics.ExecuteCommandBuffer(cmd);
-        cmd.Dispose();
+        ApplyVisualizationUniforms(_visualizeMaterial);
+
+        RenderTexture rgb = _camera.targetTexture;
+        if (TryBlitDepthSource(Shader.GetGlobalTexture("_CameraDepthTexture"), rgb))
+            return true;
+        if (TryBlitDepthSource(Shader.GetGlobalTexture("_CameraDepthAttachment"), rgb))
+            return true;
+        if (rgb != null && rgb.depth > 0)
+        {
+            var depthId = new RenderTargetIdentifier(rgb, 0, CubemapFace.Unknown, -1);
+            return TryBlitDepthSource(depthId, rgb);
+        }
+        return false;
+    }
+
+    bool TryBlitDepthSource(Texture depthSource, RenderTexture rgb)
+    {
+        if (depthSource == null || _visualizeMaterial == null)
+            return false;
+        if (rgb != null && !DepthSourceMatchesTarget(depthSource, rgb))
+            return false;
+
+        _visualizeMaterial.EnableKeyword("BLIT_SOURCE");
+        Graphics.Blit(depthSource, depthDisplayTexture, _visualizeMaterial);
+        _visualizeMaterial.DisableKeyword("BLIT_SOURCE");
         return true;
     }
 
-    bool TryBlitFromGlobalDepthTexture()
+    bool TryBlitDepthSource(RenderTargetIdentifier depthSource, RenderTexture rgb)
     {
-        Texture depthSource = Shader.GetGlobalTexture("_CameraDepthTexture");
-        if (depthSource == null)
-            depthSource = Shader.GetGlobalTexture("_CameraDepthAttachment");
-        if (depthSource == null)
+        if (_visualizeMaterial == null || rgb == null || depthDisplayTexture == null)
             return false;
 
-        _material.EnableKeyword("BLIT_SOURCE");
-        Graphics.Blit(depthSource, depthDisplayTexture, _material);
-        _material.DisableKeyword("BLIT_SOURCE");
+        _visualizeMaterial.EnableKeyword("BLIT_SOURCE");
+        var cmd = new CommandBuffer { name = "UnisisSensorDepthBlit" };
+        cmd.Blit(depthSource, depthDisplayTexture, _visualizeMaterial, 0);
+        Graphics.ExecuteCommandBuffer(cmd);
+        cmd.Release();
+        _visualizeMaterial.DisableKeyword("BLIT_SOURCE");
         return true;
+    }
+
+    static bool DepthSourceMatchesTarget(Texture depthSource, RenderTexture rgb)
+    {
+        if (depthSource == null || rgb == null)
+            return false;
+        return depthSource.width == rgb.width && depthSource.height == rgb.height;
+    }
+
+    bool TryReplacementDepthPass()
+    {
+        if (s_replacementShader == null || depthDisplayTexture == null || _camera == null)
+            return false;
+
+        _renderingDepthPass = true;
+        try
+        {
+            ApplyVisualizationUniformsGlobal();
+
+            RenderTexture prevTarget = _camera.targetTexture;
+            CameraClearFlags prevClear = _camera.clearFlags;
+            Color prevBg = _camera.backgroundColor;
+            bool prevEnabled = _camera.enabled;
+
+            _camera.targetTexture = depthDisplayTexture;
+            _camera.clearFlags = CameraClearFlags.SolidColor;
+            _camera.backgroundColor = Color.black;
+
+            bool drew = false;
+            if (_urp && sceneSync != null)
+                drew = TryMaterialSwapDepthRender();
+            if (!drew)
+            {
+                _camera.SetReplacementShader(s_replacementShader, string.Empty);
+                _camera.Render();
+                _camera.ResetReplacementShader();
+                drew = true;
+            }
+
+            _camera.targetTexture = prevTarget;
+            _camera.clearFlags = prevClear;
+            _camera.backgroundColor = prevBg;
+            _camera.enabled = prevEnabled;
+            return drew;
+        }
+        finally
+        {
+            _renderingDepthPass = false;
+        }
+    }
+
+    bool TryMaterialSwapDepthRender()
+    {
+        if (_replacementMaterial == null || sceneSync == null || _camera == null)
+            return false;
+
+        sceneSync.CollectEntityRenderersForSemantic(_depthRenderers, excludeSubtree);
+        if (_depthRenderers.Count == 0)
+            return false;
+
+        ApplyVisualizationUniforms(_replacementMaterial);
+        RestoreDepthMaterials();
+        for (int i = 0; i < _depthRenderers.Count; i++)
+        {
+            Renderer r = _depthRenderers[i].renderer;
+            if (r == null)
+                continue;
+
+            Material[] original = r.sharedMaterials;
+            if (original == null || original.Length == 0)
+                continue;
+
+            var replacement = new Material[original.Length];
+            for (int m = 0; m < replacement.Length; m++)
+                replacement[m] = _replacementMaterial;
+
+            _depthSwaps.Add(new DepthMatSwap { renderer = r, original = original });
+            r.sharedMaterials = replacement;
+        }
+
+        if (_depthSwaps.Count == 0)
+            return false;
+
+        _camera.enabled = true;
+        _camera.Render();
+        RestoreDepthMaterials();
+        _depthRenderers.Clear();
+        return true;
+    }
+
+    void RestoreDepthMaterials()
+    {
+        for (int i = 0; i < _depthSwaps.Count; i++)
+        {
+            Renderer r = _depthSwaps[i].renderer;
+            if (r != null && _depthSwaps[i].original != null)
+                r.sharedMaterials = _depthSwaps[i].original;
+        }
+        _depthSwaps.Clear();
+    }
+
+    void ApplyVisualizationUniformsGlobal()
+    {
+        float nearVis = _visNearMeters;
+        float farVis = Mathf.Max(_visFarMeters, nearVis + 0.05f);
+        Shader.SetGlobalFloat("_VisNear", nearVis);
+        Shader.SetGlobalFloat("_VisFar", farVis);
+    }
+
+    void ApplyVisualizationUniforms(Material material)
+    {
+        float nearVis = _visNearMeters;
+        float farVis = Mathf.Max(_visFarMeters, nearVis + 0.05f);
+        float clipNear = Mathf.Max(_camera.nearClipPlane, 0.01f);
+        float clipFar = Mathf.Max(_camera.farClipPlane, clipNear + 0.05f);
+        material.SetFloat("_ClipNear", clipNear);
+        material.SetFloat("_ClipFar", clipFar);
+        material.SetFloat("_VisNear", nearVis);
+        material.SetFloat("_VisFar", farVis);
+        ApplyVisualizationUniformsGlobal();
     }
 
     void ClearDepthDisplayBlack()
     {
-        _material.DisableKeyword("BLIT_SOURCE");
-        Graphics.Blit(Texture2D.blackTexture, depthDisplayTexture, _material);
+        if (_visualizeMaterial == null)
+            return;
+        _visualizeMaterial.DisableKeyword("BLIT_SOURCE");
+        Graphics.Blit(Texture2D.blackTexture, depthDisplayTexture, _visualizeMaterial);
     }
 
     static void EnsureUrpDepthTexture(Camera camera)
@@ -745,9 +959,27 @@ public class CameraSensorDepthBlit : MonoBehaviour
         if (data == null)
             data = camera.gameObject.AddComponent(urpType);
 
-        var prop = urpType.GetProperty("requiresDepthTexture");
-        if (prop != null && prop.CanWrite)
-            prop.SetValue(data, true);
+        var requiresDepth = urpType.GetProperty("requiresDepthTexture");
+        if (requiresDepth != null && requiresDepth.CanWrite)
+            requiresDepth.SetValue(data, true);
+
+        var depthOption = urpType.GetProperty("requiresDepthOption");
+        if (depthOption != null && depthOption.CanWrite)
+        {
+            System.Type optionType = depthOption.PropertyType;
+            if (optionType.IsEnum)
+            {
+                try
+                {
+                    object on = System.Enum.Parse(optionType, "On");
+                    depthOption.SetValue(data, on);
+                }
+                catch
+                {
+                    // Ignore if enum name differs across URP versions.
+                }
+            }
+        }
     }
 }
 

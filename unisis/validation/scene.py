@@ -19,30 +19,9 @@ from unisis.engine.config import (
 from unisis.scene.entities import BaseEntity
 from unisis.utils import resolve_asset_path_preset
 from unisis.validation.load_timing import SceneLoadTimingReport, log_scene_load
+from unisis.validation.scene_cache import try_export_offline_scene_manifest_after_materialize
 from unisis.validation.spec import SceneSpec
-
-
-def _unity_visual_offset_from_scene_raw(raw: Dict[str, Any]) -> Optional[Tuple[float, float, float]]:
-    """Parse ``scene.offset`` for Unity client root translation only (physics unchanged)."""
-    off = raw.get("offset")
-    if off is None:
-        return None
-    if isinstance(off, (list, tuple)) and len(off) >= 3:
-        try:
-            return (float(off[0]), float(off[1]), float(off[2]))
-        except (TypeError, ValueError):
-            warnings.warn(
-                "scene.offset: expected three numeric values [x, y, z]; ignoring.",
-                UserWarning,
-                stacklevel=3,
-            )
-            return None
-    warnings.warn(
-        "scene.offset: expected a length-3 sequence; ignoring.",
-        UserWarning,
-        stacklevel=3,
-    )
-    return None
+from unisis.validation.unity_scene_client import apply_unity_scene_client_settings
 
 
 def _resolve_entity_mesh_file(bundle_dir: Path, rel: str) -> Path:
@@ -200,5 +179,8 @@ def materialize_scene(
         timing.materialize_total_s = time.perf_counter() - mat_t0
         timing.emit_summary()
 
-    sim.set_unity_visual_scene_offset(_unity_visual_offset_from_scene_raw(raw))
+    apply_unity_scene_client_settings(sim, raw)
+    try_export_offline_scene_manifest_after_materialize(
+        sim, raw, entities_out, bundle_path=bundle_path
+    )
     return entities_out, tactile_aliases
