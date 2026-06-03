@@ -7,7 +7,7 @@ Public API uses only Unisis enums and config; no exposure of the underlying engi
 
 import os
 from concurrent.futures import Future, ThreadPoolExecutor
-from typing import Any, Callable, Dict, List, Optional, Tuple, Type
+from typing import Any, Callable, Dict, List, Optional, Tuple, Type, Union
 
 from unisis.engine.base_engine import BaseEngine
 from unisis.engine.config import (
@@ -735,6 +735,112 @@ class Unisis:
             and self._trajectory_recorder.config.clear_on_reset
         ):
             self._trajectory_recorder.clear()
+
+    def save_checkpoint(self, path: Union[str, os.PathLike]) -> None:
+        """
+        Save full backend physics state to a checkpoint file.
+
+        Requires a built scene and a backend that implements checkpointing (e.g. Genesis).
+        Unisis entity wrappers are not serialized; restore pose/joints via :meth:`load_checkpoint`.
+        """
+        if self._backend is None:
+            raise RuntimeError("Backend is not initialized")
+        if not self._scene_manager.is_open() or not self._scene_manager.is_built():
+            raise RuntimeError("Scene must be built before save_checkpoint")
+        scene = self._scene_manager.get_scene()
+        self._backend.save_checkpoint(scene, path)
+
+    def load_checkpoint(
+        self, path: Union[str, os.PathLike], *, sync_step_count: bool = True
+    ) -> None:
+        """
+        Restore backend physics state from a checkpoint file, then refresh all
+        Unisis entities from the backend (:meth:`sync_entities_from_scene`).
+
+        The checkpoint must have been produced by the same backend/scene layout
+        (typically :meth:`save_checkpoint` on this simulator). Unity sync happens
+        on the next :meth:`step` as usual.
+        """
+        if self._backend is None:
+            raise RuntimeError("Backend is not initialized")
+        if not self._scene_manager.is_open() or not self._scene_manager.is_built():
+            raise RuntimeError("Scene must be built before load_checkpoint")
+        scene = self._scene_manager.get_scene()
+        self._backend.load_checkpoint(scene, path)
+        self.sync_entities_from_scene()
+        if sync_step_count and scene is not None:
+            step_index = getattr(scene, "t", None)
+            if step_index is not None:
+                self._step_count = int(step_index)
+
+    def get_backend_state(self) -> Any:
+        """
+        Capture the current in-memory backend physics state (Genesis: ``SimState``).
+
+        The returned object is only valid for :meth:`reset_backend_state` on this
+        simulator while the scene layout is unchanged. This is whole-scene state, not
+        per-entity Unisis snapshots (see :meth:`reset_scene`).
+        """
+        if self._backend is None:
+            raise RuntimeError("Backend is not initialized")
+        if not self._scene_manager.is_open() or not self._scene_manager.is_built():
+            raise RuntimeError("Scene must be built before get_backend_state")
+        scene = self._scene_manager.get_scene()
+        state = self._backend.get_backend_state(scene)
+        step_index = getattr(scene, "t", self._step_count)
+        try:
+            setattr(state, "_unisis_captured_step_index", int(step_index))
+        except (AttributeError, TypeError):
+            pass
+        return state
+
+    def reset_backend_state(
+        self,
+        state: Any = None,
+        *,
+        envs_idx: Any = None,
+        sync_step_count: bool = True,
+        run_reset_callbacks: bool = False,
+    ) -> None:
+        """
+        Reset backend physics (Genesis: ``scene.reset``), then refresh Unisis entities.
+
+        With ``state=None``, restores the backend's registered initial state; Genesis
+        sets ``scene.t`` to zero and :attr:`_step_count` follows when ``sync_step_count``
+        is true. With a ``SimState`` from :meth:`get_backend_state`, restores that
+        physics snapshot; Genesis still sets ``scene.t`` to zero, but :attr:`_step_count`
+        is restored to the step index recorded at capture. Passing *state* also updates
+        Genesis's registered initial state (subsequent no-arg resets use that snapshot).
+        Unlike :meth:`reset_scene`, this does not use per-entity ``save_initial_state``
+        snapshots.
+
+        Unity sync happens on the next :meth:`step` as usual.
+        """
+        if self._backend is None:
+            raise RuntimeError("Backend is not initialized")
+        if not self._scene_manager.is_open() or not self._scene_manager.is_built():
+            raise RuntimeError("Scene must be built before reset_backend_state")
+        scene = self._scene_manager.get_scene()
+        captured_step = (
+            getattr(state, "_unisis_captured_step_index", None)
+            if state is not None
+            else None
+        )
+        self._backend.reset_backend_state(scene, state, envs_idx=envs_idx)
+        self.sync_entities_from_scene()
+        if sync_step_count:
+            if captured_step is not None:
+                self._step_count = int(captured_step)
+            elif scene is not None:
+                step_index = getattr(scene, "t", None)
+                if step_index is not None:
+                    self._step_count = int(step_index)
+        if run_reset_callbacks:
+            for cb in self._reset_callbacks:
+                try:
+                    cb()
+                except Exception as e:
+                    print(f"[Unisis] reset_backend_state: reset callback failed: {e}")
 
     def register_reset_callback(self, callback: Callable[[], None]) -> None:
         """

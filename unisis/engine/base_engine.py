@@ -3,8 +3,9 @@ Base Backend interface.
 Backends may optionally provide to_scene_kwargs and state/mesh collectors for Unity sync.
 """
 
+import os
 from abc import ABC, abstractmethod
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Union
 
 
 class BaseEngine(ABC):
@@ -128,3 +129,45 @@ class BaseEngine(ABC):
         Default: no-op.
         """
         pass
+
+    def save_checkpoint(self, scene: Any, path: Union[str, os.PathLike]) -> None:
+        """
+        Persist full backend physics state to a file.
+        Override in backends that support checkpointing (e.g. Genesis Scene).
+        """
+        raise NotImplementedError(
+            f"{self.name} backend does not support scene checkpoints"
+        )
+
+    def load_checkpoint(self, scene: Any, path: Union[str, os.PathLike]) -> None:
+        """
+        Restore backend physics state from a checkpoint file.
+        Override in backends that support checkpointing (e.g. Genesis Scene).
+        """
+        raise NotImplementedError(
+            f"{self.name} backend does not support scene checkpoints"
+        )
+
+    def get_backend_state(self, scene: Any) -> Any:
+        """
+        Return the current in-memory backend physics state (e.g. Genesis SimState).
+        Override in backends that support scene state get/reset.
+        """
+        raise NotImplementedError(
+            f"{self.name} backend does not support in-memory backend state"
+        )
+
+    def reset_backend_state(
+        self,
+        scene: Any,
+        state: Any = None,
+        *,
+        envs_idx: Any = None,
+    ) -> None:
+        """
+        Reset backend physics to *state*, or to the backend's registered initial state.
+        Override in backends that support scene state get/reset.
+        """
+        raise NotImplementedError(
+            f"{self.name} backend does not support in-memory backend state"
+        )

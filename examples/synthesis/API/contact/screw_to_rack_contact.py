@@ -69,6 +69,7 @@ def move_screwdriver_to_screw(env: UnisisBaseEnv) -> dict[str, object]:
         env,
         "screw_driver",
         grasp_kwargs={
+            "num_waypoints": 40,
             "grasp_engine": {
                 "world_center_up": {
                     "init": {},
@@ -100,6 +101,17 @@ def move_screwdriver_to_screw(env: UnisisBaseEnv) -> dict[str, object]:
     return
 
 
+def turn_screw_with_screwdriver(env: UnisisBaseEnv) -> None:
+    for _ in range(200):
+        move_relative_pose(
+            env,
+            grasped_object_name="screw_driver",
+            position=(0, 0, 0),
+            orientation=(0, 0, 5),
+        )
+        env.step()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Test screw-to-rack contact using the synthesis contact API."
@@ -126,9 +138,14 @@ def main() -> None:
             auto_build=True,
         )
         # env.start_recording()
-        env.step(200)
-        insert_screw_to_rack(env)
+        env.step(100)
+        # insert_screw_to_rack(env)
+        # env.sim.save_checkpoint("output/screw_inserted.ckpt")
+        # env.sim.load_checkpoint("output/screw_inserted.ckpt")
         move_screwdriver_to_screw(env)
+        env.sim.save_checkpoint("output/screwdriver_engaged.ckpt")
+        # env.sim.load_checkpoint("output/screwdriver_engaged.ckpt")
+        # turn_screw_with_screwdriver(env)
         # env.stop_recording("output/screw_to_rack_contact.mp4")
         env.step(1000)
     finally:

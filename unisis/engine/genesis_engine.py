@@ -2,6 +2,7 @@
 Genesis Backend implementation.
 """
 
+import os
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple, Union
 
@@ -1077,3 +1078,44 @@ class GenesisEngine(BaseEngine):
                 )
             except Exception:
                 pass
+
+    def save_checkpoint(self, scene: Any, path: Union[str, os.PathLike]) -> None:
+        """Pickle Genesis Scene physics state to *path* (delegates to ``Scene.save_checkpoint``)."""
+        if scene is None:
+            raise ValueError("scene is None")
+        if not hasattr(scene, "save_checkpoint"):
+            raise NotImplementedError("Genesis scene does not provide save_checkpoint")
+        scene.save_checkpoint(path)
+
+    def load_checkpoint(self, scene: Any, path: Union[str, os.PathLike]) -> None:
+        """Restore Genesis Scene physics state from *path* (delegates to ``Scene.load_checkpoint``)."""
+        if scene is None:
+            raise ValueError("scene is None")
+        if not hasattr(scene, "load_checkpoint"):
+            raise NotImplementedError("Genesis scene does not provide load_checkpoint")
+        scene.load_checkpoint(path)
+
+    def get_backend_state(self, scene: Any) -> Any:
+        """Return Genesis ``SimState`` (delegates to ``Scene.get_state``)."""
+        if scene is None:
+            raise ValueError("scene is None")
+        if not hasattr(scene, "get_state"):
+            raise NotImplementedError("Genesis scene does not provide get_state")
+        return scene.get_state()
+
+    def reset_backend_state(
+        self,
+        scene: Any,
+        state: Any = None,
+        *,
+        envs_idx: Any = None,
+    ) -> None:
+        """Reset Genesis scene (delegates to ``Scene.reset``)."""
+        if scene is None:
+            raise ValueError("scene is None")
+        if not hasattr(scene, "reset"):
+            raise NotImplementedError("Genesis scene does not provide reset")
+        if envs_idx is not None:
+            scene.reset(state, envs_idx)
+        else:
+            scene.reset(state)

@@ -73,7 +73,7 @@ entities:
     file: ../../../assets/mesh_resource/screw/7020A77_Electrically Insulating Screwdriver.obj
     position: [ 0.45, 0.3, 0.4 ]
     euler: [ 180,0,0 ]
-    scale: 0.001
+    scale: 0.0011
 #    surface_color: [ 0.12, 0.12, 0.15 ]
     sdf_cell_size: 0.001
     sdf_min_res: 64
