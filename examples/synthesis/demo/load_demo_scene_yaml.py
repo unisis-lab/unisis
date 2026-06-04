@@ -1,7 +1,7 @@
 import argparse
 from pathlib import Path
 
-from unisis.engine.config import Device
+from unisis.engine.config import Device, ServiceConfig, load_default
 from unisis.synthesis.utils import (
     BaseEnvConfig,
     UnisisBaseEnv,
@@ -12,36 +12,98 @@ from unisis.synthesis.utils import (
     open_gripper,
 )
 
-STACK_STEPS = (
-    ("object_red", "object_yellow"),
-    ("object_green", "object_red"),
-    ("object_blue", "object_green"),
+# lab3 bundle YAMLs use cube_*; examples/lab uses object_*
+STACK_STEPS_PRESETS: tuple[tuple[tuple[str, str], ...], ...] = (
+    (
+        ("cube_red", "flat_yellow_block"),
+        ("cube_green", "cube_red"),
+        ("cube_blue", "cube_green"),
+    ),
+    (
+        ("object_red", "object_yellow"),
+        ("object_green", "object_red"),
+        ("object_blue", "object_green"),
+    ),
 )
 
 GRASP_WAYPOINTS = 120
 CONTACT_WAYPOINTS = 120
 GRIPPER_WIDTH = 0.028
 
+SCENE_BUNDLE_DIR = Path("benchmarks/tactile_benchmark_mini/bundles/lab3")
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run the demo scene YAML stack task.")
     parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="Unity sync TCP port (default: from config.yaml).",
+    )
+    parser.add_argument(
         "--scene-yaml",
         default="franka_0_cylinder.yaml",
         help=(
-            "Scene YAML filename under examples/lab, or an explicit path. "
+            "Scene YAML under lab3 bundle, examples/lab, or a full path. "
             "Examples: franka_0_cube.yaml, rizon4_0_cylinder.yaml"
         ),
+    )
+    parser.add_argument(
+        "-v",
+        "--vis",
+        action="store_true",
+        help="Show Genesis viewer (Unisis physics backend window).",
     )
     return parser.parse_args()
 
 
 def resolve_scene_yaml_path(scene_yaml: str) -> Path:
+    path = Path(scene_yaml).expanduser()
+    if path.is_file():
+        return path.resolve()
+
     repo_root = Path(__file__).resolve().parents[3]
-    yaml_path = Path(scene_yaml).expanduser()
-    if not yaml_path.is_absolute() and len(yaml_path.parts) == 1:
-        yaml_path = repo_root / "examples" / "lab" / yaml_path
-    return yaml_path.resolve()
+    if len(path.parts) == 1:
+        bundle_path = (repo_root / SCENE_BUNDLE_DIR / path.name).resolve()
+        if bundle_path.is_file():
+            return bundle_path
+        lab_path = (repo_root / "examples" / "lab" / path.name).resolve()
+        if lab_path.is_file():
+            return lab_path
+
+    resolved = path.resolve()
+    if resolved.is_file():
+        return resolved
+    raise FileNotFoundError(
+        f"Scene YAML not found: {scene_yaml!r} "
+        f"(tried lab3 bundle, examples/lab, and {resolved})"
+    )
+
+
+def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
+    if port is None:
+        return
+    cfg = load_default()
+    base = cfg.get("service") or ServiceConfig()
+    env.sim._service = ServiceConfig(
+        host=str(getattr(base, "host", "127.0.0.1")),
+        port=int(port),
+        mesh_http_port=int(port) + 200,
+        mesh_url_host=getattr(base, "mesh_url_host", None),
+    )
+
+
+def resolve_stack_steps(env: UnisisBaseEnv) -> tuple[tuple[str, str], ...]:
+    """Pick cube_* (lab3) or object_* (examples/lab) based on loaded scene entities."""
+    for preset in STACK_STEPS_PRESETS:
+        names = {name for pair in preset for name in pair}
+        if all(env.get_entity(name) is not None for name in names):
+            return preset
+    raise KeyError(
+        "No known stack object set found in scene. "
+        f"Expected one of: {[list({n for p in pr for n in p}) for pr in STACK_STEPS_PRESETS]}"
+    )
 
 
 def stack_object_on_target(
@@ -83,19 +145,26 @@ def stack_object_on_target(
 
 
 if __name__ == "__main__":
+    args = parse_args()
+
     env = UnisisBaseEnv(
         BaseEnvConfig(
             device=Device.CPU,
             genesis_precision="32",
-            show_viewer=True,
+            show_viewer=args.vis,
+            enable_unity_sync=True,
         )
     )
+    apply_unity_port(env, args.port)
 
     try:
-        args = parse_args()
         scene_yaml = args.scene_yaml
         print(scene_yaml)
+        if args.port is not None:
+            print(f"Unity sync port: {args.port}")
         env.load_scene_from_yaml(resolve_scene_yaml_path(scene_yaml))
+        stack_steps = resolve_stack_steps(env)
+        print(f"stack steps: {stack_steps}")
         while True:  # run multiple episodes in the same scene
             open_gripper(env)
             move_relative_pose(
@@ -103,7 +172,7 @@ if __name__ == "__main__":
                 position=[0.0, 0.0, 0.05],
                 planner="cartesian_push",
             )
-            for object_name, target_name in STACK_STEPS:
+            for object_name, target_name in stack_steps:
                 stack_object_on_target(
                     env,
                     object_name,

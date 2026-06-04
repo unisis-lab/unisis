@@ -326,6 +326,7 @@ class GenesisEngine(BaseEngine):
             "robot",
             "robot_adapter",
             "robot_adapter_kwargs",
+            "position_random",
         }
         surface_color = _normalize_surface_color(entity_config.get("surface_color"))
         material_kw, material_requested = _collect_rigid_material_kwargs(entity_config)

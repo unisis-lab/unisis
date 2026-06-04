@@ -20,6 +20,7 @@ from unisis.scene.entities import BaseEntity
 from unisis.utils import resolve_asset_path_preset
 from unisis.validation.load_timing import SceneLoadTimingReport, log_scene_load
 from unisis.validation.scene_cache import try_export_offline_scene_manifest_after_materialize
+from unisis.validation.scene_position import resolve_position_in_entity_config
 from unisis.validation.spec import SceneSpec
 from unisis.validation.unity_scene_client import apply_unity_scene_client_settings
 
@@ -109,6 +110,8 @@ def materialize_scene(
         et = str(cfg.get("type", "")).lower()
         if et in ("mjcf", "urdf") and "file" not in cfg and preset is None:
             raise ValueError(f"Entity {cfg.get('id')}: {et} needs file or file_preset")
+        eid = str(cfg.get("id") or cfg.get("name") or "")
+        resolve_position_in_entity_config(cfg, entity_id=eid, episode_index=0)
         e = sim.add_entity(cfg)
         entities_out[e.id] = e
     if timing is not None:
@@ -173,13 +176,13 @@ def materialize_scene(
         timing.add_sensors_s = time.perf_counter() - t_phase
 
     t_phase = time.perf_counter()
+    apply_unity_scene_client_settings(sim, raw)
     sim.build_scene(sync_entity_pose=bool(raw.get("sync_entity_pose", True)))
     if timing is not None:
         timing.build_scene_s = time.perf_counter() - t_phase
         timing.materialize_total_s = time.perf_counter() - mat_t0
         timing.emit_summary()
 
-    apply_unity_scene_client_settings(sim, raw)
     try_export_offline_scene_manifest_after_materialize(
         sim, raw, entities_out, bundle_path=bundle_path
     )

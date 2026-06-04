@@ -680,9 +680,27 @@ class Unisis:
         """
         if not self._scene_manager.is_open() or not self._scene_manager.is_built():
             return
+        self._position_random_episode = getattr(self, "_position_random_episode", 0) + 1
+        episode_idx = self._position_random_episode
+
+        from unisis.validation.scene_position import (
+            should_randomize_position_on_reset,
+            sample_position_from_entity_config,
+        )
+
         for entity in self._entity_manager.get_all_entities():
-            entity.restore_initial_state()
-            entity.sync_to_backend()
+            cfg = entity.config
+            if should_randomize_position_on_reset(cfg):
+                new_pos = sample_position_from_entity_config(
+                    cfg,
+                    entity_id=entity.id,
+                    episode_index=episode_idx,
+                )
+                entity.set_position(new_pos)
+                entity.save_initial_state()
+            else:
+                entity.restore_initial_state()
+                entity.sync_to_backend()
         scene = self._scene_manager.get_scene()
         if (
             scene is not None

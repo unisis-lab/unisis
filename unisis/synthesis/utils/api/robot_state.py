@@ -6,7 +6,7 @@ from typing import Any
 import numpy as np
 
 from ..base_env import UnisisBaseEnv
-from ..grasp.geometry import to_numpy
+from ..engines.grasp.geometry import to_numpy
 
 # World-frame end-effector pose + gripper opening (meters).
 EE_DIMENSION_SCHEMA: dict[str, dict[str, str]] = {

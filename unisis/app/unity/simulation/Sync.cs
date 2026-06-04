@@ -3376,31 +3376,42 @@ public partial class Sync : MonoBehaviour
     /// </summary>
     public GameObject GetOrCreateUnisisSceneRoot()
     {
-        if (unisisSceneRoot != null)
-            return unisisSceneRoot;
-        // IMPORTANT: In multi-instance setups (multiple UnisisObject prefabs),
-        // we must NOT use GameObject.Find("UnisisScene") because that would create a single
-        // shared global root and cause instances to destroy/overwrite each other's entities.
-        // Instead, keep an instance-local root under this Sync's GameObject.
-        Transform existing = transform.Find(UnisisSceneRootName);
-        if (existing != null)
+        if (unisisSceneRoot == null)
         {
-            unisisSceneRoot = existing.gameObject;
+            // IMPORTANT: In multi-instance setups (multiple UnisisObject prefabs),
+            // we must NOT use GameObject.Find("UnisisScene") because that would create a single
+            // shared global root and cause instances to destroy/overwrite each other's entities.
+            // Instead, keep an instance-local root under this Sync's GameObject.
+            Transform existing = transform.Find(UnisisSceneRootName);
+            if (existing != null)
+            {
+                unisisSceneRoot = existing.gameObject;
+            }
+            else
+            {
+                unisisSceneRoot = new GameObject(UnisisSceneRootName);
+                unisisSceneRoot.transform.SetParent(transform, false);
+                if (showDebugLog)
+                    Debug.Log("[Sync] Created instance-local UnisisScene root for synced content.");
+            }
+            // Ensure instance-local layer for camera culling isolation
+            SetLayerRecursively(unisisSceneRoot, gameObject.layer);
+            // Root localScale affects world scale of entire subtree: X=-1 corrects unisis mesh X-axis flip
+            unisisSceneRoot.transform.localScale = new Vector3(-1f, 1f, 1f);
         }
-        else
-        {
-            unisisSceneRoot = new GameObject(UnisisSceneRootName);
-            unisisSceneRoot.transform.SetParent(transform, false);
-            if (showDebugLog)
-                Debug.Log("[Sync] Created instance-local UnisisScene root for synced content.");
-        }
-        // Ensure instance-local layer for camera culling isolation
-        SetLayerRecursively(unisisSceneRoot, gameObject.layer);
-        // Root localScale affects world scale of entire subtree: X=-1 corrects unisis mesh X-axis flip
-        unisisSceneRoot.transform.localScale = new Vector3(-1f, 1f, 1f);
-        // Inspector base + optional Python validation scene.offset (scene_origin_* in state JSON)
-        unisisSceneRoot.transform.localPosition = unisisScenePosition + _pythonVisualSceneOffset;
+
+        ApplyUnisisSceneRootTransform();
         return unisisSceneRoot;
+    }
+
+    /// <summary>
+    /// Apply Inspector base + Python scene.offset to the UnisisScene root (must run whenever offset changes).
+    /// </summary>
+    void ApplyUnisisSceneRootTransform()
+    {
+        if (unisisSceneRoot == null)
+            return;
+        unisisSceneRoot.transform.localPosition = unisisScenePosition + _pythonVisualSceneOffset;
     }
     
     GameObject GetOrCreateEntityRoot(int idx, string name)

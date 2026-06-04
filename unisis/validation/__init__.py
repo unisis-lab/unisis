@@ -9,6 +9,10 @@ Public API:
 
 from unisis.validation.engine import ValidationEngine
 from unisis.validation.evaluator import EpisodeEvaluationResult, evaluate_trajectory
+from unisis.validation.scene_position import (
+    parse_position_spec,
+    resolve_position_in_entity_config,
+)
 from unisis.validation.spec import (
     SceneSpec,
     TaskSpec,
@@ -30,4 +34,6 @@ __all__ = [
     "load_scene_yaml",
     "load_bundle",
     "task_from_dict",
+    "parse_position_spec",
+    "resolve_position_in_entity_config",
 ]

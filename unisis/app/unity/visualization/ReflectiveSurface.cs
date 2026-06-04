@@ -1,0 +1,574 @@
+using System.Collections;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+
+/// <summary>
+/// Planar mirror aligned with Unity URP Mirror.cs (reflection matrix + Terathon oblique clip).
+/// Mirror plane = this transform position + transform.up (rotate the object so green Y sticks out of the face).
+/// </summary>
+[DisallowMultipleComponent]
+[RequireComponent(typeof(Renderer))]
+[DefaultExecutionOrder(500)]
+public sealed class ReflectiveSurface : MonoBehaviour
+{
+    const string ShaderName = "Unisis/ReflectiveSurfaceURP";
+    const string CamChildName = "PlanarReflectionCamera";
+    const string PortalCamTag = "ReflectiveSurfaceCam";
+
+    [Header("Mirror blend")]
+    [Range(0f, 1f)]
+    public float reflectionStrength = 0.85f;
+
+    public bool debugReflectionOnly;
+
+    [Header("Surface look")]
+    [Tooltip("Leave empty: uses whatever material is already on Mesh Renderer. Only fill this to override.")]
+    public Material surfaceMaterial;
+
+    [Header("Mirror plane")]
+    [Tooltip("Offset along transform.up from pivot.")]
+    public float planeOffset = 0.001f;
+
+    [Header("Capture")]
+    [Tooltip("Reflection RT height in pixels. 256 is usually enough; higher = sharper but slower.")]
+    public int textureSize = 256;
+
+    public LayerMask reflectionLayers = ~0;
+    public bool includeSyncSceneLayers = true;
+    public bool hideSelfDuringCapture = true;
+
+    [Header("Performance")]
+    [Tooltip("1 = every frame. 2 = every other frame, etc.")]
+    [Range(1, 8)]
+    public int updateEveryNFrames = 2;
+
+    [Tooltip("Skip reflection pass when this renderer is off-screen.")]
+    public bool pauseWhenNotVisible = true;
+
+    [Tooltip("0 = no limit.")]
+    public float maxReflectionDistance;
+
+    public bool renderShadowsInReflection;
+
+    [Tooltip("Also render in Scene view (doubles work while editing).")]
+    public bool renderInSceneView;
+
+    [Header("Camera")]
+    public Camera sourceCamera;
+
+    [Header("Timing")]
+    public bool reapplyAfterMeshSync = true;
+    public float reapplyDelaySeconds = 2f;
+    public bool showDebugLog;
+
+    Renderer _renderer;
+    Camera _reflectionCamera;
+    UniversalAdditionalCameraData _reflectionUrp;
+    RenderTexture _reflectionRT;
+    Material[] _originalShared;
+    Material[] _appliedMaterials;
+    Matrix4x4 _reflectionView;
+    Matrix4x4 _reflectionProj;
+    int _rtWidth;
+    int _rtHeight;
+    bool _applied;
+    bool _insideRendering;
+    int _updateFrameCounter;
+    Coroutine _reapplyRoutine;
+
+    static readonly int ReflectionTexId = Shader.PropertyToID("_ReflectionTex");
+    static readonly int ReflectionStrengthId = Shader.PropertyToID("_ReflectionStrength");
+    static readonly int DebugReflectionOnlyId = Shader.PropertyToID("_DebugReflectionOnly");
+    static readonly int ReflectionViewId = Shader.PropertyToID("_ReflectionView");
+    static readonly int ReflectionProjId = Shader.PropertyToID("_ReflectionProj");
+
+    void OnEnable()
+    {
+        RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
+        ApplyMaterials();
+        if (Application.isPlaying && reapplyAfterMeshSync && reapplyDelaySeconds > 0f)
+        {
+            if (_reapplyRoutine != null)
+                StopCoroutine(_reapplyRoutine);
+            _reapplyRoutine = StartCoroutine(ReapplyDelayed());
+        }
+    }
+
+    void OnDisable()
+    {
+        RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
+        if (_reapplyRoutine != null)
+        {
+            StopCoroutine(_reapplyRoutine);
+            _reapplyRoutine = null;
+        }
+        if (_renderer != null)
+            _renderer.enabled = true;
+        Teardown();
+    }
+
+    void OnDestroy() => Teardown();
+
+    void OnBeginCameraRendering(ScriptableRenderContext context, Camera camera)
+    {
+        if (!_applied || _insideRendering || _reflectionCamera == null || _reflectionRT == null)
+            return;
+        if (camera == _reflectionCamera)
+            return;
+        if (camera.cameraType == CameraType.SceneView)
+        {
+            if (!renderInSceneView)
+                return;
+        }
+        else if (camera.cameraType != CameraType.Game)
+        {
+            return;
+        }
+
+        if (reflectionStrength <= 0.001f)
+            return;
+
+        Camera source = sourceCamera != null && sourceCamera.enabled ? sourceCamera : camera;
+        if (sourceCamera != null && sourceCamera.enabled && camera != sourceCamera)
+            return;
+
+        if (!ShouldUpdateReflection(source))
+            return;
+
+        RenderPlanarReflection(context, source);
+        PushMaterialProperties();
+    }
+
+    bool ShouldUpdateReflection(Camera source)
+    {
+        if (_renderer == null)
+            _renderer = GetComponent<Renderer>();
+
+        if (pauseWhenNotVisible && _renderer != null && !_renderer.isVisible)
+            return false;
+
+        if (maxReflectionDistance > 0f && source != null)
+        {
+            float dist = Vector3.Distance(source.transform.position, transform.position);
+            if (dist > maxReflectionDistance)
+                return false;
+        }
+
+        _updateFrameCounter++;
+        return _updateFrameCounter % Mathf.Max(1, updateEveryNFrames) == 0;
+    }
+
+    IEnumerator ReapplyDelayed()
+    {
+        yield return new WaitForSeconds(reapplyDelaySeconds);
+        ApplyMaterials();
+        yield return new WaitForSeconds(reapplyDelaySeconds);
+        ApplyMaterials();
+        _reapplyRoutine = null;
+    }
+
+    public void ApplyMaterials()
+    {
+        _renderer = GetComponent<Renderer>();
+        if (_renderer == null)
+            return;
+
+        Shader shader = Shader.Find(ShaderName);
+        if (shader == null)
+        {
+            Debug.LogError("[ReflectiveSurface] Shader not found: Unisis/ReflectiveSurfaceURP");
+            return;
+        }
+
+        Material[] onRenderer = _renderer.sharedMaterials;
+        if (onRenderer == null || onRenderer.Length == 0)
+            return;
+
+        RefreshOriginalTemplates(onRenderer);
+        DestroyAppliedMaterialInstances();
+
+        EnsureReflectionResources(ResolveSourceCamera());
+        BuildLayerMask();
+
+        _appliedMaterials = new Material[_originalShared.Length];
+        for (int i = 0; i < _originalShared.Length; i++)
+        {
+            Material template = surfaceMaterial != null ? surfaceMaterial : _originalShared[i];
+            _appliedMaterials[i] = CreateReflectiveMaterial(shader, template);
+        }
+
+        _renderer.sharedMaterials = _appliedMaterials;
+        _applied = true;
+    }
+
+    void RefreshOriginalTemplates(Material[] onRenderer)
+    {
+        if (!_applied || !UsesAppliedMaterials(onRenderer))
+            _originalShared = onRenderer;
+    }
+
+    bool UsesAppliedMaterials(Material[] materials)
+    {
+        if (_appliedMaterials == null || materials == null)
+            return false;
+        if (materials.Length != _appliedMaterials.Length)
+            return false;
+        for (int i = 0; i < materials.Length; i++)
+        {
+            if (materials[i] != _appliedMaterials[i])
+                return false;
+        }
+        return true;
+    }
+
+    void EnsureStillApplied()
+    {
+        if (_renderer == null || _appliedMaterials == null || _appliedMaterials.Length == 0)
+            return;
+        Material[] current = _renderer.sharedMaterials;
+        if (current == null || current.Length == 0 || current[0] != _appliedMaterials[0])
+            ApplyMaterials();
+    }
+
+    void BuildLayerMask()
+    {
+        if (!includeSyncSceneLayers)
+            return;
+        reflectionLayers |= (1 << gameObject.layer);
+        Sync sync = GetComponentInParent<Sync>();
+        if (sync != null)
+            reflectionLayers |= (1 << sync.gameObject.layer);
+        reflectionLayers |= 1 << 0;
+    }
+
+    void Teardown()
+    {
+        RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
+        RestoreOriginalMaterials();
+        DestroyAppliedMaterialInstances();
+        if (_reflectionCamera != null)
+        {
+            DestroyImmediate(_reflectionCamera.gameObject);
+            _reflectionCamera = null;
+            _reflectionUrp = null;
+        }
+        if (_reflectionRT != null)
+        {
+            _reflectionRT.Release();
+            DestroyImmediate(_reflectionRT);
+            _reflectionRT = null;
+        }
+    }
+
+    void RestoreOriginalMaterials()
+    {
+        if (_renderer != null && _originalShared != null && _applied)
+            _renderer.sharedMaterials = _originalShared;
+    }
+
+    void DestroyAppliedMaterialInstances()
+    {
+        if (_appliedMaterials != null)
+        {
+            for (int i = 0; i < _appliedMaterials.Length; i++)
+            {
+                if (_appliedMaterials[i] != null)
+                    DestroyImmediate(_appliedMaterials[i]);
+            }
+            _appliedMaterials = null;
+        }
+        _applied = false;
+    }
+
+    void EnsureReflectionResources(Camera source)
+    {
+        int height = Mathf.Clamp(textureSize, 128, 1024);
+        float aspect = 1f;
+        if (source != null && source.pixelHeight > 0)
+            aspect = (float)source.pixelWidth / source.pixelHeight;
+        int width = Mathf.Clamp(Mathf.RoundToInt(height * aspect), 128, 1024);
+
+        if (_reflectionRT == null || _rtWidth != width || _rtHeight != height)
+        {
+            if (_reflectionRT != null)
+            {
+                _reflectionRT.Release();
+                DestroyImmediate(_reflectionRT);
+            }
+            _reflectionRT = new RenderTexture(width, height, 16, RenderTextureFormat.ARGB32)
+            {
+                name = "PlanarReflection_" + name,
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                useMipMap = false,
+                autoGenerateMips = false,
+            };
+            _reflectionRT.Create();
+            _rtWidth = width;
+            _rtHeight = height;
+        }
+
+        if (_reflectionCamera == null)
+        {
+            var camGo = new GameObject(CamChildName);
+            camGo.hideFlags = HideFlags.HideAndDontSave;
+            camGo.tag = PortalCamTag;
+            _reflectionCamera = camGo.AddComponent<Camera>();
+            _reflectionUrp = camGo.AddComponent<UniversalAdditionalCameraData>();
+        }
+
+        _reflectionUrp.renderType = CameraRenderType.Base;
+        _reflectionUrp.requiresColorTexture = false;
+        _reflectionUrp.requiresDepthTexture = false;
+        _reflectionUrp.renderShadows = renderShadowsInReflection;
+        _reflectionUrp.renderPostProcessing = false;
+
+        _reflectionCamera.enabled = false;
+        _reflectionCamera.targetTexture = _reflectionRT;
+        _reflectionCamera.stereoTargetEye = StereoTargetEyeMask.None;
+        _reflectionCamera.allowHDR = false;
+        _reflectionCamera.allowMSAA = false;
+        _reflectionCamera.forceIntoRenderTexture = true;
+    }
+
+    void CopyCameraSettings(Camera src, Camera dst)
+    {
+        dst.clearFlags = src.clearFlags;
+        dst.backgroundColor = src.backgroundColor;
+        dst.cullingMask = reflectionLayers;
+        dst.nearClipPlane = src.nearClipPlane;
+        dst.farClipPlane = src.farClipPlane;
+        dst.orthographic = src.orthographic;
+        dst.fieldOfView = src.fieldOfView;
+        dst.orthographicSize = src.orthographicSize;
+        dst.aspect = (float)_rtWidth / _rtHeight;
+    }
+
+    void RenderPlanarReflection(ScriptableRenderContext context, Camera source)
+    {
+        if (source == null || _reflectionCamera == null)
+            return;
+
+        EnsureStillApplied();
+        EnsureReflectionResources(source);
+
+        Vector3 planePos = transform.position + transform.up * planeOffset;
+        Vector3 planeNormal = transform.up.normalized;
+
+        CopyCameraSettings(source, _reflectionCamera);
+        _reflectionCamera.targetTexture = _reflectionRT;
+        if (_reflectionUrp != null)
+            _reflectionUrp.renderShadows = renderShadowsInReflection;
+
+        float d = -Vector3.Dot(planeNormal, planePos) - planeOffset;
+        Vector4 reflectionPlane = new Vector4(planeNormal.x, planeNormal.y, planeNormal.z, d);
+        Matrix4x4 reflection = Matrix4x4.identity;
+        CalculateReflectionMatrix(ref reflection, reflectionPlane);
+
+        Matrix4x4 srcView = source.worldToCameraMatrix;
+        Vector3 eyePos = source.transform.position;
+        Vector3 reflectedEye = reflection.MultiplyPoint(eyePos);
+
+        _reflectionCamera.transform.position = reflectedEye;
+        _reflectionCamera.transform.rotation = source.transform.rotation;
+        _reflectionCamera.worldToCameraMatrix = srcView * reflection;
+
+        Vector4 clipPlane = CameraSpacePlane(srcView * reflection, planePos, planeNormal, 1f);
+        Matrix4x4 projection = source.projectionMatrix;
+        MakeProjectionMatrixOblique(ref projection, clipPlane);
+        _reflectionCamera.projectionMatrix = projection;
+
+        _reflectionView = _reflectionCamera.worldToCameraMatrix;
+        _reflectionProj = GL.GetGPUProjectionMatrix(projection, true);
+
+        bool wasEnabled = _renderer != null && _renderer.enabled;
+        if (hideSelfDuringCapture && _renderer != null)
+            _renderer.enabled = false;
+
+        _insideRendering = true;
+        try
+        {
+            GL.invertCulling = true;
+            if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset)
+                UniversalRenderPipeline.RenderSingleCamera(context, _reflectionCamera);
+            else
+                _reflectionCamera.Render();
+        }
+        finally
+        {
+            GL.invertCulling = false;
+            _insideRendering = false;
+            if (hideSelfDuringCapture && _renderer != null)
+                _renderer.enabled = wasEnabled;
+        }
+
+        if (showDebugLog)
+            Debug.Log($"[ReflectiveSurface] plane up={planeNormal}, pos={planePos}");
+    }
+
+    void PushMaterialProperties()
+    {
+        if (_reflectionRT == null || _appliedMaterials == null)
+            return;
+
+        for (int i = 0; i < _appliedMaterials.Length; i++)
+        {
+            Material mat = _appliedMaterials[i];
+            if (mat == null)
+                continue;
+            mat.SetTexture(ReflectionTexId, _reflectionRT);
+            mat.SetFloat(ReflectionStrengthId, reflectionStrength);
+            mat.SetFloat(DebugReflectionOnlyId, debugReflectionOnly ? 1f : 0f);
+            mat.SetMatrix(ReflectionViewId, _reflectionView);
+            mat.SetMatrix(ReflectionProjId, _reflectionProj);
+        }
+    }
+
+    Camera ResolveSourceCamera()
+    {
+        if (sourceCamera != null && sourceCamera.enabled)
+            return sourceCamera;
+        if (Camera.main != null)
+            return Camera.main;
+        return null;
+    }
+
+    static void CalculateReflectionMatrix(ref Matrix4x4 m, Vector4 plane)
+    {
+        m.m00 = 1f - 2f * plane.x * plane.x;
+        m.m01 = -2f * plane.x * plane.y;
+        m.m02 = -2f * plane.x * plane.z;
+        m.m03 = -2f * plane.w * plane.x;
+
+        m.m10 = -2f * plane.y * plane.x;
+        m.m11 = 1f - 2f * plane.y * plane.y;
+        m.m12 = -2f * plane.y * plane.z;
+        m.m13 = -2f * plane.w * plane.y;
+
+        m.m20 = -2f * plane.z * plane.x;
+        m.m21 = -2f * plane.z * plane.y;
+        m.m22 = 1f - 2f * plane.z * plane.z;
+        m.m23 = -2f * plane.w * plane.z;
+
+        m.m30 = 0f;
+        m.m31 = 0f;
+        m.m32 = 0f;
+        m.m33 = 1f;
+    }
+
+    static Vector4 CameraSpacePlane(Matrix4x4 worldToCamera, Vector3 pos, Vector3 normal, float sideSign)
+    {
+        Vector3 cpos = worldToCamera.MultiplyPoint(pos);
+        Vector3 cnormal = worldToCamera.MultiplyVector(normal).normalized * sideSign;
+        return new Vector4(cnormal.x, cnormal.y, cnormal.z, -Vector3.Dot(cpos, cnormal));
+    }
+
+    static void MakeProjectionMatrixOblique(ref Matrix4x4 matrix, Vector4 clipPlane)
+    {
+        Vector4 q;
+        q.x = (Sgn(clipPlane.x) + matrix.m02) / matrix.m00;
+        q.y = (Sgn(clipPlane.y) + matrix.m12) / matrix.m11;
+        q.z = -1f;
+        q.w = (1f + matrix.m22) / matrix.m23;
+
+        Vector4 c = clipPlane * (2f / Vector4.Dot(clipPlane, q));
+        matrix.m20 = c.x;
+        matrix.m21 = c.y;
+        matrix.m22 = c.z + 1f;
+        matrix.m23 = c.w;
+    }
+
+    static float Sgn(float a)
+    {
+        if (a > 0f) return 1f;
+        if (a < 0f) return -1f;
+        return 0f;
+    }
+
+    static Material CreateReflectiveMaterial(Shader reflectiveShader, Material template)
+    {
+        if (template != null && template.shader != null && template.shader.name == ShaderName)
+        {
+            var clone = new Material(template);
+            clone.name = template.name + " (Reflect)";
+            return clone;
+        }
+
+        var dst = new Material(reflectiveShader);
+        if (template != null)
+        {
+            dst.CopyPropertiesFromMaterial(template);
+            CopySurfaceLook(template, dst);
+            dst.name = template.name + " (Reflect)";
+        }
+        else
+            dst.name = "ReflectiveSurface";
+
+        if (dst.HasProperty("_Metallic") && (template == null || !template.HasProperty("_Metallic")))
+            dst.SetFloat("_Metallic", 0f);
+        if (dst.HasProperty("_Smoothness") && (template == null || !template.HasProperty("_Smoothness")))
+            dst.SetFloat("_Smoothness", 0.5f);
+
+        return dst;
+    }
+
+    static void CopySurfaceLook(Material src, Material dst)
+    {
+        if (src.HasProperty("_MainTex") && dst.HasProperty("_BaseMap"))
+        {
+            Texture main = src.GetTexture("_MainTex");
+            if (main != null)
+            {
+                dst.SetTexture("_BaseMap", main);
+                dst.SetTextureOffset("_BaseMap", src.GetTextureOffset("_MainTex"));
+                dst.SetTextureScale("_BaseMap", src.GetTextureScale("_MainTex"));
+            }
+        }
+
+        if (src.HasProperty("_Color") && dst.HasProperty("_BaseColor"))
+        {
+            Color c = src.GetColor("_Color");
+            c.a = 1f;
+            dst.SetColor("_BaseColor", c);
+        }
+        else if (src.HasProperty("_BaseColor") && dst.HasProperty("_BaseColor"))
+        {
+            Color c = src.GetColor("_BaseColor");
+            c.a = 1f;
+            dst.SetColor("_BaseColor", c);
+        }
+
+        if (dst.HasProperty("_BumpMap"))
+        {
+            if (src.HasProperty("_BumpMap") && src.GetTexture("_BumpMap") != null)
+            {
+                dst.SetTexture("_BumpMap", src.GetTexture("_BumpMap"));
+                dst.EnableKeyword("_NORMALMAP");
+            }
+            else
+            {
+                dst.DisableKeyword("_NORMALMAP");
+            }
+        }
+    }
+
+#if UNITY_EDITOR
+    void OnValidate()
+    {
+        reflectionStrength = Mathf.Clamp01(reflectionStrength);
+        textureSize = Mathf.Clamp(textureSize, 128, 1024);
+        updateEveryNFrames = Mathf.Clamp(updateEveryNFrames, 1, 8);
+        if (Application.isPlaying && isActiveAndEnabled && _applied)
+            ApplyMaterials();
+    }
+
+    void OnDrawGizmosSelected()
+    {
+        Vector3 pos = transform.position + transform.up * planeOffset;
+        Gizmos.color = Color.cyan;
+        Gizmos.DrawLine(pos, pos + transform.up * 0.25f);
+        Gizmos.DrawWireSphere(pos, 0.05f);
+    }
+#endif
+}

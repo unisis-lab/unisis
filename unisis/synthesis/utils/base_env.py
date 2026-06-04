@@ -21,6 +21,7 @@ from unisis.engine.config import (
 from unisis.utils import resolve_asset_path_preset
 from unisis.validation.unity_scene_client import apply_unity_scene_client_settings
 from unisis.validation.scene_cache import try_export_offline_scene_manifest_after_materialize
+from unisis.validation.scene_position import resolve_position_in_entity_config
 from unisis.validation.spec import load_scene_yaml
 
 
@@ -197,6 +198,8 @@ class UnisisBaseEnv:
                 f"Entity {resolved.get('id') or resolved.get('name')}: "
                 "mjcf needs file or file_preset"
             )
+        eid = str(resolved.get("id") or resolved.get("name") or "")
+        resolve_position_in_entity_config(resolved, entity_id=eid, episode_index=0)
         return resolved
 
     def _strip_yaml_only_entity_fields(self, config: dict[str, Any]) -> dict[str, Any]:
@@ -206,6 +209,7 @@ class UnisisBaseEnv:
             "robot_adapter_kwargs",
             "initial_joints",
             "joint_positions",
+            "position_random",
         }
         return {k: v for k, v in config.items() if k not in yaml_only_keys}
 
@@ -427,6 +431,8 @@ class UnisisBaseEnv:
         self._scene_created = True
         self._step_dt_seconds = float(sim_options.dt)
 
+        apply_unity_scene_client_settings(self.sim, raw)
+
         sensor_handles: dict[str, str] = {}
         for sensor in raw.get("sensors", []):
             entity_id = str(sensor["entity_id"])
@@ -462,7 +468,6 @@ class UnisisBaseEnv:
         if auto_build:
             self.build_scene(sync_entity_pose=bool(raw.get("sync_entity_pose", True)))
 
-        apply_unity_scene_client_settings(self.sim, raw)
         try_export_offline_scene_manifest_after_materialize(
             self.sim, raw, entities_by_id, bundle_path=path
         )
