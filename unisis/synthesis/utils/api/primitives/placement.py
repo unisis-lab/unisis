@@ -43,6 +43,8 @@ _ENGINE_FACTORIES = {
     "container_volume": ContainerVolumeRegionEngine,
 }
 
+__all__ = ["put_into_region", "put_on_region"]
+
 
 def put_into_region(
     env: UnisisBaseEnv,

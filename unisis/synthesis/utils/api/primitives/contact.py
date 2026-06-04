@@ -21,6 +21,8 @@ from ..common import measure_ee_pose_error
 from ..control import execute_joint_path, servo_to_ee_pose
 from ..queries import is_in_contact
 
+__all__ = ["move_to_contact"]
+
 
 def move_to_contact(
     env: UnisisBaseEnv,

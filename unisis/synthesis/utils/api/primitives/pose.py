@@ -14,6 +14,8 @@ from ...engines.grasp.geometry import (
 )
 from ..control import execute_joint_path
 
+__all__ = ["move_relative_pose", "move_to_pose"]
+
 
 def move_to_pose(
     env: UnisisBaseEnv,

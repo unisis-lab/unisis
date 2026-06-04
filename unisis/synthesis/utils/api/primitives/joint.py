@@ -7,6 +7,8 @@ import numpy as np
 from ...base_env import UnisisBaseEnv
 from ..control import execute_joint_path
 
+__all__ = ["move_joint_pose", "move_joint_relative_pose"]
+
 
 def move_joint_pose(
     env: UnisisBaseEnv,

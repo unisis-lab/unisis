@@ -25,6 +25,8 @@ from ...engines.grasp.models import GraspCandidate, GraspContext
 from ..common import quat_angular_error_deg, sync_candidates_to_world
 from ..control import execute_joint_path
 
+__all__ = ["grasp_object", "grasp_object_link"]
+
 _ENGINE_FACTORIES: dict[str, type[BaseGraspEngine]] = {
     "obb": OBBGraspEngine,
     "local_aabb": LocalAABBGraspEngine,

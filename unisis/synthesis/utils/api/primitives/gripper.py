@@ -4,6 +4,8 @@ from typing import Any
 
 from ...base_env import UnisisBaseEnv
 
+__all__ = ["close_gripper", "open_gripper"]
+
 # TODO: Until stable physical grasp (contact/friction) is reliable, use
 # close_gripper(..., bound_object=<name>) after grasping and
 # open_gripper(..., bound_object=<name>) when releasing. Consider wiring this
