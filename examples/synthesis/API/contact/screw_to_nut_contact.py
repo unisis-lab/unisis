@@ -196,10 +196,6 @@ def turn_screw_with_gripper(env: UnisisBaseEnv) -> None:
                 grasp_force=(-10, -10),
                 bound_object="screw",
             )
-            move_relative_pose(
-                env,
-                position=(0, 0, -0.0015),
-            )
             move_joint_relative_pose(
                 env,
                 {"joint7": np.deg2rad(180.0)},
@@ -209,7 +205,11 @@ def turn_screw_with_gripper(env: UnisisBaseEnv) -> None:
             move_joint_relative_pose(
                 env,
                 {"joint7": np.deg2rad(-180.0)},
-                num_waypoints=10,
+                num_waypoints=15,
+            )
+            move_relative_pose(
+                env,
+                position=(0, 0, -0.0015),
             )
     finally:
         remove_screw_coaxial_guide(guide)
