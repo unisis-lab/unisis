@@ -209,13 +209,13 @@ def put_moka_pot_on_stove(env: UnisisBaseEnv) -> None:
             },
         },
     )
-    close_gripper(env, grasp_force=(-30, -30))
+    close_gripper(env, grasp_force=(-22, -22.9))
 
     put_on_region(
         env,
         grasped_object_name=MOKA_POT_NAME,
         target_object_name=STOVE_NAME,
-        target_site_name=STOVE_COOK_REGION_NAME,
+        region=STOVE_COOK_REGION_NAME,
         placement_kwargs={
             "preplace_offset": 0.1,
         },

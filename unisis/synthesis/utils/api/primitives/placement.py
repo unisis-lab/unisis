@@ -5,7 +5,7 @@ from typing import Any
 import numpy as np
 
 from ...base_env import UnisisBaseEnv
-from ...debug import update_grasp_debug_frames
+from ...debug import update_placement_debug_frames
 from ...engines.grasp.geometry import (
     extract_entity_trimesh,
     invert_transform,
@@ -49,10 +49,9 @@ __all__ = ["put_into_region", "put_on_region"]
 def put_into_region(
     env: UnisisBaseEnv,
     grasped_object_name: str,
-    target_object_name: str | None = None,
+    target_object_name: str,
     *,
-    region_name: str | None = None,
-    target_site_name: str | None = None,
+    region: str | None = None,
     target_link_name: str | None = None,
     placement_kwargs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -61,8 +60,7 @@ def put_into_region(
         grasped_object_name,
         target_object_name,
         relation="in",
-        region_name=region_name,
-        target_site_name=target_site_name,
+        region=region,
         target_link_name=target_link_name,
         placement_kwargs=placement_kwargs,
     )
@@ -71,10 +69,9 @@ def put_into_region(
 def put_on_region(
     env: UnisisBaseEnv,
     grasped_object_name: str,
-    target_object_name: str | None = None,
+    target_object_name: str,
     *,
-    region_name: str | None = None,
-    target_site_name: str | None = None,
+    region: str | None = None,
     target_link_name: str | None = None,
     placement_kwargs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -83,8 +80,7 @@ def put_on_region(
         grasped_object_name,
         target_object_name,
         relation="on",
-        region_name=region_name,
-        target_site_name=target_site_name,
+        region=region,
         target_link_name=target_link_name,
         placement_kwargs=placement_kwargs,
     )
@@ -93,11 +89,10 @@ def put_on_region(
 def _place_entity(
     env: UnisisBaseEnv,
     grasped_object_name: str,
-    target_object_name: str | None,
+    target_object_name: str,
     *,
     relation: str,
-    region_name: str | None = None,
-    target_site_name: str | None = None,
+    region: str | None = None,
     target_link_name: str | None = None,
     placement_kwargs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -106,16 +101,6 @@ def _place_entity(
         raise ValueError("relation must be 'in' or 'on'.")
 
     placement_kwargs = _normalize_placement_kwargs(placement_kwargs)
-    target_object_name, target_site_name = _resolve_target_and_site_names(
-        env,
-        target_object_name=target_object_name,
-        region_name=region_name,
-        target_site_name=target_site_name,
-    )
-    if target_object_name is None:
-        raise ValueError(
-            "target_object_name is required unless region_name can be resolved to a registered target object."
-        )
 
     robot_adapter = env.require_robot_adapter()
     grasped_object = env.require_entity(grasped_object_name)
@@ -141,17 +126,15 @@ def _place_entity(
 
     engine = _build_placement_engine(
         relation=relation,
-        target_site_name=target_site_name,
-        region_name=region_name,
+        region=region,
         placement_kwargs=placement_kwargs,
     )
     context = PlacementContext(
         relation=relation,
         budget=int(placement_kwargs["budget"]),
         target_object_name=target_object_name,
-        target_site_name=target_site_name,
+        region=region,
         target_link_name=target_link_name,
-        region_name=region_name,
         object_pos=to_numpy(grasped_object.get_pos()).reshape(-1),
         object_quat_wxyz=to_numpy(grasped_object.get_quat()).reshape(-1),
         target_pos=to_numpy(target_pos).reshape(-1),
@@ -197,10 +180,21 @@ def _place_entity(
         make_transform(object_goal_pos, object_goal_quat) @ current_object_to_hand
     )
 
-    update_grasp_debug_frames(
+    placement_point = to_numpy(candidate.placement_point).reshape(-1)
+    # Debug frames: yellow=anchor, blue=object_goal, cyan=object_preplace,
+    # green=preplace_hand, red=goal_hand (see debug/placement.py).
+    update_placement_debug_frames(
         env,
-        robot_target_pos=preplace_hand_pos,
-        robot_target_quat=preplace_hand_quat,
+        placement_anchor_pos=placement_point,
+        placement_anchor_quat=object_goal_quat,
+        object_goal_pos=object_goal_pos,
+        object_goal_quat=object_goal_quat,
+        object_preplace_pos=object_preplace_pos,
+        object_preplace_quat=object_goal_quat,
+        preplace_hand_pos=preplace_hand_pos,
+        preplace_hand_quat=preplace_hand_quat,
+        goal_hand_pos=goal_hand_pos,
+        goal_hand_quat=goal_hand_quat,
     )
     env.step()
 
@@ -214,11 +208,6 @@ def _place_entity(
     )
     preplace_execution = execute_joint_path(env, preplace_path)
 
-    update_grasp_debug_frames(
-        env,
-        robot_target_pos=goal_hand_pos,
-        robot_target_quat=goal_hand_quat,
-    )
     env.step()
     approach_path = robot_adapter.cartesian_push_to_pose(
         target_pos=goal_hand_pos,
@@ -241,11 +230,11 @@ def _place_entity(
         "relation": relation,
         "grasped_object_name": grasped_object_name,
         "target_object_name": target_object_name,
-        "target_site_name": target_site_name,
+        "region": region,
         "target_link_name": target_link_name,
-        "region_name": region_name,
         "placement_kwargs": placement_kwargs,
         "object_anchor_local": object_anchor_local,
+        "placement_point": placement_point,
         "object_goal_pos": object_goal_pos,
         "object_goal_quat": object_goal_quat,
         "object_preplace_pos": object_preplace_pos,
@@ -255,6 +244,10 @@ def _place_entity(
         "approach_path": approach_path,
         "approach_path_length": len(approach_path),
         "approach_execution": approach_execution,
+        "preplace_hand_pos": preplace_hand_pos,
+        "preplace_hand_quat": preplace_hand_quat,
+        "goal_hand_pos": goal_hand_pos,
+        "goal_hand_quat": goal_hand_quat,
         "target_pos": goal_hand_pos,
         "target_quat": goal_hand_quat,
         "gripper_state": "unchanged",
@@ -274,34 +267,6 @@ def _normalize_placement_kwargs(
             )
         normalized.update(placement_kwargs)
     return normalized
-
-
-def _resolve_target_and_site_names(
-    env: UnisisBaseEnv,
-    *,
-    target_object_name: str | None,
-    region_name: str | None,
-    target_site_name: str | None,
-) -> tuple[str | None, str | None]:
-    if region_name is None:
-        return target_object_name, target_site_name
-
-    entity_names = sorted(
-        getattr(env, "entities_by_name", {}).keys(),
-        key=len,
-        reverse=True,
-    )
-    for entity_name in entity_names:
-        prefix = f"{entity_name}_"
-        if region_name == entity_name:
-            return target_object_name or entity_name, target_site_name
-        if region_name.startswith(prefix):
-            inferred_site_name = region_name[len(prefix) :]
-            return (
-                target_object_name or entity_name,
-                target_site_name or inferred_site_name,
-            )
-    return target_object_name, target_site_name
 
 
 def _resolve_target_mesh_entity(
@@ -327,13 +292,12 @@ def _resolve_target_mesh_entity(
 def _build_placement_engine(
     *,
     relation: str,
-    target_site_name: str | None,
-    region_name: str | None,
+    region: str | None,
     placement_kwargs: dict[str, Any],
 ) -> PlacementRegionEngine:
     engine_specs = placement_kwargs.get("placement_engine")
     if engine_specs is None:
-        if target_site_name is not None or region_name is not None:
+        if region is not None:
             engine_specs = {"site": {"init": {}, "context": {}}}
         elif relation == "on":
             engine_specs = {"support_surface": {"init": {}, "context": {}}}

@@ -16,13 +16,14 @@ Available high-level APIs from unisis.synthesis.utils.api:
 - grasp_object(env, name, grasp_kwargs=None)
 - grasp_object_link(env, object_name, link_name, grasp_kwargs=None)
 - move_to_contact(env, grasped_object_name, target_object_name, target_link_name=None, contact_mode="axis_to_hole", max_approach_distance=0.05, grasped_shape_engine=None, target_shape_engine=None, contact_kwargs=None)
-- put_into_region(env, grasped_object_name, target_object_name=None, region_name=None, target_site_name=None, target_link_name=None, placement_kwargs=None)
-- put_on_region(env, grasped_object_name, target_object_name=None, region_name=None, target_site_name=None, target_link_name=None, placement_kwargs=None)
+- put_into_region(env, grasped_object_name, target_object_name, region=None, target_link_name=None, placement_kwargs=None)
+- put_on_region(env, grasped_object_name, target_object_name, region=None, target_link_name=None, placement_kwargs=None)
 - move_relative_pose(env, position=None, orientation=None, frame="world", planner="cartesian_push", grasped_object_name=None)
 - move_to_pose(env, position=None, orientation=None, grasped_object_name=None)
 - open_gripper(env, gripper_width=None, bound_object=None)
 - close_gripper(env, gripper_width=None, bound_object=None)
 - put_into_region/put_on_region move a currently grasped object to a placement region but do not open the gripper; call open_gripper explicitly after placement.
+- region is the MJCF site name on target_object_name (for example region="cook_region"); omit region to use mesh-based placement heuristics.
 - placement_kwargs for put_into_region/put_on_region should usually be omitted. Supported keys: budget, preplace_offset, approach_step_size, num_waypoints, settle_steps, clearance, bottom_clearance, xy_offset, approach_axis, object_anchor, placement_engine.
 - grasp_kwargs for grasp_object/grasp_object_link must use strict schema:
   - top-level keys: num_waypoints, grasp_context, grasp_engine

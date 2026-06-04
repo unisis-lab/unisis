@@ -91,6 +91,85 @@ def object_footprint_half_extents(object_mesh: Any) -> np.ndarray:
     return 0.5 * np.maximum(extents[:2], 0.0)
 
 
+def site_axis_aligned_xy_bounds(
+    center_pos: np.ndarray,
+    quat_wxyz: np.ndarray,
+    half_size: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    rot = quat_to_rotmat_wxyz(quat_wxyz)
+    center = np.asarray(center_pos, dtype=np.float64).reshape(3)
+    half = np.asarray(half_size, dtype=np.float64).reshape(3)
+    corners = []
+    for sx, sy, sz in product((-1.0, 1.0), repeat=3):
+        local = np.array([sx, sy, sz], dtype=np.float64) * half
+        corners.append(center + rot @ local)
+    corners_arr = np.asarray(corners, dtype=np.float64)
+    return corners_arr[:, :2].min(axis=0), corners_arr[:, :2].max(axis=0)
+
+
+def mesh_max_upward_support_height(
+    mesh_world: Any,
+    *,
+    xy_min: np.ndarray,
+    xy_max: np.ndarray,
+    max_tilt_deg: float = 25.0,
+) -> float | None:
+    face_normals = np.asarray(mesh_world.face_normals, dtype=np.float64)
+    triangles = np.asarray(mesh_world.triangles, dtype=np.float64)
+    centers = triangles.mean(axis=1)
+    up_dot = face_normals @ WORLD_UP
+    normal_threshold = float(np.cos(np.deg2rad(max_tilt_deg)))
+    upward = up_dot >= normal_threshold
+    in_xy = (
+        (centers[:, 0] >= xy_min[0])
+        & (centers[:, 0] <= xy_max[0])
+        & (centers[:, 1] >= xy_min[1])
+        & (centers[:, 1] <= xy_max[1])
+    )
+    mask = upward & in_xy
+    if not np.any(mask):
+        return None
+    vertices = triangles[mask].reshape(-1, 3)
+    return float(np.max(vertices[:, 2]))
+
+
+def raise_placement_point_to_mesh_support(
+    placement_point: np.ndarray,
+    *,
+    target_mesh: Any,
+    target_pos: Any,
+    target_quat_wxyz: Any,
+    center_pos: np.ndarray,
+    quat_wxyz: np.ndarray,
+    half_size: np.ndarray,
+    clearance: float,
+    max_tilt_deg: float = 25.0,
+) -> tuple[np.ndarray, dict[str, float | None]]:
+    """Lift an on-relation placement point to the target mesh top inside the site XY footprint.
+
+    LIBERO MJCF sites (e.g. flat_stove cook_region) are often centered on a body origin
+    below the visible burner top; using only site half-size then places anchors inside
+    collision geometry.
+    """
+    mesh_world = mesh_to_world(target_mesh, target_pos, target_quat_wxyz)
+    xy_min, xy_max = site_axis_aligned_xy_bounds(center_pos, quat_wxyz, half_size)
+    mesh_top = mesh_max_upward_support_height(
+        mesh_world,
+        xy_min=xy_min,
+        xy_max=xy_max,
+        max_tilt_deg=max_tilt_deg,
+    )
+    point = np.asarray(placement_point, dtype=np.float64).copy()
+    debug: dict[str, float | None] = {"site_placement_z": float(point[2])}
+    if mesh_top is None:
+        debug["mesh_support_z"] = None
+        return point, debug
+    debug["mesh_support_z"] = mesh_top
+    point[2] = max(point[2], mesh_top + clearance)
+    debug["placement_z_after_mesh_snap"] = float(point[2])
+    return point, debug
+
+
 def placement_point_from_box_region(
     *,
     center_pos: np.ndarray,

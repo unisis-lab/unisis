@@ -13,9 +13,8 @@ class PlacementContext:
     relation: str
     budget: int = 1
     target_object_name: str | None = None
-    target_site_name: str | None = None
+    region: str | None = None
     target_link_name: str | None = None
-    region_name: str | None = None
     object_pos: np.ndarray = field(
         default_factory=lambda: np.zeros(3, dtype=np.float64)
     )

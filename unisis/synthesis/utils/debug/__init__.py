@@ -11,6 +11,7 @@ from .path import (
     log_joint_path_tracking_error,
     measure_joint_path_tracking_error,
 )
+from .placement import hide_placement_debug_frames, update_placement_debug_frames
 from .pose import (
     log_approach_step_state,
     log_ee_pose_error,
@@ -21,6 +22,7 @@ from .pose import (
 __all__ = [
     "build_contact_axis_debug_pose",
     "build_live_contact_axis_debug_pose",
+    "hide_placement_debug_frames",
     "hide_robot_target_debug_frame",
     "JointPathTrackingError",
     "log_approach_step_state",
@@ -32,4 +34,5 @@ __all__ = [
     "measure_joint_path_tracking_error",
     "update_contact_axis_debug_frames",
     "update_grasp_debug_frames",
+    "update_placement_debug_frames",
 ]

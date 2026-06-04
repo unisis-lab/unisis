@@ -11,6 +11,7 @@ from .base import BasePlacementRegionEngine
 from .geometry import (
     parse_axis_spec,
     placement_point_from_box_region,
+    raise_placement_point_to_mesh_support,
     transform_from_mjcf_attrs,
 )
 from .models import PlacementContext, PlacementRegionCandidate
@@ -20,6 +21,10 @@ class SitePlacementRegionEngine(BasePlacementRegionEngine):
     """Generate placement regions from explicit asset sites."""
 
     name = "site"
+
+    def __init__(self, *, max_tilt_deg: float = 25.0, snap_on_to_mesh: bool = True):
+        self.max_tilt_deg = float(max_tilt_deg)
+        self.snap_on_to_mesh = bool(snap_on_to_mesh)
 
     def _generate_raw_candidates(
         self,
@@ -62,6 +67,21 @@ class SitePlacementRegionEngine(BasePlacementRegionEngine):
                 bottom_clearance=bottom_clearance,
                 xy_offset=xy_offset,
             )
+            mesh_snap_debug: dict[str, float | None] = {}
+            if context.relation == "on" and self.snap_on_to_mesh:
+                placement_point, mesh_snap_debug = (
+                    raise_placement_point_to_mesh_support(
+                        placement_point,
+                        target_mesh=target_mesh,
+                        target_pos=context.target_pos,
+                        target_quat_wxyz=context.target_quat_wxyz,
+                        center_pos=center_pos,
+                        quat_wxyz=quat_wxyz,
+                        half_size=half_size,
+                        clearance=clearance,
+                        max_tilt_deg=self.max_tilt_deg,
+                    )
+                )
             approach_axis = parse_axis_spec(approach_axis_spec, quat_wxyz)
             if approach_axis_spec is None:
                 approach_axis = -site_world_tf[:3, 2]
@@ -81,6 +101,7 @@ class SitePlacementRegionEngine(BasePlacementRegionEngine):
                         "site_name": site_name,
                         "site_type": record["site_type"],
                         "site_half_size": half_size,
+                        "mesh_snap": mesh_snap_debug,
                     },
                 )
             )
@@ -89,12 +110,8 @@ class SitePlacementRegionEngine(BasePlacementRegionEngine):
 
 def _candidate_site_names(context: PlacementContext) -> list[str]:
     names: list[str] = []
-    if context.target_site_name:
-        names.append(context.target_site_name)
-    if context.region_name and context.target_object_name:
-        prefix = f"{context.target_object_name}_"
-        if context.region_name.startswith(prefix):
-            names.append(context.region_name[len(prefix) :])
+    if context.region:
+        names.append(context.region)
     if not names:
         if context.relation == "in":
             names.extend(["contain_region", "heating_region", "bottom_region"])
