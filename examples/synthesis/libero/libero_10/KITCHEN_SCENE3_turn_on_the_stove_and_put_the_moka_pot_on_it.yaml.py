@@ -5,23 +5,19 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import yaml
 
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
     BaseEnvConfig,
     UnisisBaseEnv,
-    close_gripper,
-    grasp_object,
-    grasp_object_link,
-    move_relative_pose,
-    move_to_contact,
-    open_gripper,
 )
+from unisis.synthesis.utils.api.primitives import *
 
 STOVE_NAME = "flat_stove_1"
 STOVE_SWITCH_LINK_NAME = "button"
-STOVE_COOK_LINK_NAME = "burner"
+STOVE_COOK_REGION_NAME = "cook_region"
 MOKA_POT_NAME = "moka_pot_1"
 
 
@@ -187,12 +183,7 @@ def turn_on_the_stove(env: UnisisBaseEnv) -> None:
         },
     )
     close_gripper(env, gripper_width=0.015, grasp_force=(-200, -200))
-    # 好像因为按钮的阻尼很大
-    for _ in range(6):
-        move_relative_pose(
-            env,
-            orientation=(0, 0, 90 / 6),
-        )
+    move_joint_relative_pose(env, {"joint7": np.deg2rad(-90.0)}, num_waypoints=90)
     open_gripper(env)
 
 
@@ -218,27 +209,15 @@ def put_moka_pot_on_stove(env: UnisisBaseEnv) -> None:
             },
         },
     )
-    close_gripper(env, grasp_force=(-10, -10))
+    close_gripper(env, grasp_force=(-30, -30))
 
-    move_relative_pose(
-        env,
-        position=(0.0, 0.0, 0.08),
-        planner="cartesian_push",
-        grasped_object_name=MOKA_POT_NAME,
-    )
-    move_to_contact(
+    put_on_region(
         env,
         grasped_object_name=MOKA_POT_NAME,
         target_object_name=STOVE_NAME,
-        target_link_name=STOVE_COOK_LINK_NAME,
-        max_approach_distance=0.25,
-        grasped_shape_engine={"z_aligned": {}},
-        target_shape_engine={"z_aligned": {"feature_point": "top"}},
-        contact_kwargs={
-            # "approach_step_size": 0.0015,
-            # "num_waypoints": 250,
-            "precontact_offset": 0.1,
-            "contact_end": "down",
+        target_site_name=STOVE_COOK_REGION_NAME,
+        placement_kwargs={
+            "preplace_offset": 0.1,
         },
     )
     open_gripper(env)

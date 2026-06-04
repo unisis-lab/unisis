@@ -61,7 +61,7 @@ entities:
   - id: moka_pot_1
     type: mjcf
     file: ../../../../../assets/libero/assets/turbosquid_objects/moka_pot/moka_pot.xml
-    position: [0.05, 0.0, 0.82]
+    position: [0.05, 0.0, 0.9]
 
 sensors:
   - alias: agentview
