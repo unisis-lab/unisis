@@ -352,6 +352,9 @@ class GenesisAdapter(RobotAdapter):
     def get_motion_joint_indices(self) -> list[int] | None:
         return self._resolve_motion_joint_indices()
 
+    def resolve_joint_index(self, joint_name: str) -> int:
+        return self._resolve_single_joint_index(joint_name)
+
     def solve_ik_to_pose(
         self,
         *,

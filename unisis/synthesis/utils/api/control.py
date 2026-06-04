@@ -139,8 +139,8 @@ def execute_joint_path(
     motion_joint_indices = robot_adapter.get_motion_joint_indices()
     dt = env.get_sim_dt_seconds()
     pd_interval_steps = pd_control_hz_to_steps(dt, env.config.pd_control_hz)
-    log_steps = pd_interval_steps * 2
     target_interval_steps = target_update_hz_to_steps(dt, env.config.target_update_hz)
+    log_steps = target_interval_steps * 5
     target_interval_seconds = dt * target_interval_steps
     waypoint_velocities = _compute_joint_path_velocities(
         waypoints,

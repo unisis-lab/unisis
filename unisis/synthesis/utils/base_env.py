@@ -410,9 +410,7 @@ class UnisisBaseEnv:
 
         create_kwargs = dict(raw.get("create_scene") or {})
         create_kwargs.pop("auto_build", None)
-        yaml_show_viewer = bool(
-            create_kwargs.pop("show_viewer", self.config.show_viewer)
-        )
+        create_kwargs.pop("show_viewer", None)
         yaml_enable_unity = bool(
             create_kwargs.pop("enable_unity_sync", self.config.enable_unity_sync)
         )
@@ -423,7 +421,7 @@ class UnisisBaseEnv:
             camera=self._camera_config_from_yaml(raw),
             sim_options=sim_options,
             rigid_options=self._rigid_options_config_from_yaml(raw),
-            show_viewer=yaml_show_viewer,
+            show_viewer=self.config.show_viewer,
             enable_unity_sync=yaml_enable_unity,
             **create_kwargs,
         )

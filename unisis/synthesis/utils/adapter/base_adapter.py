@@ -124,6 +124,11 @@ class RobotAdapter:
         """DOF indices controlled by control_motion_qpos, or None when all are controlled."""
         return None
 
+    def resolve_joint_index(self, joint_name: str) -> int:
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support joint-name resolution."
+        )
+
     def solve_ik_to_pose(
         self,
         *,

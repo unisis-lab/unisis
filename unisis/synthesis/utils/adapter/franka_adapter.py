@@ -249,6 +249,15 @@ class NewtonFrankaAdapter(RobotAdapter):
     def get_motion_joint_indices(self) -> list[int] | None:
         return self._resolve_motion_joint_indices()
 
+    def resolve_joint_index(self, joint_name: str) -> int:
+        joint_indices = self.robot_entity.get_joint_indices([joint_name])
+        if joint_indices:
+            return int(joint_indices[0])
+        try:
+            return int(self.joint_names.index(joint_name))
+        except ValueError as exc:
+            raise ValueError(f"Unknown joint name {joint_name!r}.") from exc
+
     def plan_to_pose(
         self,
         *,
