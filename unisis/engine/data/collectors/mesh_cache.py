@@ -33,12 +33,16 @@ def mesh_cache_dir(project_root: str) -> str:
 
 def mesh_json_path(project_root: str, cache_key: str) -> str:
     safe = sanitize_cache_key(cache_key)
-    return os.path.join(mesh_cache_dir(project_root), f"{_MESH_CACHE_PREFIX}{safe}.json")
+    return os.path.join(
+        mesh_cache_dir(project_root), f"{_MESH_CACHE_PREFIX}{safe}.json"
+    )
 
 
 def mesh_meta_path(project_root: str, cache_key: str) -> str:
     safe = sanitize_cache_key(cache_key)
-    return os.path.join(mesh_cache_dir(project_root), f"{_MESH_CACHE_PREFIX}{safe}{_META_SUFFIX}")
+    return os.path.join(
+        mesh_cache_dir(project_root), f"{_MESH_CACHE_PREFIX}{safe}{_META_SUFFIX}"
+    )
 
 
 def log_mesh_cache_hit(path: str) -> None:
@@ -145,7 +149,9 @@ def resolve_cache_key(
     if eid:
         return sanitize_cache_key(str(eid))
 
-    name = getattr(backend_entity, "name", None) or getattr(backend_entity, "_name", None)
+    name = getattr(backend_entity, "name", None) or getattr(
+        backend_entity, "_name", None
+    )
     if name and not str(name).startswith("Entity_"):
         return sanitize_cache_key(str(name))
 

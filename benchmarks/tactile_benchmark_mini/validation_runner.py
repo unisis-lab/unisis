@@ -31,7 +31,9 @@ if str(_PROJECT_ROOT) not in sys.path:
 from unisis import Unisis
 from unisis.engine.config import Device, ServiceConfig, load_default
 from unisis.engine.trajectory import TrajectoryConfig, TrajectoryEntityBinding
-from unisis.synthesis.utils.adapter_factory import build_robot_adapters_from_yaml_entities
+from unisis.synthesis.utils.adapter_factory import (
+    build_robot_adapters_from_yaml_entities,
+)
 from unisis.synthesis.utils.robot_telemetry_ui import RobotTelemetryUiLogger
 from unisis.validation import ValidationEngine
 from unisis.validation.scene import materialize_scene
@@ -98,7 +100,9 @@ def _wait_for_unity_client(sim: Unisis, *, timeout_s: float = 60.0) -> bool:
     return False
 
 
-def _report_tactile_sensor_status(scene_raw: dict, tactile_aliases: dict[str, str]) -> None:
+def _report_tactile_sensor_status(
+    scene_raw: dict, tactile_aliases: dict[str, str]
+) -> None:
     expected = _tactile_sensor_aliases_from_yaml(scene_raw)
     if not expected:
         return
@@ -229,7 +233,9 @@ def main() -> None:
             from unisis.validation.spec import load_bundle
 
             scene_spec, task_spec = load_bundle(yaml_path, log_timing=True)
-            engine = ValidationEngine(task=task_spec, scene=scene_spec, source_path=yaml_path)
+            engine = ValidationEngine(
+                task=task_spec, scene=scene_spec, source_path=yaml_path
+            )
         else:
             engine = ValidationEngine.from_yaml(str(yaml_path))
         sim_step_limit = (
@@ -286,9 +292,7 @@ def main() -> None:
             show_viewer=bool(args.vis),
             enable_unity_sync=bool(args.client),
             tactile_fallback=not bool(args.strict_tactile),
-            log_timing=bool(
-                args.scene_load_timing and args.scene_load_include_build
-            ),
+            log_timing=bool(args.scene_load_timing and args.scene_load_include_build),
         )
         _report_tactile_sensor_status(scene_only_spec.raw, tactile_aliases)
     else:
@@ -308,9 +312,7 @@ def main() -> None:
             show_viewer=bool(args.vis),
             enable_unity_sync=bool(args.client),
             tactile_fallback=not bool(args.strict_tactile),
-            log_timing=bool(
-                args.scene_load_timing and args.scene_load_include_build
-            ),
+            log_timing=bool(args.scene_load_timing and args.scene_load_include_build),
         )
         scene_raw_for_tactile = (
             engine.scene.raw if engine is not None and engine.scene is not None else {}
@@ -320,7 +322,9 @@ def main() -> None:
     scene_raw = (
         scene_only_spec.raw
         if args.scene_only
-        else (engine.scene.raw if engine is not None and engine.scene is not None else {})
+        else (
+            engine.scene.raw if engine is not None and engine.scene is not None else {}
+        )
     )
     yaml_entities = scene_raw.get("entities", []) if isinstance(scene_raw, dict) else []
     robot_adapters = build_robot_adapters_from_yaml_entities(
@@ -426,11 +430,7 @@ def main() -> None:
         while is_running:
             if sim_step_limit is not None and steps_done >= sim_step_limit:
                 break
-            if (
-                args.client
-                and not unity_sensor_defs_sent
-                and _unity_is_connected(sim)
-            ):
+            if args.client and not unity_sensor_defs_sent and _unity_is_connected(sim):
                 if sim.push_unity_sensor_definitions():
                     unity_sensor_defs_sent = True
                     print(

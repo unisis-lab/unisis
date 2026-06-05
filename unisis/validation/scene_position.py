@@ -23,7 +23,9 @@ class AxisRange:
     def sample(self, rng: random.Random) -> float:
         if self.is_fixed:
             return self.low
-        lo, hi = (self.low, self.high) if self.low <= self.high else (self.high, self.low)
+        lo, hi = (
+            (self.low, self.high) if self.low <= self.high else (self.high, self.low)
+        )
         return rng.uniform(lo, hi)
 
 
@@ -112,9 +114,7 @@ def parse_position_spec(value: Any) -> PositionRandomSpec:
 
     on_reset = value.get("randomize_on_reset", True)
     if not isinstance(on_reset, bool):
-        raise ValueError(
-            f"position.randomize_on_reset must be bool, got {on_reset!r}"
-        )
+        raise ValueError(f"position.randomize_on_reset must be bool, got {on_reset!r}")
     seed = value.get("seed")
     if seed is not None and not isinstance(seed, int):
         raise ValueError(f"position.seed must be int, got {seed!r}")
@@ -172,7 +172,9 @@ def resolve_position_in_entity_config(
         return None
 
     spec = parse_position_spec(entity_cfg["position"])
-    entity_cfg["position"] = spec.sample(entity_id=entity_id, episode_index=episode_index)
+    entity_cfg["position"] = spec.sample(
+        entity_id=entity_id, episode_index=episode_index
+    )
 
     if spec.has_randomness:
         entity_cfg["position_random"] = spec.to_dict()
@@ -223,9 +225,7 @@ def _as_vec3(value: Any, label: str) -> list[float]:
     return [float(value[0]), float(value[1]), float(value[2])]
 
 
-def _rng_for(
-    seed: int | None, *, entity_id: str, episode_index: int
-) -> random.Random:
+def _rng_for(seed: int | None, *, entity_id: str, episode_index: int) -> random.Random:
     if seed is None:
         return random.Random()
     mix = seed ^ (hash(entity_id) & 0xFFFFFFFF) ^ (episode_index * 0x9E3779B1)

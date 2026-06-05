@@ -62,6 +62,18 @@ class RobotAdapter:
     def get_hand_to_grasp_center_local(self) -> np.ndarray:
         raise NotImplementedError
 
+    def hand_pose_to_grasp_center(
+        self,
+        hand_pos: Any,
+        hand_quat: Any,
+    ) -> np.ndarray:
+        """World position of the fingertip-middle / grasp-center alignment point."""
+        hand_rotmat = quat_to_rotmat_wxyz(hand_quat)
+        return (
+            np.asarray(hand_pos, dtype=np.float64).reshape(3)
+            + hand_rotmat @ self.get_hand_to_grasp_center_local()
+        )
+
     def grasp_center_to_hand_pose(
         self,
         grasp_center_pos: Any,

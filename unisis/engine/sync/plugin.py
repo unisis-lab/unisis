@@ -364,7 +364,9 @@ class UnitySyncPlugin:
     ) -> bool:
         if not self.server:
             return False
-        return self.server.send_ui_robot_telemetry_schema(robot, end_effector, dimensions)
+        return self.server.send_ui_robot_telemetry_schema(
+            robot, end_effector, dimensions
+        )
 
     def send_ui_robot_telemetry(
         self,
@@ -375,9 +377,7 @@ class UnitySyncPlugin:
     ) -> bool:
         if not self.server:
             return False
-        return self.server.send_ui_robot_telemetry(
-            robot, values, dimensions=dimensions
-        )
+        return self.server.send_ui_robot_telemetry(robot, values, dimensions=dimensions)
 
     def set_state_enricher(self, enricher):
         """

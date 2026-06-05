@@ -16,9 +16,7 @@ def test_fixed_list_unchanged():
 
 
 def test_per_axis_range():
-    spec = parse_position_spec(
-        {"x": [0.0, 1.0], "y": 2.0, "z": [3.0, 4.0], "seed": 7}
-    )
+    spec = parse_position_spec({"x": [0.0, 1.0], "y": 2.0, "z": [3.0, 4.0], "seed": 7})
     assert spec.has_randomness
     a = spec.sample(entity_id="cube", episode_index=0)
     b = spec.sample(entity_id="cube", episode_index=0)

@@ -46,9 +46,7 @@ def get_joint_limit(
     return entity.get_joint_limit_value(joint_name)
 
 
-def get_eef_pose(
-    env: UnisisBaseEnv, robot_name: str | None = None
-) -> tuple[Any, Any]:
+def get_eef_pose(env: UnisisBaseEnv, robot_name: str | None = None) -> tuple[Any, Any]:
     """Default or named robot end-effector pose (position, quaternion wxyz)."""
     adapter = (
         env.require_robot_adapter()

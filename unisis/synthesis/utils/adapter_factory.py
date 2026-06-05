@@ -16,7 +16,9 @@ def resolve_robot_adapter_class(
         GenesisRizon4Adapter,
     )
 
-    def _genesis_only(adapter_cls: Type[RobotAdapter], robot_name: str) -> Type[RobotAdapter]:
+    def _genesis_only(
+        adapter_cls: Type[RobotAdapter], robot_name: str
+    ) -> Type[RobotAdapter]:
         if backend == "genesis":
             return adapter_cls
         raise ValueError(

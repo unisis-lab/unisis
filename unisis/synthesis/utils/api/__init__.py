@@ -1,7 +1,9 @@
 from .control import execute_joint_path, servo_to_ee_pose
 from .env_ops import compute_reward, compute_success, get_task_observation
 from .primitives import (
+    approach_articulation,
     close_gripper,
+    execute_articulation,
     grasp_object,
     grasp_object_link,
     move_joint_pose,
@@ -48,11 +50,13 @@ from .robot_state import (
 )
 
 __all__ = [
+    "approach_articulation",
     "check_grasped",
     "close_gripper",
     "compute_distance",
     "compute_reward",
     "compute_success",
+    "execute_articulation",
     "describe_robot_telemetry",
     "execute_joint_path",
     "format_robot_telemetry_schema_for_log",

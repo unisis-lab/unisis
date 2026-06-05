@@ -86,7 +86,9 @@ class RobotTelemetryUiLogger:
         self._next_timeline_at = border + self._timeline_interval_s
         self._publish_timeline_schema(schema)
 
-    def _publish_timeline_schema(self, schema: list[dict[str, Any]] | None = None) -> None:
+    def _publish_timeline_schema(
+        self, schema: list[dict[str, Any]] | None = None
+    ) -> None:
         if not self._enabled or not self._unity_is_connected():
             return
         if schema is None:
@@ -135,9 +137,7 @@ class RobotTelemetryUiLogger:
                 continue
             dimensions = sorted(values_map.keys())
             ordered = [float(values_map[name]) for name in dimensions]
-            self._sim.send_ui_robot_telemetry(
-                robot, ordered, dimensions=dimensions
-            )
+            self._sim.send_ui_robot_telemetry(robot, ordered, dimensions=dimensions)
         self._next_timeline_at = time.monotonic() + self._timeline_interval_s
 
     def maybe_publish_values(self) -> None:

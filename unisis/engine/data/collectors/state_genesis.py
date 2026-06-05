@@ -155,8 +155,10 @@ class GenesisStateCollector(IStateCollector):
             shape_params = type_info["shape_params"]
 
             display_name = (
-                entity_names_map.get(entity.idx) if entity_names_map else None
-            ) or getattr(entity, "id", None) or f"Entity_{entity.idx}"
+                (entity_names_map.get(entity.idx) if entity_names_map else None)
+                or getattr(entity, "id", None)
+                or f"Entity_{entity.idx}"
+            )
             tags_list = (
                 list(entity_tags_map.get(entity.idx, [])) if entity_tags_map else []
             )

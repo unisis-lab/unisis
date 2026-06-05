@@ -6,9 +6,9 @@ using transport abstraction layer for network communication.
 Optionally runs an HTTP server to serve mesh JSON files by URL for remote Unity clients.
 """
 
+import base64
 import json
 import os
-import base64
 import shutil
 import socket
 import subprocess
@@ -512,7 +512,9 @@ class UnitySyncServer:
                 s = int(cmd.get("seq", 0))
                 if s > 0:
                     with self._scene_origin_seq_lock:
-                        self._scene_origin_acked_seq = max(self._scene_origin_acked_seq, s)
+                        self._scene_origin_acked_seq = max(
+                            self._scene_origin_acked_seq, s
+                        )
             except (TypeError, ValueError):
                 pass
             return
@@ -652,7 +654,12 @@ class UnitySyncServer:
             return
         if len(c) < 4:
             c = c[:3] + [1.0]
-        self.entity_colors[entity_idx] = [float(c[0]), float(c[1]), float(c[2]), float(c[3])]
+        self.entity_colors[entity_idx] = [
+            float(c[0]),
+            float(c[1]),
+            float(c[2]),
+            float(c[3]),
+        ]
 
     def _scene_origin_json_line(self, seq: int) -> str:
         """One JSON line for Unity: dedicated message (not only SceneState) so offset applies on connect."""
@@ -904,7 +911,8 @@ class UnitySyncServer:
                 entities_refs=state_data["entities_refs"],
                 entity_tags_map=state_data.get("entity_tags_map"),
                 entity_names_map=state_data.get("entity_names_map"),
-                entity_color_map=state_data.get("entity_color_map") or getattr(self, "entity_colors", None),
+                entity_color_map=state_data.get("entity_color_map")
+                or getattr(self, "entity_colors", None),
             )
             self._serialize_and_send(state)
         except StateCollectionError as e:
@@ -1210,9 +1218,7 @@ class UnitySyncServer:
             return True
 
         file_size_mb = os.path.getsize(file_path) / (1024 * 1024)
-        print(
-            f"[UnitySync] ✓ Mesh data ready: {file_path} ({file_size_mb:.2f} MB)"
-        )
+        print(f"[UnitySync] ✓ Mesh data ready: {file_path} ({file_size_mb:.2f} MB)")
 
         file_msg = self.mesh_data_collector.create_file_message(
             mesh_data, file_path, relative_path

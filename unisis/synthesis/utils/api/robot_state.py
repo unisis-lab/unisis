@@ -13,10 +13,30 @@ EE_DIMENSION_SCHEMA: dict[str, dict[str, str]] = {
     "x": {"kind": "position", "unit": "m", "frame": "world"},
     "y": {"kind": "position", "unit": "m", "frame": "world"},
     "z": {"kind": "position", "unit": "m", "frame": "world"},
-    "qw": {"kind": "orientation", "unit": "unitless", "frame": "world", "format": "quat_wxyz"},
-    "qx": {"kind": "orientation", "unit": "unitless", "frame": "world", "format": "quat_wxyz"},
-    "qy": {"kind": "orientation", "unit": "unitless", "frame": "world", "format": "quat_wxyz"},
-    "qz": {"kind": "orientation", "unit": "unitless", "frame": "world", "format": "quat_wxyz"},
+    "qw": {
+        "kind": "orientation",
+        "unit": "unitless",
+        "frame": "world",
+        "format": "quat_wxyz",
+    },
+    "qx": {
+        "kind": "orientation",
+        "unit": "unitless",
+        "frame": "world",
+        "format": "quat_wxyz",
+    },
+    "qy": {
+        "kind": "orientation",
+        "unit": "unitless",
+        "frame": "world",
+        "format": "quat_wxyz",
+    },
+    "qz": {
+        "kind": "orientation",
+        "unit": "unitless",
+        "frame": "world",
+        "format": "quat_wxyz",
+    },
     "gripper_width": {"kind": "gripper", "unit": "m", "frame": "robot"},
 }
 

@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import Any, Dict, Optional, Tuple
 
 
-def unity_visual_offset_from_scene_raw(raw: Dict[str, Any]) -> Optional[Tuple[float, float, float]]:
+def unity_visual_offset_from_scene_raw(
+    raw: Dict[str, Any],
+) -> Optional[Tuple[float, float, float]]:
     off = raw.get("offset")
     if off is None:
         return None

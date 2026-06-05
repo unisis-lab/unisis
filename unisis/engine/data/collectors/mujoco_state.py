@@ -146,7 +146,12 @@ class MuJoCoStateCollector(IStateCollector):
             if len(c) >= 3:
                 if len(c) < 4:
                     c = c[:3] + [1.0]
-                entity_state["color"] = [float(c[0]), float(c[1]), float(c[2]), float(c[3])]
+                entity_state["color"] = [
+                    float(c[0]),
+                    float(c[1]),
+                    float(c[2]),
+                    float(c[3]),
+                ]
         if self._is_robot(entity):
             entity_state["links"] = self._collect_link_states(scene, entity)
         return entity_state
@@ -167,7 +172,10 @@ class MuJoCoStateCollector(IStateCollector):
             if size is None:
                 size = config.get("size")
             if isinstance(size, (list, tuple)) and len(size) >= 2:
-                return (ShapeType.PLANE.value, {"size": [float(size[0]), float(size[1])]})
+                return (
+                    ShapeType.PLANE.value,
+                    {"size": [float(size[0]), float(size[1])]},
+                )
             if isinstance(size, (list, tuple)) and len(size) >= 1:
                 s = float(size[0])
                 return (ShapeType.PLANE.value, {"size": [s, s]})

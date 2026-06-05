@@ -880,7 +880,9 @@ class GenesisEngine(BaseEngine):
                 "gs.sensors.ElastomerTaxel (genesis-world>=0.4.7)."
             )
 
-        track_link_idx = self._resolve_elastomer_track_link_idxs(scene, entity_idx, config)
+        track_link_idx = self._resolve_elastomer_track_link_idxs(
+            scene, entity_idx, config
+        )
         taxel_kwargs: Dict[str, Any] = dict(
             entity_idx=entity_idx,
             link_idx_local=link_idx_local,

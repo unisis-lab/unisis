@@ -19,10 +19,12 @@ from unisis.engine.config import (
     load_default,
 )
 from unisis.utils import resolve_asset_path_preset
-from unisis.validation.unity_scene_client import apply_unity_scene_client_settings
-from unisis.validation.scene_cache import try_export_offline_scene_manifest_after_materialize
+from unisis.validation.scene_cache import (
+    try_export_offline_scene_manifest_after_materialize,
+)
 from unisis.validation.scene_position import resolve_position_in_entity_config
 from unisis.validation.spec import load_scene_yaml
+from unisis.validation.unity_scene_client import apply_unity_scene_client_settings
 
 
 def pd_control_hz_to_steps(dt: float, pd_control_hz: float) -> int:
@@ -443,11 +445,15 @@ class UnisisBaseEnv:
             except RuntimeError as exc:
                 err = str(exc)
                 err_lower = err.lower()
-                if self.config.tactile_fallback and cfg.get("type") == "tactile" and (
-                    "Tactile" in err
-                    or "Elastomer" in err
-                    or "newton backend: tactile" in err_lower
-                    or "tactile sensors are not implemented" in err_lower
+                if (
+                    self.config.tactile_fallback
+                    and cfg.get("type") == "tactile"
+                    and (
+                        "Tactile" in err
+                        or "Elastomer" in err
+                        or "newton backend: tactile" in err_lower
+                        or "tactile sensors are not implemented" in err_lower
+                    )
                 ):
                     warnings.warn(
                         "Tactile sensors skipped (Genesis: no ElastomerDisplacement in build, "

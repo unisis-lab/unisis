@@ -49,9 +49,7 @@ def emit_parse_acceptance(
     if yaml_read_s is not None:
         log_scene_load(f"[scene-load]   read + yaml.safe_load : {yaml_read_s:.3f} s")
     if spec_build_s is not None:
-        log_scene_load(
-            f"[scene-load]   SceneSpec/TaskSpec/DSL : {spec_build_s:.3f} s"
-        )
+        log_scene_load(f"[scene-load]   SceneSpec/TaskSpec/DSL : {spec_build_s:.3f} s")
     if entity_count is not None:
         log_scene_load(f"[scene-load]   scene entities      : {entity_count}")
     if has_task:

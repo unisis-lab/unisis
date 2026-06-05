@@ -684,8 +684,8 @@ class Unisis:
         episode_idx = self._position_random_episode
 
         from unisis.validation.scene_position import (
-            should_randomize_position_on_reset,
             sample_position_from_entity_config,
+            should_randomize_position_on_reset,
         )
 
         for entity in self._entity_manager.get_all_entities():

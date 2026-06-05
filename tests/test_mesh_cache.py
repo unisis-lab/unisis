@@ -12,8 +12,8 @@ from unisis.engine.data.collectors.mesh_cache import (
     compute_mesh_content_hash,
     compute_source_fingerprint,
     mesh_meta_path,
-    save_mesh_cache,
     sanitize_cache_key,
+    save_mesh_cache,
     try_load_cached_mesh,
 )
 

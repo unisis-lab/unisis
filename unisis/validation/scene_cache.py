@@ -22,7 +22,6 @@ from unisis.validation.unity_scene_client import (
     unity_visual_offset_from_scene_raw,
 )
 
-
 _MANIFEST_VERSION = 1
 
 
@@ -94,7 +93,9 @@ def _entity_backend_idx(entity: BaseEntity, fallback: int) -> int:
     idx = getattr(entity, "idx", None)
     if idx is not None:
         return int(idx)
-    be = getattr(entity, "_backend_entity", None) or getattr(entity, "backend_entity", None)
+    be = getattr(entity, "_backend_entity", None) or getattr(
+        entity, "backend_entity", None
+    )
     if be is not None and getattr(be, "idx", None) is not None:
         return int(be.idx)
     return int(fallback)
@@ -165,8 +166,10 @@ def build_scene_manifest_payload(
 
         entity_states.append(state)
 
-    sync_port = _resolve_sync_port_for_manifest(raw, sim) if sim is not None else (
-        unity_sync_port_from_scene_raw(raw) or 0
+    sync_port = (
+        _resolve_sync_port_for_manifest(raw, sim)
+        if sim is not None
+        else (unity_sync_port_from_scene_raw(raw) or 0)
     )
 
     return {
@@ -239,7 +242,9 @@ def export_offline_scene_manifest(
 def _resolve_project_root(sim: Any) -> str:
     plugin = getattr(sim, "_unity_plugin", None)
     server = getattr(plugin, "server", None) if plugin is not None else None
-    collector = getattr(server, "mesh_data_collector", None) if server is not None else None
+    collector = (
+        getattr(server, "mesh_data_collector", None) if server is not None else None
+    )
     root = getattr(collector, "project_root", None) if collector is not None else None
     if root:
         return str(root)

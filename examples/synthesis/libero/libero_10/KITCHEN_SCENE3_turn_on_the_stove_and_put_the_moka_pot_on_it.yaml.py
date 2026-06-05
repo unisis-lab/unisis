@@ -233,6 +233,7 @@ def main() -> None:
             device=Device.CPU,
             genesis_precision="32",
             show_viewer=True,
+            enable_unity_sync=False,
             auto_add_ground=False,
         )
     )

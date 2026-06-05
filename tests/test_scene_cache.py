@@ -14,8 +14,8 @@ from unisis.validation.scene_cache import (
 
 
 class _FakeEntity:
-  def __init__(self, idx: int):
-    self.idx = idx
+    def __init__(self, idx: int):
+        self.idx = idx
 
 
 def test_build_and_export_scene_manifest():

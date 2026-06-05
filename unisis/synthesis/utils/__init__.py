@@ -11,19 +11,20 @@ from .adapter import (
     RobotAdapter,
 )
 from .api import (
+    approach_articulation,
     check_grasped,
     close_gripper,
     compute_distance,
     compute_reward,
     compute_success,
-    execute_joint_path,
-    get_bounding_box,
     describe_robot_telemetry,
+    execute_articulation,
+    execute_joint_path,
     format_robot_telemetry_schema_for_log,
     format_robot_telemetry_values_for_log,
+    get_bounding_box,
     get_eef_pose,
     get_grasped_object,
-    get_robot_telemetry,
     get_joint_limit,
     get_joint_state,
     get_link_bounding_box,
@@ -31,6 +32,7 @@ from .api import (
     get_object_orientation,
     get_object_pose,
     get_object_position,
+    get_robot_telemetry,
     get_site_bounding_box,
     get_site_pose,
     get_task_observation,
@@ -60,6 +62,7 @@ from .api import (
 from .base_env import BaseEnvConfig, UnisisBaseEnv
 
 __all__ = [
+    "approach_articulation",
     "GenesisFrankaAdapter",
     "GenesisAdapter",
     "GenesisR5aAdapter",
@@ -73,6 +76,7 @@ __all__ = [
     "compute_distance",
     "compute_reward",
     "compute_success",
+    "execute_articulation",
     "execute_joint_path",
     "get_bounding_box",
     "describe_robot_telemetry",
