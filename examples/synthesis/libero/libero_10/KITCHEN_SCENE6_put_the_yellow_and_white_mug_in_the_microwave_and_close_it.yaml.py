@@ -6,40 +6,115 @@ from unisis.engine.config import Device
 from unisis.synthesis.utils import (
     BaseEnvConfig,
     UnisisBaseEnv,
+    approach_articulation,
     close_gripper,
+    execute_articulation,
     grasp_object,
-    grasp_object_link,
     move_relative_pose,
-    move_to_contact,
     open_gripper,
+    put_into_region,
 )
 
 MICROWAVE_NAME = "microwave_1"
 MICROWAVE_DOOR_LINK_NAME = "microdoorroot"
+MICROWAVE_DOOR_JOINT_NAME = "microjoint"
 MUG_NAME = "white_yellow_mug_1"
+
+MICROWAVE_DOOR_APPROACH_KWARGS = {
+    "articulation_context": {
+        "num_waypoints": 120,
+    },
+    "articulation_engine": {
+        "push": {
+            "init": {},
+            "context": {
+                "direction": (0.939, -0.343, 0.0),
+                "frame": "world",
+                "offset": 0.09,
+                "face_percentile": 10.0,
+                "approach_direction": "-z",
+                "step_size": 0.002,
+            },
+        },
+    },
+}
+
+MICROWAVE_DOOR_CLOSE_KWARGS = {
+    "articulation_context": {
+        "num_waypoints": 80,
+    },
+    "articulation_engine": {
+        "hinge": {
+            "init": {},
+            "context": {
+                "joint": MICROWAVE_DOOR_JOINT_NAME,
+                "target_joint_position": 0.0,
+                "step_size": 0.002,
+            },
+        },
+    },
+}
 
 
 def put_mug_in_microwave(env: UnisisBaseEnv) -> None:
-    grasp_object(env, MUG_NAME)
-    close_gripper(env)
-    # TODO: move_to_contact cannot target the microwave heating_region site
-    # directly. Replace this with a dedicated "put into container/region"
-    # primitive once available.
-    move_to_contact(
+    grasp_object(
+        env,
+        MUG_NAME,
+        grasp_kwargs={
+            "num_waypoints": 150,
+            "grasp_context": {
+                "pregrasp_offset": 0.02,
+                "width_clearance": 0.005,
+                "max_gripper_width": 0.078,
+            },
+            "grasp_engine": {
+                "local_aabb": {
+                    "init": {},
+                    "context": {
+                        "local_aabb_direction": "+x",
+                        "local_aabb_surface_offset": -0.0,
+                        "local_aabb_center_offset": (0.0, 0.0, 0.01),
+                        "local_aabb_approach_rotation_deg": 90.0,
+                    },
+                }
+            },
+        },
+    )
+    close_gripper(env, grasp_force=(-30, -30), bound_object=MUG_NAME)
+    move_relative_pose(env, position=(0.05, -0.1, 0.05), planner="cartesian_push")
+    put_into_region(
         env,
         grasped_object_name=MUG_NAME,
         target_object_name=MICROWAVE_NAME,
+        region="heating_region",
+        placement_kwargs={
+            "preplace_offset": 0.1,
+            "approach_axis": "+y",
+            "object_orientation": {
+                "object_axis": "+x",
+                "target_axis": "-y",
+            },
+            # "debug_set_object_goal_pose": True,
+        },
     )
-    open_gripper(env)
-    move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
+    open_gripper(env, bound_object=MUG_NAME)
+    move_relative_pose(env, position=(0.0, -0.1, 0.00), planner="cartesian_push")
+    move_relative_pose(env, position=(0.0, -0.1, 0.10), planner="cartesian_push")
 
 
 def close_microwave(env: UnisisBaseEnv) -> None:
-    # TODO: Replace this with a hinge-door articulation primitive that closes
-    # microwave_1.microjoint directly.
-    grasp_object_link(env, MICROWAVE_NAME, MICROWAVE_DOOR_LINK_NAME)
-    close_gripper(env)
-    move_relative_pose(env, orientation=(0.0, 0.0, 60.0))
+    approach_articulation(
+        env,
+        MICROWAVE_NAME,
+        link=MICROWAVE_DOOR_LINK_NAME,
+        articulation_kwargs=MICROWAVE_DOOR_APPROACH_KWARGS,
+    )
+    execute_articulation(
+        env,
+        MICROWAVE_NAME,
+        link=MICROWAVE_DOOR_LINK_NAME,
+        articulation_kwargs=MICROWAVE_DOOR_CLOSE_KWARGS,
+    )
     open_gripper(env)
 
 
@@ -59,11 +134,10 @@ def main() -> None:
 
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
+        env.step(200)
         put_mug_in_microwave(env)
         close_microwave(env)
-
-        while True:
-            env.step(1000)
+        env.step(1000)
     finally:
         env.close()
 

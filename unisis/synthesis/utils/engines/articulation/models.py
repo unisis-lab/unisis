@@ -38,4 +38,7 @@ class ExecuteSpec:
     distance: float
     step_size: float
     control_mode: str = "position_velocity"
+    rotation_axis: np.ndarray | None = None
+    rotation_axis_point: np.ndarray | None = None
+    rotation_angle_rad: float | None = None
     metadata: dict[str, Any] = field(default_factory=dict)

@@ -11,6 +11,8 @@ from ...engines.grasp.geometry import (
     invert_transform,
     make_transform,
     pose_from_transform,
+    quat_to_rotmat_wxyz,
+    rotmat_to_quat_wxyz,
     to_numpy,
 )
 from ...engines.placement import (
@@ -20,7 +22,7 @@ from ...engines.placement import (
     SitePlacementRegionEngine,
     SupportSurfaceRegionEngine,
 )
-from ...engines.placement.geometry import compute_object_anchor_local
+from ...engines.placement.geometry import compute_object_anchor_local, parse_axis_spec
 from ..control import execute_joint_path
 
 _DEFAULT_PLACEMENT_KWARGS: dict[str, Any] = {
@@ -34,6 +36,8 @@ _DEFAULT_PLACEMENT_KWARGS: dict[str, Any] = {
     "xy_offset": (0.0, 0.0),
     "approach_axis": None,
     "object_anchor": "bottom_center",
+    "object_orientation": None,
+    "debug_set_object_goal_pose": False,
     "placement_engine": None,
 }
 _PLACEMENT_KWARG_KEYS = set(_DEFAULT_PLACEMENT_KWARGS)
@@ -158,7 +162,11 @@ def _place_entity(
         object_mesh,
         object_anchor=str(placement_kwargs["object_anchor"]),
     )
-    object_goal_quat = to_numpy(grasped_object.get_quat()).reshape(-1)
+    object_goal_quat = _resolve_object_goal_quat(
+        current_object_quat=to_numpy(grasped_object.get_quat()).reshape(-1),
+        orientation_spec=placement_kwargs["object_orientation"],
+        region_quat_wxyz=to_numpy(candidate.quat_wxyz).reshape(-1),
+    )
     object_goal_rot = make_transform([0.0, 0.0, 0.0], object_goal_quat)[:3, :3]
     object_goal_pos = candidate.placement_point - object_goal_rot @ object_anchor_local
     approach_dir = to_numpy(candidate.approach_dir).reshape(-1)
@@ -197,6 +205,44 @@ def _place_entity(
         goal_hand_quat=goal_hand_quat,
     )
     env.step()
+
+    if bool(placement_kwargs["debug_set_object_goal_pose"]):
+        grasped_object.set_position(object_goal_pos.tolist())
+        grasped_object.set_rotation(object_goal_quat.tolist())
+        settle_steps = max(0, int(placement_kwargs["settle_steps"]))
+        if settle_steps:
+            env.step(settle_steps)
+        else:
+            env.step()
+        return {
+            "candidate": candidate,
+            "relation": relation,
+            "grasped_object_name": grasped_object_name,
+            "target_object_name": target_object_name,
+            "region": region,
+            "target_link_name": target_link_name,
+            "placement_kwargs": placement_kwargs,
+            "object_anchor_local": object_anchor_local,
+            "placement_point": placement_point,
+            "object_goal_pos": object_goal_pos,
+            "object_goal_quat": object_goal_quat,
+            "object_preplace_pos": object_preplace_pos,
+            "preplace_path": None,
+            "preplace_path_length": 0,
+            "preplace_execution": None,
+            "approach_path": None,
+            "approach_path_length": 0,
+            "approach_execution": None,
+            "preplace_hand_pos": None,
+            "preplace_hand_quat": None,
+            "goal_hand_pos": None,
+            "goal_hand_quat": None,
+            "target_pos": object_goal_pos,
+            "target_quat": object_goal_quat,
+            "gripper_state": "unchanged",
+            "settle_steps": settle_steps,
+            "debug_set_object_goal_pose": True,
+        }
 
     attached_entity = env.resolve_backend_entity(grasped_object)
     preplace_path = robot_adapter.plan_to_pose(
@@ -328,3 +374,105 @@ def _build_placement_engine(
             )
         engines.append(engine_factory(**engine_init))
     return PlacementRegionEngine(engines)
+
+
+def _resolve_object_goal_quat(
+    *,
+    current_object_quat: np.ndarray,
+    orientation_spec: Any,
+    region_quat_wxyz: np.ndarray,
+) -> np.ndarray:
+    current_object_quat = to_numpy(current_object_quat).reshape(4)
+    if orientation_spec is None:
+        return current_object_quat
+
+    object_axis_spec: Any = "+z"
+    target_axis_spec: Any = orientation_spec
+    if isinstance(orientation_spec, dict):
+        allowed = {"object_axis", "target_axis"}
+        unknown = sorted(set(orientation_spec) - allowed)
+        if unknown:
+            raise ValueError(
+                f"Unknown keys under placement_kwargs.object_orientation: {unknown}. Allowed keys: {sorted(allowed)}."
+            )
+        object_axis_spec = orientation_spec.get("object_axis", "+z")
+        target_axis_spec = orientation_spec.get("target_axis", "+z")
+
+    object_axis_local = _parse_object_local_axis_spec(object_axis_spec)
+    target_axis_world = parse_axis_spec(target_axis_spec, region_quat_wxyz)
+    current_object_rot = quat_to_rotmat_wxyz(current_object_quat)
+    current_axis_world = current_object_rot @ object_axis_local
+    goal_rot = (
+        _rotation_between_vectors(current_axis_world, target_axis_world)
+        @ current_object_rot
+    )
+    return rotmat_to_quat_wxyz(goal_rot)
+
+
+def _parse_object_local_axis_spec(axis_spec: Any) -> np.ndarray:
+    if isinstance(axis_spec, str):
+        key = axis_spec.strip().lower()
+        sign = -1.0 if key.startswith("-") else 1.0
+        key = key[1:] if key[:1] in {"+", "-"} else key
+        axis_map = {
+            "x": np.array([1.0, 0.0, 0.0], dtype=np.float64),
+            "y": np.array([0.0, 1.0, 0.0], dtype=np.float64),
+            "z": np.array([0.0, 0.0, 1.0], dtype=np.float64),
+        }
+        if key not in axis_map:
+            raise ValueError(
+                "placement_kwargs.object_orientation['object_axis'] must be one of "
+                "['+x', '+y', '+z', '-x', '-y', '-z']."
+            )
+        return sign * axis_map[key]
+
+    axis = to_numpy(axis_spec).reshape(-1)
+    if axis.shape != (3,):
+        raise ValueError(
+            "placement_kwargs.object_orientation['object_axis'] vector must have shape (3,)."
+        )
+    return _normalize_vector(axis)
+
+
+def _rotation_between_vectors(source: Any, target: Any) -> np.ndarray:
+    source_vec = _normalize_vector(source)
+    target_vec = _normalize_vector(target)
+    cross = np.cross(source_vec, target_vec)
+    cross_norm = float(np.linalg.norm(cross))
+    dot = float(np.clip(np.dot(source_vec, target_vec), -1.0, 1.0))
+    if cross_norm < 1.0e-8:
+        if dot > 0.0:
+            return np.eye(3, dtype=np.float64)
+        helper = np.array([1.0, 0.0, 0.0], dtype=np.float64)
+        if abs(float(np.dot(source_vec, helper))) > 0.9:
+            helper = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+        axis = _normalize_vector(np.cross(source_vec, helper))
+        return _rotation_matrix_from_axis_angle(axis, np.pi)
+    axis = cross / cross_norm
+    return _rotation_matrix_from_axis_angle(axis, float(np.arccos(dot)))
+
+
+def _rotation_matrix_from_axis_angle(axis: Any, angle: float) -> np.ndarray:
+    axis = _normalize_vector(axis)
+    x, y, z = axis
+    c = float(np.cos(angle))
+    s = float(np.sin(angle))
+    one_c = 1.0 - c
+    return np.array(
+        [
+            [c + x * x * one_c, x * y * one_c - z * s, x * z * one_c + y * s],
+            [y * x * one_c + z * s, c + y * y * one_c, y * z * one_c - x * s],
+            [z * x * one_c - y * s, z * y * one_c + x * s, c + z * z * one_c],
+        ],
+        dtype=np.float64,
+    )
+
+
+def _normalize_vector(vector: Any) -> np.ndarray:
+    vec = to_numpy(vector).astype(np.float64).reshape(-1)
+    if vec.shape != (3,):
+        raise ValueError("Axis vector must have shape (3,).")
+    norm = float(np.linalg.norm(vec))
+    if norm < 1.0e-8:
+        raise ValueError("Axis vector must be non-zero.")
+    return vec / norm

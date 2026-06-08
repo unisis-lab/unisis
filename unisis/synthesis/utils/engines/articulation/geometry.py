@@ -193,6 +193,49 @@ def rotate_vector_about_axis(
     )
 
 
+def rotation_matrix_about_axis(axis: Any, angle_rad: float) -> np.ndarray:
+    axis_unit = normalize(to_numpy(axis).astype(np.float64).reshape(3))
+    if np.linalg.norm(axis_unit) < 1e-8:
+        raise ValueError("rotation axis must be non-zero.")
+    x, y, z = axis_unit
+    c = float(np.cos(angle_rad))
+    s = float(np.sin(angle_rad))
+    one_minus_c = 1.0 - c
+    return np.array(
+        [
+            [
+                c + x * x * one_minus_c,
+                x * y * one_minus_c - z * s,
+                x * z * one_minus_c + y * s,
+            ],
+            [
+                y * x * one_minus_c + z * s,
+                c + y * y * one_minus_c,
+                y * z * one_minus_c - x * s,
+            ],
+            [
+                z * x * one_minus_c - y * s,
+                z * y * one_minus_c + x * s,
+                c + z * z * one_minus_c,
+            ],
+        ],
+        dtype=np.float64,
+    )
+
+
+def rotate_point_about_axis(
+    point: Any,
+    *,
+    axis_point: Any,
+    axis: Any,
+    angle_rad: float,
+) -> np.ndarray:
+    point_arr = to_numpy(point).astype(np.float64).reshape(3)
+    axis_point_arr = to_numpy(axis_point).astype(np.float64).reshape(3)
+    rot = rotation_matrix_about_axis(axis, angle_rad)
+    return axis_point_arr + rot @ (point_arr - axis_point_arr)
+
+
 def resolve_closing_axis(
     closing_axis: Any | None,
     *,

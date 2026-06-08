@@ -41,6 +41,9 @@ entities:
     type: mjcf
     file: xml/franka_emika_panda/panda.xml
     position: [-0.66, 0.0, 0.82]
+    gravity_compensation: 1.0
+    robot_adapter_kwargs:
+      default_qpos: [0.0, -0.161, 0.0, -2.444, 0.0, 2.227, 0.785, 0.04, 0.04]
 
   - id: kitchen_table
     type: mjcf
@@ -50,17 +53,21 @@ entities:
   - id: microwave_1
     type: mjcf
     file: ../../../../../assets/libero/assets/articulated_objects/microwave.xml
-    position: [0.0, -0.35, 0.82]
+    position: [0.0, 0.35, 0.82]
+    euler: [0.0, 0.0, 0.0]
+    initial_joints:
+      microjoint: -1.697
 
   - id: white_yellow_mug_1
     type: mjcf
     file: ../../../../../assets/libero/assets/turbosquid_objects/white_yellow_mug/white_yellow_mug.xml
     position: [0.0, 0.0, 0.82]
+    euler: [0.0, 0.0, -135.0]
 
-  - id: porcelain_mug_1
-    type: mjcf
-    file: ../../../../../assets/libero/assets/turbosquid_objects/porcelain_mug/porcelain_mug.xml
-    position: [-0.1, 0.25, 0.82]
+#  - id: porcelain_mug_1
+#    type: mjcf
+#    file: ../../../../../assets/libero/assets/turbosquid_objects/porcelain_mug/porcelain_mug.xml
+#    position: [-0.1, -0.25, 0.82]
 
 sensors:
   - alias: agentview

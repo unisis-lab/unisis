@@ -8,10 +8,16 @@ from ...base_env import UnisisBaseEnv
 from ...debug import update_grasp_debug_frames
 from ...engines.articulation import (
     ArticulationContext,
+    HingeExecuteEngine,
     PushApproachEngine,
     PushExecuteEngine,
 )
 from ...engines.articulation.base import BaseApproachEngine, BaseExecuteEngine
+from ...engines.articulation.geometry import (
+    rotate_point_about_axis,
+    rotation_matrix_about_axis,
+)
+from ...engines.grasp.geometry import quat_to_rotmat_wxyz, rotmat_to_quat_wxyz
 from ..control import execute_joint_path
 
 __all__ = ["approach_articulation", "execute_articulation"]
@@ -23,6 +29,7 @@ _APPROACH_ENGINE_FACTORIES: dict[str, type[BaseApproachEngine]] = {
     "push": PushApproachEngine,
 }
 _EXECUTE_ENGINE_FACTORIES: dict[str, type[BaseExecuteEngine]] = {
+    "hinge": HingeExecuteEngine,
     "push": PushExecuteEngine,
 }
 
@@ -216,6 +223,79 @@ def _candidate_to_dict(
     return result
 
 
+def _sample_hinge_motion(
+    *,
+    start_push_center: Any,
+    target_push_center: Any,
+    start_hand_quat: Any,
+    rotation_axis: Any,
+    rotation_axis_point: Any,
+    fallback_rotation_angle_rad: float,
+    waypoint_count: int,
+    hold_orientation: bool,
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    axis = np.asarray(rotation_axis, dtype=np.float64).reshape(3)
+    axis_point = np.asarray(rotation_axis_point, dtype=np.float64).reshape(3)
+    start_push_center_arr = np.asarray(start_push_center, dtype=np.float64).reshape(3)
+    target_push_center_arr = np.asarray(target_push_center, dtype=np.float64).reshape(3)
+    start_hand_quat_arr = np.asarray(start_hand_quat, dtype=np.float64).reshape(4)
+    count = max(1, int(waypoint_count))
+    rotation_angle_rad = _signed_axis_angle_between_points(
+        start_push_center_arr,
+        target_push_center_arr,
+        axis=axis,
+        axis_point=axis_point,
+        fallback_angle_rad=fallback_rotation_angle_rad,
+    )
+
+    samples: list[tuple[np.ndarray, np.ndarray]] = []
+    for alpha in np.linspace(0.0, 1.0, count + 1)[1:]:
+        angle_rad = float(rotation_angle_rad) * float(alpha)
+        if abs(1.0 - float(alpha)) < 1e-8:
+            waypoint_push_center = target_push_center_arr.copy()
+        else:
+            waypoint_push_center = rotate_point_about_axis(
+                start_push_center_arr,
+                axis_point=axis_point,
+                axis=axis,
+                angle_rad=angle_rad,
+            )
+        if hold_orientation:
+            waypoint_hand_quat = start_hand_quat_arr.copy()
+        else:
+            waypoint_hand_rot = rotation_matrix_about_axis(
+                axis, angle_rad
+            ) @ quat_to_rotmat_wxyz(start_hand_quat_arr)
+            waypoint_hand_quat = rotmat_to_quat_wxyz(waypoint_hand_rot)
+        samples.append((waypoint_push_center, waypoint_hand_quat))
+    return samples
+
+
+def _signed_axis_angle_between_points(
+    start_point: np.ndarray,
+    target_point: np.ndarray,
+    *,
+    axis: np.ndarray,
+    axis_point: np.ndarray,
+    fallback_angle_rad: float,
+) -> float:
+    axis_unit = axis / np.linalg.norm(axis)
+    start_vec = start_point - axis_point
+    target_vec = target_point - axis_point
+    start_perp = start_vec - axis_unit * float(np.dot(start_vec, axis_unit))
+    target_perp = target_vec - axis_unit * float(np.dot(target_vec, axis_unit))
+    start_norm = float(np.linalg.norm(start_perp))
+    target_norm = float(np.linalg.norm(target_perp))
+    if start_norm < 1e-8 or target_norm < 1e-8:
+        return float(fallback_angle_rad)
+
+    start_unit = start_perp / start_norm
+    target_unit = target_perp / target_norm
+    sin_angle = float(np.dot(axis_unit, np.cross(start_unit, target_unit)))
+    cos_angle = float(np.clip(np.dot(start_unit, target_unit), -1.0, 1.0))
+    return float(np.arctan2(sin_angle, cos_angle))
+
+
 def approach_articulation(
     env: UnisisBaseEnv,
     target: str,
@@ -352,10 +432,6 @@ def execute_articulation(
         articulation_kwargs,
         phase="execute",
     )
-    if engine_name != "push":
-        raise ValueError(
-            f"execute_articulation only supports engine 'push', got {engine_name!r}."
-        )
 
     robot_adapter = env.require_robot_adapter()
     hand_pos, hand_quat = robot_adapter.get_ee_pose()
@@ -369,6 +445,86 @@ def execute_articulation(
         common_context=context,
         private_context=engine_context,
     )
+
+    if (
+        spec.rotation_axis is not None
+        or spec.rotation_axis_point is not None
+        or spec.rotation_angle_rad is not None
+    ):
+        if (
+            spec.rotation_axis is None
+            or spec.rotation_axis_point is None
+            or spec.rotation_angle_rad is None
+        ):
+            raise ValueError(
+                "Hinge articulation specs require rotation_axis, "
+                "rotation_axis_point, and rotation_angle_rad."
+            )
+
+        hold_orientation = bool(spec.metadata.get("hold_orientation", True))
+        samples = _sample_hinge_motion(
+            start_push_center=push_center,
+            target_push_center=spec.target_push_center,
+            start_hand_quat=hand_quat,
+            rotation_axis=spec.rotation_axis,
+            rotation_axis_point=spec.rotation_axis_point,
+            fallback_rotation_angle_rad=spec.rotation_angle_rad,
+            waypoint_count=context.num_waypoints,
+            hold_orientation=hold_orientation,
+        )
+
+        total_path_length = 0
+        segment_executions: list[dict[str, Any]] = []
+        target_hand_pos = target_hand_quat = None
+        for sample_index, (waypoint_push_center, waypoint_hand_quat) in enumerate(
+            samples,
+            start=1,
+        ):
+            target_hand_pos, target_hand_quat = robot_adapter.grasp_center_to_hand_pose(
+                waypoint_push_center,
+                waypoint_hand_quat,
+            )
+            path = robot_adapter.cartesian_push_to_pose(
+                target_pos=target_hand_pos,
+                target_quat=target_hand_quat,
+                open_width=0.0,
+                step_size=spec.step_size,
+            )
+            execution = execute_joint_path(
+                env,
+                path,
+                final_hold_ms=200 if sample_index == len(samples) else 0,
+                control_mode=spec.control_mode,
+            )
+            total_path_length += len(path)
+            segment_executions.append(execution)
+
+        if target_hand_pos is None or target_hand_quat is None:
+            target_hand_pos, target_hand_quat = robot_adapter.grasp_center_to_hand_pose(
+                spec.target_push_center,
+                spec.target_hand_quat,
+            )
+
+        return {
+            "target": target,
+            "link": link_name,
+            "engine": engine_name,
+            "push_direction": spec.push_direction.tolist(),
+            "distance": spec.distance,
+            "step_size": spec.step_size,
+            "target_push_center": spec.target_push_center.tolist(),
+            "target_pos": target_hand_pos.tolist(),
+            "target_quat": target_hand_quat.tolist(),
+            "path_length": total_path_length,
+            "rotation_axis": spec.rotation_axis.tolist(),
+            "rotation_axis_point": spec.rotation_axis_point.tolist(),
+            "rotation_angle_rad": spec.rotation_angle_rad,
+            "metadata": dict(spec.metadata),
+            "execution": {
+                "segments": segment_executions,
+                "segment_count": len(segment_executions),
+            },
+        }
 
     target_hand_pos, target_hand_quat = robot_adapter.grasp_center_to_hand_pose(
         spec.target_push_center,

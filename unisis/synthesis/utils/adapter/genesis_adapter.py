@@ -388,6 +388,19 @@ class GenesisAdapter(RobotAdapter):
         )
         return to_numpy(qpos_goal).reshape(-1)
 
+    def _get_genesis_scene(self) -> Any:
+        robot = self.get_backend_robot()
+        scene = getattr(robot, "scene", None)
+        if scene is None:
+            raise RuntimeError(
+                "Genesis robot backend does not expose a scene handle for state restore."
+            )
+        if not hasattr(scene, "get_state") or not hasattr(scene, "reset"):
+            raise RuntimeError(
+                "Genesis scene does not support get_state/reset for plan_to_pose."
+            )
+        return scene
+
     def plan_to_pose(
         self,
         *,
@@ -403,9 +416,13 @@ class GenesisAdapter(RobotAdapter):
             target_quat=target_quat,
             init_qpos=self.get_current_qpos(),
         )
+        # scene = self._get_genesis_scene()
+        # backend_state = scene.get_state()
+
         path, is_valid = robot.plan_path(
             qpos_goal=qpos_goal,
             num_waypoints=num_waypoints,
+            max_retry=5,
             smooth_path=True,
             return_valid_mask=True,
             ee_link_name=self.get_ee_link_name()
@@ -413,12 +430,15 @@ class GenesisAdapter(RobotAdapter):
             else None,
             with_entity=attached_entity,
         )
+        # scene.reset(backend_state)
+
         valid = bool(to_numpy(is_valid).reshape(-1)[0])
         if not valid:
             print("Genesis motion planner returned no valid path.")
+            return []
 
         waypoints = [to_numpy(waypoint).reshape(-1) for waypoint in path]
-        waypoints.append(qpos_goal)
+        # waypoints.append(qpos_goal)
         return waypoints
 
     def cartesian_push_to_pose(
@@ -427,7 +447,7 @@ class GenesisAdapter(RobotAdapter):
         target_pos: Any,
         target_quat: Any,
         open_width: float,
-        step_size: float = 0.04,
+        step_size: float = 0.01,
         pos_tol: float | None = None,
         rot_tol: float | None = None,
     ) -> list[np.ndarray]:
