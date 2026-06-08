@@ -134,9 +134,13 @@ def main() -> None:
 
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
+        env.start_recording()
         env.step(200)
         put_mug_in_microwave(env)
         close_microwave(env)
+        env.stop_recording(
+            "output/KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it.mp4"
+        )
         env.step(1000)
     finally:
         env.close()

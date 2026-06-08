@@ -242,10 +242,13 @@ def main() -> None:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
         print_button_physics(env, scene_yaml_path)
         # input("Press Enter to turn on the stove...")
+        env.start_recording()
         turn_on_the_stove(env)
         # input("Press Enter to put the moka pot on the stove...")
         put_moka_pot_on_stove(env)
-
+        env.stop_recording(
+            "output/KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it.mp4"
+        )
         while True:
             env.step(1000)
     finally:

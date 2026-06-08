@@ -124,9 +124,12 @@ def main() -> None:
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
         env.step(200)
+        env.start_recording()
         put_bowl_in_bottom_drawer(env)
         push_bottom_drawer_closed(env)
-
+        env.stop_recording(
+            "output/KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it.mp4"
+        )
         while True:
             env.step(1000)
     finally:
