@@ -81,7 +81,7 @@ def put_mug_in_microwave(env: UnisisBaseEnv) -> None:
         },
     )
     close_gripper(env, grasp_force=(-30, -30), bound_object=MUG_NAME)
-    move_relative_pose(env, position=(0.05, -0.1, 0.05), planner="cartesian_push")
+    move_relative_pose(env, position=(0.0, 0.0, 0.05), planner="cartesian_push")
     put_into_region(
         env,
         grasped_object_name=MUG_NAME,
@@ -90,6 +90,8 @@ def put_mug_in_microwave(env: UnisisBaseEnv) -> None:
         placement_kwargs={
             "preplace_offset": 0.1,
             "approach_axis": "+y",
+            "xy_offset": (-0.04, -0.013),
+            "bottom_clearance": 0.01,
             "object_orientation": {
                 "object_axis": "+x",
                 "target_axis": "-y",
@@ -115,7 +117,7 @@ def close_microwave(env: UnisisBaseEnv) -> None:
         link=MICROWAVE_DOOR_LINK_NAME,
         articulation_kwargs=MICROWAVE_DOOR_CLOSE_KWARGS,
     )
-    open_gripper(env)
+    move_relative_pose(env, position=(0.0, -0.1, 0.1), planner="cartesian_push")
 
 
 def main() -> None:
@@ -129,6 +131,9 @@ def main() -> None:
             show_viewer=True,
             enable_unity_sync=False,
             auto_add_ground=False,
+            recording_camera_pos=(2.0, 0.0, 2.5),
+            recording_camera_lookat=(0.0, 0.0, 0.8),
+            recording_camera_fov=40,
         )
     )
 

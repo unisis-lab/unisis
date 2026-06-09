@@ -64,10 +64,10 @@ entities:
     position: [0.0, 0.0, 0.82]
     euler: [0.0, 0.0, -135.0]
 
-#  - id: porcelain_mug_1
-#    type: mjcf
-#    file: ../../../../../assets/libero/assets/turbosquid_objects/porcelain_mug/porcelain_mug.xml
-#    position: [-0.1, -0.25, 0.82]
+  - id: porcelain_mug_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/turbosquid_objects/porcelain_mug/porcelain_mug.xml
+    position: [-0.1, -0.25, 0.82]
 
 sensors:
   - alias: agentview
