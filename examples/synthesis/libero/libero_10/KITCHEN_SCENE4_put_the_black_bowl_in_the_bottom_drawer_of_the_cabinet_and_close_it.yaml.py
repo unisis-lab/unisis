@@ -69,7 +69,7 @@ DRAWER_EXECUTE_KWARGS = {
             "context": {
                 "direction": DRAWER_CLOSE_PUSH_DIRECTION,
                 "frame": "world",
-                "distance": 0.24,
+                "distance": 0.15,
                 "step_size": 0.002,
             },
         },
@@ -80,6 +80,7 @@ DRAWER_EXECUTE_KWARGS = {
 def put_bowl_in_bottom_drawer(env: UnisisBaseEnv) -> None:
     grasp_object(env, BOWL_NAME, grasp_kwargs=BOWL_GRASP_KWARGS)
     close_gripper(env, bound_object=BOWL_NAME)
+    move_relative_pose(env, position=(0.0, 0.0, 0.03), planner="cartesian_push")
     put_into_region(
         env,
         grasped_object_name=BOWL_NAME,
@@ -104,7 +105,7 @@ def push_bottom_drawer_closed(env: UnisisBaseEnv) -> None:
         link=BOTTOM_DRAWER_LINK_NAME,
         articulation_kwargs=DRAWER_EXECUTE_KWARGS,
     )
-    # move_relative_pose(env, position=(0.0, 0.0, 0.10), planner="cartesian_push")
+    move_relative_pose(env, position=(0.0, 0.05, 0.05), planner="cartesian_push")
 
 
 def main() -> None:
@@ -115,9 +116,12 @@ def main() -> None:
         BaseEnvConfig(
             device=Device.CPU,
             genesis_precision="32",
-            show_viewer=True,
+            show_viewer=False,
             enable_unity_sync=False,
             auto_add_ground=False,
+            recording_camera_pos=(2.0, 0.0, 2.5),
+            recording_camera_lookat=(0.0, 0.0, 0.8),
+            recording_camera_fov=40,
         )
     )
 
@@ -130,8 +134,7 @@ def main() -> None:
         env.stop_recording(
             "output/KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it.mp4"
         )
-        while True:
-            env.step(1000)
+        env.step(1000)
     finally:
         env.close()
 
