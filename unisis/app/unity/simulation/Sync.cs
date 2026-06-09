@@ -2573,6 +2573,7 @@ public partial class Sync : MonoBehaviour
         }
 
         TryApplyStoredMaterialOverrides();
+        ReflectiveSurface.RefreshAllInScene();
     }
     
     void ProcessMeshDataFromFile(MeshDataFileMessage fileMsg)
@@ -2762,6 +2763,7 @@ public partial class Sync : MonoBehaviour
 
         NotifyRobotPreviewUiRefresh();
         TryApplyStoredMaterialOverrides();
+        ReflectiveSurface.RefreshAllInScene();
     }
 
     static void TryApplyStoredMaterialOverrides()
@@ -2858,7 +2860,8 @@ public partial class Sync : MonoBehaviour
             ApplyLitAlbedoTint(mat, new Color(1f, 1f, 1f, a));
         }
         ApplyRobotMetallicGloss(entityIdx, mat);
-        meshRenderer.material = mat;
+        if (!TryAssignSyncedMeshMaterial(meshRenderer, mat))
+            meshRenderer.material = mat;
         meshRenderer.enabled = true;
         if (linkData.link_idx_local == 0)
             geomGo.SetActive(true);
@@ -2868,6 +2871,23 @@ public partial class Sync : MonoBehaviour
             meshCollider.sharedMesh = mesh;
             meshCollider.convex = false;
         }
+        return true;
+    }
+
+    static bool TryAssignSyncedMeshMaterial(MeshRenderer meshRenderer, Material mat)
+    {
+        if (meshRenderer == null || mat == null)
+            return false;
+
+        ReflectiveSurface reflective = meshRenderer.GetComponent<ReflectiveSurface>();
+        if (reflective == null)
+            reflective = meshRenderer.GetComponentInParent<ReflectiveSurface>();
+        if (reflective == null)
+            return false;
+
+        // Keep synced albedo/texture as the template before converting to reflective shader.
+        meshRenderer.sharedMaterial = mat;
+        reflective.ApplyMaterials();
         return true;
     }
 
@@ -3099,8 +3119,9 @@ public partial class Sync : MonoBehaviour
                     }
 
                     ApplyRobotMetallicGloss(entityIdx, mat);
-                    meshRenderer.material = mat;
-                    
+                    if (!TryAssignSyncedMeshMaterial(meshRenderer, mat))
+                        meshRenderer.material = mat;
+
                     meshRenderer.enabled = true;
                     
                     

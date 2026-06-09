@@ -6,10 +6,10 @@ from ...base_env import UnisisBaseEnv
 
 __all__ = ["close_gripper", "open_gripper"]
 
-# TODO: Until stable physical grasp (contact/friction) is reliable, use
-# close_gripper(..., bound_object=<name>) after grasping and
-# open_gripper(..., bound_object=<name>) when releasing. Consider wiring this
-# into grasp_object / high-level pick-place flows by default on Genesis.
+# TODO: Until stable physical grasp (contact/friction) is reliable, production
+# pick-place flows should use friction-only close/open without bound_object.
+# bound_object enables Genesis weld grasp for local testing/debug only; do not
+# rely on it in demos or task flows unless explicitly debugging grasp stability.
 
 
 def open_gripper(
@@ -26,6 +26,9 @@ def open_gripper(
 
     When ``bound_object`` is set, any weld constraint created by a prior
     ``close_gripper`` call is removed before opening.
+
+    ``bound_object`` is for test/debug weld grasp only. Normal flows should pass
+    ``bound_object=None`` and release objects via friction/contact physics.
     """
     robot_adapter = env.require_robot_adapter()
     if bound_object is not None:
@@ -60,6 +63,9 @@ def close_gripper(
 
     When ``bound_object`` is set, the object is welded to the end-effector link
     after closing (Genesis ``add_weld_constraint``).
+
+    ``bound_object`` is for test/debug weld grasp only. Normal flows should pass
+    ``bound_object=None`` and rely on gripper force plus contact friction.
     """
     robot_adapter = env.require_robot_adapter()
     # TODO: Automatically determine the number of pre/post force steps based on the expected time to complete the gripper close action and the expected time for forces to stabilize after closing, possibly with some safety margin. This could be done by measuring the time taken for these phases in a few test runs and then using those measurements to set the step counts.

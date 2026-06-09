@@ -8,6 +8,30 @@ from ..engines.grasp.geometry import to_numpy
 from .base_adapter import RobotAdapter
 
 
+class _PlanningAttachedEntityProxy:
+    """Present a multi-link rigid body as single-link for Genesis ``plan_path``.
+
+    Genesis currently requires ``len(with_entity.links) == 1`` while LIBERO MJCF
+    props often expose a freejoint root plus a child collision link. The planner
+    only needs the entity geom span and one reference link pose.
+    """
+
+    __slots__ = ("geom_start", "geom_end", "_links", "links")
+
+    def __init__(self, entity: Any) -> None:
+        links = list(getattr(entity, "links", ()) or ())
+        if not links:
+            raise ValueError("Attached entity has no links for motion planning.")
+        base_idx = int(getattr(entity, "base_link_idx", 0))
+        if base_idx < 0 or base_idx >= len(links):
+            base_idx = 0
+        self.geom_start = int(entity.geom_start)
+        self.geom_end = int(entity.geom_end)
+        base_link = links[base_idx]
+        self._links = [base_link]
+        self.links = self._links
+
+
 class GenesisAdapter(RobotAdapter):
     """Shared Genesis robot adapter for IK-driven manipulation."""
 
@@ -388,18 +412,14 @@ class GenesisAdapter(RobotAdapter):
         )
         return to_numpy(qpos_goal).reshape(-1)
 
-    def _get_genesis_scene(self) -> Any:
-        robot = self.get_backend_robot()
-        scene = getattr(robot, "scene", None)
-        if scene is None:
-            raise RuntimeError(
-                "Genesis robot backend does not expose a scene handle for state restore."
-            )
-        if not hasattr(scene, "get_state") or not hasattr(scene, "reset"):
-            raise RuntimeError(
-                "Genesis scene does not support get_state/reset for plan_to_pose."
-            )
-        return scene
+    @staticmethod
+    def _resolve_planning_attached_entity(attached_entity: Any | None) -> Any | None:
+        if attached_entity is None:
+            return None
+        link_count = len(getattr(attached_entity, "links", ()) or ())
+        if link_count <= 1:
+            return attached_entity
+        return _PlanningAttachedEntityProxy(attached_entity)
 
     def plan_to_pose(
         self,
@@ -411,13 +431,12 @@ class GenesisAdapter(RobotAdapter):
         num_waypoints: int = 120,
     ) -> list[np.ndarray]:
         robot = self.get_backend_robot()
+        planning_entity = self._resolve_planning_attached_entity(attached_entity)
         qpos_goal = self.solve_ik_to_pose(
             target_pos=target_pos,
             target_quat=target_quat,
             init_qpos=self.get_current_qpos(),
         )
-        # scene = self._get_genesis_scene()
-        # backend_state = scene.get_state()
 
         path, is_valid = robot.plan_path(
             qpos_goal=qpos_goal,
@@ -426,11 +445,10 @@ class GenesisAdapter(RobotAdapter):
             smooth_path=True,
             return_valid_mask=True,
             ee_link_name=self.get_ee_link_name()
-            if attached_entity is not None
+            if planning_entity is not None
             else None,
-            with_entity=attached_entity,
+            with_entity=planning_entity,
         )
-        # scene.reset(backend_state)
 
         valid = bool(to_numpy(is_valid).reshape(-1)[0])
         if not valid:

@@ -89,6 +89,9 @@ public static class UnisisMaterialOverrideStore
         if (renderer == null)
             return;
 
+        if (RendererOwnedByReflectiveSurface(renderer))
+            return;
+
         string path = GetRendererOverridePath(renderer);
         if (string.IsNullOrEmpty(path))
             return;
@@ -166,6 +169,14 @@ public static class UnisisMaterialOverrideStore
         return list.ToArray();
     }
 
+    static bool RendererOwnedByReflectiveSurface(Renderer renderer)
+    {
+        if (renderer == null)
+            return false;
+        return renderer.GetComponent<ReflectiveSurface>() != null
+            || renderer.GetComponentInParent<ReflectiveSurface>() != null;
+    }
+
     static bool TryApplyEntry(RuntimeMaterialPalette palette, string objectPath, string[] materialNames)
     {
         if (string.IsNullOrEmpty(objectPath) || materialNames == null || materialNames.Length == 0)
@@ -173,6 +184,9 @@ public static class UnisisMaterialOverrideStore
 
         Renderer renderer = FindRendererByOverridePath(objectPath);
         if (renderer == null)
+            return false;
+
+        if (RendererOwnedByReflectiveSurface(renderer))
             return false;
 
         Material[] mats = renderer.materials;

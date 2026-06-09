@@ -148,9 +148,17 @@ public sealed class UnisisSceneFocusDimmer : MonoBehaviour
         }
     }
 
-    void DimRenderer(Renderer renderer)
+    static bool ShouldSkipDimming(Renderer renderer)
     {
         if (renderer == null)
+            return true;
+        return renderer.GetComponent<ReflectiveSurface>() != null
+            || renderer.GetComponentInParent<ReflectiveSurface>() != null;
+    }
+
+    void DimRenderer(Renderer renderer)
+    {
+        if (renderer == null || ShouldSkipDimming(renderer))
             return;
 
         int id = renderer.GetInstanceID();
@@ -173,6 +181,15 @@ public sealed class UnisisSceneFocusDimmer : MonoBehaviour
     {
         if (renderer == null)
             return;
+
+        ReflectiveSurface reflective = renderer.GetComponent<ReflectiveSurface>();
+        if (reflective == null)
+            reflective = renderer.GetComponentInParent<ReflectiveSurface>();
+        if (reflective != null)
+        {
+            reflective.ApplyMaterials();
+            return;
+        }
 
         int id = renderer.GetInstanceID();
         if (!_originalSharedByRendererId.TryGetValue(id, out Material[] original))

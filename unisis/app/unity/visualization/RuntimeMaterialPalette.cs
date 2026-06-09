@@ -723,6 +723,13 @@ public class RuntimeMaterialPalette : MonoBehaviour
         Renderer r = hitObject.GetComponentInParent<Renderer>();
         if (r == null) return;
 
+        if (r.GetComponent<ReflectiveSurface>() != null || r.GetComponentInParent<ReflectiveSurface>() != null)
+        {
+            if (showDebugLog)
+                Debug.Log($"[RuntimeMaterialPalette] Skipped apply on reflective surface: {r.name}");
+            return;
+        }
+
         int submesh = -1;
         if (applyToSubmeshWhenPossible)
         {

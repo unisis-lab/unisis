@@ -36,6 +36,7 @@ Usage example:
 
 import time
 
+from unisis.engine.exceptions import MeshExportError, SendDataError
 from unisis.engine.transports import TCP, Transport
 
 # Backward compatibility
@@ -153,6 +154,32 @@ class UnitySyncPlugin:
             return entity.get_backend_index()
         return getattr(entity, "idx", None)
 
+    def _try_send_mesh_data(self, entity) -> bool:
+        """Send mesh on main thread; never raise on transport/export failure."""
+        idx = self._entity_backend_idx(entity)
+        try:
+            success = self.server.send_mesh_data(entity)
+        except SendDataError as e:
+            print(
+                f"[UnitySyncPlugin] Warning: Failed to send mesh data for entity {idx}: {e}"
+            )
+            return False
+        except MeshExportError as e:
+            print(
+                f"[UnitySyncPlugin] Warning: Failed to export mesh data for entity {idx}: {e}"
+            )
+            return False
+
+        if success:
+            print(
+                f"[UnitySyncPlugin] Mesh data for entity {idx} sent successfully, waiting for Unity to process..."
+            )
+        else:
+            print(
+                f"[UnitySyncPlugin] Warning: Failed to send mesh data for entity {idx}!"
+            )
+        return success
+
     def register_entity_for_mesh(self, entity):
         """Register entity that needs mesh data sent (Unisis or backend entity)."""
         idx = self._entity_backend_idx(entity)
@@ -180,16 +207,8 @@ class UnitySyncPlugin:
                 f"[UnitySyncPlugin] Unity connected, immediately sending mesh data for entity {idx}..."
             )
             time.sleep(0.2)
-            success = self.server.send_mesh_data(entity)
-            if success:
-                print(
-                    f"[UnitySyncPlugin] Mesh data for entity {idx} sent successfully, waiting for Unity to process..."
-                )
+            if self._try_send_mesh_data(entity):
                 time.sleep(0.5)
-            else:
-                print(
-                    f"[UnitySyncPlugin] Warning: Failed to send mesh data for entity {idx}!"
-                )
 
     def register_entity_tags(self, entity, tags):
         """Set tags for an entity; sent to Unity as EntityState.tags. Entity: Unisis or backend (must have .idx or get_backend_index())."""
@@ -288,12 +307,12 @@ class UnitySyncPlugin:
                     f"[UnitySyncPlugin] Detected Unity connected but {len(unsent_entities)} entities' mesh not sent, sending immediately..."
                 )
                 for entity in unsent_entities:
-                    success = self.server.send_mesh_data(entity)
-                    if success:
-                        print(
-                            f"[UnitySyncPlugin] Mesh data for entity {self._entity_backend_idx(entity)} sent successfully!"
-                        )
+                    if not self.server.transport.is_connected():
+                        break
+                    if self._try_send_mesh_data(entity):
                         time.sleep(0.3)  # Small delay between entities
+                    elif not self.server.transport.is_connected():
+                        break
 
         # Build context and process commands through router
         context = {

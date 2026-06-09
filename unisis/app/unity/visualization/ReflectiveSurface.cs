@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -29,6 +30,10 @@ public sealed class ReflectiveSurface : MonoBehaviour
     [Tooltip("Leave empty: uses whatever material is already on Mesh Renderer. Only fill this to override.")]
     public Material surfaceMaterial;
 
+    [Header("Targets")]
+    [Tooltip("Sync builds mesh on child Geom_* objects. Enable to apply reflective materials to child MeshRenderers.")]
+    public bool includeChildMeshRenderers = true;
+
     [Header("Mirror plane")]
     [Tooltip("Offset along transform.up from pivot.")]
     public float planeOffset = 0.001f;
@@ -44,7 +49,7 @@ public sealed class ReflectiveSurface : MonoBehaviour
     [Header("Performance")]
     [Tooltip("1 = every frame. 2 = every other frame, etc.")]
     [Range(1, 8)]
-    public int updateEveryNFrames = 2;
+    public int updateEveryNFrames = 1;
 
     [Tooltip("Skip reflection pass when this renderer is off-screen.")]
     public bool pauseWhenNotVisible = true;
@@ -52,8 +57,7 @@ public sealed class ReflectiveSurface : MonoBehaviour
     [Tooltip("0 = no limit.")]
     public float maxReflectionDistance;
 
-    [Tooltip("Render main-light shadows into the reflection RT.")]
-    public bool renderShadowsInReflection = true;
+    public bool renderShadowsInReflection;
 
     [Tooltip("Also render in Scene view (doubles work while editing).")]
     public bool renderInSceneView;
@@ -66,12 +70,15 @@ public sealed class ReflectiveSurface : MonoBehaviour
     public float reapplyDelaySeconds = 2f;
     public bool showDebugLog;
 
+    readonly List<Renderer> _targets = new List<Renderer>(4);
+    readonly Dictionary<Renderer, Material[]> _originalSharedByRenderer = new Dictionary<Renderer, Material[]>();
+    readonly Dictionary<Renderer, Material[]> _appliedByRenderer = new Dictionary<Renderer, Material[]>();
+
     Renderer _renderer;
     Camera _reflectionCamera;
     UniversalAdditionalCameraData _reflectionUrp;
     RenderTexture _reflectionRT;
-    Material[] _originalShared;
-    Material[] _appliedMaterials;
+    MaterialPropertyBlock _propertyBlock;
     Matrix4x4 _reflectionView;
     Matrix4x4 _reflectionProj;
     int _rtWidth;
@@ -87,12 +94,19 @@ public sealed class ReflectiveSurface : MonoBehaviour
     static readonly int ReflectionViewId = Shader.PropertyToID("_ReflectionView");
     static readonly int ReflectionProjId = Shader.PropertyToID("_ReflectionProj");
 
+    void Awake()
+    {
+        _propertyBlock = new MaterialPropertyBlock();
+    }
+
     void OnEnable()
     {
         if (textureSize == LegacyDefaultTextureSize || textureSize == PreviousDefaultTextureSize)
             textureSize = DefaultTextureSize;
 
         RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
+        UnisisFocusModeInput.SceneFocusEntered += OnViewportLayoutChanged;
+        UnisisFocusModeInput.GodViewEntered += OnViewportLayoutChanged;
         ApplyMaterials();
         if (Application.isPlaying && reapplyAfterMeshSync && reapplyDelaySeconds > 0f)
         {
@@ -105,17 +119,34 @@ public sealed class ReflectiveSurface : MonoBehaviour
     void OnDisable()
     {
         RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
+        UnisisFocusModeInput.SceneFocusEntered -= OnViewportLayoutChanged;
+        UnisisFocusModeInput.GodViewEntered -= OnViewportLayoutChanged;
         if (_reapplyRoutine != null)
         {
             StopCoroutine(_reapplyRoutine);
             _reapplyRoutine = null;
         }
-        if (_renderer != null)
-            _renderer.enabled = true;
+        if (_reapplyAfterViewportChange != null)
+        {
+            StopCoroutine(_reapplyAfterViewportChange);
+            _reapplyAfterViewportChange = null;
+        }
+        SetTargetsEnabled(true);
         Teardown();
     }
 
     void OnDestroy() => Teardown();
+
+    /// <summary>Re-apply reflective materials after Sync mesh rebuilds child renderers.</summary>
+    public static void RefreshAllInScene()
+    {
+        ReflectiveSurface[] surfaces = FindObjectsOfType<ReflectiveSurface>(true);
+        for (int i = 0; i < surfaces.Length; i++)
+        {
+            if (surfaces[i] != null && surfaces[i].isActiveAndEnabled)
+                surfaces[i].ApplyMaterials();
+        }
+    }
 
     void OnBeginCameraRendering(ScriptableRenderContext context, Camera camera)
     {
@@ -133,18 +164,57 @@ public sealed class ReflectiveSurface : MonoBehaviour
             return;
         }
 
-        if (reflectionStrength <= 0.001f)
+        if (reflectionStrength <= 0.001f && !debugReflectionOnly)
             return;
 
-        Camera source = sourceCamera != null && sourceCamera.enabled ? sourceCamera : camera;
-        if (sourceCamera != null && sourceCamera.enabled && camera != sourceCamera)
-            return;
+        Camera captureCamera = ResolveCaptureCamera(camera);
+        EnsureStillApplied();
 
-        if (!ShouldUpdateReflection(source))
-            return;
+        if (ShouldUpdateReflection(captureCamera))
+            RenderPlanarReflection(context, captureCamera);
 
-        RenderPlanarReflection(context, source);
         PushMaterialProperties();
+    }
+
+    Camera ResolveCaptureCamera(Camera renderingCamera)
+    {
+        if (renderingCamera == null)
+            return ResolveSourceCamera();
+
+        if (sourceCamera != null && sourceCamera.enabled)
+        {
+            if (renderingCamera == sourceCamera)
+                return sourceCamera;
+
+            // Multi-viewport: still capture from the camera that is actually drawing this frame.
+            if (renderingCamera.pixelRect.width > 1f && renderingCamera.pixelRect.height > 1f)
+                return renderingCamera;
+            return sourceCamera;
+        }
+
+        return renderingCamera;
+    }
+
+    void OnViewportLayoutChanged()
+    {
+        _updateFrameCounter = 0;
+        if (!isActiveAndEnabled)
+            return;
+
+        if (_reapplyAfterViewportChange != null)
+            StopCoroutine(_reapplyAfterViewportChange);
+        _reapplyAfterViewportChange = StartCoroutine(ReapplyAfterViewportChange());
+    }
+
+    Coroutine _reapplyAfterViewportChange;
+
+    IEnumerator ReapplyAfterViewportChange()
+    {
+        // Run after UnisisSceneFocusDimmer / camera fly update materials on the same event.
+        yield return null;
+        ApplyMaterials();
+        PushMaterialProperties();
+        _reapplyAfterViewportChange = null;
     }
 
     bool ShouldUpdateReflection(Camera source)
@@ -152,7 +222,10 @@ public sealed class ReflectiveSurface : MonoBehaviour
         if (_renderer == null)
             _renderer = GetComponent<Renderer>();
 
-        if (pauseWhenNotVisible && _renderer != null && !_renderer.isVisible)
+        if (debugReflectionOnly)
+            return true;
+
+        if (pauseWhenNotVisible && !AnyTargetVisible())
             return false;
 
         if (maxReflectionDistance > 0f && source != null)
@@ -164,6 +237,18 @@ public sealed class ReflectiveSurface : MonoBehaviour
 
         _updateFrameCounter++;
         return _updateFrameCounter % Mathf.Max(1, updateEveryNFrames) == 0;
+    }
+
+    bool AnyTargetVisible()
+    {
+        RebuildTargetList();
+        for (int i = 0; i < _targets.Count; i++)
+        {
+            Renderer r = _targets[i];
+            if (r != null && r.enabled && r.isVisible)
+                return true;
+        }
+        return false;
     }
 
     IEnumerator ReapplyDelayed()
@@ -178,9 +263,6 @@ public sealed class ReflectiveSurface : MonoBehaviour
     public void ApplyMaterials()
     {
         _renderer = GetComponent<Renderer>();
-        if (_renderer == null)
-            return;
-
         Shader shader = Shader.Find(ShaderName);
         if (shader == null)
         {
@@ -188,42 +270,74 @@ public sealed class ReflectiveSurface : MonoBehaviour
             return;
         }
 
-        Material[] onRenderer = _renderer.sharedMaterials;
-        if (onRenderer == null || onRenderer.Length == 0)
+        RebuildTargetList();
+        if (_targets.Count == 0)
             return;
 
-        RefreshOriginalTemplates(onRenderer);
         DestroyAppliedMaterialInstances();
 
         EnsureReflectionResources(ResolveSourceCamera());
         BuildLayerMask();
 
-        _appliedMaterials = new Material[_originalShared.Length];
-        for (int i = 0; i < _originalShared.Length; i++)
+        for (int t = 0; t < _targets.Count; t++)
         {
-            Material template = surfaceMaterial != null ? surfaceMaterial : _originalShared[i];
-            _appliedMaterials[i] = CreateReflectiveMaterial(shader, template);
+            Renderer target = _targets[t];
+            if (target == null)
+                continue;
+
+            Material[] onRenderer = target.sharedMaterials;
+            if (onRenderer == null || onRenderer.Length == 0)
+                continue;
+
+            if (!_originalSharedByRenderer.ContainsKey(target) || !UsesAppliedMaterials(target, onRenderer))
+                _originalSharedByRenderer[target] = onRenderer;
+
+            Material[] originals = _originalSharedByRenderer[target];
+            var applied = new Material[originals.Length];
+            for (int i = 0; i < originals.Length; i++)
+            {
+                Material template = surfaceMaterial != null ? surfaceMaterial : originals[i];
+                applied[i] = CreateReflectiveMaterial(shader, template, reflectionStrength);
+            }
+
+            target.SetPropertyBlock(null);
+            target.sharedMaterials = applied;
+            _appliedByRenderer[target] = applied;
         }
 
-        _renderer.sharedMaterials = _appliedMaterials;
         _applied = true;
+        PushMaterialProperties();
     }
 
-    void RefreshOriginalTemplates(Material[] onRenderer)
+    void RebuildTargetList()
     {
-        if (!_applied || !UsesAppliedMaterials(onRenderer))
-            _originalShared = onRenderer;
+        _targets.Clear();
+        if (_renderer == null)
+            _renderer = GetComponent<Renderer>();
+        if (_renderer != null)
+            _targets.Add(_renderer);
+
+        if (!includeChildMeshRenderers)
+            return;
+
+        MeshRenderer[] children = GetComponentsInChildren<MeshRenderer>(true);
+        for (int i = 0; i < children.Length; i++)
+        {
+            MeshRenderer child = children[i];
+            if (child != null && child != _renderer && !_targets.Contains(child))
+                _targets.Add(child);
+        }
     }
 
-    bool UsesAppliedMaterials(Material[] materials)
+    bool UsesAppliedMaterials(Renderer target, Material[] materials)
     {
-        if (_appliedMaterials == null || materials == null)
+        if (!_appliedByRenderer.TryGetValue(target, out Material[] applied) || materials == null)
             return false;
-        if (materials.Length != _appliedMaterials.Length)
+        if (materials.Length != applied.Length)
             return false;
         for (int i = 0; i < materials.Length; i++)
         {
-            if (materials[i] != _appliedMaterials[i])
+            if (materials[i] != applied[i])
                 return false;
         }
         return true;
@@ -231,11 +345,26 @@ public sealed class ReflectiveSurface : MonoBehaviour
 
     void EnsureStillApplied()
     {
-        if (_renderer == null || _appliedMaterials == null || _appliedMaterials.Length == 0)
-            return;
-        Material[] current = _renderer.sharedMaterials;
-        if (current == null || current.Length == 0 || current[0] != _appliedMaterials[0])
-            ApplyMaterials();
+        RebuildTargetList();
+        for (int i = 0; i < _targets.Count; i++)
+        {
+            Renderer target = _targets[i];
+            if (target == null)
+                continue;
+            Material[] current = target.sharedMaterials;
+            if (current == null || current.Length == 0)
+                continue;
+            if (!_appliedByRenderer.TryGetValue(target, out Material[] applied) || applied == null || applied.Length == 0)
+            {
+                ApplyMaterials();
+                return;
+            }
+            if (current[0] != applied[0])
+            {
+                ApplyMaterials();
+                return;
+            }
+        }
     }
 
     void BuildLayerMask()
@@ -270,31 +399,47 @@ public sealed class ReflectiveSurface : MonoBehaviour
 
     void RestoreOriginalMaterials()
     {
-        if (_renderer != null && _originalShared != null && _applied)
-            _renderer.sharedMaterials = _originalShared;
+        if (!_applied)
+            return;
+        foreach (var kv in _originalSharedByRenderer)
+        {
+            if (kv.Key != null && kv.Value != null)
+                kv.Key.sharedMaterials = kv.Value;
+        }
     }
 
     void DestroyAppliedMaterialInstances()
     {
-        if (_appliedMaterials != null)
+        foreach (var kv in _appliedByRenderer)
         {
-            for (int i = 0; i < _appliedMaterials.Length; i++)
+            Material[] applied = kv.Value;
+            if (applied == null)
+                continue;
+            for (int i = 0; i < applied.Length; i++)
             {
-                if (_appliedMaterials[i] != null)
-                    DestroyImmediate(_appliedMaterials[i]);
+                if (applied[i] != null)
+                    DestroyImmediate(applied[i]);
             }
-            _appliedMaterials = null;
+            if (kv.Key != null)
+                kv.Key.SetPropertyBlock(null);
         }
+        _appliedByRenderer.Clear();
         _applied = false;
     }
 
     void EnsureReflectionResources(Camera source)
     {
-        int height = Mathf.Clamp(textureSize, 128, 1024);
+        int height = Mathf.Clamp(textureSize, 256, 2048);
+        if (source != null && source.pixelHeight > 0)
+        {
+            int screenBased = Mathf.RoundToInt(source.pixelHeight * 0.65f);
+            height = Mathf.Clamp(Mathf.Max(height, screenBased), 256, 2048);
+        }
+
         float aspect = 1f;
         if (source != null && source.pixelHeight > 0)
             aspect = (float)source.pixelWidth / source.pixelHeight;
-        int width = Mathf.Clamp(Mathf.RoundToInt(height * aspect), 128, 1024);
+        int width = Mathf.Clamp(Mathf.RoundToInt(height * aspect), 256, 2048);
 
         if (_reflectionRT == null || _rtWidth != width || _rtHeight != height)
         {
@@ -308,6 +453,7 @@ public sealed class ReflectiveSurface : MonoBehaviour
                 name = "PlanarReflection_" + name,
                 wrapMode = TextureWrapMode.Clamp,
                 filterMode = FilterMode.Bilinear,
+                anisoLevel = 4,
                 useMipMap = false,
                 autoGenerateMips = false,
             };
@@ -357,7 +503,6 @@ public sealed class ReflectiveSurface : MonoBehaviour
         if (source == null || _reflectionCamera == null)
             return;
 
-        EnsureStillApplied();
         EnsureReflectionResources(source);
 
         Vector3 planePos = transform.position + transform.up * planeOffset;
@@ -389,9 +534,19 @@ public sealed class ReflectiveSurface : MonoBehaviour
         _reflectionView = _reflectionCamera.worldToCameraMatrix;
         _reflectionProj = GL.GetGPUProjectionMatrix(projection, true);
 
-        bool wasEnabled = _renderer != null && _renderer.enabled;
-        if (hideSelfDuringCapture && _renderer != null)
-            _renderer.enabled = false;
+        bool[] wasEnabled = null;
+        if (hideSelfDuringCapture)
+        {
+            RebuildTargetList();
+            wasEnabled = new bool[_targets.Count];
+            for (int i = 0; i < _targets.Count; i++)
+            {
+                Renderer r = _targets[i];
+                wasEnabled[i] = r != null && r.enabled;
+                if (r != null)
+                    r.enabled = false;
+            }
+        }
 
         _insideRendering = true;
         try
@@ -406,8 +561,15 @@ public sealed class ReflectiveSurface : MonoBehaviour
         {
             GL.invertCulling = false;
             _insideRendering = false;
-            if (hideSelfDuringCapture && _renderer != null)
-                _renderer.enabled = wasEnabled;
+            if (hideSelfDuringCapture && wasEnabled != null)
+            {
+                for (int i = 0; i < _targets.Count && i < wasEnabled.Length; i++)
+                {
+                    Renderer r = _targets[i];
+                    if (r != null)
+                        r.enabled = wasEnabled[i];
+                }
+            }
         }
 
         if (showDebugLog)
@@ -416,20 +578,63 @@ public sealed class ReflectiveSurface : MonoBehaviour
 
     void PushMaterialProperties()
     {
-        if (_reflectionRT == null || _appliedMaterials == null)
+        if (_reflectionRT == null || _propertyBlock == null)
             return;
 
-        for (int i = 0; i < _appliedMaterials.Length; i++)
+        float strength = Mathf.Clamp01(reflectionStrength);
+        float debugOnly = debugReflectionOnly ? 1f : 0f;
+
+        RebuildTargetList();
+        for (int t = 0; t < _targets.Count; t++)
         {
-            Material mat = _appliedMaterials[i];
-            if (mat == null)
+            Renderer target = _targets[t];
+            if (target == null)
                 continue;
-            mat.SetTexture(ReflectionTexId, _reflectionRT);
-            mat.SetFloat(ReflectionStrengthId, reflectionStrength);
-            mat.SetFloat(DebugReflectionOnlyId, debugReflectionOnly ? 1f : 0f);
-            mat.SetMatrix(ReflectionViewId, _reflectionView);
-            mat.SetMatrix(ReflectionProjId, _reflectionProj);
+
+            Material[] mats = target.sharedMaterials;
+            if (mats == null || mats.Length == 0)
+                continue;
+
+            bool hasReflective = false;
+            for (int i = 0; i < mats.Length; i++)
+            {
+                if (mats[i] != null && mats[i].shader != null && mats[i].shader.name == ShaderName)
+                {
+                    hasReflective = true;
+                    break;
+                }
+            }
+            if (!hasReflective)
+                continue;
+
+            _propertyBlock.Clear();
+            _propertyBlock.SetTexture(ReflectionTexId, _reflectionRT);
+            _propertyBlock.SetFloat(ReflectionStrengthId, strength);
+            _propertyBlock.SetFloat(DebugReflectionOnlyId, debugOnly);
+            _propertyBlock.SetMatrix(ReflectionViewId, _reflectionView);
+            _propertyBlock.SetMatrix(ReflectionProjId, _reflectionProj);
+            target.SetPropertyBlock(_propertyBlock);
         }
+    }
+
+    void SetTargetsEnabled(bool enabled)
+    {
+        RebuildTargetList();
+        for (int i = 0; i < _targets.Count; i++)
+        {
+            if (_targets[i] != null)
+                _targets[i].enabled = enabled;
+        }
+    }
+
+    void LateUpdate()
+    {
+        if (!Application.isPlaying || !_applied)
+            return;
+
+        EnsureStillApplied();
+        if (_reflectionRT != null)
+            PushMaterialProperties();
     }
 
     Camera ResolveSourceCamera()
@@ -493,12 +698,15 @@ public sealed class ReflectiveSurface : MonoBehaviour
         return 0f;
     }
 
-    static Material CreateReflectiveMaterial(Shader reflectiveShader, Material template)
+    static Material CreateReflectiveMaterial(Shader reflectiveShader, Material template, float strength)
     {
+        float reflectionBlend = Mathf.Clamp01(strength);
         if (template != null && template.shader != null && template.shader.name == ShaderName)
         {
             var clone = new Material(template);
             clone.name = template.name + " (Reflect)";
+            clone.SetFloat("_ReflectionStrength", reflectionBlend);
+            clone.SetFloat("_DebugReflectionOnly", 0f);
             return clone;
         }
 
@@ -516,6 +724,8 @@ public sealed class ReflectiveSurface : MonoBehaviour
             dst.SetFloat("_Metallic", 0f);
         if (dst.HasProperty("_Smoothness") && (template == null || !template.HasProperty("_Smoothness")))
             dst.SetFloat("_Smoothness", 0.5f);
+        dst.SetFloat("_ReflectionStrength", reflectionBlend);
+        dst.SetFloat("_DebugReflectionOnly", 0f);
 
         return dst;
     }
@@ -564,16 +774,21 @@ public sealed class ReflectiveSurface : MonoBehaviour
     void Reset()
     {
         textureSize = DefaultTextureSize;
-        updateEveryNFrames = 2;
+        updateEveryNFrames = 1;
     }
 
     void OnValidate()
     {
         reflectionStrength = Mathf.Clamp01(reflectionStrength);
-        textureSize = Mathf.Clamp(textureSize, 128, 1024);
+        textureSize = Mathf.Clamp(textureSize, 256, 2048);
         updateEveryNFrames = Mathf.Clamp(updateEveryNFrames, 1, 8);
-        if (Application.isPlaying && isActiveAndEnabled && _applied)
-            ApplyMaterials();
+        if (Application.isPlaying && isActiveAndEnabled)
+        {
+            if (_applied)
+                PushMaterialProperties();
+            else
+                ApplyMaterials();
+        }
     }
 
     void OnDrawGizmosSelected()
