@@ -192,11 +192,12 @@ def move_to_contact(
         ),
     )
     env.step()
+    attached_entity = env.resolve_backend_entity(grasped_object)
     precontact_path = robot_adapter.plan_to_pose(
         target_pos=precontact_hand_pos,
         target_quat=precontact_hand_quat,
         open_width=0.0,
-        # attached_entity=env.resolve_backend_entity(grasped_object), # TODO: support attached_entity link in plan_to_pose for better collision checking
+        attached_entity=attached_entity,
         num_waypoints=precontact_num_waypoints,
     )
     execute_joint_path(env, precontact_path, final_hold_ms=100)
