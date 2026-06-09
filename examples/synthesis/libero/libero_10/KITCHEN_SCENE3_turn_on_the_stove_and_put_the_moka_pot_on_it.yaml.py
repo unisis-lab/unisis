@@ -232,23 +232,24 @@ def main() -> None:
         BaseEnvConfig(
             device=Device.CPU,
             genesis_precision="32",
-            show_viewer=True,
+            show_viewer=False,
             enable_unity_sync=False,
             auto_add_ground=False,
+            recording_camera_pos=(2.0, 0.0, 2.5),
+            recording_camera_lookat=(0.0, 0.0, 0.8),
+            recording_camera_fov=40,
         )
     )
 
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
         print_button_physics(env, scene_yaml_path)
-        # input("Press Enter to turn on the stove...")
-        # env.start_recording()
+        env.start_recording()
         turn_on_the_stove(env)
-        # input("Press Enter to put the moka pot on the stove...")
         put_moka_pot_on_stove(env)
-        # env.stop_recording(
-        #     "output/KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it.mp4"
-        # )
+        env.stop_recording(
+            "output/KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it.mp4"
+        )
         env.step(1000)
     finally:
         env.close()
