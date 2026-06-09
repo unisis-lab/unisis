@@ -25,11 +25,11 @@ ALPHABET_SOUP_GRASP_KWARGS = {
         "max_gripper_width": 0.078,
     },
     "grasp_engine": {
-        "local_aabb": {
+        "world_center_up": {
             "init": {},
             "context": {
-                "local_aabb_direction": "+z",
-                "local_aabb_surface_offset": -0.03,
+                "world_top_inset": 0.03,
+                "closing_axis": "world_x",
             },
         }
     },

@@ -105,14 +105,11 @@ def main() -> None:
             print(f"[episode] start: {run_count}")
             env.start_recording()
 
-            try:
-                open_gripper(env)
-                env.step(200)
-                put_alphabet_soup_in_basket(env)
-                env.step(1000)
-                episode_success = check_alphabet_soup_in_basket(env)
-            except Exception as exc:
-                print(f"[episode] failed with exception: {exc!r}")
+            open_gripper(env)
+            env.step(200)
+            put_alphabet_soup_in_basket(env)
+            env.step(1000)
+            episode_success = check_alphabet_soup_in_basket(env)
 
             if episode_success:
                 success_count += 1
