@@ -211,7 +211,6 @@ class UnisisBaseEnv:
             "robot_adapter_kwargs",
             "initial_joints",
             "joint_positions",
-            "position_random",
         }
         return {k: v for k, v in config.items() if k not in yaml_only_keys}
 

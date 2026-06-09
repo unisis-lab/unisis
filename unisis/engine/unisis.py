@@ -696,7 +696,9 @@ class Unisis:
                     entity_id=entity.id,
                     episode_index=episode_idx,
                 )
+                entity.restore_initial_state()
                 entity.set_position(new_pos)
+                entity.sync_to_backend()
                 entity.save_initial_state()
             else:
                 entity.restore_initial_state()

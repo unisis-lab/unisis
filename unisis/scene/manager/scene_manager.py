@@ -76,8 +76,9 @@ class SceneManager:
 
         return self._scene
 
-    # Unisis-only fields, used for synchronization/Unity etc., not passed to underlying physics engine
-    _UNISIS_ONLY_CONFIG_KEYS = frozenset({"tags"})
+    # Unisis-only fields, used for synchronization/Unity/reset etc., not passed
+    # to underlying physics engines.
+    _UNISIS_ONLY_CONFIG_KEYS = frozenset({"tags", "position_random"})
 
     def _entity_to_config(self, entity: BaseEntity) -> Dict[str, Any]:
         """
