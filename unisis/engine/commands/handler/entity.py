@@ -113,7 +113,12 @@ class EntityHandler(Handler):
 
                 # Fallback: backend-specific path (e.g. Genesis scene.sim.rigid_solver)
                 if len(entity.links) > 0:
-                    link_idx = [entity.links[0].idx]
+                    link_local = int(cmd.get("link_idx_local", 0))
+                    if 0 <= link_local < len(entity.links):
+                        link = entity.links[link_local]
+                    else:
+                        link = entity.links[0]
+                    link_idx = [link.idx]
                     current_pos = scene.sim.rigid_solver.get_links_pos(link_idx)
                     if isinstance(current_pos, torch.Tensor):
                         current_pos_np = current_pos.cpu().numpy()

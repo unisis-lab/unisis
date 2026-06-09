@@ -79,7 +79,13 @@ class Router:
                 with self.command_lock:
                     self.pending_commands.append((handler, cmd))
                     self._has_command_data = True
-                print(f"[Router] Command routed to handler: {handler.command_type}")
+                cmd_type = cmd.get("command_type", "")
+                if cmd_type == "spring_drag":
+                    print(
+                        f"[Router] spring_drag phase={cmd.get('phase')} entity={cmd.get('entity_idx')}"
+                    )
+                else:
+                    print(f"[Router] Command routed to handler: {handler.command_type}")
                 routed = True
 
         if not routed:

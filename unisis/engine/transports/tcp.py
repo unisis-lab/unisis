@@ -194,24 +194,48 @@ class TCP(Transport):
         """Set disconnection callback function"""
         self.disconnected_callback = callback
 
+    def _client_socket_alive(self) -> bool:
+        """True if the current client socket appears connected (not half-closed)."""
+        if self.client is None:
+            return False
+        try:
+            import select
+
+            readable, _, _ = select.select([self.client], [], [], 0)
+            if not readable:
+                return True
+            peek = self.client.recv(1, socket.MSG_PEEK)
+            return bool(peek)
+        except OSError:
+            return False
+
     def _accept_connection(self):
         """Accept Unity connection"""
         while self.running:
             try:
                 client, addr = self.socket.accept()
                 if self.client is not None:
-                    # One TCP client per server: a second Sync (often still on default 8888)
-                    # would otherwise replace self.client and strand the first Unity without state/offset.
+                    if self._client_socket_alive():
+                        try:
+                            client.close()
+                        except Exception:
+                            pass
+                        print(
+                            f"[TCP] Rejected extra Unity connection from {addr}: "
+                            f"only one client per port (this server is {self.host}:{self.port}). "
+                            f"If running multiple Unity instances, give each Sync a unique port matching each Python --unity-port."
+                        )
+                        continue
+                    print(
+                        f"[TCP] Replacing stale Unity connection with new client from {addr}"
+                    )
                     try:
-                        client.close()
+                        self.client.close()
                     except Exception:
                         pass
-                    print(
-                        f"[TCP] Rejected extra Unity connection from {addr}: "
-                        f"only one client per port (this server is {self.host}:{self.port}). "
-                        f"If running multiple Unity instances, give each Sync a unique port matching each Python --unity-port."
-                    )
-                    continue
+                    self.client = None
+                    if self.disconnected_callback:
+                        self.disconnected_callback()
                 self.client = client
                 self.client.settimeout(
                     120.0

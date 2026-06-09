@@ -13,12 +13,14 @@ from unisis.engine.commands.handler import (
     ForceCommandHandler,
     ForceHandler,
     Handler,
+    SpringDragHandler,
 )
 from unisis.engine.commands.router import CommandRouter, Router
 
 __all__ = [
     "Handler",
     "ForceHandler",
+    "SpringDragHandler",
     "EntityHandler",
     "ActionHandler",
     "CommandHandler",

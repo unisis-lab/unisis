@@ -96,6 +96,7 @@ public class RobotScenePreviewUi : MonoBehaviour
     bool _previewRenderActive;
     int _lastPreviewMeshCount;
     int _lastHandledClickFrame = -1;
+    static int s_lastGlobalClickFrame = -1;
     float _orbitYawDegrees;
     float _orbitDistance;
     Vector3 _orbitCenter;
@@ -196,9 +197,10 @@ public class RobotScenePreviewUi : MonoBehaviour
 
     void TryHandleClick(Vector2 screenPos)
     {
-        if (Time.frameCount == _lastHandledClickFrame)
+        if (Time.frameCount == _lastHandledClickFrame || Time.frameCount == s_lastGlobalClickFrame)
             return;
         _lastHandledClickFrame = Time.frameCount;
+        s_lastGlobalClickFrame = Time.frameCount;
 
         if (!isActiveAndEnabled)
         {
@@ -253,22 +255,21 @@ public class RobotScenePreviewUi : MonoBehaviour
 
         RaycastHit hit = chosen.Value;
         Sync hitSyncChosen = hit.collider.GetComponentInParent<Sync>();
+        bool fromGodView = UnisisFocusModeInput.IsGodView;
+
+        // Scene focus is locked until ESC: no switching scenes, no return to god view via click.
+        if (!fromGodView)
+        {
+            Log($"Click ignored (press ESC for god view): hit={hit.collider.name} sync={hitSyncChosen.gameObject.name}");
+            return;
+        }
 
         Sync.SetDefaultSync(hitSyncChosen, forceNotify: true);
 
         if (hitSyncChosen.ShouldClickOpenGodView)
         {
-            UnisisFocusModeInput.RequestGodView(pickCamera);
-            hitSyncChosen.RefreshCameraSensorViews();
-            hitSyncChosen.RefreshTactileSensorViews();
-            hitSyncChosen.RefreshRobotTelemetry();
-            RobotScenePreviewUi godTarget = ResolvePreviewUiForSync(hitSyncChosen);
-            if (godTarget != null)
-            {
-                godTarget.sync = hitSyncChosen;
-                Log($"Click OK (god view): hit={hit.collider.name} sync={hitSyncChosen.gameObject.name}");
-                godTarget.RefreshRobotPreview();
-            }
+            UnisisFocusModeInput.RememberViewCamera(pickCamera);
+            Log($"Click god-view scene (no observation fly): hit={hit.collider.name} sync={hitSyncChosen.gameObject.name}");
             return;
         }
 

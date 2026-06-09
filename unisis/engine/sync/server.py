@@ -69,6 +69,8 @@ from unisis.engine.commands.handler import (
     ForceHandler,
     JointHandler,
 )
+from unisis.engine.commands.handler.reset_scene import ResetSceneHandler
+from unisis.engine.commands.handler.spring_drag import SpringDragHandler
 from unisis.engine.commands.router import Router
 from unisis.engine.data.collectors.mesh_genesis import MeshDataCollector
 from unisis.engine.data.collectors.state_genesis import StateDataCollector
@@ -266,6 +268,7 @@ class UnitySyncServer:
         # Business logic related state
         self.mesh_sent_map = {}  # Per entity_idx: TCP mesh path delivered to current Unity connection
         self.mesh_sending_map = {}  # Track whether mesh data is being sent per backend entity index
+        self._resync_after_connect = False  # Set on Unity connect; flushed on next sim step (main thread)
         self.entities_for_mesh = []  # Store entity references that need mesh data sent
         self.mesh_send_lock = threading.Lock()  # Lock for mesh sending
         self.entity_tags = {}  # entity_idx -> list of tag strings, sent to Unity as EntityState.tags
@@ -303,11 +306,14 @@ class UnitySyncServer:
 
         # Create command router and register default handlers
         self.command_router = Router()
+        self.spring_drag_handler = SpringDragHandler()
         self.command_router.register_handler(ForceHandler())
+        self.command_router.register_handler(self.spring_drag_handler)
         self.command_router.register_handler(
             JointHandler()
         )  # Joint control has high priority
         self.command_router.register_handler(ActionHandler())
+        self.command_router.register_handler(ResetSceneHandler())
         self.command_router.register_handler(EntityHandler())
 
         # Data collectors: use injected ones from backend or default Genesis collectors
@@ -407,25 +413,26 @@ class UnitySyncServer:
         The step wrapper (plugin) will send mesh on the next sim step when it sees connected + unsent.
         """
         print(f"[UnitySync] Unity connected")
-        self.mesh_sending_map.clear()  # Reset in-flight flags on reconnect
-
-        if len(self.entities_for_mesh) > 0:
-            pending = sum(
-                1
-                for e in self.entities_for_mesh
-                if self._resolve_backend_entity(e)[1] not in self.mesh_sent_map
-                or not self.mesh_sent_map.get(self._resolve_backend_entity(e)[1])
+        self.mesh_sending_map.clear()
+        # New TCP client (late connect or Unity restart): always resend mesh paths + state.
+        if self.mesh_sent_map:
+            print(
+                f"[UnitySync] Clearing mesh delivery flags for {len(self.mesh_sent_map)} "
+                "entity(ies); will resend to this Unity connection."
             )
-            if pending:
-                print(
-                    f"[UnitySync] Unity connected, {pending} entity mesh(es) pending "
-                    "(will send on next sim step; cached JSON reused when available)."
-                )
-            else:
-                print(
-                    "[UnitySync] Unity connected, all entity mesh paths already delivered "
-                    "to this connection (disk cache preserved; no re-collect)."
-                )
+        self.mesh_sent_map.clear()
+        self._resync_after_connect = True
+
+        pending = sum(
+            1
+            for e in self.entities_for_mesh
+            if self._resolve_backend_entity(e)[1] is not None
+        )
+        if pending:
+            print(
+                f"[UnitySync] {pending} entity mesh(es) queued for resync on next sim step "
+                "(disk cache reused when available)."
+            )
 
         cb = self.on_client_connected
         if cb is not None:

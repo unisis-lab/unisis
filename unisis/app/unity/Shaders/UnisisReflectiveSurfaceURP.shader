@@ -37,9 +37,14 @@ Shader "Unisis/ReflectiveSurfaceURP"
             #pragma shader_feature_local _NORMALMAP
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile _ _FORWARD_PLUS
+            #pragma multi_compile_fragment _ _LIGHT_LAYERS
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/RealtimeLights.hlsl"
 
             TEXTURE2D(_BaseMap);
             SAMPLER(sampler_BaseMap);
@@ -128,6 +133,34 @@ Shader "Unisis/ReflectiveSurfaceURP"
                 return normalWS;
             }
 
+            void AccumulateLight(
+                Light light,
+                half3 albedo,
+                half3 specColor,
+                half3 normalWS,
+                half3 viewDirWS,
+                half specPow,
+                inout half3 diffuse,
+                inout half3 specular,
+                inout half shadowWeighted,
+                inout half shadowWeight)
+            {
+                half atten = light.distanceAttenuation * light.shadowAttenuation;
+                half NdotL = saturate(dot(normalWS, light.direction));
+                half weight = NdotL * atten;
+                if (weight <= 1e-5h)
+                    return;
+
+                diffuse += albedo * light.color * weight;
+                half3 halfDir = normalize(light.direction + viewDirWS);
+                half NdotH = saturate(dot(normalWS, halfDir));
+                half spec = pow(NdotH, specPow) * _Smoothness;
+                specular += specColor * light.color * spec * atten;
+
+                shadowWeighted += light.shadowAttenuation * NdotL * light.distanceAttenuation;
+                shadowWeight += NdotL * light.distanceAttenuation;
+            }
+
             half4 Frag(Varyings input) : SV_Target
             {
                 half3 reflection = SampleReflection(input.reflectionProj);
@@ -136,14 +169,38 @@ Shader "Unisis/ReflectiveSurfaceURP"
 
                 half4 albedo = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv) * _BaseColor;
                 half3 normalWS = SampleNormalWS(input, input.uv);
+                float3 positionWS = input.positionWS;
+                half3 viewDirWS = normalize(GetWorldSpaceViewDir(positionWS));
+                half specPow = exp2(10 * _Smoothness + 1);
+                half3 specColor = lerp(half3(0.04h, 0.04h, 0.04h), albedo.rgb, _Metallic);
+
+                half3 ambient = SampleSH(normalWS);
+                half3 diffuse = albedo.rgb * ambient;
+                half3 specular = half3(0.0h, 0.0h, 0.0h);
+                half shadowWeighted = 0.0h;
+                half shadowWeight = 0.0h;
 
                 Light mainLight = GetMainLight(input.shadowCoord);
-                half3 ambient = SampleSH(normalWS);
-                half NdotL = saturate(dot(normalWS, mainLight.direction));
-                half3 diffuse = albedo.rgb * (ambient + mainLight.color * NdotL * mainLight.shadowAttenuation);
+                AccumulateLight(
+                    mainLight, albedo.rgb, specColor, normalWS, viewDirWS, specPow,
+                    diffuse, specular, shadowWeighted, shadowWeight);
+
+                #if defined(_ADDITIONAL_LIGHTS)
+                uint additionalLightCount = GetAdditionalLightsCount();
+                LIGHT_LOOP_BEGIN(additionalLightCount)
+                    Light light = GetAdditionalLight(lightIndex, positionWS);
+                    AccumulateLight(
+                        light, albedo.rgb, specColor, normalWS, viewDirWS, specPow,
+                        diffuse, specular, shadowWeighted, shadowWeight);
+                LIGHT_LOOP_END
+                #endif
+
                 half3 emission = SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, input.uv).rgb * _EmissionColor.rgb;
-                half3 lit = diffuse + emission;
-                half3 color = lerp(lit, reflection, _ReflectionStrength);
+                half3 lit = diffuse + specular + emission;
+
+                half shadow = shadowWeight > 1e-4h ? (shadowWeighted / shadowWeight) : 1.0h;
+                half reflShade = lerp(0.38h, 1.0h, shadow);
+                half3 color = lerp(lit, reflection * reflShade, _ReflectionStrength);
                 return half4(color, 1.0h);
             }
             ENDHLSL

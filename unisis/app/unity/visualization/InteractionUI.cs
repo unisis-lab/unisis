@@ -72,6 +72,10 @@ public class InteractionUI : MonoBehaviour
     [Tooltip("Transform Gizmo component for 3D axis-based dragging")]
     public TransformGizmo transformGizmo;
 
+    [Header("Genesis Spring Drag")]
+    [Tooltip("Mouse spring drag (Genesis MouseInteractionPlugin parity)")]
+    public MouseSpringDrag mouseSpringDrag;
+
     [Header("IK Gizmos")]
     [Tooltip("Whether IK mode is currently active")]
     public bool ikModeActive = false;
@@ -107,6 +111,7 @@ public class InteractionUI : MonoBehaviour
         {
             genesisSync = FindObjectOfType<Sync>();
         }
+        genesisSync = Sync.ResolveCommandSync(genesisSync);
         
         // If TransformGizmo is not specified, try to find or create it
         if (transformGizmo == null)
@@ -118,6 +123,18 @@ public class InteractionUI : MonoBehaviour
                 GameObject gizmoGo = new GameObject("TransformGizmo");
                 transformGizmo = gizmoGo.AddComponent<TransformGizmo>();
             }
+        }
+
+        if (mouseSpringDrag == null)
+        {
+            mouseSpringDrag = GetComponent<MouseSpringDrag>();
+            if (mouseSpringDrag == null)
+                mouseSpringDrag = gameObject.AddComponent<MouseSpringDrag>();
+        }
+        if (mouseSpringDrag != null)
+        {
+            mouseSpringDrag.genesisSync = genesisSync;
+            mouseSpringDrag.interactionUI = this;
         }
 
         // Ensure default mode is move object (if other values are set in Inspector, this will override)
@@ -185,47 +202,33 @@ public class InteractionUI : MonoBehaviour
                 return;
             }
 
-            // Check if regular gizmo is being dragged (priority)
-            if (transformGizmo != null && transformGizmo.IsDraggingAxis())
+            if (mouseSpringDrag != null && mouseSpringDrag.IsHolding)
             {
-                // Gizmo is handling the drag, don't interfere
+                // Spring hold/release handled by MouseSpringDrag.Update
                 return;
             }
-            
+
             if (Mouse.current.leftButton.wasPressedThisFrame)
             {
                 if (ikModeActive)
                 {
-                    // In IK mode, try to start IK gizmo drag
                     TryStartIKGizmoDrag();
                 }
-                else
+                else if (mouseSpringDrag != null)
                 {
-                    // In normal mode, try to select entity or start plane drag
-                TrySelectEntityOrStartDrag();
-            }
+                    mouseSpringDrag.genesisSync = Sync.ResolveCommandSync(genesisSync);
+                    mouseSpringDrag.OnLeftPress();
+                }
             }
             else if (Mouse.current.leftButton.isPressed)
             {
                 if (ikModeActive && draggingIKGizmo != null)
-                {
                     UpdateIKGizmoDrag();
-                }
-                else if (draggingEntityIdx >= 0)
-            {
-                UpdateDrag();
-                }
             }
             else if (Mouse.current.leftButton.wasReleasedThisFrame)
             {
                 if (ikModeActive && draggingIKGizmo != null)
-                {
                     EndIKGizmoDrag();
-                }
-                else if (draggingEntityIdx >= 0)
-            {
-                EndDrag();
-                }
             }
         }
         // Handle remove object mode
@@ -360,6 +363,12 @@ public class InteractionUI : MonoBehaviour
         
         currentMode = mode;
         UpdateButtonHighlight();
+
+        if (mouseSpringDrag != null)
+            mouseSpringDrag.Cancel();
+
+        if (transformGizmo != null && mode == InteractionMode.DragObject)
+            transformGizmo.DeselectEntity();
         
         if (showDebugLog)
         {
@@ -930,66 +939,16 @@ public class InteractionUI : MonoBehaviour
 
     void SendCommand(EntityCommand cmd)
     {
-        if (genesisSync == null)
+        string json = JsonUtility.ToJson(cmd);
+        if (!Sync.TrySendJsonCommand(json, out string error, genesisSync))
         {
             if (showDebugLog)
-            {
-                Debug.LogWarning("[InteractionUI] Sync is null");
-            }
+                Debug.LogWarning($"[InteractionUI] Command not sent ({cmd.command_type}): {error}");
             return;
         }
 
-        // Check connection status
-        if (!genesisSync.IsConnected())
-        {
-            if (showDebugLog)
-            {
-                Debug.LogWarning("[InteractionUI] Sync not connected, cannot send command");
-            }
-            return;
-        }
-
-        NetworkStream stream = genesisSync.GetStream();
-        if (stream == null)
-        {
-            if (showDebugLog)
-            {
-                Debug.LogWarning("[InteractionUI] NetworkStream is null");
-            }
-            return;
-        }
-
-        try
-        {
-            string json = JsonUtility.ToJson(cmd);
-            byte[] data = Encoding.UTF8.GetBytes(json + "\n");
-            
-            stream.Write(data, 0, data.Length);
-            stream.Flush();
-            
-            if (showDebugLog)
-            {
-                Debug.Log($"[InteractionUI] ✓ Command sent: {cmd.command_type}");
-            }
-        }
-        catch (System.IO.IOException e)
-        {
-            if (showDebugLog)
-            {
-                Debug.LogWarning($"[InteractionUI] Failed to send command (connection lost): {e.Message}");
-            }
-        }
-        catch (System.Net.Sockets.SocketException e)
-        {
-            if (showDebugLog)
-            {
-                Debug.LogWarning($"[InteractionUI] Socket exception: {e.SocketErrorCode}");
-            }
-        }
-        catch (Exception e)
-        {
-            Debug.LogError($"[InteractionUI] Failed to send command: {e.GetType().Name}: {e.Message}");
-        }
+        if (showDebugLog)
+            Debug.Log($"[InteractionUI] ✓ Command sent: {cmd.command_type}");
     }
     
     /// <summary>
@@ -997,71 +956,16 @@ public class InteractionUI : MonoBehaviour
     /// </summary>
     void SendCommand(ActionCommand cmd)
     {
-        if (genesisSync == null)
+        string json = JsonUtility.ToJson(cmd);
+        if (!Sync.TrySendJsonCommand(json, out string error, genesisSync))
         {
             if (showDebugLog)
-            {
-                Debug.LogWarning("[InteractionUI] Sync is null, cannot send action control command");
-            }
+                Debug.LogWarning($"[InteractionUI] Action command not sent ({cmd.command_type}): {error}");
             return;
         }
 
-        // Check connection status
-        if (!genesisSync.IsConnected())
-        {
-            if (showDebugLog)
-            {
-                Debug.LogWarning("[InteractionUI] Sync not connected, cannot send action control command (please ensure Python side is running)");
-            }
-            return;
-        }
-
-        NetworkStream stream = genesisSync.GetStream();
-        if (stream == null)
-        {
-            if (showDebugLog)
-            {
-                Debug.LogWarning("[InteractionUI] NetworkStream is null, cannot send action control command");
-            }
-            return;
-        }
-
-        try
-        {
-            string json = JsonUtility.ToJson(cmd);
-            byte[] data = Encoding.UTF8.GetBytes(json + "\n");
-            
-            // Try to write directly, exception will be thrown if socket is closed
-            stream.Write(data, 0, data.Length);
-            stream.Flush();
-            
-            if (showDebugLog)
-            {
-                Debug.Log($"[InteractionUI] ✓ Action control command sent: {cmd.command_type}, enable={cmd.enable}, action_index={cmd.action_index}");
-            }
-        }
-        catch (System.IO.IOException e)
-        {
-            // Socket closed error, may be because Python side is not running or connection is broken
-            // This should not be shown as error because it might be normal (Python side not started)
-            if (showDebugLog)
-            {
-                Debug.LogWarning($"[InteractionUI] Failed to send action control command (connection may not be established, please ensure Python side is running): {e.GetType().Name}");
-            }
-        }
-        catch (System.Net.Sockets.SocketException e)
-        {
-            // Socket exception
-            if (showDebugLog)
-            {
-                Debug.LogWarning($"[InteractionUI] Socket exception: {e.Message}");
-            }
-        }
-        catch (Exception e)
-        {
-            // Other exceptions are shown as errors
-            Debug.LogError($"[InteractionUI] Failed to send action control command: {e.GetType().Name}: {e.Message}");
-        }
+        if (showDebugLog)
+            Debug.Log($"[InteractionUI] ✓ Action control command sent: {cmd.command_type}");
     }
 
     // Entity command data structure

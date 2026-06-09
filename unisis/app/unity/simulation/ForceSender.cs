@@ -43,11 +43,13 @@ public class ForceSender : MonoBehaviour
 
     void Update()
     {
-        // Always handle left mouse button click as force-apply, regardless of InteractionUI mode
-        if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
-        {
-            HandleMouseClick();
-        }
+        if (Mouse.current == null || !Mouse.current.leftButton.wasPressedThisFrame)
+            return;
+
+        if (interactionUI != null && interactionUI.currentMode != InteractionUI.InteractionMode.ApplyForce)
+            return;
+
+        HandleMouseClick();
     }
 
     void HandleMouseClick()

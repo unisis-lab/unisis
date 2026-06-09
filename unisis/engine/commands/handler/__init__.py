@@ -10,6 +10,8 @@ from unisis.engine.commands.handler.force import ForceHandler
 from unisis.engine.commands.handler.handler import Handler
 from unisis.engine.commands.handler.interactive_ik import InteractiveIKHandler
 from unisis.engine.commands.handler.joint import JointHandler
+from unisis.engine.commands.handler.reset_scene import ResetSceneHandler
+from unisis.engine.commands.handler.spring_drag import SpringDragHandler
 from unisis.engine.commands.handler.target_tracking import TargetTrackingHandler
 
 # Backward compatibility: keep old class names
@@ -27,6 +29,8 @@ __all__ = [
     "JointHandler",
     "TargetTrackingHandler",
     "InteractiveIKHandler",
+    "SpringDragHandler",
+    "ResetSceneHandler",
     "CommandHandler",
     "ForceCommandHandler",
     "EntityCommandHandler",

@@ -4,8 +4,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 /// <summary>
-/// Off-screen RT preview: two RGB axis rings only (no mesh sphere, no direction lines).
-/// Thin slider track with a very small handle.
+/// Off-screen RT preview: shaded sphere + RGB axis cylinders; arcball drag rotates the directional light.
 /// </summary>
 public sealed class PiPLightDirectionGizmo : MonoBehaviour
 {
@@ -19,7 +18,7 @@ public sealed class PiPLightDirectionGizmo : MonoBehaviour
     RectTransform _panelRt;
 
     Transform _rigRoot;
-    float _ringRadius = 0.62f;
+    float _sphereRadius = 0.34f;
 
     Slider _sunSlider;
     Slider _ambientSlider;
@@ -27,22 +26,27 @@ public sealed class PiPLightDirectionGizmo : MonoBehaviour
     /// <summary>Max ambient RGB contribution when slider is at white (scaled from black).</summary>
     const float MaxAmbientRgb = 0.55f;
 
-    enum DragMode { None, RingX, RingY }
-    DragMode _dragMode = DragMode.None;
-    Vector3 _lastPlanePoint;
+    bool _dragging;
+    Quaternion _dragStartLightRotation;
+    Vector3 _dragStartTrackballCam;
 
     readonly Dictionary<Camera, int> _savedCullingMasks = new Dictionary<Camera, int>();
     bool _excludeApplied;
+    float _uiScale = 1f;
+    readonly List<Material> _ownedMaterials = new List<Material>();
 
     public RectTransform PanelRect => _panelRt;
     public bool IsVisible => _panelRt != null && _panelRt.gameObject.activeSelf;
 
     public static PiPLightDirectionGizmo Create(Canvas parent, Light directional, Vector2 panelPixelSize)
     {
+        const float kRefWidth = 220f;
+        float uiScale = panelPixelSize.x / kRefWidth;
+
         var root = new GameObject("PiP_LightGizmoRoot", typeof(RectTransform));
         root.transform.SetParent(parent.transform, false);
         var p = root.AddComponent<PiPLightDirectionGizmo>();
-        p._targetLight = directional;
+        p._uiScale = uiScale;
         p._panelRt = root.GetComponent<RectTransform>();
         p._panelRt.anchorMin = new Vector2(0f, 0f);
         p._panelRt.anchorMax = new Vector2(0f, 0f);
@@ -53,16 +57,16 @@ public sealed class PiPLightDirectionGizmo : MonoBehaviour
         frame.color = new Color(0f, 0f, 0f, 0.45f);
         frame.raycastTarget = false;
 
-        float sliderBlock = 92f;
-        float padSide = 6f;
-        float topPad = 6f;
-        float rowH = 30f;
-        float bottomPad = 8f;
+        float sliderBlock = 92f * uiScale;
+        float padSide = 6f * uiScale;
+        float topPad = 6f * uiScale;
+        float rowH = 30f * uiScale;
+        float bottomPad = 8f * uiScale;
         Font uiFont = GetBuiltinUiFont();
 
-        float innerWidth = Mathf.Max(panelPixelSize.x - 2f * padSide, 64f);
+        float innerWidth = Mathf.Max(panelPixelSize.x - 2f * padSide, 64f * uiScale);
         float availAboveSliders = Mathf.Max(0f, panelPixelSize.y - sliderBlock - topPad - bottomPad);
-        float squareViewport = Mathf.Min(innerWidth, Mathf.Max(72f, availAboveSliders));
+        float squareViewport = Mathf.Min(innerWidth, Mathf.Max(72f * uiScale, availAboveSliders));
 
         var viewportWrap = new GameObject("LightGizmoViewport", typeof(RectTransform));
         viewportWrap.transform.SetParent(root.transform, false);
@@ -86,17 +90,68 @@ public sealed class PiPLightDirectionGizmo : MonoBehaviour
         var forwarder = rawGo.AddComponent<PiPGizmoRawReceiver>();
         forwarder.controller = p;
 
-        float y0 = bottomPad + rowH + 6f;
+        float y0 = bottomPad + rowH + 6f * uiScale;
         p._sunSlider = CreateLabeledWideSliderRow(
-            root.transform, padSide, y0, rowH, uiFont, "Light brightness", trackHeight: 3f);
+            root.transform, padSide, y0, rowH, uiFont, "Light brightness", 3f * uiScale, uiScale);
         p._sunSlider.onValueChanged.AddListener(p.ApplySunBrightness);
 
         p._ambientSlider = CreateLabeledWideSliderRow(
-            root.transform, padSide, bottomPad, rowH, uiFont, "Ambient light", trackHeight: 3f);
+            root.transform, padSide, bottomPad, rowH, uiFont, "Ambient light", 3f * uiScale, uiScale);
         p._ambientSlider.onValueChanged.AddListener(p.ApplyAmbientBrightness);
+
+        CreatePanelCloseButton(
+            root.transform,
+            () => p.SetVisible(false),
+            22f * uiScale,
+            topPad,
+            padSide);
+
+        p.BindLight(directional);
 
         root.SetActive(false);
         return p;
+    }
+
+    /// <summary>Small × button anchored to the panel's top-right corner.</summary>
+    public static Button CreatePanelCloseButton(
+        Transform parent,
+        UnityEngine.Events.UnityAction onClose,
+        float sizePixels,
+        float insetFromTop,
+        float insetFromRight)
+    {
+        var go = new GameObject("Close", typeof(RectTransform));
+        go.transform.SetParent(parent, false);
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = rt.anchorMax = new Vector2(1f, 1f);
+        rt.pivot = new Vector2(1f, 1f);
+        rt.sizeDelta = new Vector2(sizePixels, sizePixels);
+        rt.anchoredPosition = new Vector2(-insetFromRight, -insetFromTop);
+
+        var img = go.AddComponent<Image>();
+        img.color = new Color(0.15f, 0.15f, 0.15f, 0.85f);
+
+        var btn = go.AddComponent<Button>();
+        btn.targetGraphic = img;
+        btn.onClick.AddListener(onClose);
+
+        var lblGo = new GameObject("Label", typeof(RectTransform));
+        lblGo.transform.SetParent(go.transform, false);
+        var lblRt = lblGo.GetComponent<RectTransform>();
+        lblRt.anchorMin = Vector2.zero;
+        lblRt.anchorMax = Vector2.one;
+        lblRt.offsetMin = Vector2.zero;
+        lblRt.offsetMax = Vector2.zero;
+
+        Text txt = lblGo.AddComponent<Text>();
+        txt.font = GetBuiltinUiFont();
+        txt.text = "\u00d7";
+        txt.fontSize = Mathf.Max(12, Mathf.RoundToInt(sizePixels * 0.72f));
+        txt.alignment = TextAnchor.MiddleCenter;
+        txt.color = new Color(0.95f, 0.95f, 0.95f, 1f);
+        txt.raycastTarget = false;
+
+        return btn;
     }
 
     static Slider CreateLabeledWideSliderRow(
@@ -106,7 +161,8 @@ public sealed class PiPLightDirectionGizmo : MonoBehaviour
         float rowHeight,
         Font font,
         string labelText,
-        float trackHeight)
+        float trackHeight,
+        float uiScale)
     {
         var row = new GameObject("SliderRow", typeof(RectTransform));
         row.transform.SetParent(parent, false);
@@ -123,32 +179,32 @@ public sealed class PiPLightDirectionGizmo : MonoBehaviour
         lblRt.anchorMin = new Vector2(0f, 0f);
         lblRt.anchorMax = new Vector2(0f, 1f);
         lblRt.pivot = new Vector2(0f, 0.5f);
-        lblRt.sizeDelta = new Vector2(104f, 0f);
+        lblRt.sizeDelta = new Vector2(104f * uiScale, 0f);
         lblRt.anchoredPosition = Vector2.zero;
 
         Text txt = lblGo.AddComponent<Text>();
         txt.font = font;
         txt.text = labelText;
-        txt.fontSize = 13;
+        txt.fontSize = Mathf.Max(12, Mathf.RoundToInt(13f * uiScale));
         txt.color = new Color(0.9f, 0.9f, 0.9f, 1f);
         txt.alignment = TextAnchor.MiddleLeft;
         txt.horizontalOverflow = HorizontalWrapMode.Overflow;
 
-        Slider sl = BuildRuntimeSlider(row.transform, trackHeight);
+        Slider sl = BuildRuntimeSlider(row.transform, trackHeight, uiScale);
         RectTransform slRoot = sl.GetComponent<RectTransform>();
         slRoot.anchorMin = new Vector2(0f, 0f);
         slRoot.anchorMax = new Vector2(1f, 1f);
         slRoot.pivot = new Vector2(0.5f, 0.5f);
-        slRoot.offsetMin = new Vector2(110f, 2f);
-        slRoot.offsetMax = new Vector2(-6f, -2f);
+        slRoot.offsetMin = new Vector2(110f * uiScale, 2f * uiScale);
+        slRoot.offsetMax = new Vector2(-6f * uiScale, -2f * uiScale);
         return sl;
     }
 
     /// <summary>Minimal slider: track + light-blue fill; handle height locked to strip (never full row).</summary>
-    static Slider BuildRuntimeSlider(Transform parent, float trackHeight)
+    static Slider BuildRuntimeSlider(Transform parent, float trackHeight, float uiScale)
     {
         trackHeight = Mathf.Max(3f, trackHeight);
-        float hPad = 8f;
+        float hPad = 8f * uiScale;
 
         var root = new GameObject("Slider", typeof(RectTransform));
         root.transform.SetParent(parent, false);
@@ -200,7 +256,7 @@ public sealed class PiPLightDirectionGizmo : MonoBehaviour
         hdRt.anchorMin = new Vector2(0f, 0f);
         hdRt.anchorMax = new Vector2(0f, 1f);
         hdRt.pivot = new Vector2(0.5f, 0.5f);
-        hdRt.sizeDelta = new Vector2(3f, 0f);
+        hdRt.sizeDelta = new Vector2(3f * uiScale, 0f);
         hdRt.anchoredPosition = Vector2.zero;
         Image hdImg = hd.AddComponent<Image>();
         hdImg.color = new Color(0.98f, 0.98f, 0.98f, 1f);
@@ -224,40 +280,6 @@ public sealed class PiPLightDirectionGizmo : MonoBehaviour
         if (f != null)
             return f;
         return Resources.GetBuiltinResource<Font>("Arial.ttf");
-    }
-
-    /// <summary>Minimal line material for offscreen LineRenderer (prefers Internal-Colored over broken URT combos).</summary>
-    static Material NewGizmoLineMaterial(Color rgba)
-    {
-        Shader sh =
-            Shader.Find("Hidden/Internal-Colored") ??
-            Shader.Find("Unlit/Color") ??
-            Shader.Find("Universal Render Pipeline/Unlit") ??
-            Shader.Find("Sprites/Default");
-        Material mat = new Material(sh)
-        {
-            hideFlags = HideFlags.HideAndDontSave,
-            color = rgba
-        };
-        if (mat.HasProperty("_Color"))
-            mat.SetColor("_Color", rgba);
-        if (mat.HasProperty("_BaseColor"))
-            mat.SetColor("_BaseColor", rgba);
-        return mat;
-    }
-
-    static void SetupGizmoLineRenderer(LineRenderer lr, Color rgba, float widthWorld, bool closedLoop)
-    {
-        lr.useWorldSpace = false;
-        lr.loop = closedLoop;
-        lr.numCornerVertices = 0;
-        lr.numCapVertices = 0;
-        lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        lr.receiveShadows = false;
-        lr.textureMode = LineTextureMode.Stretch;
-        lr.startWidth = lr.endWidth = widthWorld;
-        lr.startColor = lr.endColor = rgba;
-        lr.material = NewGizmoLineMaterial(rgba);
     }
 
     void Awake()
@@ -291,9 +313,59 @@ public sealed class PiPLightDirectionGizmo : MonoBehaviour
     }
     public void BindLight(Light directional)
     {
-        _targetLight = directional;
+        _targetLight = directional != null ? directional : ResolveSceneSunLight();
+        if (_targetLight != null && _targetLight.type == LightType.Directional && RenderSettings.sun == null)
+            RenderSettings.sun = _targetLight;
         if (IsVisible)
             SyncSlidersFromLighting();
+    }
+
+    /// <summary>Scene sun for lighting: RenderSettings.sun, then named Directional, skipping PiP/preview lights.</summary>
+    public static Light ResolveSceneSunLight()
+    {
+        Light sun = RenderSettings.sun;
+        if (sun != null && sun.type == LightType.Directional && !IsAuxiliaryDirectionalLight(sun))
+            return sun;
+
+        Light[] all = Object.FindObjectsOfType<Light>(true);
+        Light fallback = null;
+        for (int i = 0; i < all.Length; i++)
+        {
+            Light l = all[i];
+            if (l == null || l.type != LightType.Directional || !l.gameObject.activeInHierarchy)
+                continue;
+            if (IsAuxiliaryDirectionalLight(l))
+                continue;
+
+            string n = l.gameObject.name;
+            if (n.IndexOf("Sun", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return l;
+            if (n.IndexOf("Directional", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return l;
+            if (fallback == null)
+                fallback = l;
+        }
+
+        return fallback;
+    }
+
+    static bool IsAuxiliaryDirectionalLight(Light l)
+    {
+        if (l.gameObject.layer == kGizmoLayer)
+            return true;
+
+        string n = l.gameObject.name;
+        if (n.StartsWith("PiP_") ||
+            n.IndexOf("Preview", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+            n.IndexOf("PictureInPicture", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+            n.IndexOf("KeyLight", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+            n.IndexOf("FillLight", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            return true;
+
+        if (l.GetComponentInParent<RuntimeMaterialPalette>(true) != null)
+            return true;
+
+        return false;
     }
 
     void ApplySunBrightness(float v)
@@ -323,10 +395,13 @@ public sealed class PiPLightDirectionGizmo : MonoBehaviour
     public void SetVisible(bool visible)
     {
         EnsureRigIfNeeded();
+        if (visible && (_targetLight == null || !_targetLight.isActiveAndEnabled))
+            BindLight(ResolveSceneSunLight());
+
         if (_panelRt != null)
             _panelRt.gameObject.SetActive(visible);
         if (!visible)
-            _dragMode = DragMode.None;
+            _dragging = false;
         if (visible)
         {
             ApplyLayerExclusion();
@@ -338,7 +413,7 @@ public sealed class PiPLightDirectionGizmo : MonoBehaviour
 
     void LateUpdate()
     {
-        if (!IsVisible || _targetLight == null || _rigRoot == null)
+        if (!IsVisible || _targetLight == null || _rigRoot == null || _dragging)
             return;
         _rigRoot.rotation = _targetLight.transform.rotation;
     }
@@ -355,8 +430,9 @@ public sealed class PiPLightDirectionGizmo : MonoBehaviour
         {
             Destroy(_rigRoot.gameObject);
             _rigRoot = null;
+            _gizmoCamera = null;
         }
-        if (_gizmoCamera != null)
+        else if (_gizmoCamera != null)
         {
             Destroy(_gizmoCamera.gameObject);
             _gizmoCamera = null;
@@ -366,6 +442,14 @@ public sealed class PiPLightDirectionGizmo : MonoBehaviour
             _renderTexture.Release();
             Destroy(_renderTexture);
         }
+
+        for (int i = 0; i < _ownedMaterials.Count; i++)
+        {
+            if (_ownedMaterials[i] != null)
+                Destroy(_ownedMaterials[i]);
+        }
+
+        _ownedMaterials.Clear();
     }
 
     void EnsureRigIfNeeded()
@@ -377,45 +461,41 @@ public sealed class PiPLightDirectionGizmo : MonoBehaviour
 
         _rawImage = GetComponentInChildren<RawImage>(true);
 
-        // --- Offscreen camera + RT only (no mesh / no sphere primitive) ---
-        int rtSize = 256;
-        _renderTexture = new RenderTexture(rtSize, rtSize, 16, RenderTextureFormat.ARGB32);
+        var rig = new GameObject("LightDirGizmoRig");
+        rig.transform.SetParent(transform, true);
+        rig.transform.position = kFar;
+        _rigRoot = rig.transform;
+        rig.layer = kGizmoLayer;
+
+        BuildSphereAndAxisCylinders(_rigRoot);
+
+        int rtSize = Mathf.Clamp(Mathf.RoundToInt(256f * _uiScale), 256, 512);
+        _renderTexture = new RenderTexture(rtSize, rtSize, 24, RenderTextureFormat.ARGB32);
+        _renderTexture.antiAliasing = 4;
         _renderTexture.Create();
 
         _gizmoCamera = new GameObject("PiP_LightGizmoCamera").AddComponent<Camera>();
         _gizmoCamera.transform.SetParent(transform, true);
-        // View from +Z toward origin (stand at x=0,y=0,z=1 in the gizmo’s Unity space).
-        _gizmoCamera.transform.position = kFar + new Vector3(0f, 0f, 1f);
-        _gizmoCamera.transform.LookAt(kFar);
-        _gizmoCamera.orthographic = true;
-        _gizmoCamera.orthographicSize = 1.05f;
-        _gizmoCamera.nearClipPlane = 0.05f;
+        Vector3 camPos = kFar + new Vector3(0.55f, 0.42f, 1.85f);
+        _gizmoCamera.transform.position = camPos;
+        _gizmoCamera.transform.LookAt(kFar, Vector3.up);
+        _gizmoCamera.orthographic = false;
+        _gizmoCamera.fieldOfView = 28f;
+        _gizmoCamera.nearClipPlane = 0.08f;
         _gizmoCamera.farClipPlane = 24f;
         _gizmoCamera.clearFlags = CameraClearFlags.SolidColor;
-        _gizmoCamera.backgroundColor = new Color(0.06f, 0.06f, 0.07f, 1f);
+        _gizmoCamera.backgroundColor = new Color(0.07f, 0.07f, 0.08f, 1f);
         _gizmoCamera.cullingMask = 1 << kGizmoLayer;
         _gizmoCamera.targetTexture = _renderTexture;
         _gizmoCamera.depth = -50;
-        _gizmoCamera.allowMSAA = false;
+        _gizmoCamera.allowMSAA = true;
         _gizmoCamera.enabled = true;
         _gizmoCamera.gameObject.hideFlags = HideFlags.HideAndDontSave;
         var al = _gizmoCamera.GetComponent<AudioListener>();
         if (al != null)
             Destroy(al);
 
-        // --- Rig: two axis circles (rotations around X and Y); ring in XY omitted as redundant for 2-DOF direction.
-        var rig = new GameObject("LightDirGizmoRingsOnly");
-        rig.transform.SetParent(transform, true);
-        rig.transform.position = kFar;
-        _rigRoot = rig.transform;
-        rig.layer = kGizmoLayer;
-
-        const int seg = 32;
-        float wRing = 0.011f;
-        float rr = _ringRadius;
-
-        AppendAxisRing(rig.transform, "RingX", new Color(1f, 0.2f, 0.14f, 1f), rr, seg, wRing, t => new Vector3(0f, Mathf.Cos(t), Mathf.Sin(t)));
-        AppendAxisRing(rig.transform, "RingY", new Color(0.12f, 1f, 0.18f, 1f), rr, seg, wRing, t => new Vector3(Mathf.Cos(t), 0f, Mathf.Sin(t)));
+        BuildGizmoSceneLighting(_gizmoCamera.transform);
 
         if (_rawImage != null)
             _rawImage.texture = _renderTexture;
@@ -423,27 +503,84 @@ public sealed class PiPLightDirectionGizmo : MonoBehaviour
         ApplyLayerExclusion();
     }
 
-    static void AppendAxisRing(Transform parent, string name, Color c, float radius, int segments, float width, System.Func<float, Vector3> dirOnUnitCircle)
+    void BuildSphereAndAxisCylinders(Transform rig)
     {
-        GameObject go = new GameObject(name);
-        go.transform.SetParent(parent, false);
-        go.layer = kGizmoLayer;
-        LineRenderer lr = go.AddComponent<LineRenderer>();
-        lr.positionCount = segments + 1;
-        SetupGizmoLineRenderer(lr, c, width, closedLoop: true);
-        float step = Mathf.PI * 2f / segments;
-        for (int i = 0; i <= segments; i++)
-        {
-            float t = i * step;
-            lr.SetPosition(i, dirOnUnitCircle(t) * radius);
-        }
+        Material sphereMat = CreateGizmoSurfaceMaterial(new Color(0.72f, 0.74f, 0.78f, 1f), smoothness: 0.62f, metallic: 0.08f);
+        GameObject sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        sphere.name = "GizmoSphere";
+        sphere.transform.SetParent(rig, false);
+        sphere.transform.localPosition = Vector3.zero;
+        sphere.transform.localScale = Vector3.one * (_sphereRadius * 2f);
+        sphere.layer = kGizmoLayer;
+        Object.Destroy(sphere.GetComponent<Collider>());
+        sphere.GetComponent<MeshRenderer>().sharedMaterial = sphereMat;
+
+        float cylLen = _sphereRadius * 1.55f;
+        float cylRad = 0.028f;
+        CreateAxisCylinder(rig, "AxisX", Vector3.right, new Color(0.95f, 0.22f, 0.18f), cylLen, cylRad);
+        CreateAxisCylinder(rig, "AxisY", Vector3.up, new Color(0.18f, 0.92f, 0.28f), cylLen, cylRad);
+        CreateAxisCylinder(rig, "AxisZ", Vector3.forward, new Color(0.28f, 0.52f, 1f), cylLen, cylRad);
     }
 
-    static void SetLayerRecursively(GameObject go, int layer)
+    void CreateAxisCylinder(Transform rig, string name, Vector3 localAxis, Color color, float length, float radius)
     {
-        go.layer = layer;
-        foreach (Transform c in go.transform)
-            SetLayerRecursively(c.gameObject, layer);
+        GameObject cyl = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        cyl.name = name;
+        cyl.transform.SetParent(rig, false);
+        cyl.layer = kGizmoLayer;
+        Object.Destroy(cyl.GetComponent<Collider>());
+
+        Vector3 axis = localAxis.normalized;
+        cyl.transform.localRotation = Quaternion.FromToRotation(Vector3.up, axis);
+        float bodyLen = length - _sphereRadius;
+        cyl.transform.localScale = new Vector3(radius * 2f, bodyLen * 0.5f, radius * 2f);
+        cyl.transform.localPosition = axis * (_sphereRadius + bodyLen * 0.5f);
+
+        Material mat = CreateGizmoSurfaceMaterial(color, smoothness: 0.35f, metallic: 0f);
+        cyl.GetComponent<MeshRenderer>().sharedMaterial = mat;
+    }
+
+    void BuildGizmoSceneLighting(Transform parent)
+    {
+        var key = new GameObject("GizmoKeyLight");
+        key.transform.SetParent(parent, false);
+        key.transform.localRotation = Quaternion.Euler(35f, -40f, 0f);
+        Light keyL = key.AddComponent<Light>();
+        keyL.type = LightType.Directional;
+        keyL.intensity = 0.95f;
+        keyL.color = new Color(1f, 0.98f, 0.94f);
+        keyL.cullingMask = 1 << kGizmoLayer;
+        key.gameObject.layer = kGizmoLayer;
+
+        var fill = new GameObject("GizmoFillLight");
+        fill.transform.SetParent(parent, false);
+        fill.transform.localRotation = Quaternion.Euler(-25f, 130f, 0f);
+        Light fillL = fill.AddComponent<Light>();
+        fillL.type = LightType.Directional;
+        fillL.intensity = 0.42f;
+        fillL.color = new Color(0.75f, 0.82f, 1f);
+        fillL.cullingMask = 1 << kGizmoLayer;
+        fill.gameObject.layer = kGizmoLayer;
+    }
+
+    Material CreateGizmoSurfaceMaterial(Color baseColor, float smoothness, float metallic)
+    {
+        Shader sh =
+            Shader.Find("Universal Render Pipeline/Lit") ??
+            Shader.Find("Universal Render Pipeline/Simple Lit") ??
+            Shader.Find("Standard") ??
+            Shader.Find("Unlit/Color");
+        var mat = new Material(sh) { hideFlags = HideFlags.HideAndDontSave };
+        if (mat.HasProperty("_BaseColor"))
+            mat.SetColor("_BaseColor", baseColor);
+        if (mat.HasProperty("_Color"))
+            mat.SetColor("_Color", baseColor);
+        if (mat.HasProperty("_Smoothness"))
+            mat.SetFloat("_Smoothness", smoothness);
+        if (mat.HasProperty("_Metallic"))
+            mat.SetFloat("_Metallic", metallic);
+        _ownedMaterials.Add(mat);
+        return mat;
     }
 
     void ApplyLayerExclusion()
@@ -475,125 +612,81 @@ public sealed class PiPLightDirectionGizmo : MonoBehaviour
         _excludeApplied = false;
     }
 
-    public bool ScreenPointToRay(Vector2 screenPixels, out Ray worldRay)
-    {
-        worldRay = default;
-        if (_gizmoCamera == null || _rawImage == null)
-            return false;
-        RectTransform rt = _rawImage.rectTransform;
-        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, screenPixels, null, out Vector2 local))
-            return false;
-        Rect r = rt.rect;
-        float nx = Mathf.InverseLerp(r.xMin, r.xMax, local.x);
-        float ny = Mathf.InverseLerp(r.yMin, r.yMax, local.y);
-        if (nx < 0f || nx > 1f || ny < 0f || ny > 1f)
-            return false;
-        worldRay = _gizmoCamera.ViewportPointToRay(new Vector3(nx, ny, 0f));
-        return true;
-    }
-
-    Vector3 AxisWorld(DragMode m)
-    {
-        Transform t = _targetLight.transform;
-        switch (m)
-        {
-            case DragMode.RingX: return t.right;
-            case DragMode.RingY: return t.up;
-            default: return t.right;
-        }
-    }
-
-    bool TryPlaneHit(Ray ray, DragMode mode, out Vector3 hit)
-    {
-        hit = default;
-        Vector3 n = AxisWorld(mode);
-        Vector3 p0 = _rigRoot.position;
-        var plane = new Plane(n, p0);
-        if (!plane.Raycast(ray, out float dist))
-            return false;
-        hit = ray.GetPoint(dist);
-        return true;
-    }
-
-    bool TryPickAxis(Ray ray, out DragMode mode, out Vector3 planeHit)
-    {
-        mode = DragMode.None;
-        planeHit = default;
-        float best = float.MaxValue;
-        DragMode bestM = DragMode.None;
-        Vector3 bestPt = default;
-
-        foreach (DragMode candidate in new[] { DragMode.RingX, DragMode.RingY })
-        {
-            if (!TryPlaneHit(ray, candidate, out Vector3 hitPt))
-                continue;
-            Vector3 axis = AxisWorld(candidate);
-            Vector3 center = _rigRoot.position;
-            Vector3 v = Vector3.ProjectOnPlane(hitPt - center, axis);
-            float d = Mathf.Abs(v.magnitude - _ringRadius);
-            if (d < best && d < 0.2f)
-            {
-                best = d;
-                bestM = candidate;
-                bestPt = hitPt;
-            }
-        }
-
-        mode = bestM;
-        planeHit = bestPt;
-        return bestM != DragMode.None;
-    }
-
     public void OnPointerDown(PointerEventData eventData)
     {
-        if (_targetLight == null || !ScreenPointToRay(eventData.position, out Ray ray))
+        if (_targetLight == null || _rigRoot == null || _gizmoCamera == null)
             return;
-        if (!TryPickAxis(ray, out DragMode mode, out Vector3 planeHit))
+        if (!ScreenPointToTrackballCam(eventData.position, out Vector3 trackball))
             return;
-        _dragMode = mode;
-        _lastPlanePoint = planeHit;
+
+        _dragging = true;
+        _dragStartLightRotation = _targetLight.transform.rotation;
+        _dragStartTrackballCam = trackball;
     }
 
     public void OnDrag(PointerEventData eventData)
     {
-        if (_dragMode == DragMode.None || _targetLight == null)
+        if (!_dragging || _targetLight == null || _rigRoot == null || _gizmoCamera == null)
             return;
-        if (!ScreenPointToRay(eventData.position, out Ray ray))
-            return;
-        if (!TryPlaneHit(ray, _dragMode, out Vector3 hit))
+        if (!ScreenPointToTrackballCam(eventData.position, out Vector3 trackball))
             return;
 
-        Vector3 axisWorld = AxisWorld(_dragMode);
-        Vector3 center = _rigRoot.position;
-        Vector3 axisN = axisWorld.normalized;
-        Vector3 v0 = Vector3.ProjectOnPlane(_lastPlanePoint - center, axisN);
-        Vector3 v1 = Vector3.ProjectOnPlane(hit - center, axisN);
-        const float eps = 1e-6f;
-        if (v0.sqrMagnitude < eps || v1.sqrMagnitude < eps)
-        {
-            _lastPlanePoint = hit;
-            return;
-        }
-
-        Vector3 prev = v0.normalized;
-        Vector3 curr = v1.normalized;
-        float sinA = Vector3.Dot(axisN, Vector3.Cross(prev, curr));
-        float cosA = Mathf.Clamp(Vector3.Dot(prev, curr), -1f, 1f);
-        float deltaDeg = Mathf.Atan2(sinA, cosA) * Mathf.Rad2Deg;
-
-        if (!float.IsFinite(deltaDeg))
-        {
-            _lastPlanePoint = hit;
-            return;
-        }
-
-        _targetLight.transform.Rotate(axisN, deltaDeg, Space.World);
-        _lastPlanePoint = hit;
+        ApplyTrackballRotation(_dragStartTrackballCam, trackball, _dragStartLightRotation);
     }
 
     public void OnPointerUp(PointerEventData eventData)
     {
-        _dragMode = DragMode.None;
+        _dragging = false;
+    }
+
+    /// <summary>Map screen point to a unit direction on a virtual trackball in gizmo-camera space (+Z toward viewer).</summary>
+    bool ScreenPointToTrackballCam(Vector2 screenPixels, out Vector3 trackballCam)
+    {
+        trackballCam = default;
+        if (_rawImage == null)
+            return false;
+
+        RectTransform rt = _rawImage.rectTransform;
+        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, screenPixels, null, out Vector2 local))
+            return false;
+
+        Rect r = rt.rect;
+        float halfW = Mathf.Max(r.width * 0.5f, 1f);
+        float halfH = Mathf.Max(r.height * 0.5f, 1f);
+        float x = (local.x - r.center.x) / halfW;
+        float y = (local.y - r.center.y) / halfH;
+        float lenSq = x * x + y * y;
+
+        Vector3 v;
+        if (lenSq <= 1f)
+            v = new Vector3(x, y, Mathf.Sqrt(Mathf.Max(0f, 1f - lenSq)));
+        else
+        {
+            float len = Mathf.Sqrt(lenSq);
+            v = new Vector3(x / len, y / len, 0f);
+        }
+
+        trackballCam = v.normalized;
+        return trackballCam.sqrMagnitude > 1e-8f;
+    }
+
+    void ApplyTrackballRotation(Vector3 fromCam, Vector3 toCam, Quaternion baseLightRotation)
+    {
+        if (fromCam.sqrMagnitude < 1e-8f || toCam.sqrMagnitude < 1e-8f)
+            return;
+
+        fromCam.Normalize();
+        toCam.Normalize();
+        if (Vector3.Dot(fromCam, toCam) > 0.99999f)
+            return;
+
+        Quaternion deltaCam = Quaternion.FromToRotation(fromCam, toCam);
+        Quaternion camWorld = _gizmoCamera.transform.rotation;
+        Quaternion deltaWorld = camWorld * deltaCam * Quaternion.Inverse(camWorld);
+        _targetLight.transform.rotation = deltaWorld * baseLightRotation;
+        _rigRoot.rotation = _targetLight.transform.rotation;
+        if (RenderSettings.sun != _targetLight)
+            RenderSettings.sun = _targetLight;
     }
 }
 

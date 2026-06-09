@@ -42,6 +42,7 @@ from unisis.engine.transports import TCP, Transport
 UnitySyncTransport = Transport
 TCPTransport = TCP
 
+from unisis.engine.commands.handler.action import ActionHandler
 from unisis.engine.sync.server import UnitySyncServer
 
 
@@ -111,6 +112,10 @@ class UnitySyncPlugin:
             state_collector=state_collector,
             mesh_collector=mesh_collector,
         )
+        for handler in self.server.command_router.handlers:
+            if isinstance(handler, ActionHandler):
+                handler.plugin = self
+                break
         self._original_step = None
         self._step_count = 0
         self._sync_interval = 1
@@ -240,7 +245,7 @@ class UnitySyncPlugin:
         )
 
     def process_commands(
-        self, scene, entity_map=None, idx_to_unisis_entity=None, callbacks=None
+        self, scene, entity_map=None, idx_to_unisis_entity=None, callbacks=None, unisis=None
     ):
         """
         Process commands from Unity
@@ -297,6 +302,7 @@ class UnitySyncPlugin:
             "idx_to_unisis_entity": idx_to_unisis_entity,
             "callbacks": callbacks,
             "server": self.server,
+            "unisis": unisis,
         }
         self.server.command_router.process_pending(context)
 

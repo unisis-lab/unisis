@@ -504,6 +504,80 @@ public partial class Sync : MonoBehaviour
             }
         }
     }
+
+    /// <summary>
+    /// Python accepts one TCP client per port. With multiple Sync panels, send commands on whichever
+    /// instance is actually connected (not necessarily the clicked panel's Sync).
+    /// </summary>
+    public static Sync ResolveCommandSync(Sync preferred = null)
+    {
+        if (preferred != null && preferred.IsConnected())
+            return preferred;
+        if (s_defaultSync != null && s_defaultSync.IsConnected())
+            return s_defaultSync;
+        Sync[] all = FindObjectsOfType<Sync>(true);
+        for (int i = 0; i < all.Length; i++)
+        {
+            if (all[i] != null && all[i].IsConnected())
+                return all[i];
+        }
+        return preferred != null ? preferred : s_defaultSync;
+    }
+
+    /// <summary>Send one newline-terminated JSON command to Python (Unity → Genesis).</summary>
+    public static bool TrySendJsonCommand(string json, out string error, Sync preferred = null)
+    {
+        error = null;
+        if (string.IsNullOrEmpty(json))
+        {
+            error = "Empty JSON command";
+            return false;
+        }
+
+        Sync target = ResolveCommandSync(preferred);
+        if (target == null)
+        {
+            error = "No Sync instance in scene";
+            return false;
+        }
+
+        return target.SendJsonCommandInternal(json, out error);
+    }
+
+    bool SendJsonCommandInternal(string json, out string error)
+    {
+        error = null;
+        if (!IsConnected())
+        {
+            error = $"{LogTag()} not connected to Python (port {GetActivePort()})";
+            return false;
+        }
+
+        NetworkStream activeStream;
+        lock (streamLock)
+        {
+            activeStream = stream;
+        }
+
+        if (activeStream == null)
+        {
+            error = $"{LogTag()} NetworkStream is null";
+            return false;
+        }
+
+        try
+        {
+            byte[] data = Encoding.UTF8.GetBytes(json + "\n");
+            activeStream.Write(data, 0, data.Length);
+            activeStream.Flush();
+            return true;
+        }
+        catch (Exception e)
+        {
+            error = $"{LogTag()} send failed: {e.Message}";
+            return false;
+        }
+    }
     
     // Check if GameObject is a plane entity
     public bool IsPlaneEntity(GameObject go)
@@ -1608,6 +1682,17 @@ public partial class Sync : MonoBehaviour
 
     public void ConnectToGenesis()
     {
+        Sync alreadyConnected = ResolveCommandSync(null);
+        if (alreadyConnected != null && alreadyConnected != this && alreadyConnected.IsConnected())
+        {
+            if (showDebugLog)
+            {
+                Debug.Log(
+                    $"{LogTag()} Skipping TCP connect: {alreadyConnected.gameObject.name} already owns Python port {alreadyConnected.GetActivePort()}. Commands will route there.");
+            }
+            return;
+        }
+
         lock (streamLock)
         {
             if (isConnected)
@@ -1638,8 +1723,9 @@ public partial class Sync : MonoBehaviour
             
             shouldStop = false;
 
-            Debug.Log($"{LogTag()} Connected");
+            Debug.Log($"{LogTag()} Connected (this instance owns Python TCP for port {port})");
             RegisterAsDefaultSyncIfUnset();
+            SetDefaultSync(this, forceNotify: true);
 
             // Start receiving thread
             receiveThread = new Thread(ReceiveData);
@@ -2396,10 +2482,11 @@ public partial class Sync : MonoBehaviour
                 // child Renderers — if we run that after mesh sync, every tick of SceneState overwrites arm
                 // meshes with one grey template (URP Base Map tint 128, etc.).
                 bool hasMeshHierarchy = meshDataReceived.ContainsKey(entityState.idx) && meshDataReceived[entityState.idx];
-                if (!hasMeshHierarchy)
+                bool hasMaterialOverride = UnisisMaterialOverrideStore.EntityHasMaterialOverride(go);
+                if (!hasMeshHierarchy && !hasMaterialOverride)
                     ApplyMaterialByTags(go, entityState.tags);
                 // Apply synced primitive color when this entity is not already replaced by mesh_data hierarchy.
-                if (!hasMeshHierarchy && entityState.color != null && entityState.color.Length >= 3)
+                if (!hasMeshHierarchy && !hasMaterialOverride && entityState.color != null && entityState.color.Length >= 3)
                 {
                     ApplyEntityColor(go, entityState.color);
                 }
@@ -2484,6 +2571,8 @@ public partial class Sync : MonoBehaviour
                 }
             }
         }
+
+        TryApplyStoredMaterialOverrides();
     }
     
     void ProcessMeshDataFromFile(MeshDataFileMessage fileMsg)
@@ -2672,6 +2761,14 @@ public partial class Sync : MonoBehaviour
         ReapplyStoredTactileSensors($"after mesh load for entity {entityIdx}");
 
         NotifyRobotPreviewUiRefresh();
+        TryApplyStoredMaterialOverrides();
+    }
+
+    static void TryApplyStoredMaterialOverrides()
+    {
+        RuntimeMaterialPalette palette = UnityEngine.Object.FindObjectOfType<RuntimeMaterialPalette>(true);
+        if (palette != null)
+            UnisisMaterialOverrideStore.TryApply(palette);
     }
 
     /// <summary>
@@ -3570,6 +3667,64 @@ public partial class Sync : MonoBehaviour
         if (linkMap.ContainsKey(entityIdx) && linkMap[entityIdx].ContainsKey(linkIdxLocal))
             return linkMap[entityIdx][linkIdxLocal];
         return null;
+    }
+
+    /// <summary>
+    /// Resolve entity / link from a physics raycast hit (Genesis spring-drag pick parity).
+    /// </summary>
+    public bool TryResolveRigidPick(RaycastHit hit, out int entityIdx, out int linkIdxLocal)
+    {
+        entityIdx = -1;
+        linkIdxLocal = 0;
+        if (hit.collider == null)
+            return false;
+
+        bool foundLink = false;
+        Transform t = hit.collider.transform;
+        for (int depth = 0; depth < 24 && t != null; depth++)
+        {
+            string name = t.name;
+            if (!foundLink && name.StartsWith("Link_", StringComparison.Ordinal))
+            {
+                string rest = name.Substring(5);
+                int underscore = rest.IndexOf('_');
+                if (underscore > 0 && int.TryParse(rest.Substring(0, underscore), out linkIdxLocal))
+                    foundLink = true;
+            }
+
+            if (name.StartsWith("Entity_", StringComparison.Ordinal))
+            {
+                string rest = name.Substring(7);
+                int underscore = rest.IndexOf('_');
+                if (underscore > 0 && int.TryParse(rest.Substring(0, underscore), out entityIdx))
+                    return entityIdx >= 0;
+            }
+
+            t = t.parent;
+        }
+
+        entityIdx = FindEntityIndexFromObject(hit.collider.gameObject);
+        return entityIdx >= 0;
+    }
+
+    int FindEntityIndexFromObject(GameObject go)
+    {
+        Transform current = go.transform;
+        int depth = 0;
+        while (current != null && depth < 12)
+        {
+            string name = current.name;
+            if (name.StartsWith("Entity_", StringComparison.Ordinal))
+            {
+                string rest = name.Substring(7);
+                int underscore = rest.IndexOf('_');
+                if (underscore > 0 && int.TryParse(rest.Substring(0, underscore), out int idx))
+                    return idx;
+            }
+            current = current.parent;
+            depth++;
+        }
+        return -1;
     }
 
     /// <summary>Resolve link by MJCF/URDF name when <paramref name="linkIdxLocal"/> lookup fails.</summary>

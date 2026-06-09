@@ -84,9 +84,15 @@ public class RuntimeMaterialPalette : MonoBehaviour
         }
     }
 
+    private void Awake()
+    {
+        UnisisMaterialOverrideStore.LoadFromDiskIntoSession(this);
+    }
+
     private void Start()
     {
         EnsureEventSystem();
+        StartCoroutine(ApplyMaterialOverridesWhenReady());
 
         // EnsureUIReady (PiP material chip) may have built UI before this Start(); never clobber visibility then.
         if (_panelRt != null)
@@ -121,6 +127,9 @@ public class RuntimeMaterialPalette : MonoBehaviour
             enabled = false;
         }
     }
+
+    public bool IsPanelVisible =>
+        _rootCanvas != null && _rootCanvas.gameObject.activeSelf;
 
     public void SetVisible(bool on)
     {
@@ -277,15 +286,16 @@ public class RuntimeMaterialPalette : MonoBehaviour
         _panelRt.anchorMax = new Vector2(0, 1);
         _panelRt.pivot = new Vector2(0, 1);
         _panelRt.sizeDelta = kPanelSize;
-        _panelRt.anchoredPosition = new Vector2(panelMargin.x, -panelMargin.y);
+        _panelRt.anchoredPosition = new Vector2(panelMargin.x, -(panelMargin.y + 100f));
 
         var panelBg = panelGo.AddComponent<Image>();
-        panelBg.color = new Color(0f, 0f, 0f, 0.55f);
+        panelBg.color = new Color(0f, 0f, 0f, 1f);
         panelGo.AddComponent<CanvasGroup>();
 
         float padL = 10f, padR = 10f, padT = 10f, padB = 10f, gap = 8f;
         float headerH = 26f;
         float searchH = 30f;
+        float closeSize = 24f;
         float headerSearchBlock = padT + headerH + gap + searchH + gap;
 
         // Header
@@ -296,13 +306,20 @@ public class RuntimeMaterialPalette : MonoBehaviour
         headerRt.anchorMax = new Vector2(1, 1);
         headerRt.pivot = new Vector2(0.5f, 1f);
         headerRt.offsetMin = new Vector2(padL, -(padT + headerH));
-        headerRt.offsetMax = new Vector2(-padR, -padT);
+        headerRt.offsetMax = new Vector2(-(padR + closeSize + 4f), -padT);
         var headerTxt = headerGo.AddComponent<Text>();
         headerTxt.font = GetBuiltinFont();
         headerTxt.fontSize = Mathf.Max(12, fontSize + 2);
         headerTxt.alignment = TextAnchor.MiddleLeft;
         headerTxt.color = Color.white;
         headerTxt.text = "Materials (drag tile to mesh)";
+
+        PiPLightDirectionGizmo.CreatePanelCloseButton(
+            panelGo.transform,
+            () => SetVisible(false),
+            closeSize,
+            padT,
+            padR);
 
         // Search
         var searchGo = new GameObject("Search");
@@ -738,10 +755,67 @@ public class RuntimeMaterialPalette : MonoBehaviour
             else r.material = matToApply;
 
             if (showDebugLog) Debug.Log($"[RuntimeMaterialPalette] Applied \"{matToApply.name}\" to {r.name} submesh={submesh}");
+            UnisisMaterialOverrideStore.RecordRenderer(r);
         }
         catch (Exception e)
         {
             Debug.LogWarning($"[RuntimeMaterialPalette] Apply failed: {e.Message}");
+        }
+    }
+
+    /// <summary>Resolve a palette material from a name stored in JSON overrides.</summary>
+    public Material ResolveMaterialBySavedName(string savedName)
+    {
+        if (string.IsNullOrEmpty(savedName))
+            return null;
+
+        EnsurePaletteDefaultLitTemplate();
+        if (_materials.Count == 0)
+            LoadMaterials();
+
+        if (string.Equals(savedName, "Default (Lit)", StringComparison.Ordinal) && _paletteDefaultLitTemplate != null)
+            return new Material(_paletteDefaultLitTemplate);
+
+        for (int i = 0; i < _materials.Count; i++)
+        {
+            Material m = _materials[i];
+            if (m == null)
+                continue;
+            if (string.Equals(m.name, savedName, StringComparison.OrdinalIgnoreCase))
+            {
+                if (_paletteDefaultLitTemplate != null && ReferenceEquals(m, _paletteDefaultLitTemplate))
+                    return new Material(_paletteDefaultLitTemplate);
+                return m;
+            }
+        }
+
+        Material loaded = Resources.Load<Material>($"{resourcesPath}/{savedName}");
+        if (loaded != null)
+            return loaded;
+
+        Debug.LogWarning($"[RuntimeMaterialPalette] Override material not found: \"{savedName}\" under Resources/{resourcesPath}");
+        return null;
+    }
+
+    System.Collections.IEnumerator ApplyMaterialOverridesWhenReady()
+    {
+        if (!UnisisMaterialOverrideStore.HasOverrideFile(this))
+            yield break;
+
+        float deadline = Time.realtimeSinceStartup + 45f;
+        int idlePasses = 0;
+        while (Time.realtimeSinceStartup < deadline)
+        {
+            int applied = UnisisMaterialOverrideStore.TryApply(this);
+            if (applied > 0)
+                idlePasses = 0;
+            else
+                idlePasses++;
+
+            if (idlePasses >= 4)
+                yield break;
+
+            yield return new WaitForSeconds(0.5f);
         }
     }
 

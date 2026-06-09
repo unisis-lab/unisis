@@ -1022,9 +1022,9 @@ public class TransformGizmo : MonoBehaviour
         // Convert Unity -> Genesis coordinate system
         float[] genesisMove = new float[]
         {
-            moveDelta.x,
-            -moveDelta.z,  // Unity Z -> Genesis Y
-            moveDelta.y    // Unity Y -> Genesis Z
+            -moveDelta.x,
+            -moveDelta.z,
+            moveDelta.y
         };
         
         // Create command
@@ -1032,6 +1032,7 @@ public class TransformGizmo : MonoBehaviour
         {
             command_type = "drag_entity",
             entity_idx = entityIdx,
+            link_idx_local = 0,
             position_delta = genesisMove
         };
         
@@ -1044,24 +1045,8 @@ public class TransformGizmo : MonoBehaviour
     /// </summary>
     void SendCommand(EntityCommand cmd)
     {
-        if (genesisSync == null) return;
-        
-        if (!genesisSync.IsConnected()) return;
-        
-        NetworkStream stream = genesisSync.GetStream();
-        if (stream == null) return;
-        
-        try
-        {
-            string json = JsonUtility.ToJson(cmd);
-            byte[] data = System.Text.Encoding.UTF8.GetBytes(json + "\n");
-            stream.Write(data, 0, data.Length);
-            stream.Flush();
-        }
-        catch (System.Exception)
-        {
-            // Silently fail (connection issues are handled by Sync)
-        }
+        string json = JsonUtility.ToJson(cmd);
+        Sync.TrySendJsonCommand(json, out _, genesisSync);
     }
     
     // Entity command data structure (same as InteractionUI)
@@ -1070,6 +1055,7 @@ public class TransformGizmo : MonoBehaviour
     {
         public string command_type;
         public int entity_idx;
+        public int link_idx_local;
         public float[] position_delta;
     }
     

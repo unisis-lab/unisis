@@ -1041,7 +1041,21 @@ class Unisis:
                 entity_map=entity_map,
                 idx_to_unisis_entity=idx_to_unisis_entity,
                 callbacks=self._unity_callbacks,
+                unisis=self,
             )
+            spring_handler = getattr(
+                self._unity_plugin.server, "spring_drag_handler", None
+            )
+            if spring_handler is not None:
+                spring_handler.apply_active_forces(scene)
+            server = self._unity_plugin.server
+            if getattr(server, "_resync_after_connect", False):
+                server._resync_after_connect = False
+                if server.transport.is_connected():
+                    print(
+                        "[UnitySync] Post-connect resync: sending meshes and scene state to Unity"
+                    )
+                    server.send_state(scene)
 
         for cb in self._before_step_callbacks:
             cb(self, self._step_count)

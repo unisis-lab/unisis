@@ -11,6 +11,7 @@ from unisis.synthesis.utils import (
     move_to_contact,
     open_gripper,
 )
+from unisis.synthesis.utils.robot_telemetry_ui import RobotTelemetryUiLogger
 
 # lab3 bundle YAMLs use cube_*; examples/lab uses object_*
 STACK_STEPS_PRESETS: tuple[tuple[tuple[str, str], ...], ...] = (
@@ -55,6 +56,14 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Show Genesis viewer (Unisis physics backend window).",
     )
+    parser.add_argument(
+        "--idle",
+        action="store_true",
+        help=(
+            "Only run physics + Unity sync (no stack task). "
+            "Use this to test Unity spring-drag without the arm executing scripted motion."
+        ),
+    )
     return parser.parse_args()
 
 
@@ -92,6 +101,25 @@ def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
         mesh_http_port=int(port) + 200,
         mesh_url_host=getattr(base, "mesh_url_host", None),
     )
+
+
+def install_unity_robot_telemetry(env: UnisisBaseEnv) -> RobotTelemetryUiLogger | None:
+    """Push end-effector curves to UnisisRobotTimelineUi over Unity TCP."""
+    if not env.config.enable_unity_sync:
+        return None
+    adapters = dict(env.robot_adapters_by_name)
+    if not adapters:
+        print(
+            "[load_demo] robot telemetry skipped: no robot adapters on env "
+            f"(entities={list(env.entities_by_name.keys())})"
+        )
+        return None
+    telemetry = RobotTelemetryUiLogger(env.sim, adapters, enabled=True)
+    telemetry.wait_until_unity_ready()
+    telemetry.publish_schema()
+    telemetry.install_step_hook()
+    print(f"[load_demo] robot telemetry adapters: {sorted(adapters.keys())}")
+    return telemetry
 
 
 def resolve_stack_steps(env: UnisisBaseEnv) -> tuple[tuple[str, str], ...]:
@@ -158,29 +186,38 @@ if __name__ == "__main__":
     apply_unity_port(env, args.port)
 
     try:
-        scene_yaml = args.scene_yaml
-        print(scene_yaml)
+        scene_path = resolve_scene_yaml_path(args.scene_yaml)
+        print(scene_path)
         if args.port is not None:
             print(f"Unity sync port: {args.port}")
-        env.load_scene_from_yaml(resolve_scene_yaml_path(scene_yaml))
-        stack_steps = resolve_stack_steps(env)
-        print(f"stack steps: {stack_steps}")
-        while True:  # run multiple episodes in the same scene
-            open_gripper(env)
-            move_relative_pose(
-                env,
-                position=[0.0, 0.0, 0.05],
-                planner="cartesian_push",
+        env.load_scene_from_yaml(scene_path)
+        install_unity_robot_telemetry(env)
+        if args.idle:
+            print(
+                "Idle mode: only stepping physics (no stack task). "
+                "Drag cubes in Unity; arm holds last pose."
             )
-            for object_name, target_name in stack_steps:
-                stack_object_on_target(
+            while True:
+                env.step()
+        else:
+            stack_steps = resolve_stack_steps(env)
+            print(f"stack steps: {stack_steps}")
+            while True:  # run multiple episodes in the same scene
+                open_gripper(env)
+                move_relative_pose(
                     env,
-                    object_name,
-                    target_name,
+                    position=[0.0, 0.0, 0.05],
+                    planner="cartesian_push",
                 )
+                for object_name, target_name in stack_steps:
+                    stack_object_on_target(
+                        env,
+                        object_name,
+                        target_name,
+                    )
 
-            env.step(1000)
-            env.sim.reset_scene()
+                env.step(1000)
+                env.sim.reset_scene()
         # while True:
         #     env.step()
     finally:

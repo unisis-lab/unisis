@@ -330,17 +330,16 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
         };
         s_schemaBySync[source] = pending;
 
-        if (source != Sync.DefaultSync)
-            return;
-
-        s_pendingSchemas.Enqueue(pending);
+        // Always queue for the main-thread UI; also bind immediately when this Sync is selected.
+        if (source == Sync.DefaultSync || Sync.DefaultSync == null)
+            s_pendingSchemas.Enqueue(pending);
     }
 
     public static void ReceiveTelemetrySample(Sync source, string robot, float[] values, float time)
     {
         if (source == null || values == null || values.Length == 0)
             return;
-        if (source != Sync.DefaultSync)
+        if (Sync.DefaultSync != null && source != Sync.DefaultSync)
             return;
 
         var copy = new float[values.Length];
@@ -377,14 +376,17 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
         if (ui == null)
             return;
 
-        ui.ResetForSyncSwitch();
-
         Sync active = Sync.DefaultSync;
         if (active == null)
+        {
+            ui.ResetForSyncSwitch();
             return;
+        }
 
         if (s_schemaBySync.TryGetValue(active, out PendingSchema schema))
             ui.ApplySchema(schema.robot, schema.endEffector, schema.dimensions, force: true);
+        else
+            active.RefreshRobotTelemetry();
     }
 
     void ResetForSyncSwitch()
@@ -418,9 +420,17 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
         {
             if (sample.source != null && sample.source != Sync.DefaultSync)
                 continue;
+            if (ui.RowCount == 0)
+            {
+                // Schema not applied yet — keep sample for a later frame.
+                s_pendingSamples.Enqueue(sample);
+                break;
+            }
             ui.ApplySample(sample.robot, sample.values, sample.time);
         }
     }
+
+    internal int RowCount => _rows.Count;
 
     void ApplySchema(string robot, string endEffector, string[] dimensions, bool force)
     {
@@ -448,7 +458,14 @@ public sealed class UnisisRobotTimelineUi : MonoBehaviour
         RebuildRows();
 
         if (showDebugLog)
-            Debug.Log($"[UnisisRobotTimelineUi] schema robot={robot} rows={_rows.Count}");
+            Debug.Log($"[UnisisRobotTimelineUi] schema robot={robot} rows={_rows.Count} (TimelineRows under {RowContainerPath()})");
+    }
+
+    string RowContainerPath()
+    {
+        if (rowContainer == null)
+            return "(no rowContainer)";
+        return rowContainer.name;
     }
 
     static bool DimensionsMatch(string[] a, string[] b)

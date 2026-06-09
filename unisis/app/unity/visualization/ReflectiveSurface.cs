@@ -15,6 +15,9 @@ public sealed class ReflectiveSurface : MonoBehaviour
     const string ShaderName = "Unisis/ReflectiveSurfaceURP";
     const string CamChildName = "PlanarReflectionCamera";
     const string PortalCamTag = "ReflectiveSurfaceCam";
+    const int DefaultTextureSize = 512;
+    const int LegacyDefaultTextureSize = 1024;
+    const int PreviousDefaultTextureSize = 256;
 
     [Header("Mirror blend")]
     [Range(0f, 1f)]
@@ -31,8 +34,8 @@ public sealed class ReflectiveSurface : MonoBehaviour
     public float planeOffset = 0.001f;
 
     [Header("Capture")]
-    [Tooltip("Reflection RT height in pixels. 256 is usually enough; higher = sharper but slower.")]
-    public int textureSize = 256;
+    [Tooltip("Reflection RT height in pixels. 512 default; higher = sharper but slower.")]
+    public int textureSize = DefaultTextureSize;
 
     public LayerMask reflectionLayers = ~0;
     public bool includeSyncSceneLayers = true;
@@ -49,7 +52,8 @@ public sealed class ReflectiveSurface : MonoBehaviour
     [Tooltip("0 = no limit.")]
     public float maxReflectionDistance;
 
-    public bool renderShadowsInReflection;
+    [Tooltip("Render main-light shadows into the reflection RT.")]
+    public bool renderShadowsInReflection = true;
 
     [Tooltip("Also render in Scene view (doubles work while editing).")]
     public bool renderInSceneView;
@@ -85,6 +89,9 @@ public sealed class ReflectiveSurface : MonoBehaviour
 
     void OnEnable()
     {
+        if (textureSize == LegacyDefaultTextureSize || textureSize == PreviousDefaultTextureSize)
+            textureSize = DefaultTextureSize;
+
         RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
         ApplyMaterials();
         if (Application.isPlaying && reapplyAfterMeshSync && reapplyDelaySeconds > 0f)
@@ -554,6 +561,12 @@ public sealed class ReflectiveSurface : MonoBehaviour
     }
 
 #if UNITY_EDITOR
+    void Reset()
+    {
+        textureSize = DefaultTextureSize;
+        updateEveryNFrames = 2;
+    }
+
     void OnValidate()
     {
         reflectionStrength = Mathf.Clamp01(reflectionStrength);

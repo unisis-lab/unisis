@@ -86,7 +86,7 @@ public class PiPFullscreenToggle : MonoBehaviour
     public RuntimeMaterialPalette runtimeMaterialPalette;
 
     [Tooltip("Screen-space size of the light-direction gizmo panel (pixels).")]
-    public Vector2 lightGizmoPanelSize = new Vector2(220f, 332f);
+    public Vector2 lightGizmoPanelSize = new Vector2(440f, 664f);
 
     [Tooltip("Horizontal gap between the gizmo panel and the PiP icon column (pixels).")]
     [Min(0f)]
@@ -132,7 +132,7 @@ public class PiPFullscreenToggle : MonoBehaviour
     [Tooltip("If true, restores other cameras on exit fullscreen.")]
     public bool restoreOtherCamerasOnExit = true;
 
-    [Tooltip("Light / material panels can stay open without PiP fullscreen (for UnisisPiPToolbarTriggers).")]
+    [Tooltip("Light / material panels can stay open without PiP fullscreen (for UnisisSceneConfigUi).")]
     public bool allowFloatersOutsideFullscreen = true;
 
     private Rect _baseRect;
@@ -527,13 +527,13 @@ public class PiPFullscreenToggle : MonoBehaviour
         return !PiPFullscreenManager.IsFullscreen(this) && !ShouldShowExitIcon();
     }
 
-    /// <summary>Toggle light-direction gizmo (for <see cref="UnisisPiPToolbarTriggers"/> or other UI).</summary>
+    /// <summary>Toggle light-direction gizmo (for <see cref="UnisisSceneConfigUi"/> or other UI).</summary>
     public void ToggleLightDirectionPanel()
     {
         OnClickLightControl();
     }
 
-    /// <summary>Toggle material palette (for <see cref="UnisisPiPToolbarTriggers"/> or other UI).</summary>
+    /// <summary>Toggle material palette (for <see cref="UnisisSceneConfigUi"/> or other UI).</summary>
     public void ToggleMaterialPalettePanel()
     {
         OnClickMaterialToolbarToggle();
@@ -964,6 +964,9 @@ public class PiPFullscreenToggle : MonoBehaviour
     {
         if (directionalLight != null && directionalLight.type == LightType.Directional)
             return directionalLight;
+        Light sceneSun = PiPLightDirectionGizmo.ResolveSceneSunLight();
+        if (sceneSun != null)
+            return sceneSun;
         Light[] lights = GetComponentsInChildren<Light>(true);
         for (int i = 0; i < lights.Length; i++)
         {
