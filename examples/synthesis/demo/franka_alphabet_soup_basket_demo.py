@@ -38,10 +38,6 @@ ALPHABET_SOUP_GRASP_KWARGS = {
 BASKET_PLACEMENT_KWARGS = {
     "preplace_offset": 0.1,
     "approach_axis": "-z",
-    "object_orientation": {
-        "object_axis": "+z",
-        "target_axis": "+region_z",
-    },
     "clearance": 0.005,
     "bottom_clearance": 0.15,
     "settle_steps": 80,

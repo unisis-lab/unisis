@@ -249,7 +249,7 @@ def _place_entity(
         target_pos=preplace_hand_pos,
         target_quat=preplace_hand_quat,
         open_width=0.0,
-        # attached_entity=attached_entity,
+        attached_entity=attached_entity,
         num_waypoints=int(placement_kwargs["num_waypoints"]),
     )
     preplace_execution = execute_joint_path(env, preplace_path)
