@@ -57,6 +57,9 @@ class BaseEntity(ABC):
         self._initial_velocity: Optional[List[float]] = None
         self._initial_joints: Optional[Dict[str, Dict[str, float]]] = None
         self._initial_links: Optional[Dict[int, Dict[str, List[float]]]] = None
+        # When False, rotation was configured via YAML euler and morph/build applied it;
+        # wrapper quat may still be the default until update_from_backend / snapshot restore.
+        self._rotation_authoritative = self.euler is None
 
         # Validate dimensions of position, rotation and velocity
         if len(self._position) != 3:
@@ -176,6 +179,7 @@ class BaseEntity(ABC):
                 f"Rotation must be a quaternion [w, x, y, z], got {len(rotation)} elements"
             )
         self._rotation = list(rotation)
+        self._rotation_authoritative = True
         self._sync_rotation_to_backend(self._rotation)
 
     def set_velocity(self, velocity: List[float]) -> None:
@@ -192,9 +196,7 @@ class BaseEntity(ABC):
     def sync_to_backend(self):
         """Sync entity state to backend (position, rotation, velocity, links, joints)"""
         self._sync_position_to_backend(self._position)
-        # Skip rotation sync when euler was used (rotation is still the default identity
-        # quaternion, and the backend already applied euler during morph creation)
-        if self.euler is None or self._rotation != [1.0, 0.0, 0.0, 0.0]:
+        if self._rotation_authoritative:
             self._sync_rotation_to_backend(self._rotation)
         self._sync_velocity_to_backend(self._velocity)
         self._sync_links_to_backend()
@@ -211,6 +213,7 @@ class BaseEntity(ABC):
         self._initial_velocity = list(self._velocity)
         self._initial_joints = copy.deepcopy(self._joints)
         self._initial_links = copy.deepcopy(self._links)
+        self._rotation_authoritative = True
 
     def restore_initial_state(self) -> None:
         """
@@ -227,6 +230,7 @@ class BaseEntity(ABC):
             copy.deepcopy(self._initial_joints) if self._initial_joints else {}
         )
         self._links = copy.deepcopy(self._initial_links) if self._initial_links else {}
+        self._rotation_authoritative = True
 
     @abstractmethod
     def _sync_position_to_backend(self, position: List[float]) -> None:

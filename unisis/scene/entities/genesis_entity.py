@@ -210,21 +210,38 @@ class GenesisEntity(BaseEntity):
         Args:
             velocity: Velocity [vx, vy, vz]
         """
-        if self._backend_entity is not None:
-            # Choose correct method based on entity type
-            # RigidEntity uses set_dofs_velocity, first 3 dofs correspond to linear velocity
-            if hasattr(self._backend_entity, "set_dofs_velocity") and hasattr(
-                self._backend_entity, "n_dofs"
-            ):
-                # Check if there are enough dofs (at least 3 for linear velocity)
-                if self._backend_entity.n_dofs >= 3:
-                    self._backend_entity.set_dofs_velocity(
-                        velocity, dofs_idx_local=[0, 1, 2]
+        if self._backend_entity is None:
+            return
+
+        be = self._backend_entity
+        if hasattr(be, "set_dofs_velocity") and hasattr(be, "n_dofs"):
+            # Free-joint rigid bodies expose 6 velocity dofs (3 linear + 3 angular).
+            if hasattr(be, "joints"):
+                import numpy as np
+
+                for joint in be.joints:
+                    n_joint_dofs = int(getattr(joint, "n_dofs", 0) or 0)
+                    dofs_idx = getattr(joint, "dofs_idx_local", None)
+                    if n_joint_dofs != 6 or not dofs_idx or len(dofs_idx) != 6:
+                        continue
+                    vel6 = np.asarray(
+                        list(velocity[:3]) + [0.0, 0.0, 0.0], dtype=np.float64
                     )
-                # If no dofs (fixed entity), cannot set velocity, skip
-            elif hasattr(self._backend_entity, "set_velocity"):
-                # Other Entity types (ToolEntity, ParticleEntity, FEMEntity, etc.) use set_velocity
-                self._backend_entity.set_velocity(velocity)
+                    try:
+                        be.set_dofs_velocity(vel6, dofs_idx_local=list(dofs_idx))
+                        return
+                    except Exception as e:
+                        print(f"Warning: Failed to set free-joint velocity: {e}")
+            if be.n_dofs >= 3:
+                try:
+                    be.set_dofs_velocity(velocity, dofs_idx_local=[0, 1, 2])
+                except Exception as e:
+                    print(f"Warning: Failed to set velocity on backend entity: {e}")
+        elif hasattr(be, "set_velocity"):
+            try:
+                be.set_velocity(velocity)
+            except Exception as e:
+                print(f"Warning: Failed to set velocity on backend entity: {e}")
 
     def update_from_backend(self) -> None:
         """
@@ -301,6 +318,7 @@ class GenesisEntity(BaseEntity):
             # Update links and joints
             self._update_links_from_backend()
             self._update_joints_from_backend()
+            self._rotation_authoritative = True
         except Exception as e:
             # Only log warning if update fails
             print(f"Warning: Failed to update from backend entity: {e}")
@@ -682,12 +700,13 @@ class GenesisEntity(BaseEntity):
                             and len(link_state["velocity"]) >= 3
                         ):
                             qvel_offset = (link_global_idx - qvel_start) * 6
-                            if qvel_offset >= 0 and qvel_offset + 3 <= len(
+                            if qvel_offset >= 0 and qvel_offset + 6 <= len(
                                 current_qvel
                             ):
                                 current_qvel[qvel_offset : qvel_offset + 3] = (
                                     link_state["velocity"][:3]
                                 )
+                                current_qvel[qvel_offset + 3 : qvel_offset + 6] = 0.0
                                 qvel_updated = True
 
                     if qvel_updated and hasattr(self._backend_entity, "set_qvel"):
