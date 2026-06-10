@@ -24,11 +24,11 @@ BBQ_SAUCE_GRASP_KWARGS = {
         "max_gripper_width": 0.078,
     },
     "grasp_engine": {
-        "local_aabb": {
+        "world_center_up": {
             "init": {},
             "context": {
-                "local_aabb_direction": "+z",
-                "local_aabb_surface_offset": -0.015,
+                "world_top_inset": 0.03,
+                "closing_axis": "world_y",
             },
         }
     },
@@ -37,10 +37,10 @@ BBQ_SAUCE_GRASP_KWARGS = {
 BASKET_PLACEMENT_KWARGS = {
     "preplace_offset": 0.1,
     "approach_axis": "-z",
-    "object_orientation": {
-        "object_axis": "+z",
-        "target_axis": "+region_z",
-    },
+    # "object_orientation": {
+    #     "object_axis": "+y",
+    #     "target_axis": "+region_y",
+    # },
     "clearance": 0.005,
     "bottom_clearance": 0.15,
     "settle_steps": 80,

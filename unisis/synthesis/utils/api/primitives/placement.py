@@ -388,8 +388,15 @@ def _resolve_object_goal_quat(
 
     object_axis_spec: Any = "+z"
     target_axis_spec: Any = orientation_spec
+    secondary_object_axis_spec: Any = None
+    secondary_target_axis_spec: Any = None
     if isinstance(orientation_spec, dict):
-        allowed = {"object_axis", "target_axis"}
+        allowed = {
+            "object_axis",
+            "target_axis",
+            "secondary_object_axis",
+            "secondary_target_axis",
+        }
         unknown = sorted(set(orientation_spec) - allowed)
         if unknown:
             raise ValueError(
@@ -397,6 +404,13 @@ def _resolve_object_goal_quat(
             )
         object_axis_spec = orientation_spec.get("object_axis", "+z")
         target_axis_spec = orientation_spec.get("target_axis", "+z")
+        secondary_object_axis_spec = orientation_spec.get("secondary_object_axis")
+        secondary_target_axis_spec = orientation_spec.get("secondary_target_axis")
+        if (secondary_object_axis_spec is None) != (secondary_target_axis_spec is None):
+            raise ValueError(
+                "placement_kwargs.object_orientation must provide both "
+                "'secondary_object_axis' and 'secondary_target_axis', or neither."
+            )
 
     object_axis_local = _parse_object_local_axis_spec(object_axis_spec)
     target_axis_world = parse_axis_spec(target_axis_spec, region_quat_wxyz)
@@ -406,6 +420,19 @@ def _resolve_object_goal_quat(
         _rotation_between_vectors(current_axis_world, target_axis_world)
         @ current_object_rot
     )
+    if secondary_object_axis_spec is not None:
+        secondary_object_axis_local = _parse_object_local_axis_spec(
+            secondary_object_axis_spec
+        )
+        secondary_target_axis_world = parse_axis_spec(
+            secondary_target_axis_spec, region_quat_wxyz
+        )
+        goal_rot = _align_secondary_axis_around_primary(
+            goal_rot=goal_rot,
+            primary_axis_world=target_axis_world,
+            secondary_object_axis_local=secondary_object_axis_local,
+            secondary_target_axis_world=secondary_target_axis_world,
+        )
     return rotmat_to_quat_wxyz(goal_rot)
 
 
@@ -450,6 +477,42 @@ def _rotation_between_vectors(source: Any, target: Any) -> np.ndarray:
         return _rotation_matrix_from_axis_angle(axis, np.pi)
     axis = cross / cross_norm
     return _rotation_matrix_from_axis_angle(axis, float(np.arccos(dot)))
+
+
+def _align_secondary_axis_around_primary(
+    *,
+    goal_rot: np.ndarray,
+    primary_axis_world: Any,
+    secondary_object_axis_local: Any,
+    secondary_target_axis_world: Any,
+) -> np.ndarray:
+    primary_axis = _normalize_vector(primary_axis_world)
+    current_secondary = goal_rot @ _normalize_vector(secondary_object_axis_local)
+    target_secondary = _normalize_vector(secondary_target_axis_world)
+
+    current_projected = _project_onto_plane(current_secondary, primary_axis)
+    target_projected = _project_onto_plane(target_secondary, primary_axis)
+    current_norm = float(np.linalg.norm(current_projected))
+    target_norm = float(np.linalg.norm(target_projected))
+    if current_norm < 1.0e-8 or target_norm < 1.0e-8:
+        raise ValueError(
+            "placement_kwargs.object_orientation secondary axes must not be parallel "
+            "to the primary target axis."
+        )
+    current_projected /= current_norm
+    target_projected /= target_norm
+
+    cross = np.cross(current_projected, target_projected)
+    sin_angle = float(np.dot(primary_axis, cross))
+    cos_angle = float(np.clip(np.dot(current_projected, target_projected), -1.0, 1.0))
+    angle = float(np.arctan2(sin_angle, cos_angle))
+    return _rotation_matrix_from_axis_angle(primary_axis, angle) @ goal_rot
+
+
+def _project_onto_plane(vector: Any, normal: Any) -> np.ndarray:
+    vector_arr = to_numpy(vector).reshape(3)
+    normal_arr = _normalize_vector(normal)
+    return vector_arr - normal_arr * float(np.dot(vector_arr, normal_arr))
 
 
 def _rotation_matrix_from_axis_angle(axis: Any, angle: float) -> np.ndarray:
