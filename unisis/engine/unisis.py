@@ -1102,6 +1102,21 @@ class Unisis:
         cfg = dict(config)
         if not cfg.get("link"):
             raise ValueError("config['link'] (link name on entity) is required")
+        if cfg.get("type") == "tactile" and cfg.get("track_entity_id") is not None:
+            track_idxs: list[int] = []
+            for entity_id in cfg["track_entity_id"]:
+                tracked = self.get_entity(str(entity_id))
+                if tracked is None:
+                    raise ValueError(
+                        f"tactile track_entity_id references unknown entity {entity_id!r}"
+                    )
+                tracked_idx = tracked.get_backend_index()
+                if tracked_idx is None:
+                    raise ValueError(
+                        f"tactile track_entity_id {entity_id!r} has no backend index yet"
+                    )
+                track_idxs.append(int(tracked_idx))
+            cfg["track_entity_idx"] = track_idxs
         entity_idx = (
             entity.get_backend_index()
             if hasattr(entity, "get_backend_index")
@@ -1428,7 +1443,7 @@ class Unisis:
             link_name = config.get("link", "")
             layout = config.get("layout", "grid_on_plane")
             normal = list(config.get("normal", (0.0, 0.0, -1.0)))[:3]
-            max_magnitude = float(config.get("max_magnitude", 1.0e-4))
+            max_magnitude = float(config.get("max_magnitude", 1.0e-2))
             try:
                 import numpy as np
 

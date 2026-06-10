@@ -440,6 +440,16 @@ class UnisisBaseEnv:
             if entity is None:
                 raise ValueError(f"Sensor references unknown entity_id {entity_id!r}")
             cfg = dict(sensor["config"])
+            tactile_mode = str(cfg.get("mode", "auto")).lower()
+            if (
+                cfg.get("type") == "tactile"
+                and tactile_mode not in ("contact", "contact_depth")
+                and cfg.get("track_entity_idx") is None
+                and cfg.get("track_entity_id") is None
+            ):
+                object_ids = (raw.get("metadata") or {}).get("object_ids")
+                if object_ids:
+                    cfg["track_entity_id"] = [str(x) for x in object_ids]
             try:
                 handle = self.sim.add_entity_sensor(entity, cfg)
             except RuntimeError as exc:
@@ -512,7 +522,12 @@ class UnisisBaseEnv:
         set_as_default: bool = True,
     ) -> Any:
         """Register a robot entity, create its adapter, and optionally mark it as default."""
-        robot_entity = self.add_entity(config)
+        robot_config = dict(config)
+        tags = list(robot_config.get("tags") or [])
+        if not any(str(t).lower() == "robot" for t in tags):
+            tags.insert(0, "robot")
+        robot_config["tags"] = tags
+        robot_entity = self.add_entity(robot_config)
         name = str(
             config.get(
                 "name",

@@ -15,7 +15,6 @@ public sealed class ReflectiveSurface : MonoBehaviour
 {
     const string ShaderName = "Unisis/ReflectiveSurfaceURP";
     const string CamChildName = "PlanarReflectionCamera";
-    const string PortalCamTag = "ReflectiveSurfaceCam";
     const int DefaultTextureSize = 512;
     const int LegacyDefaultTextureSize = 1024;
     const int PreviousDefaultTextureSize = 256;
@@ -51,8 +50,8 @@ public sealed class ReflectiveSurface : MonoBehaviour
     [Range(1, 8)]
     public int updateEveryNFrames = 1;
 
-    [Tooltip("Skip reflection pass when this renderer is off-screen.")]
-    public bool pauseWhenNotVisible = true;
+    [Tooltip("Skip reflection capture when off-screen (isVisible). Off by default so god-view / far cameras still get reflections.")]
+    public bool pauseWhenNotVisible;
 
     [Tooltip("0 = no limit.")]
     public float maxReflectionDistance;
@@ -87,6 +86,7 @@ public sealed class ReflectiveSurface : MonoBehaviour
     bool _insideRendering;
     int _updateFrameCounter;
     Coroutine _reapplyRoutine;
+    Camera _cachedOwningCamera;
 
     static readonly int ReflectionTexId = Shader.PropertyToID("_ReflectionTex");
     static readonly int ReflectionStrengthId = Shader.PropertyToID("_ReflectionStrength");
@@ -108,11 +108,16 @@ public sealed class ReflectiveSurface : MonoBehaviour
         UnisisFocusModeInput.SceneFocusEntered += OnViewportLayoutChanged;
         UnisisFocusModeInput.GodViewEntered += OnViewportLayoutChanged;
         ApplyMaterials();
-        if (Application.isPlaying && reapplyAfterMeshSync && reapplyDelaySeconds > 0f)
+        if (Application.isPlaying)
         {
-            if (_reapplyRoutine != null)
-                StopCoroutine(_reapplyRoutine);
-            _reapplyRoutine = StartCoroutine(ReapplyDelayed());
+            // Run once after layout/dimmer/mesh sync; not tied to scene-focus only.
+            OnViewportLayoutChanged();
+            if (reapplyAfterMeshSync && reapplyDelaySeconds > 0f)
+            {
+                if (_reapplyRoutine != null)
+                    StopCoroutine(_reapplyRoutine);
+                _reapplyRoutine = StartCoroutine(ReapplyDelayed());
+            }
         }
     }
 
@@ -167,7 +172,13 @@ public sealed class ReflectiveSurface : MonoBehaviour
         if (reflectionStrength <= 0.001f && !debugReflectionOnly)
             return;
 
-        Camera captureCamera = ResolveCaptureCamera(camera);
+        if (!IsOurViewportCamera(camera))
+            return;
+
+        Camera captureCamera = ResolveOwningViewportCamera();
+        if (captureCamera == null)
+            return;
+
         EnsureStillApplied();
 
         if (ShouldUpdateReflection(captureCamera))
@@ -176,28 +187,24 @@ public sealed class ReflectiveSurface : MonoBehaviour
         PushMaterialProperties();
     }
 
-    Camera ResolveCaptureCamera(Camera renderingCamera)
+    /// <summary>
+    /// Lightweight refresh after god-view / scene-focus layout changes.
+    /// Does not rebuild materials or touch shader blend — only re-binds RT + matrices.
+    /// </summary>
+    public void RefreshAfterViewportChange()
     {
-        if (renderingCamera == null)
-            return ResolveSourceCamera();
+        _cachedOwningCamera = null;
+        _updateFrameCounter = 0;
+        if (!isActiveAndEnabled)
+            return;
 
-        if (sourceCamera != null && sourceCamera.enabled)
-        {
-            if (renderingCamera == sourceCamera)
-                return sourceCamera;
-
-            // Multi-viewport: still capture from the camera that is actually drawing this frame.
-            if (renderingCamera.pixelRect.width > 1f && renderingCamera.pixelRect.height > 1f)
-                return renderingCamera;
-            return sourceCamera;
-        }
-
-        return renderingCamera;
+        EnsureStillApplied();
+        if (_reflectionRT != null)
+            PushMaterialProperties();
     }
 
     void OnViewportLayoutChanged()
     {
-        _updateFrameCounter = 0;
         if (!isActiveAndEnabled)
             return;
 
@@ -210,11 +217,84 @@ public sealed class ReflectiveSurface : MonoBehaviour
 
     IEnumerator ReapplyAfterViewportChange()
     {
-        // Run after UnisisSceneFocusDimmer / camera fly update materials on the same event.
+        // Run after UnisisSceneFocusDimmer / camera fly finish the same frame's layout work.
         yield return null;
-        ApplyMaterials();
-        PushMaterialProperties();
+        RefreshAfterViewportChange();
         _reapplyAfterViewportChange = null;
+    }
+
+    bool IsOurViewportCamera(Camera camera)
+    {
+        if (camera == null || camera == _reflectionCamera)
+            return false;
+
+        Camera owner = ResolveOwningViewportCamera();
+        return owner != null && camera == owner;
+    }
+
+    static bool IsUtilityCamera(Camera camera)
+    {
+        if (camera == null || !camera.enabled)
+            return true;
+        if (camera.targetTexture != null)
+            return true;
+        if (camera.name == CamChildName || camera.name.Contains("PlanarReflection"))
+            return true;
+        return false;
+    }
+
+    Camera ResolveOwningViewportCamera()
+    {
+        if (sourceCamera != null && sourceCamera.enabled && sourceCamera.gameObject.activeInHierarchy)
+            return sourceCamera;
+
+        if (_cachedOwningCamera != null && _cachedOwningCamera.enabled
+            && _cachedOwningCamera.gameObject.activeInHierarchy && !IsUtilityCamera(_cachedOwningCamera))
+            return _cachedOwningCamera;
+
+        Sync sync = GetComponentInParent<Sync>();
+        if (sync != null)
+        {
+            PiPFullscreenToggle[] pips = sync.GetComponentsInChildren<PiPFullscreenToggle>(true);
+            for (int i = 0; i < pips.Length; i++)
+            {
+                Camera pipCam = pips[i] != null ? pips[i].targetCamera : null;
+                if (pipCam != null && !IsUtilityCamera(pipCam))
+                {
+                    _cachedOwningCamera = pipCam;
+                    return pipCam;
+                }
+            }
+
+            Camera[] cams = sync.GetComponentsInChildren<Camera>(true);
+            Camera best = null;
+            float bestArea = -1f;
+            for (int i = 0; i < cams.Length; i++)
+            {
+                Camera cam = cams[i];
+                if (IsUtilityCamera(cam))
+                    continue;
+
+                Rect pr = cam.pixelRect;
+                float area = pr.width * pr.height;
+                if (area > bestArea)
+                {
+                    bestArea = area;
+                    best = cam;
+                }
+            }
+
+            if (best != null)
+            {
+                _cachedOwningCamera = best;
+                return best;
+            }
+        }
+
+        if (UnisisFocusModeInput.LastViewCamera != null && !IsUtilityCamera(UnisisFocusModeInput.LastViewCamera))
+            return UnisisFocusModeInput.LastViewCamera;
+
+        return Camera.main;
     }
 
     bool ShouldUpdateReflection(Camera source)
@@ -225,7 +305,7 @@ public sealed class ReflectiveSurface : MonoBehaviour
         if (debugReflectionOnly)
             return true;
 
-        if (pauseWhenNotVisible && !AnyTargetVisible())
+        if (pauseWhenNotVisible && source != null && !IsVisibleToCamera(source))
             return false;
 
         if (maxReflectionDistance > 0f && source != null)
@@ -237,6 +317,26 @@ public sealed class ReflectiveSurface : MonoBehaviour
 
         _updateFrameCounter++;
         return _updateFrameCounter % Mathf.Max(1, updateEveryNFrames) == 0;
+    }
+
+    bool IsVisibleToCamera(Camera camera)
+    {
+        if (camera == null)
+            return AnyTargetVisible();
+
+        RebuildTargetList();
+        Plane[] planes = GeometryUtility.CalculateFrustumPlanes(camera);
+        for (int i = 0; i < _targets.Count; i++)
+        {
+            Renderer r = _targets[i];
+            if (r == null || !r.enabled)
+                continue;
+            if (r.isVisible)
+                return true;
+            if (GeometryUtility.TestPlanesAABB(planes, r.bounds))
+                return true;
+        }
+        return false;
     }
 
     bool AnyTargetVisible()
@@ -276,7 +376,8 @@ public sealed class ReflectiveSurface : MonoBehaviour
 
         DestroyAppliedMaterialInstances();
 
-        EnsureReflectionResources(ResolveSourceCamera());
+        _cachedOwningCamera = null;
+        EnsureReflectionResources(ResolveOwningViewportCamera());
         BuildLayerMask();
 
         for (int t = 0; t < _targets.Count; t++)
@@ -432,7 +533,7 @@ public sealed class ReflectiveSurface : MonoBehaviour
         int height = Mathf.Clamp(textureSize, 256, 2048);
         if (source != null && source.pixelHeight > 0)
         {
-            int screenBased = Mathf.RoundToInt(source.pixelHeight * 0.65f);
+            int screenBased = Mathf.RoundToInt(source.pixelHeight * 0.85f);
             height = Mathf.Clamp(Mathf.Max(height, screenBased), 256, 2048);
         }
 
@@ -466,7 +567,6 @@ public sealed class ReflectiveSurface : MonoBehaviour
         {
             var camGo = new GameObject(CamChildName);
             camGo.hideFlags = HideFlags.HideAndDontSave;
-            camGo.tag = PortalCamTag;
             _reflectionCamera = camGo.AddComponent<Camera>();
             _reflectionUrp = camGo.AddComponent<UniversalAdditionalCameraData>();
         }
@@ -614,6 +714,22 @@ public sealed class ReflectiveSurface : MonoBehaviour
             _propertyBlock.SetMatrix(ReflectionViewId, _reflectionView);
             _propertyBlock.SetMatrix(ReflectionProjId, _reflectionProj);
             target.SetPropertyBlock(_propertyBlock);
+
+            // Also push onto material instances so SRP variants still receive RT + matrices.
+            if (_appliedByRenderer.TryGetValue(target, out Material[] appliedMats) && appliedMats != null)
+            {
+                for (int i = 0; i < appliedMats.Length; i++)
+                {
+                    Material mat = appliedMats[i];
+                    if (mat == null || mat.shader == null || mat.shader.name != ShaderName)
+                        continue;
+                    mat.SetTexture(ReflectionTexId, _reflectionRT);
+                    mat.SetFloat(ReflectionStrengthId, strength);
+                    mat.SetFloat(DebugReflectionOnlyId, debugOnly);
+                    mat.SetMatrix(ReflectionViewId, _reflectionView);
+                    mat.SetMatrix(ReflectionProjId, _reflectionProj);
+                }
+            }
         }
     }
 
@@ -637,14 +753,7 @@ public sealed class ReflectiveSurface : MonoBehaviour
             PushMaterialProperties();
     }
 
-    Camera ResolveSourceCamera()
-    {
-        if (sourceCamera != null && sourceCamera.enabled)
-            return sourceCamera;
-        if (Camera.main != null)
-            return Camera.main;
-        return null;
-    }
+    Camera ResolveSourceCamera() => ResolveOwningViewportCamera();
 
     static void CalculateReflectionMatrix(ref Matrix4x4 m, Vector4 plane)
     {

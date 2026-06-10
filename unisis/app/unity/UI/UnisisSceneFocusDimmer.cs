@@ -187,7 +187,7 @@ public sealed class UnisisSceneFocusDimmer : MonoBehaviour
             reflective = renderer.GetComponentInParent<ReflectiveSurface>();
         if (reflective != null)
         {
-            reflective.ApplyMaterials();
+            reflective.RefreshAfterViewportChange();
             return;
         }
 

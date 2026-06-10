@@ -3775,23 +3775,31 @@ public partial class Sync : MonoBehaviour
         return t == root || t.IsChildOf(root);
     }
 
-    /// <summary>Whether the entity is a synced robot (<c>shape_type == "robot"</c> or tag <c>robot</c>).</summary>
+    /// <summary>
+    /// Whether the entity is a scene robot (<c>robot: true</c> in YAML).
+    /// Libero/MJCF props also sync as <c>shape_type == "robot"</c> for link articulation but must not
+    /// appear in the robot-only preview unless they carry the <c>robot</c> tag from Python.
+    /// </summary>
     public bool IsRobotEntity(int entityIdx)
     {
-        if (entityShapeTypeMap.TryGetValue(entityIdx, out string shape) &&
-            string.Equals(shape, "robot", System.StringComparison.OrdinalIgnoreCase))
-            return true;
-
         GameObject go = GetEntityGameObject(entityIdx);
-        if (go == null) return false;
-        UnisisObject uo = go.GetComponent<UnisisObject>();
-        if (uo?.tags == null) return false;
-        for (int i = 0; i < uo.tags.Length; i++)
+        if (go != null)
         {
-            if (string.Equals(uo.tags[i], "robot", System.StringComparison.OrdinalIgnoreCase))
-                return true;
+            UnisisObject uo = go.GetComponent<UnisisObject>();
+            if (uo?.tags != null && uo.tags.Length > 0)
+            {
+                for (int i = 0; i < uo.tags.Length; i++)
+                {
+                    if (string.Equals(uo.tags[i], "robot", System.StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                return false;
+            }
         }
-        return false;
+
+        // Legacy fallback before tags are synced.
+        return entityShapeTypeMap.TryGetValue(entityIdx, out string shape) &&
+               string.Equals(shape, "robot", System.StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Fill <paramref name="results"/> with entity indices that are robots and have a scene root.</summary>

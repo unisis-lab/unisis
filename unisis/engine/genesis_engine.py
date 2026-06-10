@@ -766,6 +766,46 @@ class GenesisEngine(BaseEngine):
         sensor = scene.add_sensor(opts)
         return sensor
 
+    @staticmethod
+    def _link_name(link: Any) -> str:
+        return str(getattr(link, "name", "") or "")
+
+    @classmethod
+    def _select_preferred_track_links(cls, links: list[Any]) -> list[Any]:
+        """Prefer Libero/Hope ``object`` child links over other MJCF links."""
+        object_links = [
+            link
+            for link in links
+            if cls._link_name(link) == "object"
+            and cls._link_has_trackable_point_cloud_mesh(link)
+        ]
+        if object_links:
+            return object_links
+        return [
+            link for link in links if cls._link_has_trackable_point_cloud_mesh(link)
+        ]
+
+    @staticmethod
+    def _entity_is_scene_fixed(ent: Any) -> bool:
+        """True for YAML ``fixed: true`` props (table, walls, etc.), not manipulable objects."""
+        morph = getattr(ent, "_morph", None)
+        if morph is not None and bool(getattr(morph, "fixed", False)):
+            return True
+        return bool(getattr(ent, "is_fixed", False))
+
+    @staticmethod
+    def _link_has_trackable_point_cloud_mesh(link: Any) -> bool:
+        """Whether Genesis ElastomerTaxel can sample a mesh point cloud from this link.
+
+        Libero/MJCF assets often add a free-joint parent link with no geoms; auto-tracking
+        those links makes ``sensor.build()`` fail with "No mesh geometry on tracked link".
+        """
+        n_geoms = int(getattr(link, "n_geoms", len(getattr(link, "geoms", ()))))
+        n_vgeoms = int(getattr(link, "n_vgeoms", len(getattr(link, "vgeoms", ()))))
+        if n_geoms > 0 or n_vgeoms > 0:
+            return True
+        return False
+
     def _resolve_elastomer_track_link_idxs(
         self,
         scene: Any,
@@ -784,7 +824,9 @@ class GenesisEngine(BaseEngine):
             for ent in scene.entities:
                 if ent.idx not in wanted:
                     continue
-                for link in ent.links:
+                if self._entity_is_scene_fixed(ent):
+                    continue
+                for link in self._select_preferred_track_links(list(ent.links)):
                     out.append(int(link.idx))
             if out:
                 return out
@@ -793,33 +835,26 @@ class GenesisEngine(BaseEngine):
         for ent in scene.entities:
             if ent.idx == entity_idx:
                 continue
-            for link in ent.links:
+            if self._entity_is_scene_fixed(ent):
+                continue
+            for link in self._select_preferred_track_links(list(ent.links)):
                 out.append(int(link.idx))
         if not out:
             raise RuntimeError(
                 "ElastomerTaxel (genesis-world>=0.4.7) requires track_link_idx or other "
-                "scene entities to auto-track. Set track_link_idx / track_entity_idx in the tactile config."
+                "scene entities with mesh geometry to auto-track. Set track_link_idx / "
+                "track_entity_idx in the tactile config."
             )
         return out
 
-    def _add_tactile_sensor(
-        self,
-        scene: Any,
-        entity_idx: int,
-        link_idx_local: int,
+    @staticmethod
+    def _build_tactile_probe_layout(
         config: Dict[str, Any],
-        gs: Any,
-    ) -> Any:
-        """Add elastomer tactile: ElastomerDisplacement (<=0.4.6) or ElastomerTaxel (>=0.4.7)."""
+    ) -> tuple[Any, Any]:
+        """Return (probe_local_pos, probe_local_normal) for tactile sensors."""
         from unisis.sensors.tactile import grid_on_plane, hemisphere
 
         layout = config.get("layout", "grid_on_plane")
-        probe_radius = float(config.get("probe_radius", 0.002))
-        dilate_coefficient = float(config.get("dilate_coefficient", 1e1))
-        shear_coefficient = float(config.get("shear_coefficient", 1e-2))
-        twist_coefficient = float(config.get("twist_coefficient", 1e-2))
-        draw_debug = bool(config.get("draw_debug", False))
-
         if layout == "grid_on_plane":
             grid_lo = tuple(config.get("grid_lo", (-0.006, 0.0, 0.04)))[:3]
             grid_hi = tuple(config.get("grid_hi", (0.008, 0.0, 0.05)))[:3]
@@ -827,15 +862,15 @@ class GenesisEngine(BaseEngine):
             nx = int(config.get("nx", 8))
             ny = int(config.get("ny", 8))
             grid = grid_on_plane(grid_lo, grid_hi, normal, nx, ny)
-            probe_local_pos = grid
-            probe_local_normal = normal
-        elif layout == "hemisphere":
+            return grid, normal
+        if layout == "hemisphere":
             radius = float(config.get("radius", 0.1))
             n_theta = int(config.get("n_theta", 4))
             n_phi = int(config.get("n_phi", 12))
             probe_local_pos = hemisphere(radius, n_theta, n_phi, lower=True)
             probe_local_normal = tuple(config.get("normal", (0.0, 0.0, -1.0)))[:3]
-        elif layout == "points":
+            return probe_local_pos, probe_local_normal
+        if layout == "points":
             import numpy as np
 
             probe_local_pos = config.get("probe_local_pos")
@@ -852,14 +887,122 @@ class GenesisEngine(BaseEngine):
             probe_local_normal = tuple(
                 config.get("probe_local_normal", (0.0, 0.0, 1.0))
             )[:3]
-        else:
+            return probe_local_pos, probe_local_normal
+        raise ValueError(
+            f"tactile layout must be 'grid_on_plane', 'hemisphere', or 'points'; got '{layout}'"
+        )
+
+    @staticmethod
+    def _resolve_tactile_impl(config: Dict[str, Any], gs: Any) -> str:
+        """Pick Genesis tactile backend.
+
+        ``contact`` (default on Genesis 1.0+): finger probes vs any rigid body in
+        physics contact — no ``track_entity_id`` / mesh point cloud.
+        ``elastomer``: legacy ElastomerDisplacement or ElastomerTaxel SDF tracking.
+        """
+        mode = str(config.get("mode", "auto")).lower()
+        contact_opts = getattr(gs.sensors, "ContactDepthProbe", None)
+        elastomer_disp = getattr(gs.sensors, "ElastomerDisplacement", None)
+        elastomer_taxel = getattr(gs.sensors, "ElastomerTaxel", None)
+
+        if mode in ("contact", "contact_depth"):
+            if contact_opts is None:
+                raise RuntimeError(
+                    "tactile mode='contact' requires gs.sensors.ContactDepthProbe."
+                )
+            return "contact_depth"
+        if mode == "elastomer":
+            if elastomer_disp is not None:
+                return "elastomer_displacement"
+            if elastomer_taxel is not None:
+                return "elastomer_taxel"
+            raise RuntimeError(
+                "tactile mode='elastomer' requires ElastomerDisplacement or ElastomerTaxel."
+            )
+        if mode not in ("auto", ""):
             raise ValueError(
-                f"tactile layout must be 'grid_on_plane', 'hemisphere', or 'points'; got '{layout}'"
+                f"tactile mode must be 'auto', 'contact', or 'elastomer'; got {mode!r}"
+            )
+        if contact_opts is not None:
+            return "contact_depth"
+        if elastomer_disp is not None:
+            return "elastomer_displacement"
+        if elastomer_taxel is not None:
+            return "elastomer_taxel"
+        raise RuntimeError(
+            "No tactile sensor backend in this Genesis build "
+            "(ContactDepthProbe / ElastomerDisplacement / ElastomerTaxel)."
+        )
+
+    @staticmethod
+    def _flatten_probe_positions(probe_local_pos: Any) -> Any:
+        """Genesis ContactDepthProbe expects (N, 3); grid layouts are (ny, nx, 3)."""
+        import numpy as np
+
+        pos = np.asarray(probe_local_pos, dtype=np.float64)
+        if pos.ndim == 3:
+            return pos.reshape(-1, 3)
+        if pos.ndim == 2 and pos.shape[-1] == 3:
+            return pos
+        if pos.ndim == 1 and pos.size == 3:
+            return pos.reshape(1, 3)
+        return pos.reshape(-1, 3)
+
+    @staticmethod
+    def _tactile_depth_to_displacement(
+        depth: Any, probe_local_normal: Any
+    ) -> Any:
+        """Map per-probe contact depth (m) to link-frame displacement (N, 3)."""
+        import numpy as np
+
+        depth_arr = np.asarray(depth, dtype=np.float64)
+        if depth_arr.ndim == 2:
+            depth_arr = depth_arr.reshape(-1)
+        elif depth_arr.ndim > 2:
+            depth_arr = depth_arr.reshape(-1)
+        n_probes = int(depth_arr.shape[0])
+
+        normal = np.asarray(probe_local_normal, dtype=np.float64)
+        if normal.ndim == 1 and len(normal) == 3:
+            normals = np.broadcast_to(normal.reshape(1, 3), (n_probes, 3)).copy()
+        else:
+            normals = np.asarray(normal, dtype=np.float64).reshape(n_probes, 3)
+        return depth_arr.reshape(n_probes, 1) * normals
+
+    def _add_tactile_sensor(
+        self,
+        scene: Any,
+        entity_idx: int,
+        link_idx_local: int,
+        config: Dict[str, Any],
+        gs: Any,
+    ) -> Any:
+        """Add tactile sensor on a robot link (contact-depth or elastomer)."""
+        probe_local_pos, probe_local_normal = self._build_tactile_probe_layout(config)
+        probe_radius = float(config.get("probe_radius", 0.002))
+        dilate_coefficient = float(config.get("dilate_coefficient", 1e1))
+        shear_coefficient = float(config.get("shear_coefficient", 1e-2))
+        twist_coefficient = float(config.get("twist_coefficient", 1e-2))
+        draw_debug = bool(config.get("draw_debug", False))
+
+        impl = self._resolve_tactile_impl(config, gs)
+        config["_tactile_impl"] = impl
+        config["_probe_local_normal"] = probe_local_normal
+
+        if impl == "contact_depth":
+            ContactDepthProbeOpts = gs.sensors.ContactDepthProbe
+            return scene.add_sensor(
+                ContactDepthProbeOpts(
+                    entity_idx=entity_idx,
+                    link_idx_local=link_idx_local,
+                    probe_local_pos=self._flatten_probe_positions(probe_local_pos),
+                    probe_radius=probe_radius,
+                    draw_debug=draw_debug,
+                )
             )
 
-        ElastomerDisplacementOpts = getattr(gs.sensors, "ElastomerDisplacement", None)
-        if ElastomerDisplacementOpts is not None:
-            opts = ElastomerDisplacementOpts(
+        if impl == "elastomer_displacement":
+            opts = gs.sensors.ElastomerDisplacement(
                 entity_idx=entity_idx,
                 link_idx_local=link_idx_local,
                 probe_local_pos=probe_local_pos,
@@ -872,32 +1015,28 @@ class GenesisEngine(BaseEngine):
             )
             return scene.add_sensor(opts)
 
-        ElastomerTaxelOpts = getattr(gs.sensors, "ElastomerTaxel", None)
-        if ElastomerTaxelOpts is None:
-            raise RuntimeError(
-                "Tactile sensor is not available in this Genesis build. "
-                "Need gs.sensors.ElastomerDisplacement (genesis-world<=0.4.6) or "
-                "gs.sensors.ElastomerTaxel (genesis-world>=0.4.7)."
-            )
-
         track_link_idx = self._resolve_elastomer_track_link_idxs(
             scene, entity_idx, config
         )
+        n_track = max(1, len(track_link_idx))
+        default_samples = max(500, 250 * n_track)
         taxel_kwargs: Dict[str, Any] = dict(
             entity_idx=entity_idx,
             link_idx_local=link_idx_local,
             probe_local_pos=probe_local_pos,
             probe_local_normal=probe_local_normal,
             track_link_idx=track_link_idx,
-            n_sample_points=int(config.get("n_sample_points", 500)),
+            n_sample_points=int(config.get("n_sample_points", default_samples)),
             dilate_scale=float(config.get("dilate_scale", dilate_coefficient)),
             shear_scale=float(config.get("shear_scale", shear_coefficient)),
         )
         if "lambda_d" in config:
             taxel_kwargs["lambda_d"] = float(config["lambda_d"])
+        elif "dilate_coefficient" in config:
+            taxel_kwargs["lambda_d"] = float(config["dilate_coefficient"])
         if "lambda_s" in config:
             taxel_kwargs["lambda_s"] = float(config["lambda_s"])
-        return scene.add_sensor(ElastomerTaxelOpts(**taxel_kwargs))
+        return scene.add_sensor(gs.sensors.ElastomerTaxel(**taxel_kwargs))
 
     def get_sensor_output(
         self, scene: Any, backend_sensor: Any, config: Dict[str, Any]
@@ -906,19 +1045,32 @@ class GenesisEngine(BaseEngine):
         if config.get("type") == "tactile":
             import numpy as np
 
+            impl = config.get("_tactile_impl", "")
             data = backend_sensor.read()
-            disp = (
-                data if hasattr(data, "shape") else getattr(data, "displacement", data)
-            )
-            if hasattr(disp, "cpu"):
-                disp = disp.cpu()
-            if hasattr(disp, "numpy"):
-                disp = disp.numpy()
-            disp = np.asarray(disp, dtype=np.float64)
-            if disp.ndim == 3:
-                disp = disp.reshape(-1, 3)
-            elif disp.ndim == 2 and disp.shape[-1] != 3 and disp.size % 3 == 0:
-                disp = disp.reshape(-1, 3)
+            if impl == "contact_depth":
+                depth = data if hasattr(data, "shape") else data
+                if hasattr(depth, "cpu"):
+                    depth = depth.cpu()
+                if hasattr(depth, "numpy"):
+                    depth = depth.numpy()
+                disp = self._tactile_depth_to_displacement(
+                    depth, config.get("_probe_local_normal", (0.0, 0.0, -1.0))
+                )
+            else:
+                disp = (
+                    data
+                    if hasattr(data, "shape")
+                    else getattr(data, "displacement", data)
+                )
+                if hasattr(disp, "cpu"):
+                    disp = disp.cpu()
+                if hasattr(disp, "numpy"):
+                    disp = disp.numpy()
+                disp = np.asarray(disp, dtype=np.float64)
+                if disp.ndim == 3:
+                    disp = disp.reshape(-1, 3)
+                elif disp.ndim == 2 and disp.shape[-1] != 3 and disp.size % 3 == 0:
+                    disp = disp.reshape(-1, 3)
             n_probes = int(disp.shape[0]) if disp.ndim >= 1 else 0
             return {"displacement": disp, "n_probes": n_probes}
 
