@@ -11,6 +11,7 @@ from .geometry import (
     merge_trimesh,
     normalize,
     rotmat_to_quat_wxyz,
+    transform_dir,
     transform_point,
 )
 from .models import GraspCandidate, GraspContext
@@ -24,33 +25,96 @@ class WorldCenterUpGraspEngine(BaseGraspEngine):
         "world_x": np.array([1.0, 0.0, 0.0], dtype=np.float64),
         "world_y": np.array([0.0, 1.0, 0.0], dtype=np.float64),
     }
+    _OBJECT_CLOSING_AXES = {
+        "object_x": np.array([1.0, 0.0, 0.0], dtype=np.float64),
+        "object_y": np.array([0.0, 1.0, 0.0], dtype=np.float64),
+    }
+    _OBJECT_EXTENT_CLOSING_AXES = {
+        "object_short_axis": "short",
+        "object_long_axis": "long",
+    }
 
     @classmethod
     def allowed_call_keys(cls) -> set[str]:
         return {"closing_axis", "world_top_inset"}
 
-    def _resolve_world_closing_axis(self, strategy: object) -> np.ndarray:
+    @classmethod
+    def _supported_closing_axes(cls) -> list[str]:
+        return sorted(
+            {
+                *cls._WORLD_CLOSING_AXES,
+                *cls._OBJECT_CLOSING_AXES,
+                *cls._OBJECT_EXTENT_CLOSING_AXES,
+            }
+        )
+
+    @classmethod
+    def _pick_local_xy_axis(
+        cls,
+        local_extents: np.ndarray,
+        *,
+        pick: str,
+    ) -> np.ndarray:
+        horizontal_extents = np.asarray(local_extents[:2], dtype=np.float64)
+        if pick == "short":
+            axis_index = int(np.argmin(horizontal_extents))
+        elif pick == "long":
+            axis_index = int(np.argmax(horizontal_extents))
+        else:
+            raise ValueError(f"Unsupported local XY axis pick {pick!r}.")
+        local_axis = np.zeros(3, dtype=np.float64)
+        local_axis[axis_index] = 1.0
+        return local_axis
+
+    def _project_local_axis_to_horizontal(
+        self,
+        local_axis: np.ndarray,
+        *,
+        object_quat_wxyz: np.ndarray,
+        strategy_name: str,
+    ) -> np.ndarray:
+        world_axis = transform_dir(object_quat_wxyz, local_axis)
+        horizontal_axis = world_axis.copy()
+        horizontal_axis[2] = 0.0
+        if np.linalg.norm(horizontal_axis) < 1e-6:
+            raise ValueError(
+                f"WorldCenterUpGraspEngine closing_axis={strategy_name!r} "
+                "is parallel to world Z and cannot be used for a top-down grasp."
+            )
+        return normalize(horizontal_axis)
+
+    def _resolve_world_closing_axis(
+        self,
+        strategy: object,
+        *,
+        object_quat_wxyz: np.ndarray,
+        local_extents: np.ndarray,
+    ) -> np.ndarray:
         strategy_name = str(strategy)
         if strategy_name in self._WORLD_CLOSING_AXES:
             return self._WORLD_CLOSING_AXES[strategy_name].copy()
 
-        # TODO: Support object_x/object_y by projecting the object's local axes
-        # into the world horizontal plane.
-        # TODO: Support object_short_axis/object_long_axis by choosing from the
-        # local XY extents before projecting the selected axis into world space.
-        if strategy_name in {
-            "object_x",
-            "object_y",
-            "object_short_axis",
-            "object_long_axis",
-        }:
-            raise ValueError(
-                f"WorldCenterUpGraspEngine closing_axis={strategy_name!r} is planned but not implemented yet."
+        if strategy_name in self._OBJECT_CLOSING_AXES:
+            return self._project_local_axis_to_horizontal(
+                self._OBJECT_CLOSING_AXES[strategy_name],
+                object_quat_wxyz=object_quat_wxyz,
+                strategy_name=strategy_name,
+            )
+
+        if strategy_name in self._OBJECT_EXTENT_CLOSING_AXES:
+            local_axis = self._pick_local_xy_axis(
+                local_extents,
+                pick=self._OBJECT_EXTENT_CLOSING_AXES[strategy_name],
+            )
+            return self._project_local_axis_to_horizontal(
+                local_axis,
+                object_quat_wxyz=object_quat_wxyz,
+                strategy_name=strategy_name,
             )
 
         raise ValueError(
             "WorldCenterUpGraspEngine closing_axis must be one of "
-            f"{sorted(self._WORLD_CLOSING_AXES)}."
+            f"{self._supported_closing_axes()}."
         )
 
     def _generate_raw_candidates(
@@ -125,7 +189,9 @@ class WorldCenterUpGraspEngine(BaseGraspEngine):
         # Use a configurable horizontal closing axis while keeping the
         # top-down approach fixed in world space.
         world_closing = self._resolve_world_closing_axis(
-            private_context.get("closing_axis", "world_x")
+            private_context.get("closing_axis", "world_x"),
+            object_quat_wxyz=common_context.object_quat_wxyz,
+            local_extents=local_extents,
         )
         hand_rotmat = build_hand_rotmat(world_approach, world_closing)
         hand_quat = rotmat_to_quat_wxyz(hand_rotmat)

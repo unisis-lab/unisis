@@ -84,7 +84,7 @@
 
 可用 engine：
 
-- `world_center_up`：世界坐标系 top-down 抓取，适合从物体上方中心抓。可调 `world_top_inset`、`closing_axis`，其中 `closing_axis` 当前支持 `world_x`、`world_y`。
+- `world_center_up`：世界坐标系 top-down 抓取，适合从物体上方中心抓。可调 `world_top_inset`、`closing_axis`，其中 `closing_axis` 当前支持 `world_x`、`world_y`、`object_x`、`object_y`、`object_short_axis`、`object_long_axis`（物体轴相关选项会将局部轴投影到世界水平面；short/long 按局部 XY AABB 尺寸选择）。
 - `local_aabb`：基于物体局部 AABB 的面抓取，适合手动指定抓取方向和中心偏移。可调 `local_aabb_direction`、`local_aabb_surface_offset`、`local_aabb_center_offset`、`local_aabb_approach_rotation_deg`。
 - `obb`：基于 oriented bounding box 生成多方向抓取候选。可调 `obb_surface_offset`。
 - `surface_sampling`：从 mesh surface 随机采样抓取候选。可调 `surface_sample_count`、`surface_candidate_count`、`surface_fixed_width`、`surface_inset`。
