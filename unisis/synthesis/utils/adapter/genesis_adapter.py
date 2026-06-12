@@ -421,6 +421,25 @@ class GenesisAdapter(RobotAdapter):
             return attached_entity
         return _PlanningAttachedEntityProxy(attached_entity)
 
+    @staticmethod
+    def _snapshot_attached_entity_pose(
+        attached_entity: Any,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        pos = to_numpy(attached_entity.get_pos()).reshape(-1).astype(np.float64).copy()
+        quat = (
+            to_numpy(attached_entity.get_quat()).reshape(-1).astype(np.float64).copy()
+        )
+        return pos, quat
+
+    @staticmethod
+    def _restore_attached_entity_pose(
+        attached_entity: Any,
+        snapshot: tuple[np.ndarray, np.ndarray],
+    ) -> None:
+        pos, quat = snapshot
+        attached_entity.set_pos(pos, zero_velocity=True)
+        attached_entity.set_quat(quat, zero_velocity=True)
+
     def plan_to_pose(
         self,
         *,
@@ -432,32 +451,44 @@ class GenesisAdapter(RobotAdapter):
     ) -> list[np.ndarray]:
         robot = self.get_backend_robot()
         planning_entity = self._resolve_planning_attached_entity(attached_entity)
-        qpos_goal = self.solve_ik_to_pose(
-            target_pos=target_pos,
-            target_quat=target_quat,
-            init_qpos=self.get_current_qpos(),
+        attached_pose_snapshot = (
+            self._snapshot_attached_entity_pose(attached_entity)
+            if attached_entity is not None
+            else None
         )
+        try:
+            qpos_goal = self.solve_ik_to_pose(
+                target_pos=target_pos,
+                target_quat=target_quat,
+                init_qpos=self.get_current_qpos(),
+            )
 
-        path, is_valid = robot.plan_path(
-            qpos_goal=qpos_goal,
-            num_waypoints=num_waypoints,
-            max_retry=5,
-            smooth_path=True,
-            return_valid_mask=True,
-            ee_link_name=self.get_ee_link_name()
-            if planning_entity is not None
-            else None,
-            with_entity=planning_entity,
-        )
+            path, is_valid = robot.plan_path(
+                qpos_goal=qpos_goal,
+                num_waypoints=num_waypoints,
+                max_retry=5,
+                smooth_path=True,
+                return_valid_mask=True,
+                ee_link_name=self.get_ee_link_name()
+                if planning_entity is not None
+                else None,
+                with_entity=planning_entity,
+            )
 
-        valid = bool(to_numpy(is_valid).reshape(-1)[0])
-        if not valid:
-            print("Genesis motion planner returned no valid path.")
-            return []
+            valid = bool(to_numpy(is_valid).reshape(-1)[0])
+            if not valid:
+                print("Genesis motion planner returned no valid path.")
+                return []
 
-        waypoints = [to_numpy(waypoint).reshape(-1) for waypoint in path]
-        # waypoints.append(qpos_goal)
-        return waypoints
+            waypoints = [to_numpy(waypoint).reshape(-1) for waypoint in path]
+            # waypoints.append(qpos_goal)
+            return waypoints
+        finally:
+            if attached_pose_snapshot is not None:
+                self._restore_attached_entity_pose(
+                    attached_entity,
+                    attached_pose_snapshot,
+                )
 
     def cartesian_push_to_pose(
         self,

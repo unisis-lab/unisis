@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
+
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
     BaseEnvConfig,
@@ -9,44 +11,99 @@ from unisis.synthesis.utils import (
     close_gripper,
     grasp_object,
     grasp_object_link,
+    move_joint_relative_pose,
     move_relative_pose,
-    move_to_contact,
     open_gripper,
+    put_on_region,
 )
 
 STOVE_NAME = "flat_stove_1"
 STOVE_SWITCH_LINK_NAME = "button"
-STOVE_COOK_LINK_NAME = "burner"
+STOVE_COOK_REGION_NAME = "cook_region"
 MOKA_POT_1_NAME = "moka_pot_1"
 MOKA_POT_2_NAME = "moka_pot_2"
 
+STOVE_SWITCH_GRASP_KWARGS = {
+    "grasp_context": {
+        "pregrasp_offset": 0.06,
+        "width_clearance": 0.01,
+        "max_gripper_width": 0.08,
+    },
+    "grasp_engine": {
+        "world_center_up": {
+            "init": {},
+            "context": {
+                "world_top_inset": 0.01,
+                "closing_axis": "world_y",
+            },
+        }
+    },
+}
+MOKA_POT_GRASP_KWARGS = {
+    "grasp_context": {
+        "pregrasp_offset": 0.08,
+        "width_clearance": 0.01,
+        "max_gripper_width": 0.078,
+    },
+    "grasp_engine": {
+        "local_aabb": {
+            "init": {},
+            "context": {
+                "local_aabb_surface_offset": -0.018,
+                "local_aabb_direction": "+z",
+                "local_aabb_center_offset": (0.0, 0.05, 0.0),
+            },
+        }
+    },
+}
+MOKA_POT_PLACEMENT_KWARGS = {
+    "preplace_offset": 0.2,
+    "approach_step_size": 0.002,
+    "num_waypoints": 130,
+    "settle_steps": 80,
+    "clearance": 0.004,
+    "bottom_clearance": 0.004,
+    "object_anchor": "bottom_center",
+}
+MOKA_POT_1_COOK_REGION_OFFSET = (-0.035, -0.035)
+MOKA_POT_2_COOK_REGION_OFFSET = (0.035, 0.035)
+
 
 def turn_on_the_stove(env: UnisisBaseEnv) -> None:
-    # TODO: Replace this with a stove button articulation primitive that sets
-    # flat_stove_1.button robustly and updates the burner visualization.
-    grasp_object_link(env, STOVE_NAME, STOVE_SWITCH_LINK_NAME)
-    close_gripper(env)
-    for _ in range(6):
-        move_relative_pose(env, orientation=(0.0, 0.0, 15.0))
+    grasp_object_link(
+        env,
+        STOVE_NAME,
+        STOVE_SWITCH_LINK_NAME,
+        grasp_kwargs=STOVE_SWITCH_GRASP_KWARGS,
+    )
+    close_gripper(env, grasp_force=(-20, -20))
+    move_joint_relative_pose(env, {"joint7": np.deg2rad(-90.0)}, num_waypoints=120)
     open_gripper(env)
 
 
-def put_moka_pot_on_stove(env: UnisisBaseEnv, moka_pot_name: str) -> None:
-    grasp_object(env, moka_pot_name)
-    close_gripper(env)
+def put_moka_pot_on_stove(
+    env: UnisisBaseEnv,
+    moka_pot_name: str,
+    *,
+    cook_region_offset: tuple[float, float],
+) -> None:
+    grasp_object(env, moka_pot_name, grasp_kwargs=MOKA_POT_GRASP_KWARGS)
+    close_gripper(env, grasp_force=(-25, -25))
     move_relative_pose(
         env,
-        position=(0.0, 0.0, 0.08),
+        position=(0.0, 0.0, 0.05),
+        planner="cartesian_push",
         grasped_object_name=moka_pot_name,
     )
-    # TODO: This places both pots at the same cook-region target. Replace with
-    # a placement primitive that supports per-object offsets on the burner.
-    move_to_contact(
+    put_on_region(
         env,
         grasped_object_name=moka_pot_name,
         target_object_name=STOVE_NAME,
-        target_link_name=STOVE_COOK_LINK_NAME,
-        target_shape_engine={"z_aligned": {"feature_point": "top"}},
+        region=STOVE_COOK_REGION_NAME,
+        placement_kwargs={
+            **MOKA_POT_PLACEMENT_KWARGS,
+            "xy_offset": cook_region_offset,
+        },
     )
     open_gripper(env)
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
@@ -63,17 +120,29 @@ def main() -> None:
             show_viewer=True,
             enable_unity_sync=False,
             auto_add_ground=False,
+            recording_camera_pos=(2.0, 0.0, 2.5),
+            recording_camera_lookat=(0.0, 0.0, 0.8),
+            recording_camera_fov=40,
         )
     )
 
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
-        turn_on_the_stove(env)
-        put_moka_pot_on_stove(env, MOKA_POT_1_NAME)
-        put_moka_pot_on_stove(env, MOKA_POT_2_NAME)
-
-        while True:
-            env.step(1000)
+        env.step(200)
+        # env.start_recording()
+        # turn_on_the_stove(env)
+        put_moka_pot_on_stove(
+            env,
+            MOKA_POT_1_NAME,
+            cook_region_offset=MOKA_POT_1_COOK_REGION_OFFSET,
+        )
+        put_moka_pot_on_stove(
+            env,
+            MOKA_POT_2_NAME,
+            cook_region_offset=MOKA_POT_2_COOK_REGION_OFFSET,
+        )
+        # env.stop_recording("output/KITCHEN_SCENE8_put_both_moka_pots_on_the_stove.mp4")
+        env.step(1000)
     finally:
         env.close()
 
