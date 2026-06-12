@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
@@ -9,40 +10,90 @@ from unisis.synthesis.utils import (
     close_gripper,
     grasp_object,
     move_relative_pose,
-    move_to_contact,
     open_gripper,
+    put_into_region,
 )
 
 ALPHABET_SOUP_NAME = "alphabet_soup_1"
 TOMATO_SAUCE_NAME = "tomato_sauce_1"
 BASKET_NAME = "basket_1"
+BASKET_CONTAIN_REGION = "contain_region"
+
+ALPHABET_SOUP_GRASP_KWARGS = {
+    "grasp_context": {
+        "pregrasp_offset": 0.08,
+        "width_clearance": 0.005,
+        "max_gripper_width": 0.078,
+    },
+    "grasp_engine": {
+        "world_center_up": {
+            "init": {},
+            "context": {
+                "world_top_inset": 0.03,
+                "closing_axis": "world_x",
+            },
+        }
+    },
+}
+
+TOMATO_SAUCE_GRASP_KWARGS = {
+    "grasp_context": {
+        "pregrasp_offset": 0.08,
+        "width_clearance": 0.005,
+        "max_gripper_width": 0.078,
+    },
+    "grasp_engine": {
+        "world_center_up": {
+            "init": {},
+            "context": {
+                "world_top_inset": 0.015,
+                "closing_axis": "world_x",
+            },
+        }
+    },
+}
+
+BASKET_PLACEMENT_BASE_KWARGS = {
+    "preplace_offset": 0.1,
+    "approach_axis": "-z",
+    "clearance": 0.005,
+    "bottom_clearance": 0.15,
+    "settle_steps": 80,
+}
+
+ALPHABET_SOUP_PLACEMENT_KWARGS = {
+    **BASKET_PLACEMENT_BASE_KWARGS,
+    "xy_offset": (-0.028, 0.0),
+}
+
+TOMATO_SAUCE_PLACEMENT_KWARGS = {
+    **BASKET_PLACEMENT_BASE_KWARGS,
+    "object_orientation": {
+        "object_axis": "+x",
+        "target_axis": "+region_y",
+    },
+    "xy_offset": (0.028, 0.0),
+}
 
 
-def put_object_in_basket(env: UnisisBaseEnv, object_name: str) -> None:
-    grasp_object(
-        env,
-        object_name,
-        grasp_kwargs={
-            "grasp_engine": {
-                "local_aabb": {
-                    "init": {},
-                    "context": {
-                        "local_aabb_direction": "+z",
-                        "local_aabb_surface_offset": -0.005,
-                    },
-                }
-            }
-        },
-    )
-    close_gripper(env)
-    # TODO: move_to_contact is not suitable for this basket placement task.
-    # Replace this with a dedicated "put into container" primitive.
-    move_to_contact(
+def put_object_in_basket(
+    env: UnisisBaseEnv,
+    *,
+    object_name: str,
+    grasp_kwargs: dict[str, Any],
+    placement_kwargs: dict[str, Any],
+) -> None:
+    grasp_object(env, object_name, grasp_kwargs=grasp_kwargs)
+    close_gripper(env, bound_object=object_name)
+    move_relative_pose(env, position=(0.0, 0.0, 0.2))
+    put_into_region(
         env,
         grasped_object_name=object_name,
         target_object_name=BASKET_NAME,
+        region=BASKET_CONTAIN_REGION,
+        placement_kwargs=placement_kwargs,
     )
-    open_gripper(env)
+    open_gripper(env, bound_object=object_name)
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 
@@ -62,8 +113,19 @@ def main() -> None:
 
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
-        put_object_in_basket(env, ALPHABET_SOUP_NAME)
-        put_object_in_basket(env, TOMATO_SAUCE_NAME)
+        env.step(200)
+        put_object_in_basket(
+            env,
+            object_name=ALPHABET_SOUP_NAME,
+            grasp_kwargs=ALPHABET_SOUP_GRASP_KWARGS,
+            placement_kwargs=ALPHABET_SOUP_PLACEMENT_KWARGS,
+        )
+        put_object_in_basket(
+            env,
+            object_name=TOMATO_SAUCE_NAME,
+            grasp_kwargs=TOMATO_SAUCE_GRASP_KWARGS,
+            placement_kwargs=TOMATO_SAUCE_PLACEMENT_KWARGS,
+        )
 
         while True:
             env.step(1000)
