@@ -1,0 +1,411 @@
+from __future__ import annotations
+
+import argparse
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import yaml
+
+from unisis.engine.config import Device
+from unisis.synthesis.utils import (
+    BaseEnvConfig,
+    UnisisBaseEnv,
+    approach_articulation,
+    close_gripper,
+    execute_articulation,
+    grasp_object,
+    grasp_object_link,
+    move_joint_relative_pose,
+    move_relative_pose,
+    open_gripper,
+    put_into_region,
+    put_on_region,
+)
+
+_PREDICATE_PATTERN = re.compile(r"\((On|In|Open|Close|Turnon|Turnoff)\s+([^()]+?)\)")
+_DRAWER_LINK_BY_REGION = {
+    "top_region": "cabinet_top",
+    "middle_region": "cabinet_middle",
+    "bottom_region": "cabinet_bottom",
+}
+
+_GENERIC_GRASP_KWARGS = {
+    "grasp_context": {
+        "pregrasp_offset": 0.08,
+        "width_clearance": 0.005,
+        "max_gripper_width": 0.078,
+    },
+    "grasp_engine": {
+        "world_center_up": {
+            "init": {},
+            "context": {
+                "world_top_inset": 0.02,
+                "closing_axis": "world_x",
+            },
+        }
+    },
+}
+
+_BOWL_GRASP_KWARGS = {
+    "grasp_context": {
+        "pregrasp_offset": 0.08,
+        "width_clearance": 0.005,
+        "max_gripper_width": 0.078,
+    },
+    "grasp_engine": {
+        "local_aabb": {
+            "init": {},
+            "context": {
+                "local_aabb_direction": "+z",
+                "local_aabb_surface_offset": -0.006,
+                "local_aabb_center_offset": (-0.05, 0.0, 0.0),
+                "local_aabb_approach_rotation_deg": 90.0,
+            },
+        }
+    },
+}
+
+_MUG_GRASP_KWARGS = {
+    "num_waypoints": 150,
+    "grasp_context": {
+        "pregrasp_offset": 0.02,
+        "width_clearance": 0.005,
+        "max_gripper_width": 0.078,
+    },
+    "grasp_engine": {
+        "local_aabb": {
+            "init": {},
+            "context": {
+                "local_aabb_direction": "+x",
+                "local_aabb_surface_offset": -0.0,
+                "local_aabb_center_offset": (0.0, 0.0, 0.01),
+                "local_aabb_approach_rotation_deg": 90.0,
+            },
+        }
+    },
+}
+
+_MOKA_POT_GRASP_KWARGS = {
+    "grasp_context": {
+        "pregrasp_offset": 0.08,
+        "width_clearance": 0.01,
+        "max_gripper_width": 0.078,
+    },
+    "grasp_engine": {
+        "local_aabb": {
+            "init": {},
+            "context": {
+                "local_aabb_surface_offset": -0.012,
+                "local_aabb_direction": "+z",
+                "local_aabb_center_offset": (0, 0.05, 0),
+            },
+        }
+    },
+}
+
+_DEFAULT_PLACEMENT_KWARGS = {
+    "preplace_offset": 0.1,
+    "clearance": 0.005,
+    "bottom_clearance": 0.01,
+    "settle_steps": 80,
+}
+
+_CONTAINER_PLACEMENT_KWARGS = {
+    **_DEFAULT_PLACEMENT_KWARGS,
+    "bottom_clearance": 0.15,
+}
+
+
+@dataclass(frozen=True)
+class LiberoPredicate:
+    name: str
+    args: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class LiberoSceneSpec:
+    path: Path
+    language: str
+    goal: str
+    entity_ids: tuple[str, ...]
+    predicates: tuple[LiberoPredicate, ...]
+    camera: dict[str, Any]
+
+
+def load_libero_scene_spec(scene_yaml_path: str | Path) -> LiberoSceneSpec:
+    path = Path(scene_yaml_path).expanduser().resolve()
+    with path.open("r", encoding="utf-8") as f:
+        scene_config = yaml.safe_load(f)
+
+    metadata = scene_config.get("metadata", {})
+    goal = str(metadata.get("goal", ""))
+    predicates = tuple(
+        LiberoPredicate(name=name, args=tuple(args.split()))
+        for name, args in _PREDICATE_PATTERN.findall(goal)
+    )
+    entity_ids = tuple(
+        entity["id"]
+        for entity in scene_config.get("entities", [])
+        if isinstance(entity, dict) and "id" in entity
+    )
+    return LiberoSceneSpec(
+        path=path,
+        language=str(metadata.get("language", "")),
+        goal=goal,
+        entity_ids=entity_ids,
+        predicates=predicates,
+        camera=scene_config.get("camera", {}),
+    )
+
+
+def execute_libero_task(env: UnisisBaseEnv, scene_yaml_path: str | Path) -> None:
+    spec = load_libero_scene_spec(scene_yaml_path)
+    if not spec.predicates:
+        raise ValueError(f"No supported predicates found in {spec.path}: {spec.goal}")
+
+    for predicate in spec.predicates:
+        if predicate.name in {"On", "In"}:
+            _execute_placement_predicate(env, spec, predicate)
+        elif predicate.name == "Open":
+            _execute_drawer_predicate(env, spec, predicate, open_drawer=True)
+        elif predicate.name == "Close":
+            _execute_drawer_predicate(env, spec, predicate, open_drawer=False)
+        elif predicate.name == "Turnon":
+            _set_stove_state(env, predicate.args[0], turn_on=True)
+        elif predicate.name == "Turnoff":
+            _set_stove_state(env, predicate.args[0], turn_on=False)
+        else:
+            raise ValueError(f"Unsupported Libero predicate: {predicate}")
+
+
+def run_libero_scene(
+    scene_yaml_path: str | Path,
+    *,
+    show_viewer: bool = False,
+    record: bool = False,
+    output: str | Path | None = None,
+) -> None:
+    spec = load_libero_scene_spec(scene_yaml_path)
+    env = UnisisBaseEnv(
+        BaseEnvConfig(
+            device=Device.CPU,
+            genesis_precision="32",
+            show_viewer=show_viewer,
+            enable_unity_sync=False,
+            auto_add_ground=False,
+            recording_camera_pos=spec.camera.get("camera_pos", (2.0, 0.0, 2.5)),
+            recording_camera_lookat=spec.camera.get("camera_lookat", (0.0, 0.0, 0.8)),
+            recording_camera_fov=spec.camera.get("camera_fov", 40),
+        )
+    )
+
+    try:
+        env.load_scene_from_yaml(spec.path, auto_build=True)
+        env.step(200)
+        if record:
+            env.start_recording()
+        execute_libero_task(env, spec.path)
+        if record:
+            output_path = Path(output) if output is not None else _default_output_path(spec)
+            env.stop_recording(str(output_path))
+        env.step(1000)
+    finally:
+        env.close()
+
+
+def main(scene_yaml_path: str | Path | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Run a migrated LIBERO synthesis task.")
+    parser.add_argument("scene_yaml", nargs="?", default=str(scene_yaml_path or ""))
+    parser.add_argument("--viewer", action="store_true")
+    parser.add_argument("--record", action="store_true")
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    if not args.scene_yaml:
+        parser.error("scene_yaml is required.")
+    run_libero_scene(
+        args.scene_yaml,
+        show_viewer=args.viewer,
+        record=args.record,
+        output=args.output,
+    )
+
+
+def _execute_placement_predicate(
+    env: UnisisBaseEnv,
+    spec: LiberoSceneSpec,
+    predicate: LiberoPredicate,
+) -> None:
+    object_name, target_term = predicate.args
+    target_object_name, region = _split_target_term(target_term, spec.entity_ids)
+
+    _pick_object(env, object_name)
+    target_link_name = _drawer_link_for_region(target_object_name, region)
+    placement_kwargs = _placement_kwargs_for(predicate.name, target_object_name, region)
+    if predicate.name == "In":
+        put_into_region(
+            env,
+            grasped_object_name=object_name,
+            target_object_name=target_object_name,
+            region=None if target_link_name else region,
+            target_link_name=target_link_name,
+            placement_kwargs=placement_kwargs,
+        )
+    else:
+        put_on_region(
+            env,
+            grasped_object_name=object_name,
+            target_object_name=target_object_name,
+            region=region,
+            placement_kwargs=placement_kwargs,
+        )
+    open_gripper(env, bound_object=object_name)
+    move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
+
+
+def _pick_object(env: UnisisBaseEnv, object_name: str) -> None:
+    grasp_object(env, object_name, grasp_kwargs=_grasp_kwargs_for(object_name))
+    close_gripper(env, bound_object=object_name)
+    move_relative_pose(env, position=(0.0, 0.0, 0.05), planner="cartesian_push")
+
+
+def _execute_drawer_predicate(
+    env: UnisisBaseEnv,
+    spec: LiberoSceneSpec,
+    predicate: LiberoPredicate,
+    *,
+    open_drawer: bool,
+) -> None:
+    target_object_name, region = _split_target_term(predicate.args[0], spec.entity_ids)
+    link_name = _drawer_link_for_region(target_object_name, region)
+    if link_name is None:
+        raise ValueError(f"Could not resolve drawer link for {predicate.args[0]!r}.")
+
+    open_gripper(env)
+    approach_articulation(
+        env,
+        target_object_name,
+        link=link_name,
+        articulation_kwargs=_drawer_approach_kwargs(open_drawer=open_drawer),
+    )
+    execute_articulation(
+        env,
+        target_object_name,
+        link=link_name,
+        articulation_kwargs=_drawer_execute_kwargs(open_drawer=open_drawer),
+    )
+    retreat_y = 0.05 if open_drawer else -0.05
+    move_relative_pose(env, position=(0.0, retreat_y, 0.05), planner="cartesian_push")
+
+
+def _set_stove_state(env: UnisisBaseEnv, stove_name: str, *, turn_on: bool) -> None:
+    grasp_object_link(
+        env,
+        stove_name,
+        "button",
+        grasp_kwargs={
+            "grasp_context": {
+                "pregrasp_offset": 0.06,
+                "width_clearance": 0.01,
+                "max_gripper_width": 0.08,
+            },
+            "grasp_engine": {
+                "world_center_up": {
+                    "init": {},
+                    "context": {
+                        "world_top_inset": 0.01,
+                        "closing_axis": "world_y",
+                    },
+                }
+            },
+        },
+    )
+    close_gripper(env, gripper_width=0.015, grasp_force=(-200, -200))
+    delta = -90.0 if turn_on else 90.0
+    move_joint_relative_pose(env, {"joint7": np.deg2rad(delta)}, num_waypoints=90)
+    open_gripper(env)
+
+
+def _split_target_term(target_term: str, entity_ids: tuple[str, ...]) -> tuple[str, str | None]:
+    for entity_id in sorted(entity_ids, key=len, reverse=True):
+        if target_term == entity_id:
+            return entity_id, None
+        prefix = f"{entity_id}_"
+        if target_term.startswith(prefix):
+            return entity_id, target_term.removeprefix(prefix)
+    return target_term, None
+
+
+def _drawer_link_for_region(target_object_name: str, region: str | None) -> str | None:
+    if region is None:
+        return None
+    if "cabinet" not in target_object_name:
+        return None
+    return _DRAWER_LINK_BY_REGION.get(region)
+
+
+def _placement_kwargs_for(
+    predicate_name: str,
+    target_object_name: str,
+    region: str | None,
+) -> dict[str, Any]:
+    if predicate_name == "In":
+        if region == "contain_region":
+            return _CONTAINER_PLACEMENT_KWARGS
+        return _DEFAULT_PLACEMENT_KWARGS
+    if target_object_name == "flat_stove_1" and region == "cook_region":
+        return {"preplace_offset": 0.1}
+    return _DEFAULT_PLACEMENT_KWARGS
+
+
+def _grasp_kwargs_for(object_name: str) -> dict[str, Any]:
+    if "akita_black_bowl" in object_name or "white_bowl" in object_name:
+        return _BOWL_GRASP_KWARGS
+    if "mug" in object_name:
+        return _MUG_GRASP_KWARGS
+    if "moka_pot" in object_name:
+        return _MOKA_POT_GRASP_KWARGS
+    return _GENERIC_GRASP_KWARGS
+
+
+def _drawer_approach_kwargs(*, open_drawer: bool) -> dict[str, Any]:
+    direction = (0.0, 1.0, 0.0) if open_drawer else (0.0, -1.0, 0.0)
+    return {
+        "articulation_engine": {
+            "push": {
+                "init": {},
+                "context": {
+                    "direction": direction,
+                    "frame": "world",
+                    "offset": 0.10,
+                    "approach_direction": (0.0, direction[1], -1.0),
+                    "closing_axis": (1.0, 0.0, 0.0),
+                    "closing_axis_frame": "world",
+                    "step_size": 0.002,
+                },
+            },
+        },
+    }
+
+
+def _drawer_execute_kwargs(*, open_drawer: bool) -> dict[str, Any]:
+    direction = (0.0, 1.0, 0.0) if open_drawer else (0.0, -1.0, 0.0)
+    return {
+        "articulation_engine": {
+            "push": {
+                "init": {},
+                "context": {
+                    "direction": direction,
+                    "frame": "world",
+                    "distance": 0.15,
+                    "step_size": 0.002,
+                },
+            },
+        },
+    }
+
+
+def _default_output_path(spec: LiberoSceneSpec) -> Path:
+    return Path("output") / f"{spec.path.stem}.mp4"
