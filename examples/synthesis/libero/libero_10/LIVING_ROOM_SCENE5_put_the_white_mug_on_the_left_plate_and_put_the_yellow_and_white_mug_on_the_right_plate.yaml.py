@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
@@ -9,33 +10,82 @@ from unisis.synthesis.utils import (
     close_gripper,
     grasp_object,
     move_relative_pose,
-    move_to_contact,
     open_gripper,
+    put_on_region,
 )
 
 WHITE_MUG_NAME = "porcelain_mug_1"
 YELLOW_WHITE_MUG_NAME = "white_yellow_mug_1"
 LEFT_PLATE_NAME = "plate_1"
 RIGHT_PLATE_NAME = "plate_2"
+PLATE_TOP_SITE_NAME = "top_site"
+
+WHITE_MUG_GRASP_KWARGS = {
+    "grasp_context": {
+        "pregrasp_offset": 0.08,
+        "width_clearance": 0.005,
+        "max_gripper_width": 0.08,
+    },
+    "grasp_engine": {
+        "local_aabb": {
+            "init": {},
+            "context": {
+                "local_aabb_direction": "+z",
+                "local_aabb_surface_offset": -0.015,
+                "local_aabb_center_offset": (-0.01, 0.045, 0.0),
+            },
+        }
+    },
+}
+
+YELLOW_WHITE_MUG_GRASP_KWARGS = {
+    "grasp_context": {
+        "pregrasp_offset": 0.08,
+        "width_clearance": 0.005,
+        "max_gripper_width": 0.08,
+    },
+    "grasp_engine": {
+        "local_aabb": {
+            "init": {},
+            "context": {
+                "local_aabb_direction": "+z",
+                "local_aabb_surface_offset": -0.015,
+                "local_aabb_center_offset": (-0.01, 0.045, 0.0),
+            },
+        }
+    },
+}
+
+PLATE_PLACEMENT_KWARGS = {
+    "preplace_offset": 0.12,
+    "approach_axis": "-z",
+    "clearance": 0.005,
+    "settle_steps": 80,
+}
 
 
 def put_object_on_plate(
     env: UnisisBaseEnv,
+    *,
     object_name: str,
     plate_name: str,
+    grasp_kwargs: dict[str, Any],
+    placement_kwargs: dict[str, Any],
 ) -> None:
-    grasp_object(env, object_name)
+    grasp_object(env, object_name, grasp_kwargs=grasp_kwargs)
     close_gripper(env)
     move_relative_pose(
         env,
-        position=(0.0, 0.0, 0.08),
+        position=(0.0, 0.0, 0.12),
+        planner="cartesian_push",
         grasped_object_name=object_name,
     )
-    move_to_contact(
+    put_on_region(
         env,
         grasped_object_name=object_name,
         target_object_name=plate_name,
-        target_shape_engine={"z_aligned": {"feature_point": "top"}},
+        region=PLATE_TOP_SITE_NAME,
+        placement_kwargs=placement_kwargs,
     )
     open_gripper(env)
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
@@ -57,11 +107,23 @@ def main() -> None:
 
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
-        put_object_on_plate(env, WHITE_MUG_NAME, LEFT_PLATE_NAME)
-        put_object_on_plate(env, YELLOW_WHITE_MUG_NAME, RIGHT_PLATE_NAME)
+        env.step(200)
+        put_object_on_plate(
+            env,
+            object_name=WHITE_MUG_NAME,
+            plate_name=LEFT_PLATE_NAME,
+            grasp_kwargs=WHITE_MUG_GRASP_KWARGS,
+            placement_kwargs=PLATE_PLACEMENT_KWARGS,
+        )
+        put_object_on_plate(
+            env,
+            object_name=YELLOW_WHITE_MUG_NAME,
+            plate_name=RIGHT_PLATE_NAME,
+            grasp_kwargs=YELLOW_WHITE_MUG_GRASP_KWARGS,
+            placement_kwargs=PLATE_PLACEMENT_KWARGS,
+        )
 
-        while True:
-            env.step(1000)
+        env.step(1000)
     finally:
         env.close()
 
