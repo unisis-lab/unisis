@@ -1,5 +1,5 @@
 # Source BDDL:
-# assets/libero/bddl_files/libero_90/STUDY_SCENE4_pick_up_the_book_on_the_right_and_place_it_on_the_cabinet_shelf.bddl
+# /tmp/libero-src/libero/libero/bddl_files/libero_90/STUDY_SCENE4_pick_up_the_book_on_the_right_and_place_it_on_the_cabinet_shelf.bddl
 # Language:
 # pick up the book on the right and place it on the cabinet shelf
 # Goal:
@@ -7,12 +7,14 @@
 
 metadata:
   source: libero
-  source_bddl: assets/libero/bddl_files/libero_90/STUDY_SCENE4_pick_up_the_book_on_the_right_and_place_it_on_the_cabinet_shelf.bddl
+  source_bddl: /tmp/libero-src/libero/libero/bddl_files/libero_90/STUDY_SCENE4_pick_up_the_book_on_the_right_and_place_it_on_the_cabinet_shelf.bddl
   language: pick up the book on the right and place it on the cabinet shelf
   goal: (And (In yellow_book_1 wooden_two_layer_shelf_1_top_region))
   fixture_ids: [study_table, wooden_two_layer_shelf_1]
   object_ids: [black_book_1, yellow_book_1, yellow_book_2]
   assets_root: assets/libero/assets
+  direct_stack_ids: []
+  pre_task_settle_steps: 200
 
 camera:
   camera_pos: [2.0, 0.0, 2.5]
@@ -50,22 +52,23 @@ entities:
   - id: wooden_two_layer_shelf_1
     type: mjcf
     file: ../../../../../assets/libero/assets/turbosquid_objects/wooden_two_layer_shelf/wooden_two_layer_shelf.xml
-    position: [0.0, -0.28, 0.9]
+    position: [-0.2, -0.28, 0.9]
+    euler: [0.0, 0.0, -180.0]
 
   - id: black_book_1
     type: mjcf
     file: ../../../../../assets/libero/assets/turbosquid_objects/black_book/black_book.xml
-    position: [0.05, 0.15, 0.9]
+    position: [-0.15, 0.15, 0.9]
 
   - id: yellow_book_1
     type: mjcf
     file: ../../../../../assets/libero/assets/turbosquid_objects/yellow_book/yellow_book.xml
-    position: [0.0, 0.0, 0.9]
+    position: [-0.2, -0.0, 0.9]
 
   - id: yellow_book_2
     type: mjcf
     file: ../../../../../assets/libero/assets/turbosquid_objects/yellow_book/yellow_book.xml
-    position: [-0.05, 0.25, 0.9]
+    position: [-0.25, 0.25, 0.9]
 
 sensors:
   - alias: agentview

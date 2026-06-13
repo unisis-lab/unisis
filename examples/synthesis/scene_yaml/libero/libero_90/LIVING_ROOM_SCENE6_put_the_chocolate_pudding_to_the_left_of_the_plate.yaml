@@ -1,5 +1,5 @@
 # Source BDDL:
-# assets/libero/bddl_files/libero_90/LIVING_ROOM_SCENE6_put_the_chocolate_pudding_to_the_left_of_the_plate.bddl
+# /tmp/libero-src/libero/libero/bddl_files/libero_90/LIVING_ROOM_SCENE6_put_the_chocolate_pudding_to_the_left_of_the_plate.bddl
 # Language:
 # put the chocolate pudding to the left of the plate
 # Goal:
@@ -7,12 +7,14 @@
 
 metadata:
   source: libero
-  source_bddl: assets/libero/bddl_files/libero_90/LIVING_ROOM_SCENE6_put_the_chocolate_pudding_to_the_left_of_the_plate.bddl
+  source_bddl: /tmp/libero-src/libero/libero/bddl_files/libero_90/LIVING_ROOM_SCENE6_put_the_chocolate_pudding_to_the_left_of_the_plate.bddl
   language: put the chocolate pudding to the left of the plate
   goal: (And (On chocolate_pudding_1 living_room_table_plate_left_region))
   fixture_ids: [living_room_table]
   object_ids: [porcelain_mug_1, red_coffee_mug_1, plate_1, chocolate_pudding_1]
   assets_root: assets/libero/assets
+  direct_stack_ids: []
+  pre_task_settle_steps: 200
 
 camera:
   camera_pos: [2.0, 0.0, 2.5]
@@ -46,7 +48,6 @@ entities:
     type: mjcf
     file: ../../../../../assets/libero/assets/scenes/living_room_table/living_room_table.xml
     position: [0.0, 0.0, 0.1]
-    euler: [0.0, 0.0, -90.0]
 
   - id: living_room_background
     type: mjcf
@@ -73,7 +74,7 @@ entities:
   - id: plate_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/plate/plate.xml
-    position: [0.15, -0.0, 0.57]
+    position: [0.15, -0.0, 0.553513]
 
   - id: chocolate_pudding_1
     type: mjcf

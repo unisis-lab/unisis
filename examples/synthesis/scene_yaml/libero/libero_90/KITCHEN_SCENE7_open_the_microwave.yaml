@@ -1,5 +1,5 @@
 # Source BDDL:
-# assets/libero/bddl_files/libero_90/KITCHEN_SCENE7_open_the_microwave.bddl
+# /tmp/libero-src/libero/libero/bddl_files/libero_90/KITCHEN_SCENE7_open_the_microwave.bddl
 # Language:
 # open the microwave
 # Goal:
@@ -7,12 +7,14 @@
 
 metadata:
   source: libero
-  source_bddl: assets/libero/bddl_files/libero_90/KITCHEN_SCENE7_open_the_microwave.bddl
+  source_bddl: /tmp/libero-src/libero/libero/bddl_files/libero_90/KITCHEN_SCENE7_open_the_microwave.bddl
   language: open the microwave
   goal: (And (Open microwave_1))
   fixture_ids: [kitchen_table, microwave_1]
   object_ids: [white_bowl_1, plate_1]
   assets_root: assets/libero/assets
+  direct_stack_ids: []
+  pre_task_settle_steps: 200
 
 camera:
   camera_pos: [2.0, 0.0, 2.5]
@@ -50,17 +52,17 @@ entities:
   - id: microwave_1
     type: mjcf
     file: ../../../../../assets/libero/assets/articulated_objects/microwave.xml
-    position: [0.0, 0.0, 0.82]
+    position: [0.0, 0.25, 0.82]
 
   - id: white_bowl_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/white_bowl/white_bowl.xml
-    position: [0.0, 0.0, 1.04]
+    position: [0.0, 0.25, 1.04]
 
   - id: plate_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/plate/plate.xml
-    position: [0.0, -0.0, 0.82]
+    position: [0.0, -0.0, 0.803513]
 
 sensors:
   - alias: agentview

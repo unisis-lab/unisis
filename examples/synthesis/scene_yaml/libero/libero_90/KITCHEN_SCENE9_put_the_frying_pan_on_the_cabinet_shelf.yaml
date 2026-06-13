@@ -1,5 +1,5 @@
 # Source BDDL:
-# assets/libero/bddl_files/libero_90/KITCHEN_SCENE9_put_the_frying_pan_on_the_cabinet_shelf.bddl
+# /tmp/libero-src/libero/libero/bddl_files/libero_90/KITCHEN_SCENE9_put_the_frying_pan_on_the_cabinet_shelf.bddl
 # Language:
 # put the frying pan on the cabinet shelf
 # Goal:
@@ -7,12 +7,14 @@
 
 metadata:
   source: libero
-  source_bddl: assets/libero/bddl_files/libero_90/KITCHEN_SCENE9_put_the_frying_pan_on_the_cabinet_shelf.bddl
+  source_bddl: /tmp/libero-src/libero/libero/bddl_files/libero_90/KITCHEN_SCENE9_put_the_frying_pan_on_the_cabinet_shelf.bddl
   language: put the frying pan on the cabinet shelf
   goal: (And (In chefmate_8_frypan_1 wooden_two_layer_shelf_1_top_region))
   fixture_ids: [kitchen_table, flat_stove_1, wooden_two_layer_shelf_1]
   object_ids: [white_bowl_1, chefmate_8_frypan_1]
   assets_root: assets/libero/assets
+  direct_stack_ids: []
+  pre_task_settle_steps: 200
 
 camera:
   camera_pos: [2.0, 0.0, 2.5]
@@ -50,13 +52,12 @@ entities:
   - id: flat_stove_1
     type: mjcf
     file: ../../../../../assets/libero/assets/articulated_objects/flat_stove.xml
-    position: [0.0, 0.0, 0.82]
+    position: [-0.2, -0.3, 0.82]
 
   - id: wooden_two_layer_shelf_1
     type: mjcf
     file: ../../../../../assets/libero/assets/turbosquid_objects/wooden_two_layer_shelf/wooden_two_layer_shelf.xml
     position: [0.0, 0.25, 0.82]
-    euler: [0.0, 0.0, 180.0]
 
   - id: white_bowl_1
     type: mjcf
@@ -67,6 +68,7 @@ entities:
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/chefmate_8_frypan/chefmate_8_frypan.xml
     position: [0.05, -0.0, 0.82]
+    euler: [0.0, 0.0, -90.0]
 
 sensors:
   - alias: agentview

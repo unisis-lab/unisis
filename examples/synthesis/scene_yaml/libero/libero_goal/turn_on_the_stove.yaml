@@ -1,18 +1,20 @@
 # Source BDDL:
-# assets/libero/bddl_files/libero_goal/turn_on_the_stove.bddl
+# /tmp/libero-src/libero/libero/bddl_files/libero_goal/turn_on_the_stove.bddl
 # Language:
-# turn on the stove
+# Turn on the stove
 # Goal:
 # (And (Turnon flat_stove_1))
 
 metadata:
   source: libero
-  source_bddl: assets/libero/bddl_files/libero_goal/turn_on_the_stove.bddl
-  language: turn on the stove
+  source_bddl: /tmp/libero-src/libero/libero/bddl_files/libero_goal/turn_on_the_stove.bddl
+  language: Turn on the stove
   goal: (And (Turnon flat_stove_1))
   fixture_ids: [main_table, wooden_cabinet_1, flat_stove_1, wine_rack_1]
   object_ids: [akita_black_bowl_1, cream_cheese_1, wine_bottle_1, plate_1]
   assets_root: assets/libero/assets
+  direct_stack_ids: []
+  pre_task_settle_steps: 200
 
 camera:
   camera_pos: [2.0, 0.0, 2.5]
@@ -40,7 +42,7 @@ entities:
     robot: true
     type: mjcf
     file: xml/franka_emika_panda/panda.xml
-    position: [-0.66, 0, 0.82]
+    position: [-0.66, 0.0, 0.82]
 
   - id: main_table
     type: mjcf
@@ -51,7 +53,6 @@ entities:
     type: mjcf
     file: ../../../../../assets/libero/assets/articulated_objects/wooden_cabinet.xml
     position: [0.03, 0.24, 0.82]
-    euler: [0.0, 0.0, -180]
 
   - id: flat_stove_1
     type: mjcf
@@ -62,27 +63,26 @@ entities:
     type: mjcf
     file: ../../../../../assets/libero/assets/turbosquid_objects/wine_rack/wine_rack.xml
     position: [-0.26, 0.26, 0.82]
-    euler: [0.0, 0.0, -180]
 
   - id: akita_black_bowl_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl.xml
-    position: [-0.09, 0, 0.82]
+    position: [-0.09, 0.1, 0.79941]
 
   - id: cream_cheese_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_hope_objects/cream_cheese/cream_cheese.xml
-    position: [0.08, -0.16, 0.82]
+    position: [-0.05, -0.13, 0.809936]
 
   - id: wine_bottle_1
     type: mjcf
     file: ../../../../../assets/libero/assets/turbosquid_objects/wine_bottle/wine_bottle.xml
-    position: [-0.2, 0.05, 0.82]
+    position: [-0.2, 0.05, 0.7999]
 
   - id: plate_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/plate/plate.xml
-    position: [0.05, 0.02, 0.82]
+    position: [0.05, 0.02, 0.803513]
 
 sensors:
   - alias: agentview

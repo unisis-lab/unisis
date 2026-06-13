@@ -1,5 +1,5 @@
 # Source BDDL:
-# assets/libero/bddl_files/libero_90/KITCHEN_SCENE8_turn_off_the_stove.bddl
+# /tmp/libero-src/libero/libero/bddl_files/libero_90/KITCHEN_SCENE8_turn_off_the_stove.bddl
 # Language:
 # turn off the stove
 # Goal:
@@ -7,12 +7,14 @@
 
 metadata:
   source: libero
-  source_bddl: assets/libero/bddl_files/libero_90/KITCHEN_SCENE8_turn_off_the_stove.bddl
+  source_bddl: /tmp/libero-src/libero/libero/bddl_files/libero_90/KITCHEN_SCENE8_turn_off_the_stove.bddl
   language: turn off the stove
   goal: (And (Turnoff flat_stove_1))
   fixture_ids: [kitchen_table, flat_stove_1]
   object_ids: [moka_pot_1, moka_pot_2]
   assets_root: assets/libero/assets
+  direct_stack_ids: []
+  pre_task_settle_steps: 200
 
 camera:
   camera_pos: [2.0, 0.0, 2.5]
@@ -50,7 +52,7 @@ entities:
   - id: flat_stove_1
     type: mjcf
     file: ../../../../../assets/libero/assets/articulated_objects/flat_stove.xml
-    position: [0.0, 0.0, 0.82]
+    position: [-0.2, 0.2, 0.82]
 
   - id: moka_pot_1
     type: mjcf

@@ -1,5 +1,5 @@
 # Source BDDL:
-# assets/libero/bddl_files/libero_90/KITCHEN_SCENE2_put_the_middle_black_bowl_on_the_plate.bddl
+# /tmp/libero-src/libero/libero/bddl_files/libero_90/KITCHEN_SCENE2_put_the_middle_black_bowl_on_the_plate.bddl
 # Language:
 # put the black bowl in the middle on the plate
 # Goal:
@@ -7,12 +7,14 @@
 
 metadata:
   source: libero
-  source_bddl: assets/libero/bddl_files/libero_90/KITCHEN_SCENE2_put_the_middle_black_bowl_on_the_plate.bddl
+  source_bddl: /tmp/libero-src/libero/libero/bddl_files/libero_90/KITCHEN_SCENE2_put_the_middle_black_bowl_on_the_plate.bddl
   language: put the black bowl in the middle on the plate
   goal: (And (On akita_black_bowl_2 plate_1))
   fixture_ids: [kitchen_table, wooden_cabinet_1]
   object_ids: [akita_black_bowl_1, akita_black_bowl_2, akita_black_bowl_3, plate_1]
   assets_root: assets/libero/assets
+  direct_stack_ids: []
+  pre_task_settle_steps: 200
 
 camera:
   camera_pos: [2.0, 0.0, 2.5]
@@ -50,27 +52,27 @@ entities:
   - id: wooden_cabinet_1
     type: mjcf
     file: ../../../../../assets/libero/assets/articulated_objects/wooden_cabinet.xml
-    position: [0.0, 0.0, 0.82]
+    position: [0.0, 0.3, 0.82]
 
   - id: akita_black_bowl_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl.xml
-    position: [0.1, -0.15, 0.82]
+    position: [0.1, -0.05, 0.79941]
 
   - id: akita_black_bowl_2
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl.xml
-    position: [-0.05, -0.2, 0.82]
+    position: [-0.05, -0.1, 0.79941]
 
   - id: akita_black_bowl_3
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl.xml
-    position: [-0.15, -0.05, 0.82]
+    position: [-0.15, 0.05, 0.79941]
 
   - id: plate_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/plate/plate.xml
-    position: [0.0, -0.0, 0.82]
+    position: [0.0, -0.0, 0.803513]
 
 sensors:
   - alias: agentview

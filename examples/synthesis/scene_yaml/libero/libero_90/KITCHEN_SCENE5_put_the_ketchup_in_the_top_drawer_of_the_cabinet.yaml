@@ -1,5 +1,5 @@
 # Source BDDL:
-# assets/libero/bddl_files/libero_90/KITCHEN_SCENE5_put_the_ketchup_in_the_top_drawer_of_the_cabinet.bddl
+# /tmp/libero-src/libero/libero/bddl_files/libero_90/KITCHEN_SCENE5_put_the_ketchup_in_the_top_drawer_of_the_cabinet.bddl
 # Language:
 # put the ketchup in the top drawer of the cabinet
 # Goal:
@@ -7,12 +7,14 @@
 
 metadata:
   source: libero
-  source_bddl: assets/libero/bddl_files/libero_90/KITCHEN_SCENE5_put_the_ketchup_in_the_top_drawer_of_the_cabinet.bddl
+  source_bddl: /tmp/libero-src/libero/libero/bddl_files/libero_90/KITCHEN_SCENE5_put_the_ketchup_in_the_top_drawer_of_the_cabinet.bddl
   language: put the ketchup in the top drawer of the cabinet
   goal: (And (In ketchup_1 white_cabinet_1_top_region))
   fixture_ids: [kitchen_table, white_cabinet_1]
   object_ids: [akita_black_bowl_1, plate_1, ketchup_1]
   assets_root: assets/libero/assets
+  direct_stack_ids: []
+  pre_task_settle_steps: 200
 
 camera:
   camera_pos: [2.0, 0.0, 2.5]
@@ -50,17 +52,18 @@ entities:
   - id: white_cabinet_1
     type: mjcf
     file: ../../../../../assets/libero/assets/articulated_objects/white_cabinet.xml
-    position: [0.0, 0.0, 0.82]
+    position: [0.0, -0.3, 0.82]
+    euler: [0.0, 0.0, -180.0]
 
   - id: akita_black_bowl_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl.xml
-    position: [0.03, 0.05, 0.82]
+    position: [0.03, 0.15, 0.79941]
 
   - id: plate_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/plate/plate.xml
-    position: [-0.05, 0.25, 0.82]
+    position: [-0.05, 0.25, 0.803513]
 
   - id: ketchup_1
     type: mjcf

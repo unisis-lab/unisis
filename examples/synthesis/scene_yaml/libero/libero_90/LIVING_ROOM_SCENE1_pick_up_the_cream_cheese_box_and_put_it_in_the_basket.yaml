@@ -1,5 +1,5 @@
 # Source BDDL:
-# assets/libero/bddl_files/libero_90/LIVING_ROOM_SCENE1_pick_up_the_cream_cheese_box_and_put_it_in_the_basket.bddl
+# /tmp/libero-src/libero/libero/bddl_files/libero_90/LIVING_ROOM_SCENE1_pick_up_the_cream_cheese_box_and_put_it_in_the_basket.bddl
 # Language:
 # pick up the cream cheese box and put it in the basket
 # Goal:
@@ -7,12 +7,14 @@
 
 metadata:
   source: libero
-  source_bddl: assets/libero/bddl_files/libero_90/LIVING_ROOM_SCENE1_pick_up_the_cream_cheese_box_and_put_it_in_the_basket.bddl
+  source_bddl: /tmp/libero-src/libero/libero/bddl_files/libero_90/LIVING_ROOM_SCENE1_pick_up_the_cream_cheese_box_and_put_it_in_the_basket.bddl
   language: pick up the cream cheese box and put it in the basket
   goal: (And (In cream_cheese_1 basket_1_contain_region))
   fixture_ids: [living_room_table]
   object_ids: [alphabet_soup_1, cream_cheese_1, tomato_sauce_1, ketchup_1, basket_1]
   assets_root: assets/libero/assets
+  direct_stack_ids: []
+  pre_task_settle_steps: 200
 
 camera:
   camera_pos: [2.0, 0.0, 2.5]
@@ -46,7 +48,6 @@ entities:
     type: mjcf
     file: ../../../../../assets/libero/assets/scenes/living_room_table/living_room_table.xml
     position: [0.0, 0.0, 0.1]
-    euler: [0.0, 0.0, -90.0]
 
   - id: living_room_background
     type: mjcf
@@ -68,7 +69,7 @@ entities:
   - id: cream_cheese_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_hope_objects/cream_cheese/cream_cheese.xml
-    position: [-0.15, -0.06, 0.57]
+    position: [-0.15, -0.06, 0.559936]
 
   - id: tomato_sauce_1
     type: mjcf
@@ -83,7 +84,7 @@ entities:
   - id: basket_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/basket/basket.xml
-    position: [0.0, 0.0, 0.57]
+    position: [0.0, -0.26, 0.57]
 
 sensors:
   - alias: agentview

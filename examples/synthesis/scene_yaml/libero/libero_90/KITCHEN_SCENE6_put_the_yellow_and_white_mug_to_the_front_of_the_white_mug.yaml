@@ -1,5 +1,5 @@
 # Source BDDL:
-# assets/libero/bddl_files/libero_90/KITCHEN_SCENE6_put_the_yellow_and_white_mug_to_the_front_of_the_white_mug.bddl
+# /tmp/libero-src/libero/libero/bddl_files/libero_90/KITCHEN_SCENE6_put_the_yellow_and_white_mug_to_the_front_of_the_white_mug.bddl
 # Language:
 # put the yellow and white mug to the front of the white mug
 # Goal:
@@ -7,12 +7,14 @@
 
 metadata:
   source: libero
-  source_bddl: assets/libero/bddl_files/libero_90/KITCHEN_SCENE6_put_the_yellow_and_white_mug_to_the_front_of_the_white_mug.bddl
+  source_bddl: /tmp/libero-src/libero/libero/bddl_files/libero_90/KITCHEN_SCENE6_put_the_yellow_and_white_mug_to_the_front_of_the_white_mug.bddl
   language: put the yellow and white mug to the front of the white mug
   goal: (And (On white_yellow_mug_1 kitchen_table_porcelain_mug_front_region))
   fixture_ids: [kitchen_table, microwave_1]
   object_ids: [porcelain_mug_1, white_yellow_mug_1]
   assets_root: assets/libero/assets
+  direct_stack_ids: []
+  pre_task_settle_steps: 200
 
 camera:
   camera_pos: [2.0, 0.0, 2.5]
@@ -50,7 +52,8 @@ entities:
   - id: microwave_1
     type: mjcf
     file: ../../../../../assets/libero/assets/articulated_objects/microwave.xml
-    position: [0.0, 0.0, 0.82]
+    position: [0.0, -0.35, 0.82]
+    euler: [0.0, 0.0, -180.0]
 
   - id: porcelain_mug_1
     type: mjcf

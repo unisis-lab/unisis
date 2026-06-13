@@ -1,18 +1,20 @@
 # Source BDDL:
-# assets/libero/bddl_files/libero_spatial/pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate.bddl
+# /tmp/libero-src/libero/libero/bddl_files/libero_spatial/pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate.bddl
 # Language:
-# pick the akita black bowl next to the plate and place it on the plate
+# Pick the akita black bowl next to the plate and place it on the plate
 # Goal:
 # (And (On akita_black_bowl_1 plate_1))
 
 metadata:
   source: libero
-  source_bddl: assets/libero/bddl_files/libero_spatial/pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate.bddl
-  language: pick the akita black bowl next to the plate and place it on the plate
+  source_bddl: /tmp/libero-src/libero/libero/bddl_files/libero_spatial/pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate.bddl
+  language: Pick the akita black bowl next to the plate and place it on the plate
   goal: (And (On akita_black_bowl_1 plate_1))
   fixture_ids: [main_table, wooden_cabinet_1, flat_stove_1]
   object_ids: [akita_black_bowl_1, akita_black_bowl_2, cookies_1, glazed_rim_porcelain_ramekin_1, plate_1]
   assets_root: assets/libero/assets
+  direct_stack_ids: []
+  pre_task_settle_steps: 200
 
 camera:
   camera_pos: [2.0, 0.0, 2.5]
@@ -40,7 +42,7 @@ entities:
     robot: true
     type: mjcf
     file: xml/franka_emika_panda/panda.xml
-    position: [-0.66, 0, 0.82]
+    position: [-0.66, 0.0, 0.82]
 
   - id: main_table
     type: mjcf
@@ -51,7 +53,7 @@ entities:
     type: mjcf
     file: ../../../../../assets/libero/assets/articulated_objects/wooden_cabinet.xml
     position: [0.03, 0.27, 0.82]
-    euler: [0.0, 0.0, -154.285714]
+    euler: [0.0, 0.0, 25.714286]
 
   - id: flat_stove_1
     type: mjcf
@@ -61,27 +63,27 @@ entities:
   - id: akita_black_bowl_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl.xml
-    position: [0.01, -0.31, 0.82]
+    position: [0.01, -0.21, 0.79941]
 
   - id: akita_black_bowl_2
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl.xml
-    position: [-0.18, -0.32, 0.82]
+    position: [-0.18, -0.22, 0.79941]
 
   - id: cookies_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_hope_objects/cookies/cookies.xml
-    position: [0.07, -0.03, 0.82]
+    position: [0.07, -0.03, 0.8104]
 
   - id: glazed_rim_porcelain_ramekin_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/glazed_rim_porcelain_ramekin/glazed_rim_porcelain_ramekin.xml
-    position: [-0.2, -0.2, 0.82]
+    position: [-0.2, -0.2, 0.800345]
 
   - id: plate_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/plate/plate.xml
-    position: [0.06, -0.2, 0.82]
+    position: [0.06, -0.2, 0.803513]
 
 sensors:
   - alias: agentview

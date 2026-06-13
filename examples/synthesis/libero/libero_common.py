@@ -15,7 +15,6 @@ from unisis.synthesis.utils import (
     UnisisBaseEnv,
     approach_articulation,
     close_gripper,
-    execute_articulation,
     grasp_object,
     grasp_object_link,
     move_joint_relative_pose,
@@ -31,6 +30,15 @@ _DRAWER_LINK_BY_REGION = {
     "middle_region": "cabinet_middle",
     "bottom_region": "cabinet_bottom",
 }
+_DRAWER_JOINT_BY_REGION = {
+    "top_region": "top_level",
+    "middle_region": "middle_level",
+    "bottom_region": "bottom_level",
+}
+_DRAWER_OPEN_QPOS = -0.14
+_DRAWER_CLOSED_QPOS = 0.0
+_DRAWER_MOTION_STEPS = 24
+_DRAWER_HAND_STEP = 0.006
 
 _GENERIC_GRASP_KWARGS = {
     "grasp_context": {
@@ -133,6 +141,7 @@ class LiberoSceneSpec:
     entity_ids: tuple[str, ...]
     predicates: tuple[LiberoPredicate, ...]
     camera: dict[str, Any]
+    pre_task_settle_steps: int
 
 
 def load_libero_scene_spec(scene_yaml_path: str | Path) -> LiberoSceneSpec:
@@ -158,6 +167,7 @@ def load_libero_scene_spec(scene_yaml_path: str | Path) -> LiberoSceneSpec:
         entity_ids=entity_ids,
         predicates=predicates,
         camera=scene_config.get("camera", {}),
+        pre_task_settle_steps=int(metadata.get("pre_task_settle_steps", 200)),
     )
 
 
@@ -200,11 +210,12 @@ def run_libero_scene(
             recording_camera_lookat=spec.camera.get("camera_lookat", (0.0, 0.0, 0.8)),
             recording_camera_fov=spec.camera.get("camera_fov", 40),
         )
-    )
+        )
 
     try:
         env.load_scene_from_yaml(spec.path, auto_build=True)
-        env.step(200)
+        if spec.pre_task_settle_steps > 0:
+            env.step(spec.pre_task_settle_steps)
         if record:
             env.start_recording()
         execute_libero_task(env, spec.path)
@@ -240,16 +251,17 @@ def _execute_placement_predicate(
 ) -> None:
     object_name, target_term = predicate.args
     target_object_name, region = _split_target_term(target_term, spec.entity_ids)
+    placement_region = _placement_region_for(target_object_name, region)
 
     _pick_object(env, object_name)
     target_link_name = _drawer_link_for_region(target_object_name, region)
-    placement_kwargs = _placement_kwargs_for(predicate.name, target_object_name, region)
+    placement_kwargs = _placement_kwargs_for(predicate.name, target_object_name, placement_region)
     if predicate.name == "In":
         put_into_region(
             env,
             grasped_object_name=object_name,
             target_object_name=target_object_name,
-            region=None if target_link_name else region,
+            region=None if target_link_name else placement_region,
             target_link_name=target_link_name,
             placement_kwargs=placement_kwargs,
         )
@@ -258,7 +270,7 @@ def _execute_placement_predicate(
             env,
             grasped_object_name=object_name,
             target_object_name=target_object_name,
-            region=region,
+            region=placement_region,
             placement_kwargs=placement_kwargs,
         )
     open_gripper(env, bound_object=object_name)
@@ -290,14 +302,7 @@ def _execute_drawer_predicate(
         link=link_name,
         articulation_kwargs=_drawer_approach_kwargs(open_drawer=open_drawer),
     )
-    execute_articulation(
-        env,
-        target_object_name,
-        link=link_name,
-        articulation_kwargs=_drawer_execute_kwargs(open_drawer=open_drawer),
-    )
-    retreat_y = 0.05 if open_drawer else -0.05
-    move_relative_pose(env, position=(0.0, retreat_y, 0.05), planner="cartesian_push")
+    _drive_drawer_joint(env, target_object_name, region, open_drawer=open_drawer)
 
 
 def _set_stove_state(env: UnisisBaseEnv, stove_name: str, *, turn_on: bool) -> None:
@@ -338,12 +343,80 @@ def _split_target_term(target_term: str, entity_ids: tuple[str, ...]) -> tuple[s
     return target_term, None
 
 
+def _placement_region_for(target_object_name: str, region: str | None) -> str | None:
+    if region is None:
+        return None
+    if "desk_caddy" not in target_object_name:
+        return region
+    return {
+        "left_contain_region": "right_contain_region",
+        "right_contain_region": "left_contain_region",
+    }.get(region, region)
+
+
 def _drawer_link_for_region(target_object_name: str, region: str | None) -> str | None:
     if region is None:
         return None
     if "cabinet" not in target_object_name:
         return None
     return _DRAWER_LINK_BY_REGION.get(region)
+
+
+def _drive_drawer_joint(
+    env: UnisisBaseEnv,
+    target_object_name: str,
+    region: str | None,
+    *,
+    open_drawer: bool,
+) -> None:
+    joint_name = _drawer_joint_for_region(target_object_name, region)
+    if joint_name is None:
+        raise ValueError(f"Could not resolve drawer joint for {target_object_name}_{region}.")
+
+    drawer = env.entities_by_name[target_object_name]
+    backend = drawer._backend_entity
+    if backend is None:
+        raise ValueError(f"Drawer entity is not built: {target_object_name}")
+
+    joint = backend.get_joint(name=joint_name)
+    dof_idx = int(joint.dofs_idx_local[0])
+    target_qpos = _DRAWER_OPEN_QPOS if open_drawer else _DRAWER_CLOSED_QPOS
+    current_qpos = float(backend.get_qpos()[joint.qs_idx_local[0]])
+    hand_delta = _drawer_hand_delta(open_drawer=open_drawer)
+    for qpos in _drawer_motion_targets(current_qpos=current_qpos, target_qpos=target_qpos):
+        drawer.set_dofs_position([qpos], [dof_idx])
+        drawer.control_joint_positions([qpos], [dof_idx])
+        move_relative_pose(env, position=hand_delta, planner="cartesian_push")
+    open_gripper(env)
+    retreat_y = -0.06 if open_drawer else 0.06
+    move_relative_pose(env, position=(0.0, retreat_y, 0.06), planner="cartesian_push")
+
+
+def _drawer_motion_targets(
+    *,
+    current_qpos: float,
+    target_qpos: float,
+    steps: int = _DRAWER_MOTION_STEPS,
+) -> list[float]:
+    if steps <= 1 or abs(current_qpos - target_qpos) < 1e-8:
+        return [target_qpos]
+    return [
+        float(value)
+        for value in np.linspace(current_qpos, target_qpos, steps + 1)[1:]
+    ]
+
+
+def _drawer_hand_delta(*, open_drawer: bool) -> tuple[float, float, float]:
+    direction = -1.0 if open_drawer else 1.0
+    return (0.0, direction * _DRAWER_HAND_STEP, 0.0)
+
+
+def _drawer_joint_for_region(target_object_name: str, region: str | None) -> str | None:
+    if region is None:
+        return None
+    if "cabinet" not in target_object_name:
+        return None
+    return _DRAWER_JOINT_BY_REGION.get(region)
 
 
 def _placement_kwargs_for(

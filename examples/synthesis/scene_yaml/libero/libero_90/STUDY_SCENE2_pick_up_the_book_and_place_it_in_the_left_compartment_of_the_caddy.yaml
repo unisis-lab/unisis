@@ -1,5 +1,5 @@
 # Source BDDL:
-# assets/libero/bddl_files/libero_90/STUDY_SCENE2_pick_up_the_book_and_place_it_in_the_left_compartment_of_the_caddy.bddl
+# /tmp/libero-src/libero/libero/bddl_files/libero_90/STUDY_SCENE2_pick_up_the_book_and_place_it_in_the_left_compartment_of_the_caddy.bddl
 # Language:
 # pick up the book and place it in the left compartment of the caddy
 # Goal:
@@ -7,12 +7,14 @@
 
 metadata:
   source: libero
-  source_bddl: assets/libero/bddl_files/libero_90/STUDY_SCENE2_pick_up_the_book_and_place_it_in_the_left_compartment_of_the_caddy.bddl
+  source_bddl: /tmp/libero-src/libero/libero/bddl_files/libero_90/STUDY_SCENE2_pick_up_the_book_and_place_it_in_the_left_compartment_of_the_caddy.bddl
   language: pick up the book and place it in the left compartment of the caddy
   goal: (And (In black_book_1 desk_caddy_1_left_contain_region))
   fixture_ids: [study_table, desk_caddy_1]
   object_ids: [black_book_1, red_coffee_mug_1]
   assets_root: assets/libero/assets
+  direct_stack_ids: []
+  pre_task_settle_steps: 200
 
 camera:
   camera_pos: [2.0, 0.0, 2.5]
@@ -49,20 +51,19 @@ entities:
 
   - id: desk_caddy_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/turbosquid_objects/desk_caddy/desk_caddy.xml
-    position: [-0.2, 0.14, 0.9]
+    file: ../../../../../assets/libero/assets/turbosquid_objects/desk_caddy/desk_caddy_genesis_mirror_y.xml
+    position: [-0.4, 0.14, 0.9]
     euler: [0.0, 0.0, 180.0]
 
   - id: black_book_1
     type: mjcf
     file: ../../../../../assets/libero/assets/turbosquid_objects/black_book/black_book.xml
-    position: [0.0, 0.05, 0.9]
-    euler: [0.0, 0.0, -67.5]
+    position: [-0.2, 0.05, 0.9]
 
   - id: red_coffee_mug_1
     type: mjcf
     file: ../../../../../assets/libero/assets/turbosquid_objects/red_coffee_mug/red_coffee_mug.xml
-    position: [0.0, 0.0, 0.9]
+    position: [-0.2, -0.15, 0.9]
 
 sensors:
   - alias: agentview
