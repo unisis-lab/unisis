@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
@@ -9,52 +10,114 @@ from unisis.synthesis.utils import (
     close_gripper,
     grasp_object,
     move_relative_pose,
-    move_to_contact,
     open_gripper,
+    put_on_region,
 )
 
 WHITE_MUG_NAME = "porcelain_mug_1"
 CHOCOLATE_PUDDING_NAME = "chocolate_pudding_1"
 PLATE_NAME = "plate_1"
 TABLE_NAME = "living_room_table"
+PLATE_TOP_SITE_NAME = "top_site"
+
+WHITE_MUG_GRASP_KWARGS = {
+    "grasp_context": {
+        "pregrasp_offset": 0.08,
+        "width_clearance": 0.005,
+        "max_gripper_width": 0.08,
+    },
+    "grasp_engine": {
+        "local_aabb": {
+            "init": {},
+            "context": {
+                "local_aabb_direction": "+z",
+                "local_aabb_surface_offset": -0.015,
+                "local_aabb_center_offset": (-0.01, 0.045, 0.0),
+            },
+        }
+    },
+}
+
+CHOCOLATE_PUDDING_GRASP_KWARGS = {
+    "grasp_context": {
+        "pregrasp_offset": 0.08,
+        "width_clearance": 0.005,
+        "max_gripper_width": 0.078,
+    },
+    "grasp_engine": {
+        "world_center_up": {
+            "init": {},
+            "context": {
+                "world_top_inset": 0.01,
+                "closing_axis": "world_y",
+            },
+        }
+    },
+}
+
+PLATE_PLACEMENT_KWARGS = {
+    "preplace_offset": 0.12,
+    "approach_axis": "-z",
+    "clearance": 0.005,
+    "settle_steps": 80,
+}
+
+TABLE_PLATE_RIGHT_PLACEMENT_KWARGS = {
+    "preplace_offset": 0.12,
+    "approach_axis": "-z",
+    "clearance": 0.005,
+    "settle_steps": 80,
+    "xy_offset": (0.15, -0.1),
+}
 
 
-def put_object_on_plate(env: UnisisBaseEnv, object_name: str) -> None:
-    grasp_object(env, object_name)
+def put_object_on_region(
+    env: UnisisBaseEnv,
+    *,
+    object_name: str,
+    target_object_name: str,
+    grasp_kwargs: dict[str, Any],
+    placement_kwargs: dict[str, Any],
+    region: str | None = None,
+) -> None:
+    grasp_object(env, object_name, grasp_kwargs=grasp_kwargs)
     close_gripper(env)
     move_relative_pose(
         env,
-        position=(0.0, 0.0, 0.08),
+        position=(0.0, 0.0, 0.12),
+        planner="cartesian_push",
         grasped_object_name=object_name,
     )
-    move_to_contact(
+    put_on_region(
         env,
         grasped_object_name=object_name,
-        target_object_name=PLATE_NAME,
-        target_shape_engine={"z_aligned": {"feature_point": "top"}},
+        target_object_name=target_object_name,
+        region=region,
+        placement_kwargs=placement_kwargs,
     )
     open_gripper(env)
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
+
+
+def put_white_mug_on_plate(env: UnisisBaseEnv) -> None:
+    put_object_on_region(
+        env,
+        object_name=WHITE_MUG_NAME,
+        target_object_name=PLATE_NAME,
+        region=PLATE_TOP_SITE_NAME,
+        grasp_kwargs=WHITE_MUG_GRASP_KWARGS,
+        placement_kwargs=PLATE_PLACEMENT_KWARGS,
+    )
 
 
 def put_pudding_to_right_of_plate(env: UnisisBaseEnv) -> None:
-    grasp_object(env, CHOCOLATE_PUDDING_NAME)
-    close_gripper(env)
-    move_relative_pose(
+    put_object_on_region(
         env,
-        position=(0.0, 0.0, 0.08),
-        grasped_object_name=CHOCOLATE_PUDDING_NAME,
-    )
-    # TODO: move_to_contact cannot target living_room_table_plate_right_region.
-    # Replace this with a region-aware placement primitive.
-    move_to_contact(
-        env,
-        grasped_object_name=CHOCOLATE_PUDDING_NAME,
+        object_name=CHOCOLATE_PUDDING_NAME,
         target_object_name=TABLE_NAME,
-        target_shape_engine={"z_aligned": {"feature_point": "top"}},
+        grasp_kwargs=CHOCOLATE_PUDDING_GRASP_KWARGS,
+        placement_kwargs=TABLE_PLATE_RIGHT_PLACEMENT_KWARGS,
     )
-    open_gripper(env)
-    move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 
 def main() -> None:
@@ -73,11 +136,11 @@ def main() -> None:
 
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
-        put_object_on_plate(env, WHITE_MUG_NAME)
+        env.step(200)
+        put_white_mug_on_plate(env)
         put_pudding_to_right_of_plate(env)
 
-        while True:
-            env.step(1000)
+        env.step(1000)
     finally:
         env.close()
 
