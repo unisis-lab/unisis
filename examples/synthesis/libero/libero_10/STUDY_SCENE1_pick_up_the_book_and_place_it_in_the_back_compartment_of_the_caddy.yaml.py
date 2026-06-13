@@ -9,34 +9,61 @@ from unisis.synthesis.utils import (
     close_gripper,
     grasp_object,
     move_relative_pose,
-    move_to_contact,
     open_gripper,
+    put_into_region,
 )
 
 BOOK_NAME = "black_book_1"
 CADDY_NAME = "desk_caddy_1"
+CADDY_BACK_REGION = "back_contain_region"
+
+BOOK_GRASP_KWARGS = {
+    "grasp_context": {
+        "pregrasp_offset": 0.08,
+        "width_clearance": 0.005,
+        "max_gripper_width": 0.078,
+    },
+    "grasp_engine": {
+        "local_aabb": {
+            "init": {},
+            "context": {
+                "local_aabb_direction": "+z",
+                "local_aabb_surface_offset": -0.008,
+            },
+        }
+    },
+}
+
+BACK_COMPARTMENT_PLACEMENT_KWARGS = {
+    "preplace_offset": 0.3,
+    "approach_axis": "-z",
+    "clearance": 0.004,
+    "bottom_clearance": 0.02,
+    "settle_steps": 80,
+    "object_orientation": {
+        "object_axis": "+y",
+        "target_axis": "+region_y",
+        # "secondary_object_axis": "",
+        # "secondary_target_axis": "",
+    },
+}
 
 
 def put_book_in_back_compartment(env: UnisisBaseEnv) -> None:
-    grasp_object(
-        env,
-        BOOK_NAME,
-        grasp_kwargs={
-            "grasp_engine": {
-                "local_aabb": {
-                    "init": {},
-                    "context": {"local_aabb_direction": "+z"},
-                }
-            }
-        },
-    )
+    grasp_object(env, BOOK_NAME, grasp_kwargs=BOOK_GRASP_KWARGS)
     close_gripper(env)
-    # TODO: move_to_contact cannot target desk_caddy_1_back_contain_region.
-    # Replace this with a dedicated compartment placement primitive.
-    move_to_contact(
+    move_relative_pose(
+        env,
+        position=(0.0, 0.0, 0.12),
+        planner="cartesian_push",
+        grasped_object_name=BOOK_NAME,
+    )
+    put_into_region(
         env,
         grasped_object_name=BOOK_NAME,
         target_object_name=CADDY_NAME,
+        region=CADDY_BACK_REGION,
+        placement_kwargs=BACK_COMPARTMENT_PLACEMENT_KWARGS,
     )
     open_gripper(env)
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
@@ -58,10 +85,10 @@ def main() -> None:
 
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
+        env.step(200)
         put_book_in_back_compartment(env)
 
-        while True:
-            env.step(1000)
+        env.step(1000)
     finally:
         env.close()
 
