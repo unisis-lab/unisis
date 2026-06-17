@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 
+from examples.synthesis.libero.libero_common import print_libero_goal_evaluation
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
     BaseEnvConfig,
@@ -69,7 +71,7 @@ def put_book_in_back_compartment(env: UnisisBaseEnv) -> None:
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 
-def main() -> None:
+def main(show_viewer: bool = False) -> None:
     scene_yaml = "examples/synthesis/scene_yaml/libero/libero_10/STUDY_SCENE1_pick_up_the_book_and_place_it_in_the_back_compartment_of_the_caddy.yaml"
 
     scene_yaml_path = Path(scene_yaml).expanduser().resolve()
@@ -77,7 +79,7 @@ def main() -> None:
         BaseEnvConfig(
             device=Device.CPU,
             genesis_precision="32",
-            show_viewer=True,
+            show_viewer=show_viewer,
             enable_unity_sync=False,
             auto_add_ground=False,
         )
@@ -89,9 +91,13 @@ def main() -> None:
         put_book_in_back_compartment(env)
 
         env.step(1000)
+        print_libero_goal_evaluation(env, scene_yaml_path)
     finally:
         env.close()
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-v", "--vis", action="store_true", help="Enable viewer.")
+    args = parser.parse_args()
+    main(show_viewer=args.vis)

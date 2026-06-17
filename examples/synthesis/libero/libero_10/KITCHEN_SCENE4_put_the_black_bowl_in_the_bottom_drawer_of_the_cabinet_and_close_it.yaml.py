@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 
 import numpy as np
 
+from examples.synthesis.libero.libero_common import print_libero_goal_evaluation
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
     BaseEnvConfig,
@@ -108,7 +110,7 @@ def push_bottom_drawer_closed(env: UnisisBaseEnv) -> None:
     move_relative_pose(env, position=(0.0, 0.05, 0.05), planner="cartesian_push")
 
 
-def main() -> None:
+def main(show_viewer: bool = False) -> None:
     scene_yaml = "examples/synthesis/scene_yaml/libero/libero_10/KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it.yaml"
 
     scene_yaml_path = Path(scene_yaml).expanduser().resolve()
@@ -116,7 +118,7 @@ def main() -> None:
         BaseEnvConfig(
             device=Device.CPU,
             genesis_precision="32",
-            show_viewer=False,
+            show_viewer=show_viewer,
             enable_unity_sync=False,
             auto_add_ground=False,
             recording_camera_pos=(2.0, 0.0, 2.5),
@@ -128,16 +130,19 @@ def main() -> None:
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
         env.step(200)
-        env.start_recording()
         put_bowl_in_bottom_drawer(env)
         push_bottom_drawer_closed(env)
-        env.stop_recording(
-            "output/KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it.mp4"
-        )
+        cabinet = env.require_entity("white_cabinet_1")
+        print(cabinet.get_dof_positions())
+        print(cabinet.get_joint_state_value("bottom_level"))
         env.step(1000)
+        print_libero_goal_evaluation(env, scene_yaml_path)
     finally:
         env.close()
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-v", "--vis", action="store_true", help="Enable viewer.")
+    args = parser.parse_args()
+    main(show_viewer=args.vis)

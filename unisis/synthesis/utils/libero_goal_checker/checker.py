@@ -1,0 +1,109 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .bddl import (
+    LiberoBddlProblem,
+    load_bddl_problem,
+    problem_from_goal,
+    problem_from_scene_yaml,
+)
+from .goal import SExpr, expression_to_string, parse_goal_expression
+from .predicates import eval_predicate
+
+
+@dataclass(frozen=True, slots=True)
+class LiberoPredicateResult:
+    expression: str
+    success: bool
+
+
+@dataclass(frozen=True, slots=True)
+class LiberoGoalCheckResult:
+    success: bool
+    predicate_results: tuple[LiberoPredicateResult, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class LiberoGoalChecker:
+    problem: LiberoBddlProblem
+
+    @classmethod
+    def from_scene_yaml(cls, yaml_path: str | Path) -> "LiberoGoalChecker":
+        return cls(problem_from_scene_yaml(yaml_path))
+
+    @classmethod
+    def from_bddl_file(cls, bddl_file: str | Path) -> "LiberoGoalChecker":
+        return cls(load_bddl_problem(bddl_file))
+
+    def check(self, env: Any) -> bool:
+        return self.evaluate(env).success
+
+    def evaluate(self, env: Any) -> LiberoGoalCheckResult:
+        expr = parse_goal_expression(self.problem.goal)
+        predicate_results: list[LiberoPredicateResult] = []
+        success = self._eval_expr(expr, env, predicate_results)
+        return LiberoGoalCheckResult(
+            success=success,
+            predicate_results=tuple(predicate_results),
+        )
+
+    def _eval_expr(
+        self,
+        expr: SExpr,
+        env: Any,
+        predicate_results: list[LiberoPredicateResult],
+    ) -> bool:
+        if isinstance(expr, str):
+            result = eval_predicate(expr, (), env=env, problem=self.problem)
+            predicate_results.append(LiberoPredicateResult(expr, result))
+            return result
+        if not expr:
+            raise ValueError("Empty LIBERO goal expression.")
+
+        op = _atom(expr[0])
+        if op.lower() == "and":
+            result = True
+            for child in expr[1:]:
+                result = self._eval_expr(child, env, predicate_results) and result
+            return result
+
+        args = tuple(_atom(arg) for arg in expr[1:])
+        result = eval_predicate(op, args, env=env, problem=self.problem)
+        predicate_results.append(
+            LiberoPredicateResult(expression_to_string(expr), result)
+        )
+        return result
+
+
+def check_libero_success(
+    env: Any,
+    scene_yaml: str | Path | None = None,
+    bddl_file: str | Path | None = None,
+    goal: str | None = None,
+) -> bool:
+    if goal is not None:
+        checker = LiberoGoalChecker(problem_from_goal(goal, bddl_file=bddl_file))
+    elif scene_yaml is not None:
+        checker = LiberoGoalChecker.from_scene_yaml(scene_yaml)
+    elif bddl_file is not None:
+        checker = LiberoGoalChecker.from_bddl_file(bddl_file)
+    else:
+        scene_yaml_path = getattr(env, "scene_yaml_path", None)
+        if scene_yaml_path is None:
+            raise ValueError(
+                "check_libero_success requires scene_yaml, bddl_file, goal, "
+                "or env.scene_yaml_path."
+            )
+        checker = LiberoGoalChecker.from_scene_yaml(scene_yaml_path)
+    return checker.check(env)
+
+
+def _atom(expr: SExpr) -> str:
+    if not isinstance(expr, str):
+        raise ValueError(
+            f"Expected atom in LIBERO goal, got {expression_to_string(expr)!r}."
+        )
+    return expr

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 
+from examples.synthesis.libero.libero_common import print_libero_goal_evaluation
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
     BaseEnvConfig,
@@ -30,7 +32,7 @@ MICROWAVE_DOOR_APPROACH_KWARGS = {
             "context": {
                 "direction": (0.939, -0.343, 0.0),
                 "frame": "world",
-                "offset": 0.09,
+                "offset": 0.1,
                 "face_percentile": 10.0,
                 "approach_direction": "-z",
                 "step_size": 0.002,
@@ -117,10 +119,10 @@ def close_microwave(env: UnisisBaseEnv) -> None:
         link=MICROWAVE_DOOR_LINK_NAME,
         articulation_kwargs=MICROWAVE_DOOR_CLOSE_KWARGS,
     )
-    move_relative_pose(env, position=(0.0, -0.1, 0.1), planner="cartesian_push")
+    # move_relative_pose(env, position=(0.0, -0.1, 0.1), planner="cartesian_push")
 
 
-def main() -> None:
+def main(show_viewer: bool = False) -> None:
     scene_yaml = "examples/synthesis/scene_yaml/libero/libero_10/KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it.yaml"
 
     scene_yaml_path = Path(scene_yaml).expanduser().resolve()
@@ -128,7 +130,7 @@ def main() -> None:
         BaseEnvConfig(
             device=Device.CPU,
             genesis_precision="32",
-            show_viewer=True,
+            show_viewer=show_viewer,
             enable_unity_sync=False,
             auto_add_ground=False,
             recording_camera_pos=(2.0, 0.0, 2.5),
@@ -139,17 +141,21 @@ def main() -> None:
 
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
-        env.start_recording()
         env.step(200)
+        microwave = env.require_entity("microwave_1")
+        print(microwave.get_dof_positions())
         put_mug_in_microwave(env)
+        print(microwave.get_dof_positions())
         close_microwave(env)
-        env.stop_recording(
-            "output/KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it.mp4"
-        )
+        print(microwave.get_dof_positions())
         env.step(1000)
+        print_libero_goal_evaluation(env, scene_yaml_path)
     finally:
         env.close()
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-v", "--vis", action="store_true", help="Enable viewer.")
+    args = parser.parse_args()
+    main(show_viewer=args.vis)

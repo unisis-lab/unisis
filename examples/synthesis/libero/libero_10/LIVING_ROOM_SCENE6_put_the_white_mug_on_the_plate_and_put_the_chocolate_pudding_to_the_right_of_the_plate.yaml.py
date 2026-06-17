@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
-from typing import Any
 
+from examples.synthesis.libero.libero_common import print_libero_goal_evaluation
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
     BaseEnvConfig,
@@ -45,11 +46,12 @@ CHOCOLATE_PUDDING_GRASP_KWARGS = {
         "max_gripper_width": 0.078,
     },
     "grasp_engine": {
-        "world_center_up": {
+        "local_aabb": {
             "init": {},
             "context": {
-                "world_top_inset": 0.01,
-                "closing_axis": "world_y",
+                "local_aabb_direction": "+z",
+                "local_aabb_surface_offset": -0.005,
+                "local_aabb_center_offset": (-0.02, 0.0, 0.0),
             },
         }
     },
@@ -65,62 +67,56 @@ PLATE_PLACEMENT_KWARGS = {
 TABLE_PLATE_RIGHT_PLACEMENT_KWARGS = {
     "preplace_offset": 0.12,
     "approach_axis": "-z",
-    "clearance": 0.005,
+    "clearance": 0.015,
     "settle_steps": 80,
-    "xy_offset": (0.15, -0.1),
+    "xy_offset": (0.161, -0.309),
 }
 
 
-def put_object_on_region(
-    env: UnisisBaseEnv,
-    *,
-    object_name: str,
-    target_object_name: str,
-    grasp_kwargs: dict[str, Any],
-    placement_kwargs: dict[str, Any],
-    region: str | None = None,
-) -> None:
-    grasp_object(env, object_name, grasp_kwargs=grasp_kwargs)
+def put_white_mug_on_plate(env: UnisisBaseEnv) -> None:
+    grasp_object(env, WHITE_MUG_NAME, grasp_kwargs=WHITE_MUG_GRASP_KWARGS)
     close_gripper(env)
     move_relative_pose(
         env,
         position=(0.0, 0.0, 0.12),
         planner="cartesian_push",
-        grasped_object_name=object_name,
+        grasped_object_name=WHITE_MUG_NAME,
     )
     put_on_region(
         env,
-        grasped_object_name=object_name,
-        target_object_name=target_object_name,
-        region=region,
-        placement_kwargs=placement_kwargs,
+        grasped_object_name=WHITE_MUG_NAME,
+        target_object_name=PLATE_NAME,
+        region=PLATE_TOP_SITE_NAME,
+        placement_kwargs=PLATE_PLACEMENT_KWARGS,
     )
     open_gripper(env)
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 
-def put_white_mug_on_plate(env: UnisisBaseEnv) -> None:
-    put_object_on_region(
-        env,
-        object_name=WHITE_MUG_NAME,
-        target_object_name=PLATE_NAME,
-        region=PLATE_TOP_SITE_NAME,
-        grasp_kwargs=WHITE_MUG_GRASP_KWARGS,
-        placement_kwargs=PLATE_PLACEMENT_KWARGS,
-    )
-
-
 def put_pudding_to_right_of_plate(env: UnisisBaseEnv) -> None:
-    put_object_on_region(
+    grasp_object(
         env,
-        object_name=CHOCOLATE_PUDDING_NAME,
-        target_object_name=TABLE_NAME,
+        CHOCOLATE_PUDDING_NAME,
         grasp_kwargs=CHOCOLATE_PUDDING_GRASP_KWARGS,
+    )
+    close_gripper(env, grasp_force=(-10, -10))
+    move_relative_pose(
+        env,
+        position=(0.0, 0.0, 0.12),
+        planner="cartesian_push",
+        grasped_object_name=CHOCOLATE_PUDDING_NAME,
+    )
+    put_on_region(
+        env,
+        grasped_object_name=CHOCOLATE_PUDDING_NAME,
+        target_object_name=TABLE_NAME,
         placement_kwargs=TABLE_PLATE_RIGHT_PLACEMENT_KWARGS,
     )
+    open_gripper(env)
+    move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 
-def main() -> None:
+def main(show_viewer: bool = False) -> None:
     scene_yaml = "examples/synthesis/scene_yaml/libero/libero_10/LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate.yaml"
 
     scene_yaml_path = Path(scene_yaml).expanduser().resolve()
@@ -128,7 +124,7 @@ def main() -> None:
         BaseEnvConfig(
             device=Device.CPU,
             genesis_precision="32",
-            show_viewer=True,
+            show_viewer=show_viewer,
             enable_unity_sync=False,
             auto_add_ground=False,
         )
@@ -139,11 +135,18 @@ def main() -> None:
         env.step(200)
         put_white_mug_on_plate(env)
         put_pudding_to_right_of_plate(env)
+        from genesis.engine.entities.rigid_entity import RigidEntity
 
+        pudding: RigidEntity = env.require_entity(CHOCOLATE_PUDDING_NAME)
+        print(pudding.get_pos())
         env.step(1000)
+        print_libero_goal_evaluation(env, scene_yaml_path)
     finally:
         env.close()
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-v", "--vis", action="store_true", help="Enable viewer.")
+    args = parser.parse_args()
+    main(show_viewer=args.vis)

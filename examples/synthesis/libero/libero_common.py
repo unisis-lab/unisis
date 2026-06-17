@@ -23,6 +23,7 @@ from unisis.synthesis.utils import (
     put_into_region,
     put_on_region,
 )
+from unisis.synthesis.utils.libero_goal_checker import LiberoGoalChecker
 
 _PREDICATE_PATTERN = re.compile(r"\((On|In|Open|Close|Turnon|Turnoff)\s+([^()]+?)\)")
 _DRAWER_LINK_BY_REGION = {
@@ -191,6 +192,23 @@ def execute_libero_task(env: UnisisBaseEnv, scene_yaml_path: str | Path) -> None
             raise ValueError(f"Unsupported Libero predicate: {predicate}")
 
 
+def print_libero_goal_evaluation(
+    env: UnisisBaseEnv,
+    scene_yaml_path: str | Path,
+) -> None:
+    checker = LiberoGoalChecker.from_scene_yaml(scene_yaml_path)
+    result = checker.evaluate(env)
+    print("[libero goal] ===== evaluation =====")
+    print(f"[libero goal] goal: {checker.problem.goal}")
+    print(f"[libero goal] success: {result.success}")
+    for predicate_result in result.predicate_results:
+        print(
+            "[libero goal] "
+            f"{predicate_result.expression}: {predicate_result.success}"
+        )
+    print("[libero goal] ======================")
+
+
 def run_libero_scene(
     scene_yaml_path: str | Path,
     *,
@@ -210,7 +228,7 @@ def run_libero_scene(
             recording_camera_lookat=spec.camera.get("camera_lookat", (0.0, 0.0, 0.8)),
             recording_camera_fov=spec.camera.get("camera_fov", 40),
         )
-        )
+    )
 
     try:
         env.load_scene_from_yaml(spec.path, auto_build=True)
@@ -220,7 +238,9 @@ def run_libero_scene(
             env.start_recording()
         execute_libero_task(env, spec.path)
         if record:
-            output_path = Path(output) if output is not None else _default_output_path(spec)
+            output_path = (
+                Path(output) if output is not None else _default_output_path(spec)
+            )
             env.stop_recording(str(output_path))
         env.step(1000)
     finally:
@@ -228,7 +248,9 @@ def run_libero_scene(
 
 
 def main(scene_yaml_path: str | Path | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Run a migrated LIBERO synthesis task.")
+    parser = argparse.ArgumentParser(
+        description="Run a migrated LIBERO synthesis task."
+    )
     parser.add_argument("scene_yaml", nargs="?", default=str(scene_yaml_path or ""))
     parser.add_argument("--viewer", action="store_true")
     parser.add_argument("--record", action="store_true")
@@ -255,7 +277,9 @@ def _execute_placement_predicate(
 
     _pick_object(env, object_name)
     target_link_name = _drawer_link_for_region(target_object_name, region)
-    placement_kwargs = _placement_kwargs_for(predicate.name, target_object_name, placement_region)
+    placement_kwargs = _placement_kwargs_for(
+        predicate.name, target_object_name, placement_region
+    )
     if predicate.name == "In":
         put_into_region(
             env,
@@ -333,7 +357,9 @@ def _set_stove_state(env: UnisisBaseEnv, stove_name: str, *, turn_on: bool) -> N
     open_gripper(env)
 
 
-def _split_target_term(target_term: str, entity_ids: tuple[str, ...]) -> tuple[str, str | None]:
+def _split_target_term(
+    target_term: str, entity_ids: tuple[str, ...]
+) -> tuple[str, str | None]:
     for entity_id in sorted(entity_ids, key=len, reverse=True):
         if target_term == entity_id:
             return entity_id, None
@@ -371,7 +397,9 @@ def _drive_drawer_joint(
 ) -> None:
     joint_name = _drawer_joint_for_region(target_object_name, region)
     if joint_name is None:
-        raise ValueError(f"Could not resolve drawer joint for {target_object_name}_{region}.")
+        raise ValueError(
+            f"Could not resolve drawer joint for {target_object_name}_{region}."
+        )
 
     drawer = env.entities_by_name[target_object_name]
     backend = drawer._backend_entity
@@ -383,7 +411,9 @@ def _drive_drawer_joint(
     target_qpos = _DRAWER_OPEN_QPOS if open_drawer else _DRAWER_CLOSED_QPOS
     current_qpos = float(backend.get_qpos()[joint.qs_idx_local[0]])
     hand_delta = _drawer_hand_delta(open_drawer=open_drawer)
-    for qpos in _drawer_motion_targets(current_qpos=current_qpos, target_qpos=target_qpos):
+    for qpos in _drawer_motion_targets(
+        current_qpos=current_qpos, target_qpos=target_qpos
+    ):
         drawer.set_dofs_position([qpos], [dof_idx])
         drawer.control_joint_positions([qpos], [dof_idx])
         move_relative_pose(env, position=hand_delta, planner="cartesian_push")
@@ -401,8 +431,7 @@ def _drawer_motion_targets(
     if steps <= 1 or abs(current_qpos - target_qpos) < 1e-8:
         return [target_qpos]
     return [
-        float(value)
-        for value in np.linspace(current_qpos, target_qpos, steps + 1)[1:]
+        float(value) for value in np.linspace(current_qpos, target_qpos, steps + 1)[1:]
     ]
 
 

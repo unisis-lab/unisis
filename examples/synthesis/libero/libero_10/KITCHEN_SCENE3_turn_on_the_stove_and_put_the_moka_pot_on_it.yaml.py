@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import yaml
 
+from examples.synthesis.libero.libero_common import print_libero_goal_evaluation
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
     BaseEnvConfig,
@@ -224,7 +225,7 @@ def put_moka_pot_on_stove(env: UnisisBaseEnv) -> None:
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 
-def main() -> None:
+def main(show_viewer: bool = False) -> None:
     scene_yaml = "examples/synthesis/scene_yaml/libero/libero_10/KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it.yaml"
 
     scene_yaml_path = Path(scene_yaml).expanduser().resolve()
@@ -232,7 +233,7 @@ def main() -> None:
         BaseEnvConfig(
             device=Device.CPU,
             genesis_precision="32",
-            show_viewer=False,
+            show_viewer=show_viewer,
             enable_unity_sync=False,
             auto_add_ground=False,
             recording_camera_pos=(2.0, 0.0, 2.5),
@@ -244,16 +245,16 @@ def main() -> None:
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
         print_button_physics(env, scene_yaml_path)
-        env.start_recording()
         turn_on_the_stove(env)
         put_moka_pot_on_stove(env)
-        env.stop_recording(
-            "output/KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it.mp4"
-        )
         env.step(1000)
+        print_libero_goal_evaluation(env, scene_yaml_path)
     finally:
         env.close()
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-v", "--vis", action="store_true", help="Enable viewer.")
+    args = parser.parse_args()
+    main(show_viewer=args.vis)

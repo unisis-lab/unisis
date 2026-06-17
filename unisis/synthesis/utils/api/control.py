@@ -98,6 +98,9 @@ from .common import measure_ee_pose_error
 #     return current_qpos
 
 
+print_log = False
+
+
 def execute_joint_path(
     env: UnisisBaseEnv,
     path: list[Any],
@@ -168,7 +171,7 @@ def execute_joint_path(
                 )
 
             env.step()
-            if sim_step % log_steps == 0:
+            if sim_step % log_steps == 0 and print_log:
                 _log_qpos_tracking_state(
                     robot_adapter=robot_adapter,
                     target_qpos=active_target,
