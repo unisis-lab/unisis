@@ -126,7 +126,9 @@ def _grasp_entity(
     target_pos = to_numpy(target_entity.get_pos()).reshape(-1)
     target_quat = to_numpy(target_entity.get_quat()).reshape(-1)
     grasp_kwargs = _normalize_grasp_kwargs(grasp_kwargs)
-    pregrasp_num_waypoints = int(grasp_kwargs.get("num_waypoints", 100))
+    pregrasp_num_waypoints = int(
+        grasp_kwargs.get("num_waypoints", env.config.path_num_waypoints)
+    )
     grasp_context_kwargs = grasp_kwargs.get("grasp_context", {})
     if grasp_context_kwargs is None:
         grasp_context_kwargs = {}
@@ -256,12 +258,13 @@ def _grasp_entity(
         open_width=0.0,
         num_waypoints=pregrasp_num_waypoints,  # TODO:根据距离和速度自动计算步数，按照目标更新频率计算
     )
-    execute_joint_path(env, pregrasp_path)
+    hold_ms = float(env.config.joint_path_final_hold_ms)
+    execute_joint_path(env, pregrasp_path, final_hold_ms=hold_ms)
     grasp_path = robot_adapter.cartesian_push_to_pose(
         target_pos=hand_grasp_pos,
         target_quat=hand_grasp_quat,
         open_width=0.0,
-        step_size=0.002,
+        step_size=float(env.config.cartesian_step_size),
     )
     update_grasp_debug_frames(
         env,
@@ -272,7 +275,14 @@ def _grasp_entity(
         robot_target_pos=hand_grasp_pos,
         robot_target_quat=hand_grasp_quat,
     )
-    execute_joint_path(env, grasp_path, control_mode="position_velocity")
+    execute_joint_path(
+        env,
+        grasp_path,
+        final_hold_ms=hold_ms,
+        control_mode=str(
+            getattr(env.config, "grasp_descent_control_mode", "position")
+        ),
+    )
 
     return {
         "candidate": candidate,

@@ -149,7 +149,7 @@ def move_relative_pose(
             target_pos=target_pos,
             target_quat=target_quat,
             open_width=0.0,
-            step_size=0.002,
+            step_size=float(env.config.cartesian_step_size),
         )
         control_mode = "position_velocity"
     else:
@@ -158,12 +158,14 @@ def move_relative_pose(
             target_quat=target_quat,
             open_width=0.0,
             attached_entity=attached_entity,
+            num_waypoints=int(env.config.path_num_waypoints),
         )
         control_mode = "position"
 
     execute_joint_path(
         env,
         path,
+        final_hold_ms=float(env.config.joint_path_final_hold_ms),
         control_mode=control_mode,
     )
 

@@ -4,7 +4,7 @@
 ai:
   base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
   api_key: "${UNISIS_LLM_API_KEY}"
-  model: "qwen3.6-plus"
+  model: "qwen3.7-plus"
   timeout_s: 180
 
 # Runtime code uses environment variables by default:

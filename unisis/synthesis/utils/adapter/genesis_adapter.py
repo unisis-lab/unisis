@@ -214,8 +214,23 @@ class GenesisAdapter(RobotAdapter):
         default_qpos = self.get_default_qpos()
         if joint_indices is None:
             joint_indices = self._resolve_joint_indices()
+        backend_robot = self.get_backend_robot()
         self.robot_entity.set_dofs_position(default_qpos, joint_indices)
         self.robot_entity.control_joint_positions(default_qpos, joint_indices)
+        if hasattr(self.robot_entity, "zero_all_dofs_velocity"):
+            self.robot_entity.zero_all_dofs_velocity()
+        else:
+            zero_vel = np.zeros(len(default_qpos), dtype=np.float32)
+            if hasattr(backend_robot, "set_dofs_velocity"):
+                backend_robot.set_dofs_velocity(
+                    zero_vel,
+                    dofs_idx_local=joint_indices,
+                )
+        if hasattr(backend_robot, "control_dofs_velocity"):
+            backend_robot.control_dofs_velocity(
+                np.zeros(len(joint_indices), dtype=np.float32),
+                dofs_idx_local=joint_indices,
+            )
 
     def open_gripper(self, width: float | None = None) -> None:
         opening_width = self.get_max_opening_width() if width is None else float(width)

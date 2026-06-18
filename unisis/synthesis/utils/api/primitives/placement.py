@@ -245,26 +245,33 @@ def _place_entity(
         }
 
     attached_entity = env.resolve_backend_entity(grasped_object)
+    path_waypoints = int(
+        placement_kwargs.get("num_waypoints", env.config.path_num_waypoints)
+    )
+    approach_step = float(
+        placement_kwargs.get("approach_step_size", env.config.cartesian_step_size)
+    )
+    hold_ms = float(env.config.joint_path_final_hold_ms)
     preplace_path = robot_adapter.plan_to_pose(
         target_pos=preplace_hand_pos,
         target_quat=preplace_hand_quat,
         open_width=0.0,
         attached_entity=attached_entity,
-        num_waypoints=int(placement_kwargs["num_waypoints"]),
+        num_waypoints=path_waypoints,
     )
-    preplace_execution = execute_joint_path(env, preplace_path)
+    preplace_execution = execute_joint_path(env, preplace_path, final_hold_ms=hold_ms)
 
     env.step()
     approach_path = robot_adapter.cartesian_push_to_pose(
         target_pos=goal_hand_pos,
         target_quat=goal_hand_quat,
         open_width=0.0,
-        step_size=float(placement_kwargs["approach_step_size"]),
+        step_size=approach_step,
     )
     approach_execution = execute_joint_path(
         env,
         approach_path,
-        final_hold_ms=0,
+        final_hold_ms=hold_ms,
         control_mode="position_velocity",
     )
     settle_steps = max(0, int(placement_kwargs["settle_steps"]))

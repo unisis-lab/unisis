@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import json
 import re
+import queue
+import threading
+import time
+from collections.abc import Callable
 from typing import Any, Sequence
 
 from openai import OpenAI
@@ -38,24 +42,118 @@ def parse_json_object(text: str) -> dict[str, Any]:
     return out
 
 
+def _chat_completion_raw_blocking(
+    *,
+    config: LLMConfig,
+    system: str,
+    user: str,
+    temperature: float = 0.2,
+    on_token: Callable[[str], None] | None = None,
+) -> str:
+    client = OpenAI(api_key=config.api_key, base_url=config.base_url, timeout=config.timeout_s)
+    messages = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": user},
+    ]
+    if on_token is not None:
+        stream = client.chat.completions.create(
+            model=config.model,
+            temperature=temperature,
+            messages=messages,
+            stream=True,
+        )
+        parts: list[str] = []
+        for chunk in stream:
+            if not chunk.choices:
+                continue
+            delta = chunk.choices[0].delta.content or ""
+            if not delta:
+                continue
+            parts.append(delta)
+            on_token(delta)
+        return "".join(parts).strip()
+
+    resp = client.chat.completions.create(
+        model=config.model,
+        temperature=temperature,
+        messages=messages,
+    )
+    return (resp.choices[0].message.content or "").strip()
+
+
 def chat_completion_raw(
     *,
     config: LLMConfig,
     system: str,
     user: str,
     temperature: float = 0.2,
+    on_token: Callable[[str], None] | None = None,
+    ui_pump: Callable[[], None] | None = None,
+    ui_pump_interval_s: float = 0.016,
 ) -> str:
-    """Raw assistant text (before JSON parse)."""
-    client = OpenAI(api_key=config.api_key, base_url=config.base_url, timeout=config.timeout_s)
-    resp = client.chat.completions.create(
-        model=config.model,
-        temperature=temperature,
-        messages=[
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ],
-    )
-    return (resp.choices[0].message.content or "").strip()
+    """Raw assistant text (before JSON parse). Streams tokens when ``on_token`` is set.
+
+    When ``ui_pump`` is set, the HTTP call runs on a worker thread while the caller
+    pumps the interactive viewer on the main thread (avoids UI freeze during LLM wait).
+    """
+    if ui_pump is None:
+        return _chat_completion_raw_blocking(
+            config=config,
+            system=system,
+            user=user,
+            temperature=temperature,
+            on_token=on_token,
+        )
+
+    result: list[str] = []
+    error: list[BaseException] = []
+    token_queue: queue.Queue[str | None] = queue.Queue()
+    done = threading.Event()
+
+    def _worker_on_token(token: str) -> None:
+        if on_token is not None:
+            token_queue.put(token)
+
+    def _worker() -> None:
+        try:
+            result.append(
+                _chat_completion_raw_blocking(
+                    config=config,
+                    system=system,
+                    user=user,
+                    temperature=temperature,
+                    on_token=_worker_on_token if on_token is not None else None,
+                )
+            )
+        except BaseException as exc:
+            error.append(exc)
+        finally:
+            token_queue.put(None)
+            done.set()
+
+    worker = threading.Thread(target=_worker, daemon=True)
+    worker.start()
+    interval = max(0.001, float(ui_pump_interval_s))
+    while not done.is_set() or not token_queue.empty():
+        while True:
+            try:
+                token = token_queue.get_nowait()
+            except queue.Empty:
+                break
+            if token is None:
+                break
+            if on_token is not None:
+                on_token(token)
+        try:
+            ui_pump()
+        except Exception:
+            pass
+        if not done.is_set():
+            time.sleep(interval)
+    worker.join()
+    if error:
+        raise error[0]
+    return result[0]
 
 
 def chat_completion_json(

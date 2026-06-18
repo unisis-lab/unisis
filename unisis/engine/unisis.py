@@ -1025,6 +1025,44 @@ class Unisis:
             language_instruction=language_instruction,
         )
 
+    def pump_interactive_ui(self) -> None:
+        """Refresh viewer / Unity I/O without advancing simulation (for long blocking waits)."""
+        scene = self._scene_manager.get_scene()
+        if scene is None:
+            return
+        if self._unity_plugin is not None:
+            try:
+                entity_map = self._build_entity_map()
+                idx_to_unisis_entity = self._build_idx_to_unisis_entity()
+                self._unity_plugin.process_commands(
+                    scene,
+                    entity_map=entity_map,
+                    idx_to_unisis_entity=idx_to_unisis_entity,
+                    callbacks=self._unity_callbacks,
+                    unisis=self,
+                )
+            except Exception:
+                pass
+        if self._backend_name == "newton":
+            pump = getattr(scene, "_viewer_pump_events_only", None)
+            if callable(pump):
+                try:
+                    pump()
+                except Exception:
+                    pass
+            return
+        visualizer = getattr(scene, "visualizer", None)
+        if visualizer is not None and getattr(visualizer, "is_built", False):
+            try:
+                lock = getattr(visualizer, "viewer_lock", None)
+                if lock is not None:
+                    with lock:
+                        visualizer.update(force=False, auto=True)
+                else:
+                    visualizer.update(force=False, auto=True)
+            except Exception:
+                pass
+
     def step(self, **kwargs: Any) -> None:
         """Run one step: clear external forces -> process Unity commands -> before callbacks -> engine step -> after callbacks. State sync is done inside wrapped scene.step."""
         scene = self._scene_manager.get_scene()

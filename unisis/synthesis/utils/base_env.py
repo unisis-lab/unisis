@@ -71,6 +71,21 @@ class BaseEnvConfig:
     max_fps: int = 60
     pd_control_hz: float = 250.0
     target_update_hz: float = 50.0
+    # Motion tuning (pick-place primitives read these from env.config).
+    cartesian_step_size: float = 0.002
+    path_num_waypoints: int = 100
+    joint_path_final_hold_ms: float = 50.0
+    gripper_pre_force_steps: int = 500
+    gripper_post_force_steps: int = 200
+    gripper_sustain_closed_steps: int = 400
+    gripper_open_settle_steps: int = 80
+    # Physics settle after hard_reset_for_run (robot control + velocity cleared).
+    reset_settle_steps: int = 280
+    # Extra settle after yaw / open_gripper before the first motion primitive.
+    run_start_settle_steps: int = 180
+    post_perturb_settle_steps: int = 80
+    # Grasp final descent: "position" is safer than velocity feedforward.
+    grasp_descent_control_mode: str = "position"
     recording_fps: float = 60.0
     recording_camera_res: tuple[int, int] = (1280, 720)
     recording_camera_pos: tuple[float, float, float] | None = None
@@ -1115,7 +1130,65 @@ class UnisisBaseEnv:
             raise RuntimeError("Scene has not been created yet.")
         self.sim.build_scene(**kwargs)
         self.configure_robots()
+        # Re-snapshot so reset_scene restores post-configure robot pose/controls.
+        for entity in self.sim.get_entity_manager().get_all_entities():
+            entity.update_from_backend()
+            entity.save_initial_state()
         self._scene_built = True
+
+    def hard_reset_for_run(
+        self,
+        *,
+        settle_steps: int | None = None,
+    ) -> None:
+        """Reset scene entities and clear robot residual control/velocity before a run."""
+        if not self._scene_built:
+            raise RuntimeError("Scene has not been built yet.")
+        self.sim.reset_scene()
+        for adapter in self.robot_adapters_by_name.values():
+            if hasattr(adapter, "release_grasp_force"):
+                adapter.release_grasp_force()
+            if hasattr(adapter, "reset_to_default_pose"):
+                adapter.reset_to_default_pose()
+        for robot_entity in self.robots_by_name.values():
+            if hasattr(robot_entity, "zero_all_dofs_velocity"):
+                robot_entity.zero_all_dofs_velocity()
+        steps = (
+            int(self.config.reset_settle_steps)
+            if settle_steps is None
+            else max(0, int(settle_steps))
+        )
+        self.settle_robot_at_default_pose(steps)
+
+    def settle_robot_at_default_pose(
+        self,
+        steps: int,
+        *,
+        gripper_open: bool = False,
+    ) -> None:
+        """Hold default joint targets while stepping physics so the arm fully settles."""
+        steps = max(0, int(steps))
+        if steps <= 0:
+            return
+        pd_interval = pd_control_hz_to_steps(
+            self.get_sim_dt_seconds(),
+            self.config.pd_control_hz,
+        )
+        for i in range(steps):
+            if i % pd_interval == 0:
+                for adapter in self.robot_adapters_by_name.values():
+                    if hasattr(adapter, "release_grasp_force"):
+                        adapter.release_grasp_force()
+                    if gripper_open and hasattr(adapter, "open_gripper"):
+                        adapter.open_gripper()
+                    elif hasattr(adapter, "reset_to_default_pose"):
+                        adapter.reset_to_default_pose()
+            self.step(1)
+
+    def pump_interactive_ui(self) -> None:
+        """Keep Genesis viewer / Unity sync responsive without stepping physics."""
+        if self._scene_built and hasattr(self.sim, "pump_interactive_ui"):
+            self.sim.pump_interactive_ui()
 
     def step(self, duration_ms: float | int | None = None) -> None:
         """Advance the simulation once by default, or for the requested milliseconds."""
