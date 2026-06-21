@@ -8,6 +8,7 @@ from .bddl import (
     LiberoBddlProblem,
     load_bddl_problem,
     problem_from_goal,
+    problem_from_path,
     problem_from_scene_yaml,
 )
 from .goal import SExpr, expression_to_string, parse_goal_expression
@@ -29,6 +30,10 @@ class LiberoGoalCheckResult:
 @dataclass(frozen=True, slots=True)
 class LiberoGoalChecker:
     problem: LiberoBddlProblem
+
+    @classmethod
+    def from_path(cls, path: str | Path) -> "LiberoGoalChecker":
+        return cls(problem_from_path(path))
 
     @classmethod
     def from_scene_yaml(cls, yaml_path: str | Path) -> "LiberoGoalChecker":
@@ -80,12 +85,20 @@ class LiberoGoalChecker:
 
 def check_libero_success(
     env: Any,
+    *,
+    path: str | Path | None = None,
     scene_yaml: str | Path | None = None,
     bddl_file: str | Path | None = None,
     goal: str | None = None,
 ) -> bool:
     if goal is not None:
+        if bddl_file is None:
+            raise ValueError(
+                "check_libero_success requires bddl_file when goal is provided."
+            )
         checker = LiberoGoalChecker(problem_from_goal(goal, bddl_file=bddl_file))
+    elif path is not None:
+        checker = LiberoGoalChecker.from_path(path)
     elif scene_yaml is not None:
         checker = LiberoGoalChecker.from_scene_yaml(scene_yaml)
     elif bddl_file is not None:
@@ -94,8 +107,8 @@ def check_libero_success(
         scene_yaml_path = getattr(env, "scene_yaml_path", None)
         if scene_yaml_path is None:
             raise ValueError(
-                "check_libero_success requires scene_yaml, bddl_file, goal, "
-                "or env.scene_yaml_path."
+                "check_libero_success requires path, scene_yaml, bddl_file, "
+                "goal with bddl_file, or env.scene_yaml_path."
             )
         checker = LiberoGoalChecker.from_scene_yaml(scene_yaml_path)
     return checker.check(env)

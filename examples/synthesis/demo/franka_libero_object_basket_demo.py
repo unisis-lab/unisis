@@ -222,6 +222,14 @@ def parse_args() -> argparse.Namespace:
         help="LIBERO scene YAML under examples/lab/libero, or a full path.",
     )
     parser.add_argument(
+        "--scene-offset",
+        type=float,
+        nargs=3,
+        metavar=("X", "Y", "Z"),
+        default=None,
+        help="Override scene.offset from YAML for the Unity visual scene.",
+    )
+    parser.add_argument(
         "-v",
         "--vis",
         action="store_true",
@@ -269,14 +277,14 @@ def resolve_libero_basket_task(scene_yaml: str | Path) -> LiberoBasketTask:
 
 
 def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
-    if port is None:
-        return
     cfg = load_default()
     base = cfg.get("service") or ServiceConfig()
+    sync_port = int(port) if port is not None else int(base.port)
+    mesh_http_port = int(port) + 200 if port is not None else base.mesh_http_port
     env.sim._service = ServiceConfig(
-        host=str(getattr(base, "host", "127.0.0.1")),
-        port=int(port),
-        mesh_http_port=int(port) + 200,
+        host="0.0.0.0",
+        port=sync_port,
+        mesh_http_port=mesh_http_port,
         mesh_url_host=getattr(base, "mesh_url_host", None),
     )
 
@@ -332,7 +340,7 @@ def main() -> None:
         print(f"task object: {task.object_name}")
         if args.port is not None:
             print(f"Unity sync port: {args.port}")
-        env.load_scene_from_yaml(scene_yaml_path)
+        env.load_scene_from_yaml(scene_yaml_path, scene_offset=args.scene_offset)
 
         while True:
             run_libero_basket_episode(env, task)

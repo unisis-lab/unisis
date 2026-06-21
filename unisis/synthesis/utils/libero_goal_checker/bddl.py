@@ -100,65 +100,47 @@ def load_scene_yaml_metadata(path: str | Path) -> dict[str, Any]:
     return dict(metadata)
 
 
-def problem_from_scene_yaml(path: str | Path) -> LiberoBddlProblem:
+def resolve_bddl_path_from_scene_yaml(path: str | Path) -> Path:
     scene_path = Path(path).expanduser().resolve()
     metadata = load_scene_yaml_metadata(scene_path)
-    goal = metadata.get("goal")
     source_bddl = metadata.get("source_bddl")
+    if source_bddl is None:
+        raise ValueError(
+            f"Scene YAML {scene_path} must contain metadata.source_bddl so the "
+            "LIBERO goal checker can load the authoritative BDDL problem."
+        )
+    return resolve_bddl_path(str(source_bddl), base_dir=scene_path.parent)
 
-    if source_bddl is not None:
-        bddl_path = resolve_bddl_path(source_bddl, base_dir=scene_path.parent)
-        return load_bddl_problem(bddl_path)
 
-    if goal is None:
-        raise ValueError(f"Scene YAML {scene_path} does not contain metadata.goal.")
+def problem_from_scene_yaml(path: str | Path) -> LiberoBddlProblem:
+    return load_bddl_problem(resolve_bddl_path_from_scene_yaml(path))
 
-    goal_text = str(goal)
-    goal_expr = parse_goal_expression(goal_text)
-    return LiberoBddlProblem(
-        path=None,
-        problem_name=None,
-        language=None
-        if metadata.get("language") is None
-        else str(metadata["language"]),
-        goal=goal_text,
-        goal_state=flatten_goal_predicates(goal_expr),
-        regions={},
-        fixtures={str(item): "" for item in metadata.get("fixture_ids", []) or []},
-        objects={str(item): "" for item in metadata.get("object_ids", []) or []},
-        obj_of_interest=(),
+
+def problem_from_path(path: str | Path) -> LiberoBddlProblem:
+    resolved = Path(path).expanduser().resolve()
+    suffix = resolved.suffix.lower()
+    if suffix == ".bddl":
+        return load_bddl_problem(resolved)
+    if suffix in {".yaml", ".yml"}:
+        return problem_from_scene_yaml(resolved)
+    raise ValueError(
+        f"Unsupported LIBERO problem path {path!r}; expected a .bddl, .yaml, or .yml file."
     )
 
 
-def problem_from_goal(
-    goal: str, *, bddl_file: str | Path | None = None
-) -> LiberoBddlProblem:
-    if bddl_file is not None:
-        base_problem = load_bddl_problem(bddl_file)
-        goal_expr = parse_goal_expression(goal)
-        return LiberoBddlProblem(
-            path=base_problem.path,
-            problem_name=base_problem.problem_name,
-            language=base_problem.language,
-            goal=goal,
-            goal_state=flatten_goal_predicates(goal_expr),
-            regions=base_problem.regions,
-            fixtures=base_problem.fixtures,
-            objects=base_problem.objects,
-            obj_of_interest=base_problem.obj_of_interest,
-        )
-
+def problem_from_goal(goal: str, *, bddl_file: str | Path) -> LiberoBddlProblem:
+    base_problem = load_bddl_problem(bddl_file)
     goal_expr = parse_goal_expression(goal)
     return LiberoBddlProblem(
-        path=None,
-        problem_name=None,
-        language=None,
+        path=base_problem.path,
+        problem_name=base_problem.problem_name,
+        language=base_problem.language,
         goal=goal,
         goal_state=flatten_goal_predicates(goal_expr),
-        regions={},
-        fixtures={},
-        objects={},
-        obj_of_interest=(),
+        regions=base_problem.regions,
+        fixtures=base_problem.fixtures,
+        objects=base_problem.objects,
+        obj_of_interest=base_problem.obj_of_interest,
     )
 
 
