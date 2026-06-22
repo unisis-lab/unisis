@@ -396,6 +396,7 @@ class UnisisBaseEnv:
         *,
         auto_build: bool = True,
         project_root: str | None = None,
+        scene_offset: tuple[float, float, float] | None = None,
     ) -> tuple[dict[str, Any], dict[str, str]]:
         """
         Load a scene YAML, register entities, create the scene, attach sensors,
@@ -423,6 +424,8 @@ class UnisisBaseEnv:
             raw["sim_options"] = doc["sim_options"]
         if raw.get("rigid_options") is None and doc.get("rigid_options") is not None:
             raw["rigid_options"] = doc["rigid_options"]
+        if scene_offset is not None:
+            raw["offset"] = [float(value) for value in scene_offset]
         pr = project_root or raw.get("project_root")
 
         entities_by_id: dict[str, Any] = {}

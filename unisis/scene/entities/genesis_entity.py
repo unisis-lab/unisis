@@ -192,13 +192,42 @@ class GenesisEntity(BaseEntity):
         Sync rotation to Genesis backend entity
 
         Args:
-            rotation: Rotation (quaternion) [w, x, y, z]
+            rotation: Rotation (quaternion) [w, x, y, z] in asset / YAML frame
         """
         if self._backend_entity is not None and hasattr(
             self._backend_entity, "set_quat"
         ):
             try:
-                self._backend_entity.set_quat(rotation)
+                be = self._backend_entity
+                # n_qs==7: single free-floating rigid body (3 pos + 4 quat in qpos).
+                # Skip URDF/robots/fixed bodies where init_qpos is not [pos, quat].
+                n_qs = int(getattr(be, "n_qs", 0) or 0)
+                init_qpos = getattr(be, "init_qpos", None)
+                morph = getattr(be, "morph", None)
+                if (
+                    n_qs == 7
+                    and init_qpos is not None
+                    and len(init_qpos) == 7
+                    and morph is not None
+                ):
+                    import numpy as np
+                    from genesis.utils import geom as gu
+
+                    q_asset = np.asarray(rotation, dtype=np.float64).reshape(4)
+                    q_morph = np.asarray(
+                        getattr(morph, "quat", None) or (1.0, 0.0, 0.0, 0.0),
+                        dtype=np.float64,
+                    ).reshape(4)
+                    q_align = np.asarray(init_qpos[3:7], dtype=np.float64).reshape(4)
+                    # Absolute link quat: q_link = q_asset * inv(q_morph) * q_align
+                    q_tmp = gu.transform_quat_by_quat(gu.inv_quat(q_morph), q_asset)
+                    q_link = gu.transform_quat_by_quat(q_align, q_tmp)
+                    be.set_quat(
+                        [float(v) for v in np.asarray(q_link).reshape(4)],
+                        relative=False,
+                    )
+                else:
+                    be.set_quat(rotation, relative=False)
             except Exception as e:
                 # Only log warning if setting fails, don't raise exception
                 print(f"Warning: Failed to set rotation on backend entity: {e}")
