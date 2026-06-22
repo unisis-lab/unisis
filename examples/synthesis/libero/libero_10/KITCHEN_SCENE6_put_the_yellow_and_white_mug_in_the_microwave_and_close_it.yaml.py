@@ -8,10 +8,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from examples.synthesis.libero.libero_common import (
-    apply_unity_port,
-    print_libero_goal_evaluation,
-)
+from examples.synthesis.libero.libero_common import apply_unity_port
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
     BaseEnvConfig,
@@ -24,6 +21,7 @@ from unisis.synthesis.utils import (
     open_gripper,
     put_into_region,
 )
+from unisis.synthesis.utils.libero_goal_checker import print_libero_goal_evaluation
 from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
 
 SCENE_YAML = (

@@ -4,7 +4,6 @@ import argparse
 from pathlib import Path
 from typing import Any
 
-from examples.synthesis.libero.libero_common import print_libero_goal_evaluation
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
     BaseEnvConfig,
@@ -15,6 +14,7 @@ from unisis.synthesis.utils import (
     open_gripper,
     put_into_region,
 )
+from unisis.synthesis.utils.libero_goal_checker import print_libero_goal_evaluation
 
 CREAM_CHEESE_NAME = "cream_cheese_1"
 BUTTER_NAME = "butter_1"

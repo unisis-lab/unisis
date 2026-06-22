@@ -24,7 +24,6 @@ from unisis.synthesis.utils import (
     put_into_region,
     put_on_region,
 )
-from unisis.synthesis.utils.libero_goal_checker import LiberoGoalChecker
 from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
 
 _PREDICATE_PATTERN = re.compile(r"\((On|In|Open|Close|Turnon|Turnoff)\s+([^()]+?)\)")
@@ -196,23 +195,6 @@ def execute_libero_task(env: UnisisBaseEnv, scene_yaml_path: str | Path) -> None
             _set_stove_state(env, predicate.args[0], turn_on=False)
         else:
             raise ValueError(f"Unsupported Libero predicate: {predicate}")
-
-
-def print_libero_goal_evaluation(
-    env: UnisisBaseEnv,
-    scene_yaml_path: str | Path,
-) -> None:
-    checker = LiberoGoalChecker.from_scene_yaml(scene_yaml_path)
-    result = checker.evaluate(env)
-    print("[libero goal] ===== evaluation =====")
-    print(f"[libero goal] goal: {checker.problem.goal}")
-    print(f"[libero goal] success: {result.success}")
-    for predicate_result in result.predicate_results:
-        print(
-            "[libero goal] "
-            f"{predicate_result.expression}: {predicate_result.success}"
-        )
-    print("[libero goal] ======================")
 
 
 def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:

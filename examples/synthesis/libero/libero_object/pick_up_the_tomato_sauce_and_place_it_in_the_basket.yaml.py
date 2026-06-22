@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from examples.synthesis.libero.libero_common import print_libero_goal_evaluation
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
     BaseEnvConfig,
@@ -14,6 +13,7 @@ from unisis.synthesis.utils import (
     open_gripper,
     put_into_region,
 )
+from unisis.synthesis.utils.libero_goal_checker import print_libero_goal_evaluation
 
 TOMATO_SAUCE_NAME = "tomato_sauce_1"
 BASKET_NAME = "basket_1"

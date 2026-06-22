@@ -5,7 +5,6 @@ from pathlib import Path
 
 import numpy as np
 
-from examples.synthesis.libero.libero_common import print_libero_goal_evaluation
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
     BaseEnvConfig,
@@ -19,6 +18,7 @@ from unisis.synthesis.utils import (
     open_gripper,
     put_into_region,
 )
+from unisis.synthesis.utils.libero_goal_checker import print_libero_goal_evaluation
 
 CABINET_NAME = "white_cabinet_1"
 BOTTOM_DRAWER_LINK_NAME = "cabinet_bottom"

@@ -8,13 +8,13 @@ from typing import Any
 import numpy as np
 import yaml
 
-from examples.synthesis.libero.libero_common import print_libero_goal_evaluation
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
     BaseEnvConfig,
     UnisisBaseEnv,
 )
 from unisis.synthesis.utils.api.primitives import *
+from unisis.synthesis.utils.libero_goal_checker import print_libero_goal_evaluation
 
 STOVE_NAME = "flat_stove_1"
 STOVE_SWITCH_LINK_NAME = "button"

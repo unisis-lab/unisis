@@ -15,6 +15,7 @@ from .checker import (
     LiberoPredicateResult,
     check_libero_success,
 )
+from .common import print_libero_goal_evaluation
 from .goal import GoalPredicate, flatten_goal_predicates, parse_goal_expression
 
 __all__ = [
@@ -29,6 +30,7 @@ __all__ = [
     "load_bddl_problem",
     "parse_bddl_text",
     "parse_goal_expression",
+    "print_libero_goal_evaluation",
     "problem_from_goal",
     "problem_from_path",
     "problem_from_scene_yaml",
