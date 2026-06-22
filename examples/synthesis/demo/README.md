@@ -1,6 +1,6 @@
 # Synthesis Demo 说明
 
-本目录包含操作原语、LIBERO 任务和 LLM Agent 的展示脚本。以下命令均从仓库根目录运行：
+本目录包含操作原语的展示脚本。以下命令均从仓库根目录运行：
 
 ```bash
 uv run python examples/synthesis/demo/<脚本名>.py [参数]
@@ -61,24 +61,6 @@ uv run python examples/synthesis/demo/franka_yellow_white_mug_microwave_demo.py
 ```
 
 默认场景为 `franka_yellow_white_mug_microwave.yaml`，文件名从 `examples/lab/libero` 查找。
-
-### `franka_agent_basket_demo.py`
-
-由 LLM Agent 根据自然语言任务选择场景物体、规划操作原语、执行检查与失败重试，并输出中文实验报告。运行前需要配置 `unisis/ai.yaml` 或 `UNISIS_LLM_*` 环境变量。
-
-```bash
-uv run python examples/synthesis/demo/franka_agent_basket_demo.py --cpu --task "pick up the ketchup and place it in the basket" --scene-yaml franka_ketchup_basket.yaml
-```
-
-参数：
-
-- `--task`：自然语言任务，默认抓取 ketchup 并放入篮子。
-- `--min-agent-successes`：进入固定计划验证前要求的 Agent 成功次数，默认 `3`。
-- `--validation-runs`：固定计划验证次数，默认 `3`，设为 `0` 可跳过。
-- `--max-attempts`：单步骤最大重试次数，默认 `3`。
-- `--cpu`：使用 CPU；不指定时使用 GPU。
-
-默认场景为 `franka_ketchup_basket.yaml`，文件名从 `examples/lab/libero` 或 `examples/lab` 查找。
 
 ### `load_demo_scene_yaml.py`
 
