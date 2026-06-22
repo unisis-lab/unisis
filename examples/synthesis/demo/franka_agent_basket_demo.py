@@ -25,6 +25,7 @@ from pathlib import Path
 from unisis.engine.config import Device, ServiceConfig, load_default
 from unisis.synthesis.agent import TaskAgentRunner, write_experiment_report
 from unisis.synthesis.utils import BaseEnvConfig, UnisisBaseEnv
+from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
 from unisis.utils.llm_config import LLMConfig
 
 DEFAULT_SCENE_YAML = "franka_ketchup_basket.yaml"
@@ -153,6 +154,7 @@ def main() -> None:
         print(f"LLM:   {llm_config.model}")
 
         env.load_scene_from_yaml(scene_path)
+        install_unity_robot_telemetry(env, log_prefix="agent_basket")
 
         agent = TaskAgentRunner(
             llm_config=llm_config,

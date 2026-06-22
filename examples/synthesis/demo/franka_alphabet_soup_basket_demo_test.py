@@ -15,6 +15,7 @@ from franka_alphabet_soup_basket_demo import (
 
 from unisis.engine.config import Device
 from unisis.synthesis.utils import BaseEnvConfig, UnisisBaseEnv, open_gripper
+from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
 from unisis.synthesis.utils.engines.grasp.geometry import (
     invert_transform,
     make_transform,
@@ -96,6 +97,7 @@ def main() -> None:
         if args.port is not None:
             print(f"Unity sync port: {args.port}")
         env.load_scene_from_yaml(scene_yaml_path)
+        install_unity_robot_telemetry(env, log_prefix="alphabet_soup_test")
 
         run_count = 0
         success_count = 0

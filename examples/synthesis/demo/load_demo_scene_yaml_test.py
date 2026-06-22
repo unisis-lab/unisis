@@ -6,6 +6,7 @@ from load_demo_scene_yaml import (
     resolve_scene_yaml_path,
     stack_object_on_target,
 )
+from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
 
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
@@ -65,6 +66,7 @@ if __name__ == "__main__":
         scene_yaml = args.scene_yaml
         print(scene_yaml)
         env.load_scene_from_yaml(resolve_scene_yaml_path(scene_yaml))
+        install_unity_robot_telemetry(env, log_prefix="load_demo_test")
         run_count = 0
         success_count = 0
         while True:  # run multiple episodes in the same scene

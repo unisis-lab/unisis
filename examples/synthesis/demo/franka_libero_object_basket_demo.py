@@ -16,6 +16,7 @@ from unisis.synthesis.utils import (
     open_gripper,
     put_into_region,
 )
+from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
 
 BASKET_NAME = "basket_1"
 BASKET_CONTAIN_REGION = "contain_region"
@@ -333,6 +334,7 @@ def main() -> None:
         if args.port is not None:
             print(f"Unity sync port: {args.port}")
         env.load_scene_from_yaml(scene_yaml_path)
+        install_unity_robot_telemetry(env, log_prefix="libero_basket")
 
         while True:
             run_libero_basket_episode(env, task)

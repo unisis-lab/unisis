@@ -11,7 +11,7 @@ from unisis.synthesis.utils import (
     move_to_contact,
     open_gripper,
 )
-from unisis.synthesis.utils.robot_telemetry_ui import RobotTelemetryUiLogger
+from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
 
 # lab3 bundle YAMLs use cube_*; examples/lab uses object_*
 STACK_STEPS_PRESETS: tuple[tuple[tuple[str, str], ...], ...] = (
@@ -80,13 +80,16 @@ def resolve_scene_yaml_path(scene_yaml: str) -> Path:
         lab_path = (repo_root / "examples" / "lab" / path.name).resolve()
         if lab_path.is_file():
             return lab_path
+        mesh_lab_path = (repo_root / "assets" / "mesh_resource" / "lab" / path.name).resolve()
+        if mesh_lab_path.is_file():
+            return mesh_lab_path
 
     resolved = path.resolve()
     if resolved.is_file():
         return resolved
     raise FileNotFoundError(
         f"Scene YAML not found: {scene_yaml!r} "
-        f"(tried lab3 bundle, examples/lab, and {resolved})"
+        f"(tried lab3 bundle, examples/lab, assets/mesh_resource/lab, and {resolved})"
     )
 
 
@@ -101,25 +104,6 @@ def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
         mesh_http_port=int(port) + 200,
         mesh_url_host=getattr(base, "mesh_url_host", None),
     )
-
-
-def install_unity_robot_telemetry(env: UnisisBaseEnv) -> RobotTelemetryUiLogger | None:
-    """Push end-effector curves to UnisisRobotTimelineUi over Unity TCP."""
-    if not env.config.enable_unity_sync:
-        return None
-    adapters = dict(env.robot_adapters_by_name)
-    if not adapters:
-        print(
-            "[load_demo] robot telemetry skipped: no robot adapters on env "
-            f"(entities={list(env.entities_by_name.keys())})"
-        )
-        return None
-    telemetry = RobotTelemetryUiLogger(env.sim, adapters, enabled=True)
-    telemetry.wait_until_unity_ready()
-    telemetry.publish_schema()
-    telemetry.install_step_hook()
-    print(f"[load_demo] robot telemetry adapters: {sorted(adapters.keys())}")
-    return telemetry
 
 
 def resolve_stack_steps(env: UnisisBaseEnv) -> tuple[tuple[str, str], ...]:
@@ -187,11 +171,11 @@ if __name__ == "__main__":
 
     try:
         scene_path = resolve_scene_yaml_path(args.scene_yaml)
-        print(scene_path)
+        print(f"[load_demo] scene yaml: {scene_path}")
         if args.port is not None:
-            print(f"Unity sync port: {args.port}")
+            print(f"[load_demo] Unity sync port: {args.port}")
         env.load_scene_from_yaml(scene_path)
-        install_unity_robot_telemetry(env)
+        install_unity_robot_telemetry(env, log_prefix="load_demo")
         if args.idle:
             print(
                 "Idle mode: only stepping physics (no stack task). "

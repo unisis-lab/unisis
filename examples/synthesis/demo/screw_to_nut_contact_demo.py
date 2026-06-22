@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 import argparse
@@ -6,8 +7,9 @@ from pathlib import Path
 from types import ModuleType
 from typing import Callable
 
-from unisis.engine.config import Device
+from unisis.engine.config import Device, ServiceConfig, load_default
 from unisis.synthesis.utils import BaseEnvConfig, UnisisBaseEnv
+from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_SCENE_YAML = (
@@ -32,6 +34,12 @@ def parse_args() -> argparse.Namespace:
             "Scene YAML filename under examples/synthesis/scene_yaml, or an "
             "explicit path. Default: franka_bolt_nut.yaml"
         ),
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="Unity sync TCP port (default: from config.yaml).",
     )
     return parser.parse_args()
 
@@ -68,6 +76,19 @@ turn_screw_with_gripper: Callable[[UnisisBaseEnv], None] = (
 )
 
 
+def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
+    if port is None:
+        return
+    cfg = load_default()
+    base = cfg.get("service") or ServiceConfig()
+    env.sim._service = ServiceConfig(
+        host=str(getattr(base, "host", "127.0.0.1")),
+        port=int(port),
+        mesh_http_port=int(port) + 200,
+        mesh_url_host=getattr(base, "mesh_url_host", None),
+    )
+
+
 def run_screw_to_nut_episode(env: UnisisBaseEnv) -> None:
     env.step(200)
     insert_screw_to_nut(env)
@@ -78,6 +99,7 @@ def run_screw_to_nut_episode(env: UnisisBaseEnv) -> None:
 
 
 if __name__ == "__main__":
+    args = parse_args()
     env = UnisisBaseEnv(
         BaseEnvConfig(
             device=Device.CPU,
@@ -85,18 +107,22 @@ if __name__ == "__main__":
             genesis_precision="32",
             show_viewer=True,
             auto_add_ground=True,
+            enable_unity_sync=True,
         )
     )
+    apply_unity_port(env, args.port)
 
     try:
-        args = parse_args()
         scene_yaml_path = resolve_scene_yaml_path(args.scene_yaml)
         print(scene_yaml_path)
+        if args.port is not None:
+            print(f"Unity sync port: {args.port}")
         env.load_scene_from_yaml(
             scene_yaml_path,
             project_root=str(scene_yaml_path.parents[2]),
             auto_build=True,
         )
+        install_unity_robot_telemetry(env, log_prefix="screw_to_nut")
 
         run_count = 0
         while True:

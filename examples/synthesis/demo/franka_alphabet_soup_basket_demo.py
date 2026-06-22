@@ -11,6 +11,7 @@ from unisis.synthesis.utils import (
     open_gripper,
     put_into_region,
 )
+from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
 
 ALPHABET_SOUP_NAME = "alphabet_soup_1"
 BASKET_NAME = "basket_1"
@@ -134,6 +135,7 @@ if __name__ == "__main__":
         if args.port is not None:
             print(f"Unity sync port: {args.port}")
         env.load_scene_from_yaml(scene_yaml_path)
+        install_unity_robot_telemetry(env, log_prefix="alphabet_soup")
 
         while True:
             open_gripper(env)
