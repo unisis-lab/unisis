@@ -6,6 +6,24 @@
 uv run python examples/synthesis/demo/<脚本名>.py [参数]
 ```
 
+也可以使用交互式启动脚本，依次选择操作 demo 和该 demo 支持的场景：
+
+```bash
+examples/synthesis/demo/run.sh
+examples/synthesis/demo/run.sh --vis --port 9000
+```
+
+启动脚本可从任意工作目录调用。`--vis`、`--port` 等参数会原样传递给选中的 Python 脚本，场景则由交互菜单通过 `--scene-yaml` 传入。测试脚本不在其可启动列表中。
+
+批量启动篮子、抽屉和微波炉 demo，并分别使用端口 `6000`、`6300` 和 `6600`：
+
+```bash
+examples/synthesis/demo/run_batch.sh
+examples/synthesis/demo/run_batch.sh --vis
+```
+
+批量脚本会并行启动三个 demo；按 `Ctrl+C` 会统一停止全部进程。传入的额外参数会应用到三个 demo，端口固定为上述值。
+
 多数 demo 会在任务完成后重置场景并循环执行，使用 `Ctrl+C` 停止。启用 Unity 同步的脚本默认读取项目配置中的端口，也可以通过 `--port` 覆盖。
 
 ## 通用参数

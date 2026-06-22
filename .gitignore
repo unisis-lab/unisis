@@ -229,5 +229,6 @@ models/
 model/
 
 unisis/unity_mesh_data
+/unity_mesh_data/
 
 TODO.md

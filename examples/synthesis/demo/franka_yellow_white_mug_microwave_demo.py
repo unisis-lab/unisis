@@ -46,26 +46,26 @@ MUG_GRASP_KWARGS = {
 }
 
 MICROWAVE_PLACEMENT_KWARGS = {
-    "preplace_offset": 0.1,
-    "approach_axis": "-x",
+    "preplace_offset": 0.2,
+    "approach_axis": "+x",
     "xy_offset": (-0.04, -0.013),
     "bottom_clearance": 0.01,
     "object_orientation": {
         "object_axis": "+x",
-        "target_axis": "+x",
+        "target_axis": "-x",
     },
 }
 
 # The lab microwave is rotated 90 degrees around world Z from the source task.
 MICROWAVE_DOOR_APPROACH_KWARGS = {
     "articulation_context": {
-        "num_waypoints": 120,
+        "num_waypoints": 180,
     },
     "articulation_engine": {
         "push": {
             "init": {},
             "context": {
-                "direction": (0.343, 0.939, 0.0),
+                "direction": (-0.343, -0.939, -1.0),
                 "frame": "world",
                 "offset": 0.1,
                 "face_percentile": 10.0,
@@ -140,14 +140,14 @@ def resolve_scene_yaml_path(scene_yaml: str | Path) -> Path:
 
 
 def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
-    if port is None:
-        return
     cfg = load_default()
     base = cfg.get("service") or ServiceConfig()
+    sync_port = int(port) if port is not None else int(base.port)
+    mesh_http_port = int(port) + 200 if port is not None else base.mesh_http_port
     env.sim._service = ServiceConfig(
-        host=str(getattr(base, "host", "127.0.0.1")),
-        port=int(port),
-        mesh_http_port=int(port) + 200,
+        host="0.0.0.0",
+        port=sync_port,
+        mesh_http_port=mesh_http_port,
         mesh_url_host=getattr(base, "mesh_url_host", None),
     )
 
@@ -164,8 +164,8 @@ def put_mug_in_microwave(env: UnisisBaseEnv) -> None:
         placement_kwargs=MICROWAVE_PLACEMENT_KWARGS,
     )
     open_gripper(env, bound_object=MUG_NAME)
-    move_relative_pose(env, position=(0.1, 0.0, 0.0), planner="cartesian_push")
-    move_relative_pose(env, position=(0.1, 0.0, 0.1), planner="cartesian_push")
+    move_relative_pose(env, position=(-0.1, 0.0, 0.0), planner="cartesian_push")
+    move_relative_pose(env, position=(-0.3, 0.0, 0.1), planner="plan")
 
 
 def close_microwave(env: UnisisBaseEnv) -> None:
@@ -195,6 +195,10 @@ def main() -> None:
     args = parse_args()
     scene_yaml_path = resolve_scene_yaml_path(args.scene_yaml)
 
+    print(scene_yaml_path)
+    if args.port is not None:
+        print(f"Unity sync port: {args.port}")
+
     env = UnisisBaseEnv(
         BaseEnvConfig(
             device=Device.CPU,
@@ -206,9 +210,6 @@ def main() -> None:
     apply_unity_port(env, args.port)
 
     try:
-        print(scene_yaml_path)
-        if args.port is not None:
-            print(f"Unity sync port: {args.port}")
         env.load_scene_from_yaml(scene_yaml_path)
 
         while True:

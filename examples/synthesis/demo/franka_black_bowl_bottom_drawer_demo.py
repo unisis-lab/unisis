@@ -24,14 +24,14 @@ DEFAULT_SCENE_YAML = "franka_black_bowl_bottom_drawer.yaml"
 PRE_TASK_STEPS = 200
 SETTLE_STEPS = 1000
 
-# The cabinet yaw maps its local +Y slide axis to world -Y.
-DRAWER_CLOSE_PUSH_DIRECTION = (0.0, -1.0, 0.0)
-DRAWER_FINGERTIP_APPROACH_DIRECTION = (0.0, -1.0, -1.0)
-DRAWER_CLOSE_CLOSING_AXIS = (1.0, 0.0, 0.0)
+# The cabinet yaw maps its local +Y slide axis to world -X.
+DRAWER_CLOSE_PUSH_DIRECTION = (-1.0, 0.0, 0.0)
+DRAWER_FINGERTIP_APPROACH_DIRECTION = (-1.0, 0.0, -1.0)
+DRAWER_CLOSE_CLOSING_AXIS = (0.0, -1.0, 0.0)
 
 BOWL_GRASP_KWARGS = {
     "grasp_context": {
-        "pregrasp_offset": 0.08,
+        "pregrasp_offset": 0.18,
         "width_clearance": 0.005,
         "max_gripper_width": 0.078,
     },
@@ -41,8 +41,8 @@ BOWL_GRASP_KWARGS = {
             "context": {
                 "local_aabb_direction": "+z",
                 "local_aabb_surface_offset": -0.006,
-                "local_aabb_center_offset": (-0.05, 0.0, 0.0),
-                "local_aabb_approach_rotation_deg": 90.0,
+                "local_aabb_center_offset": (0.0, 0.05, 0.0),
+                "local_aabb_approach_rotation_deg": 0.0,
             },
         }
     },
@@ -127,14 +127,14 @@ def resolve_scene_yaml_path(scene_yaml: str | Path) -> Path:
 
 
 def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
-    if port is None:
-        return
     cfg = load_default()
     base = cfg.get("service") or ServiceConfig()
+    sync_port = int(port) if port is not None else int(base.port)
+    mesh_http_port = int(port) + 200 if port is not None else base.mesh_http_port
     env.sim._service = ServiceConfig(
-        host=str(getattr(base, "host", "127.0.0.1")),
-        port=int(port),
-        mesh_http_port=int(port) + 200,
+        host="0.0.0.0",
+        port=sync_port,
+        mesh_http_port=mesh_http_port,
         mesh_url_host=getattr(base, "mesh_url_host", None),
     )
 
@@ -167,7 +167,7 @@ def push_bottom_drawer_closed(env: UnisisBaseEnv) -> None:
         link=BOTTOM_DRAWER_LINK_NAME,
         articulation_kwargs=DRAWER_EXECUTE_KWARGS,
     )
-    move_relative_pose(env, position=(0.0, 0.05, 0.05), planner="cartesian_push")
+    move_relative_pose(env, position=(0.05, 0.0, 0.05), planner="cartesian_push")
 
 
 def run_drawer_episode(env: UnisisBaseEnv) -> None:

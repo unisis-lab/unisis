@@ -97,16 +97,16 @@ scene:
   - id: microwave_1
     type: mjcf
     file: ../../../assets/libero/assets/articulated_objects/microwave.xml
-    position: [-0.23, -0.12, 0.92]
-    euler: [0.0, 0.0, 90.0]
+    position: [0.42, -0.1, 0.85]
+    euler: [0.0, 0.0, -90.0]
     initial_joints:
       microjoint: -1.697
   - id: white_yellow_mug_1
     type: mjcf
     file: ../../../assets/libero/assets/turbosquid_objects/white_yellow_mug/white_yellow_mug.xml
-    position: [0.03, 0.02, 0.92]
-    euler: [0.0, 0.0, -45.0]
+    position: [-0.13, 0.02, 0.92]
+    euler: [0.0, 0.0, 135.0]
   - id: porcelain_mug_1
     type: mjcf
     file: ../../../assets/libero/assets/turbosquid_objects/porcelain_mug/porcelain_mug.xml
-    position: [0.15, -0.24, 0.92]
+    position: [-0.25, -0.27, 0.92]

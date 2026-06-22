@@ -42,7 +42,7 @@ scene:
     position: [0, 0.4, 0.79]
     rotation: [0.7071, 0, 0, -0.7071]
     scale: 1.0
-    gravity_compensation: 1.0
+    gravity_compensation: 0.8
   - id: table_computer
     type: mesh
     file: ../../../assets/mesh_resource/lab/table_computer.glb
@@ -97,20 +97,21 @@ scene:
   - id: white_cabinet_1
     type: mjcf
     file: ../../../assets/libero/assets/articulated_objects/white_cabinet.xml
-    position: [0.0, -0.22, 0.92]
-    euler: [0.0, 0.0, 180.0]
+    position: [-0.35, -0.12, 0.80]
+    euler: [0.0, 0.0, 90.0]
     initial_joints:
       bottom_level: -0.15
   - id: akita_black_bowl_1
     type: mjcf
     file: ../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl.xml
-    position: [-0.22, 0.02, 0.92]
+    position: [0.05, 0.08, 0.82]
+    gravity_compensation: 0.8
   - id: wine_rack_1
     type: mjcf
     file: ../../../assets/libero/assets/turbosquid_objects/wine_rack/wine_rack.xml
-    position: [0.27, -0.17, 0.92]
-    euler: [0.0, 0.0, 180.0]
+    position: [0.40, -0.20, 0.80]
+    euler: [0.0, 0.0, -90.0]
   - id: wine_bottle_1
     type: mjcf
     file: ../../../assets/libero/assets/turbosquid_objects/wine_bottle/wine_bottle.xml
-    position: [0.25, 0.06, 0.92]
+    position: [0.22, 0.06, 0.82]

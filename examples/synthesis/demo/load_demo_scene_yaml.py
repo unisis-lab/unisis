@@ -80,7 +80,9 @@ def resolve_scene_yaml_path(scene_yaml: str) -> Path:
         lab_path = (repo_root / "examples" / "lab" / path.name).resolve()
         if lab_path.is_file():
             return lab_path
-        mesh_lab_path = (repo_root / "assets" / "mesh_resource" / "lab" / path.name).resolve()
+        mesh_lab_path = (
+            repo_root / "assets" / "mesh_resource" / "lab" / path.name
+        ).resolve()
         if mesh_lab_path.is_file():
             return mesh_lab_path
 
@@ -94,14 +96,14 @@ def resolve_scene_yaml_path(scene_yaml: str) -> Path:
 
 
 def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
-    if port is None:
-        return
     cfg = load_default()
     base = cfg.get("service") or ServiceConfig()
+    sync_port = int(port) if port is not None else int(base.port)
+    mesh_http_port = int(port) + 200 if port is not None else base.mesh_http_port
     env.sim._service = ServiceConfig(
-        host=str(getattr(base, "host", "127.0.0.1")),
-        port=int(port),
-        mesh_http_port=int(port) + 200,
+        host="0.0.0.0",
+        port=sync_port,
+        mesh_http_port=mesh_http_port,
         mesh_url_host=getattr(base, "mesh_url_host", None),
     )
 
