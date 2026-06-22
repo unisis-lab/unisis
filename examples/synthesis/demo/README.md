@@ -94,17 +94,17 @@ uv run python examples/synthesis/demo/load_demo_scene_yaml.py --scene-yaml frank
 
 - `--idle`：只运行物理与 Unity 同步，不执行堆叠任务，适合测试 Unity 中的拖拽交互。
 
-### `screw_to_nut_contact_demo.py`
+### `franka_screw_to_nut_contact_demo.py`
 
-演示 Franka 在实验室桌面上将螺钉插入螺母、施加扭矩和使用夹爪旋拧的流程。
+演示 Franka 将螺钉插入螺母、施加扭矩和使用夹爪旋拧的流程。
 
 ```bash
-uv run python examples/synthesis/demo/screw_to_nut_contact_demo.py
+uv run python examples/synthesis/demo/franka_screw_to_nut_contact_demo.py
 ```
 
-默认场景为 `franka_bolt_nut.yaml`，文件名从 `examples/lab` 查找。使用 `-v` 或 `--vis` 显示 Genesis viewer。
+默认场景为 `franka_bolt_nut.yaml`，文件名从 `examples/synthesis/scene_yaml` 查找。使用 `-v` 或 `--vis` 显示 Genesis viewer。
 
-> 已知问题：实验室桌面场景中，首次插入并释放夹爪后，螺钉可能从螺母上倾倒，接触稳定性尚待处理。
+> 已知问题：使用 `examples/lab/franka_bolt_nut.yaml` 实验室桌面场景时，首次插入并释放夹爪后，螺钉可能从螺母上倾倒，接触稳定性尚待处理。
 
 ## 测试脚本
 

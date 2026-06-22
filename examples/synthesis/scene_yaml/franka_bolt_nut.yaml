@@ -31,6 +31,7 @@ entities:
     size: [ 0.5, 0.8, 0.2 ]
     position: [ 0.5, 0.0, 0.11 ]
     surface_color: [ 0.35, 0.55, 0.85 ]
+    fixed: True
   - id: screw
     type: mesh
     file: ../../../assets/mesh_resource/genesis_example/bolt_nut/bolt.stl

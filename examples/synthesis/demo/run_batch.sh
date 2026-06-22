@@ -38,7 +38,7 @@ cd "${REPO_ROOT}"
 start_demo "franka_libero_object_basket_demo" 6088 "$@"
 start_demo "franka_black_bowl_bottom_drawer_demo" 6388 "$@"
 start_demo "franka_yellow_white_mug_microwave_demo" 6688 "$@"
-start_demo "screw_to_nut_contact_demo" 7288 "$@"
+start_demo "franka_screw_to_nut_contact_demo" 7288 "$@"
 
 echo "All synthesis demos started. Press Ctrl+C to stop them."
 wait "${PIDS[@]}"

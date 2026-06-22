@@ -11,7 +11,9 @@ from unisis.synthesis.utils import BaseEnvConfig, UnisisBaseEnv
 from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_SCENE_YAML = PROJECT_ROOT / "examples" / "lab" / "franka_bolt_nut.yaml"
+DEFAULT_SCENE_YAML = (
+    PROJECT_ROOT / "examples" / "synthesis" / "scene_yaml" / "franka_bolt_nut.yaml"
+)
 CONTACT_API_SCRIPT = (
     PROJECT_ROOT
     / "examples"
@@ -28,8 +30,8 @@ def parse_args() -> argparse.Namespace:
         "--scene-yaml",
         default=str(DEFAULT_SCENE_YAML),
         help=(
-            "Scene YAML filename under examples/lab, or an explicit path. "
-            "Default: franka_bolt_nut.yaml"
+            "Scene YAML filename under examples/synthesis/scene_yaml, or an "
+            "explicit path. Default: franka_bolt_nut.yaml"
         ),
     )
     parser.add_argument(
@@ -50,7 +52,7 @@ def parse_args() -> argparse.Namespace:
 def resolve_scene_yaml_path(scene_yaml: str) -> Path:
     yaml_path = Path(scene_yaml).expanduser()
     if not yaml_path.is_absolute() and len(yaml_path.parts) == 1:
-        yaml_path = PROJECT_ROOT / "examples" / "lab" / yaml_path
+        yaml_path = PROJECT_ROOT / "examples" / "synthesis" / "scene_yaml" / yaml_path
     return yaml_path.resolve()
 
 
@@ -109,11 +111,10 @@ if __name__ == "__main__":
             backend="genesis",
             genesis_precision="32",
             show_viewer=args.vis,
-            auto_add_ground=True,
-            enable_unity_sync=False,
+            enable_unity_sync=True,
         )
     )
-    # apply_unity_port(env, args.port)
+    apply_unity_port(env, args.port)
 
     try:
         scene_yaml_path = resolve_scene_yaml_path(args.scene_yaml)
