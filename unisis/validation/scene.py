@@ -4,7 +4,6 @@ Materialize a scene description (YAML `scene:` block) on an Unisis instance.
 
 from __future__ import annotations
 
-import os
 import time
 import warnings
 from pathlib import Path
@@ -27,9 +26,9 @@ from unisis.validation.spec import SceneSpec
 from unisis.validation.unity_scene_client import apply_unity_scene_client_settings
 
 
-def _resolve_entity_mesh_file(bundle_dir: Path, rel: str) -> Path:
+def _resolve_entity_mesh_file(bundle_dir: Path, rel: str) -> Path | None:
     """
-    Resolve ``file:`` relative to the bundle YAML directory.
+    Resolve ``file:`` relative to the bundle YAML directory when it exists.
 
     Bundles may live under ``bundles/<tag>/foo.yaml`` while mesh paths stay the legacy form
     ``../assets/name.glb`` (valid for ``bundles/foo.yaml``). If the naive join misses, walk
@@ -54,7 +53,7 @@ def _resolve_entity_mesh_file(bundle_dir: Path, rel: str) -> Path:
         if cur.parent == cur:
             break
         cur = cur.parent
-    return first
+    return None
 
 
 def materialize_scene(
@@ -112,8 +111,12 @@ def materialize_scene(
         if preset:
             cfg["file"] = resolve_asset_path_preset(str(preset), project_root=pr)
         fp = cfg.get("file")
-        if isinstance(fp, str) and bundle_dir is not None and not os.path.isabs(fp):
-            cfg["file"] = str(_resolve_entity_mesh_file(bundle_dir, fp))
+        if isinstance(fp, str) and bundle_dir is not None:
+            candidate = Path(fp).expanduser()
+            if not candidate.is_absolute():
+                resolved_file = _resolve_entity_mesh_file(bundle_dir, fp)
+                if resolved_file is not None:
+                    cfg["file"] = str(resolved_file)
         et = str(cfg.get("type", "")).lower()
         if et in ("mjcf", "urdf") and "file" not in cfg and preset is None:
             raise ValueError(f"Entity {cfg.get('id')}: {et} needs file or file_preset")

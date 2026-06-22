@@ -208,7 +208,9 @@ class UnisisBaseEnv:
         if isinstance(file_path, str):
             candidate = Path(file_path).expanduser()
             if not candidate.is_absolute():
-                resolved["file"] = str(_resolve_entity_mesh_file(bundle_dir, file_path))
+                resolved_file = _resolve_entity_mesh_file(bundle_dir, file_path)
+                if resolved_file is not None:
+                    resolved["file"] = str(resolved_file)
         if resolved.get("type") == "mjcf" and "file" not in resolved:
             raise ValueError(
                 f"Entity {resolved.get('id') or resolved.get('name')}: "
@@ -403,8 +405,9 @@ class UnisisBaseEnv:
         and optionally build it.
 
         The YAML may be a pure scene document or a bundle containing a top-level
-        ``scene:`` block. Relative entity ``file`` paths are resolved against the
-        YAML file location; ``file_preset`` is resolved with ``project_root``.
+        ``scene:`` block. Existing relative entity ``file`` paths are resolved
+        against the YAML file location. Unresolved paths are preserved for backend
+        asset lookup; ``file_preset`` is resolved with ``project_root``.
         """
         if self._scene_created:
             raise RuntimeError("Scene has already been created for this env.")
