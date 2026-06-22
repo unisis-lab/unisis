@@ -86,6 +86,7 @@ class Unisis:
         # Unity sync: internal plugin; no genesis in user API
         self._unity_plugin = None
         self._unity_started = False
+        self._pending_unity_visual_scene_offset: Optional[Any] = None
         self._unity_callbacks: Dict[str, Callable] = {}
         self._unity_sync_interval = 1
         self._step_count = 0
@@ -175,6 +176,14 @@ class Unisis:
                 state_collector=state_collector,
                 mesh_collector=mesh_collector,
             )
+            if self._pending_unity_visual_scene_offset is not None:
+                off = self._pending_unity_visual_scene_offset
+                if isinstance(off, (list, tuple)) and len(off) >= 3:
+                    self._unity_plugin.server._unity_visual_scene_offset = (
+                        float(off[0]),
+                        float(off[1]),
+                        float(off[2]),
+                    )
             # TCP accept thread: re-send camera/tactile JSON only (no physics, not tied to step()).
             self._unity_plugin.server.on_client_connected = (
                 self._on_unity_client_connected
@@ -185,6 +194,10 @@ class Unisis:
                 self._unity_started = False
                 return
             self._unity_started = True
+            if self._pending_unity_visual_scene_offset is not None:
+                self._unity_plugin.server.set_unity_visual_scene_offset(
+                    self._pending_unity_visual_scene_offset
+                )
             print(
                 f"[Unity] Sync service started, listening on {self._service.host}:{self._service.port}. Start this process first, then run Unity."
             )
@@ -200,6 +213,7 @@ class Unisis:
 
         Typical source: ``scene.offset`` in validation YAML. Pass ``None`` to clear.
         """
+        self._pending_unity_visual_scene_offset = offset
         if self._unity_plugin is None:
             return
         self._unity_plugin.server.set_unity_visual_scene_offset(offset)

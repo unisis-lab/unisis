@@ -57,6 +57,12 @@ public partial class Sync : MonoBehaviour
     public bool enableMeshColliders = false;
 
     [Header("Connection Settings")]
+    [Tooltip("Optional key for config.yaml syncs.<key>. Empty = match GameObject name, then Inspector local_port.")]
+    public string runtimeConfigKey = "";
+
+    [Tooltip("When true, config.yaml will not override connection fields set by UnisisConnectionManager.")]
+    public bool managedByConnectionManager;
+
     [Tooltip("Use Local or Remote host/port below when connecting at startup.")]
     public ConnectionMode connectionMode = ConnectionMode.Local;
 
@@ -108,18 +114,25 @@ public partial class Sync : MonoBehaviour
     public List<TagMaterialEntry> tagMaterialOverrides = new List<TagMaterialEntry>();
 
     [Header("Scene")]
-    [Tooltip("Base local position of the UnisisScene root. Python sends scene_origin_x/y/z from scene.offset; root uses (this + that). All synced entities live under this root.")]
+    [Tooltip("Unused at runtime — scene.offset from YAML sets UnisisScene local Position once when the root is created.")]
     public Vector3 unisisScenePosition = Vector3.zero;
 
     [Header("Observation View (main camera on scene select)")]
     [Tooltip("When this Sync becomes the selected scene, fly the clicked viewport camera to the pose below.")]
     public bool enableObservationViewOnSelect = true;
 
-    [Tooltip("Camera position in this Sync root's local space. Match Scene view: InverseTransformPoint(camera.worldPosition).")]
+    [Tooltip("World offset: camera world position = focus root world position + this.")]
+    public Vector3 focusCameraWorldOffset = new Vector3(0f, 2f, -2f);
+
+    [Tooltip("World offset: look-at point = focus root renderer bounds center + this.")]
+    public Vector3 focusLookAtWorldOffset = Vector3.zero;
+
+    [Tooltip("Legacy local pose on Sync root when YAML still uses focus_camera_local_*.")]
     public Vector3 observationViewLocalPosition = new Vector3(2f, 1.4f, -2f);
 
-    [Tooltip("Camera rotation in this Sync root's local space. Match Scene view: Inverse(sync.rotation) * camera.rotation.")]
     public Quaternion observationViewLocalRotation = default;
+
+    bool _useLegacyObservationPose;
 
     [Header("Scene selection")]
     [Tooltip("Inspector override: click this Sync → god view (no focus dim). YAML scene.unity.click_mode: god_view sets this from Python.")]
@@ -811,6 +824,12 @@ public partial class Sync : MonoBehaviour
     private GameObject unisisSceneRoot;
     // Optional [x,y,z] from Python state JSON (validation scene.offset); visual only, same frame as physics poses
     private Vector3 _pythonVisualSceneOffset = Vector3.zero;
+    private bool _pythonVisualSceneOffsetKnown;
+    private Vector3 _configuredConnectionSceneOffset = Vector3.zero;
+    private bool _configuredConnectionSceneOffsetKnown;
+    private bool _connectionSceneOffsetOverridesPython;
+    private bool _unisisSceneRootYamlPositionApplied;
+    private Vector3 _appliedYamlSceneOffset;
     private bool _pythonClickOpensGodView;
 
     /// <summary>Clicking this scene should behave like ESC (god view), not workstation focus.</summary>
@@ -943,6 +962,7 @@ public partial class Sync : MonoBehaviour
         public string file_path_relative;  // Relative path
         public string project_root;  // Project root directory
         public string mesh_url;  // URL to download mesh JSON (server/client mode)
+        public string content_hash;  // SHA-256 of exported links/geoms; invalidates Unity disk cache when changed
         public int total_links;
         public int total_geoms;
     }
@@ -981,6 +1001,8 @@ public partial class Sync : MonoBehaviour
         public float y;
         public float z;
         public int click_god_view;
+        public string cache_profile;
+        public int sync_port;
     }
 
     private SceneState latestState = null;
@@ -997,6 +1019,13 @@ public partial class Sync : MonoBehaviour
     private List<(int linkIdxLocal, LinkMeshData linkData, GeomMeshData geom)> currentMeshBuildTasks = null;
     private int currentMeshBuildTaskIndex = 0;
     private object stateLock = new object();
+
+    /// <summary>HTTP origin for mesh + texture assets (e.g. http://127.0.0.1:8080).</summary>
+    string _meshHttpBaseUrl;
+    string _meshProjectRoot;
+    /// <summary>In-memory texture cache keyed by backend relative path (see UnisisAssetDiskCache).</summary>
+    readonly System.Collections.Generic.Dictionary<string, Texture2D> _httpTextureCache =
+        new System.Collections.Generic.Dictionary<string, Texture2D>();
     
     // Joint information response (needs to be processed in main thread)
     private string latestJointInfoResponse = null;
@@ -1272,6 +1301,9 @@ public partial class Sync : MonoBehaviour
         if (s_mainThreadId < 0)
             s_mainThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
 
+        if (!managedByConnectionManager)
+            SyncRuntimeConfig.TryApplyTo(this);
+
         // Ensure ElectronEventManager exists (auto-attach if not present)
         EnsureElectronEventManager();
 
@@ -1446,6 +1478,10 @@ public partial class Sync : MonoBehaviour
                         {
                             GameObject root = GetOrCreateUnisisSceneRoot();
                             if (root != null) Destroy(root);
+                            unisisSceneRoot = null;
+                            _unisisSceneRootYamlPositionApplied = false;
+                            _pythonVisualSceneOffsetKnown = false;
+                            _appliedYamlSceneOffset = Vector3.zero;
                         }
                         catch { }
                     }
@@ -1453,6 +1489,7 @@ public partial class Sync : MonoBehaviour
                     {
                         Debug.LogWarning($"{LogTag()} Disconnected: {lastDisconnectReason}");
                     }
+                    TryExportClientSceneCacheIfReady();
                     ScheduleReconnect(lastDisconnectReason ?? "disconnected");
                 }
 
@@ -1475,13 +1512,24 @@ public partial class Sync : MonoBehaviour
             Time.realtimeSinceStartup >= offlineFallbackAfterTime)
         {
             offlineFallbackAttempted = true;
-            TryLoadOfflineSceneCache();
+            if (IsBackgroundSceneConnection())
+                TryLoadOfflineSceneCache();
+        }
+
+        // Apply scene.offset once Python YAML is known (connections.yaml is fallback only).
+        if (NeedsYamlOffsetApply())
+        {
+            GetOrCreateUnisisSceneRoot();
+            ApplyYamlOffsetOnRootCreate();
         }
 
         // Update GameObject in main thread (Unity requirement)
         lock (stateLock)
         {
-            // Process mesh file data first (highest priority); queue supports multiple (e.g. G1 + Go2)
+            // scene.offset must be applied before mesh/entity work creates UnisisScene
+            ProcessPendingSceneOriginLocked();
+
+            // Process mesh file data (after scene.offset is known)
             while (pendingMeshFileQueue.Count > 0)
             {
                 MeshDataFileMessage fileMsg = pendingMeshFileQueue.Dequeue();
@@ -1517,34 +1565,6 @@ public partial class Sync : MonoBehaviour
                 }
                 latestEntityCreated = null;
             }
-
-            if (!string.IsNullOrEmpty(latestSceneOriginJson))
-            {
-                string originLine = latestSceneOriginJson;
-                latestSceneOriginJson = null;
-                try
-                {
-                    SceneOriginMessage om = JsonUtility.FromJson<SceneOriginMessage>(originLine);
-                    if (om != null)
-                    {
-                        if (om.active != 0)
-                            _pythonVisualSceneOffset = new Vector3(om.x, om.y, om.z);
-                        else
-                            _pythonVisualSceneOffset = Vector3.zero;
-                        _pythonClickOpensGodView = om.click_god_view != 0;
-                        GetOrCreateUnisisSceneRoot();
-                        SendSceneOriginAck(om.seq);
-                        if (showDebugLog)
-                        {
-                            Debug.Log($"{LogTag()} scene_origin message: seq={om.seq}, active={om.active}, offset={_pythonVisualSceneOffset}, click_god_view={_pythonClickOpensGodView}");
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Debug.LogWarning($"{LogTag()} scene_origin parse failed: {ex.Message}");
-                }
-            }
             
             // Finally update state
             if (latestState != null)
@@ -1552,7 +1572,9 @@ public partial class Sync : MonoBehaviour
                 UpdateGameObjects(latestState);
                 latestState = null;
             }
-            
+
+            TickClientSceneCacheExport();
+
             // Process joint information response (in main thread)
             string jointInfoResponse = null;
             lock (stateLock)
@@ -1675,20 +1697,230 @@ public partial class Sync : MonoBehaviour
         return connectionMode == ConnectionMode.Local ? localHost : remoteHost;
     }
 
+    /// <summary>TCP peer used for mesh URL fallback when Python sends 0.0.0.0.</summary>
+    string GetSyncSignalHost()
+    {
+        if (!string.IsNullOrWhiteSpace(connectedHost))
+            return connectedHost;
+        return GetActiveHost();
+    }
+
+    /// <summary>
+    /// Apply a connection profile before <see cref="Start"/> connects (called by <see cref="UnisisConnectionManager"/>).
+    /// Only connection / presentation fields from the entry are written — prefab Inspector host/port are ignored when
+    /// the manager spawns a fresh <see cref="Sync"/> via <c>AddComponent</c>.
+    /// </summary>
+    public void ConfigureFromConnectionEntry(UnisisConnectionEntry entry, bool managedInstance)
+    {
+        if (entry == null)
+            return;
+
+        managedByConnectionManager = managedInstance;
+        if (managedInstance)
+            enableMeshColliders = true;
+        connectionMode = ConnectionMode.Local;
+        localHost = string.IsNullOrWhiteSpace(entry.host) ? "127.0.0.1" : entry.host.Trim();
+        localPort = entry.port;
+        remoteHost = localHost;
+        remotePort = entry.port;
+        runtimeConfigKey = string.IsNullOrWhiteSpace(entry.label) ? "" : entry.label.Trim();
+
+        enableObservationViewOnSelect = !UnisisConnectionSceneLabels.IsBackgroundConnection(entry);
+
+        SetConfiguredVisualSceneOffset(entry.sceneOffset, entry.sceneOffsetConfigured);
+        SetClientCacheProfile(entry.cacheProfile);
+        ApplyFocusSettingsFromConnectionEntry(entry);
+        ConfigureMirageRenderer(entry.mirrors);
+        ConfigureSceneLabels(entry);
+        BindLocalHelperSyncReferences();
+
+        if (entry.sceneOffsetConfigured)
+        {
+            GetOrCreateUnisisSceneRoot();
+            ApplyYamlOffsetOnRootCreate();
+        }
+    }
+
+    /// <summary>Re-read focus camera fields from a connection entry (runtime Inspector tuning).</summary>
+    public void ApplyFocusSettingsFromConnectionEntry(UnisisConnectionEntry entry)
+    {
+        if (entry == null)
+            return;
+
+        observationViewLocalPosition = entry.focusCameraLocalPosition;
+        observationViewLocalRotation = Quaternion.Euler(entry.focusCameraLocalEuler);
+        if (entry.HasFocusCameraOffset)
+        {
+            focusCameraWorldOffset = entry.focusCameraWorldOffset;
+            focusLookAtWorldOffset = entry.focusLookAtWorldOffset;
+            _useLegacyObservationPose = false;
+        }
+        else
+        {
+            _useLegacyObservationPose = true;
+        }
+    }
+
+    void RefreshFocusSettingsFromConnectionManager()
+    {
+        if (!managedByConnectionManager)
+            return;
+
+        UnisisConnectionManager mgr = UnisisConnectionManager.Instance;
+        if (mgr == null)
+            return;
+
+        UnisisConnectionEntry entry = mgr.FindEntryByPort(localPort);
+        if (entry != null)
+            ApplyFocusSettingsFromConnectionEntry(entry);
+    }
+
+    SyncMirageRenderer _mirageRenderer;
+    UnisisConnectionSceneLabels _connectionSceneLabels;
+
+    void ConfigureSceneLabels(UnisisConnectionEntry entry)
+    {
+        if (_connectionSceneLabels == null)
+            _connectionSceneLabels = GetComponent<UnisisConnectionSceneLabels>();
+        if (_connectionSceneLabels == null)
+            _connectionSceneLabels = gameObject.AddComponent<UnisisConnectionSceneLabels>();
+        _connectionSceneLabels.Configure(this, entry);
+    }
+
+    void ConfigureMirageRenderer(IReadOnlyList<UnisisSceneMirrorEntry> mirrors)
+    {
+        if (mirrors == null || mirrors.Count == 0)
+        {
+            if (_mirageRenderer != null)
+                _mirageRenderer.Configure(null);
+            return;
+        }
+
+        if (_mirageRenderer == null)
+        {
+            _mirageRenderer = GetComponent<SyncMirageRenderer>();
+            if (_mirageRenderer == null)
+                _mirageRenderer = gameObject.AddComponent<SyncMirageRenderer>();
+            _mirageRenderer.Bind(this, showDebugLog);
+        }
+
+        _mirageRenderer.Configure(mirrors);
+    }
+
+    void MarkMirageDirty()
+    {
+        if (_mirageRenderer != null)
+            _mirageRenderer.MarkDirty();
+    }
+
+    /// <summary>
+    /// connections.yaml scene_offset — when <paramref name="overridesPythonYaml"/> is true,
+    /// wins over Python scene.offset for this Sync instance.
+    /// </summary>
+    public void SetConfiguredVisualSceneOffset(Vector3 offset, bool overridesPythonYaml = false)
+    {
+        _configuredConnectionSceneOffset = offset;
+        _configuredConnectionSceneOffsetKnown = true;
+        _connectionSceneOffsetOverridesPython = overridesPythonYaml;
+        if (overridesPythonYaml
+            && _unisisSceneRootYamlPositionApplied
+            && _appliedYamlSceneOffset != offset)
+        {
+            _unisisSceneRootYamlPositionApplied = false;
+        }
+    }
+
+    bool HasEffectiveSceneOffset() =>
+        (_configuredConnectionSceneOffsetKnown && _connectionSceneOffsetOverridesPython)
+        || _pythonVisualSceneOffsetKnown;
+
+    Vector3 ResolveEffectiveSceneOffset() =>
+        (_configuredConnectionSceneOffsetKnown && _connectionSceneOffsetOverridesPython)
+            ? _configuredConnectionSceneOffset
+            : _pythonVisualSceneOffset;
+
+    bool NeedsYamlOffsetApply()
+    {
+        if (!HasEffectiveSceneOffset())
+            return false;
+        Vector3 want = ResolveEffectiveSceneOffset();
+        return !_unisisSceneRootYamlPositionApplied || _appliedYamlSceneOffset != want;
+    }
+
+    void NotePythonVisualSceneOffset(Vector3 offset)
+    {
+        _pythonVisualSceneOffset = offset;
+        _pythonVisualSceneOffsetKnown = true;
+        if (_connectionSceneOffsetOverridesPython)
+            return;
+        if (_unisisSceneRootYamlPositionApplied && _appliedYamlSceneOffset != offset)
+            _unisisSceneRootYamlPositionApplied = false;
+    }
+
+    /// <summary>Wire helper scripts on this prefab instance to this Sync (avoid FindObjectOfType cross-talk).</summary>
+    public void BindLocalHelperSyncReferences()
+    {
+        CacheInteractionHelpers();
+
+        if (cachedInteractionUI != null)
+            cachedInteractionUI.genesisSync = this;
+        if (cachedJointVisualizer != null)
+            cachedJointVisualizer.genesisSync = this;
+
+        EntityCreator creator = GetComponentInChildren<EntityCreator>(true);
+        if (creator != null)
+            creator.genesisSync = this;
+
+        if (cachedForceSender != null)
+            cachedForceSender.BindSync(this);
+
+        TransformGizmo gizmo = GetComponentInChildren<TransformGizmo>(true);
+        if (gizmo != null)
+            gizmo.BindSync(this);
+
+        RobotScenePreviewUi preview = GetComponentInChildren<RobotScenePreviewUi>(true);
+        if (preview != null)
+        {
+            preview.sync = this;
+            preview.bindToDefaultSync = false;
+        }
+
+        MouseSpringDrag springDrag = GetComponentInChildren<MouseSpringDrag>(true);
+        if (springDrag != null)
+            springDrag.genesisSync = this;
+    }
+
     int GetActivePort()
     {
         return connectionMode == ConnectionMode.Local ? localPort : remotePort;
     }
 
+    /// <summary>Another Sync already connected to the same host:port (one TCP client per Python port).</summary>
+    Sync FindOtherConnectedSyncOnEndpoint(string host, int port)
+    {
+        Sync[] all = FindObjectsOfType<Sync>(true);
+        for (int i = 0; i < all.Length; i++)
+        {
+            Sync s = all[i];
+            if (s == null || s == this || !s.IsConnected())
+                continue;
+            if (s.GetActiveHost() == host && s.GetActivePort() == port)
+                return s;
+        }
+        return null;
+    }
+
     public void ConnectToGenesis()
     {
-        Sync alreadyConnected = ResolveCommandSync(null);
-        if (alreadyConnected != null && alreadyConnected != this && alreadyConnected.IsConnected())
+        string host = GetActiveHost();
+        int port = GetActivePort();
+        Sync peerOnSamePort = FindOtherConnectedSyncOnEndpoint(host, port);
+        if (peerOnSamePort != null)
         {
             if (showDebugLog)
             {
                 Debug.Log(
-                    $"{LogTag()} Skipping TCP connect: {alreadyConnected.gameObject.name} already owns Python port {alreadyConnected.GetActivePort()}. Commands will route there.");
+                    $"{LogTag()} Skipping TCP connect: {peerOnSamePort.gameObject.name} already connected to {host}:{port}.");
             }
             return;
         }
@@ -1702,10 +1934,10 @@ public partial class Sync : MonoBehaviour
             }
         }
 
-        string host = GetActiveHost();
-        int port = GetActivePort();
         connectedHost = host;
         connectedPort = port;
+        ResetClientSceneCacheTracking();
+        ResetMeshDeliveryStateForResync();
 
         try
         {
@@ -1893,6 +2125,10 @@ public partial class Sync : MonoBehaviour
                                         lock (stateLock)
                                         {
                                             latestSceneOriginJson = msg;
+                                            if (TryParseSceneOriginMessage(msg, out Vector3 off))
+                                            {
+                                                NotePythonVisualSceneOffset(off);
+                                            }
                                         }
                                         continue;
                                     }
@@ -2265,8 +2501,6 @@ public partial class Sync : MonoBehaviour
                                     else if (TryParseUiLogLineMessage(msg, out string logTime, out string logText, out string logColor))
                                     {
                                         UnisisLogScrollUi.EnqueueFromBackground(logTime, logText, logColor);
-                                        if (showDebugLog)
-                                            Debug.Log("[Sync] Received ui_log_line");
                                     }
                                     else if (TryParseRobotTelemetrySchema(msg, out string schemaRobot, out string schemaEe, out string[] schemaDims))
                                     {
@@ -2283,8 +2517,6 @@ public partial class Sync : MonoBehaviour
                                             UnisisRobotTimelineUi.ReceiveTelemetrySchema(this, sampleRobot, string.Empty, sampleDims);
                                         }
                                         UnisisRobotTimelineUi.ReceiveTelemetrySample(this, sampleRobot, sampleValues, 0f);
-                                        if (showDebugLog)
-                                            Debug.Log($"[Sync] Received ui_robot_telemetry robot={sampleRobot} values={sampleValues.Length} dims={(sampleDims != null ? sampleDims.Length : 0)}");
                                     }
                                     else if (msg.Contains("\"type\":\"ui_log\"") || msg.Contains("\"type\": \"ui_log\""))
                                     {
@@ -2419,14 +2651,19 @@ public partial class Sync : MonoBehaviour
 
     void UpdateGameObjects(SceneState state)
     {
-        // Only apply origin from SceneState when Python explicitly set scene_origin_active (non-zero).
-        // JsonUtility defaults missing fields to 0 — treating 0 as "clear" overwrote a valid scene_origin push every frame.
-        if (state.scene_origin_active != 0)
+        CaptureSceneStateSnapshot(state);
+        // YAML scene.offset: read once before/at root creation; never overwrite Position every frame.
+        if (!_unisisSceneRootYamlPositionApplied && state.scene_origin_active != 0)
         {
-            _pythonVisualSceneOffset = new Vector3(
+            NotePythonVisualSceneOffset(new Vector3(
                 state.scene_origin_x,
                 state.scene_origin_y,
-                state.scene_origin_z);
+                state.scene_origin_z));
+        }
+        if (NeedsYamlOffsetApply())
+        {
+            GetOrCreateUnisisSceneRoot();
+            ApplyYamlOffsetOnRootCreate();
         }
 
         if (state.entities == null)
@@ -2482,7 +2719,7 @@ public partial class Sync : MonoBehaviour
                 // child Renderers — if we run that after mesh sync, every tick of SceneState overwrites arm
                 // meshes with one grey template (URP Base Map tint 128, etc.).
                 bool hasMeshHierarchy = meshDataReceived.ContainsKey(entityState.idx) && meshDataReceived[entityState.idx];
-                bool hasMaterialOverride = UnisisMaterialOverrideStore.EntityHasMaterialOverride(go);
+                bool hasMaterialOverride = UnisisMaterialOverrideStore.EntityHasMaterialOverride(go, this);
                 if (!hasMeshHierarchy && !hasMaterialOverride)
                     ApplyMaterialByTags(go, entityState.tags);
                 // Apply synced primitive color when this entity is not already replaced by mesh_data hierarchy.
@@ -2586,17 +2823,74 @@ public partial class Sync : MonoBehaviour
             return;
         }
 
+        if (!string.IsNullOrEmpty(fileMsg.project_root))
+            _meshProjectRoot = fileMsg.project_root.Replace('\\', '/');
+
+        PrepareEntityForMeshReload(fileMsg.entity_idx);
+
+        if (meshDataReceived.TryGetValue(fileMsg.entity_idx, out bool alreadyLoaded) && alreadyLoaded)
+        {
+            string meshCacheKeyEarly = UnisisAssetDiskCache.NormalizeMeshCacheKey(
+                fileMsg.file_path_relative, fileMsg.mesh_url);
+            _entityMeshCacheKeys.TryGetValue(fileMsg.entity_idx, out string prevMeshCacheKey);
+            _entityMeshContentHashes.TryGetValue(fileMsg.entity_idx, out string prevContentHash);
+            bool cacheKeyUnchanged = !string.IsNullOrEmpty(prevMeshCacheKey) &&
+                string.Equals(prevMeshCacheKey, meshCacheKeyEarly, StringComparison.Ordinal);
+            bool contentHashUnchanged = !string.IsNullOrEmpty(fileMsg.content_hash) &&
+                !string.IsNullOrEmpty(prevContentHash) &&
+                string.Equals(prevContentHash, fileMsg.content_hash, StringComparison.Ordinal);
+            if (cacheKeyUnchanged && contentHashUnchanged)
+            {
+                if (showDebugLog)
+                    Debug.Log($"{LogTag()} Mesh already loaded for entity {fileMsg.entity_idx} (cache key + content hash unchanged), skip file");
+                return;
+            }
+            if (showDebugLog)
+                Debug.Log($"{LogTag()} Mesh changed for entity {fileMsg.entity_idx}, reloading (key={cacheKeyUnchanged}, hash={contentHashUnchanged})");
+            meshDataReceived[fileMsg.entity_idx] = false;
+            ClearHttpTextureCache();
+            if (!string.IsNullOrEmpty(meshCacheKeyEarly))
+                UnisisAssetDiskCache.TryDeleteMeshJson(meshCacheKeyEarly);
+        }
+
+        string meshCacheKey = UnisisAssetDiskCache.NormalizeMeshCacheKey(
+            fileMsg.file_path_relative, fileMsg.mesh_url);
+        RememberEntityMeshCacheKey(fileMsg.entity_idx, meshCacheKey);
+        RememberEntityMeshContentHash(fileMsg.entity_idx, fileMsg.content_hash);
+
+        EnsureMeshHttpBaseUrl(fileMsg.mesh_url);
+
         // Prefer URL when present (server/client mode): download then parse
         if (!string.IsNullOrEmpty(fileMsg.mesh_url))
         {
             Debug.Log($"[Sync] Loading mesh from URL: {fileMsg.mesh_url}");
             MeshDataLoader.LoadFromUrl(this, fileMsg.mesh_url,
-                onDone: meshData => { lock (stateLock) { pendingMeshDataToApply.Enqueue(meshData); } },
-                onError: err => Debug.LogError($"[Sync] Mesh load from URL failed: {err}"));
+                onDone: meshData =>
+                {
+                    ApplyMeshFileEntityIdentity(meshData, fileMsg);
+                    lock (stateLock) { pendingMeshDataToApply.Enqueue(meshData); }
+                },
+                onError: err => Debug.LogError($"[Sync] Mesh load from URL failed: {err}"),
+                fallbackHost: GetSyncSignalHost(),
+                meshCacheKey: meshCacheKey,
+                expectedContentHash: fileMsg.content_hash);
             return;
         }
 
-        // Local path mode: resolve path then load via loader
+        // Local path mode: disk cache first, then resolve filesystem path
+        if (!string.IsNullOrEmpty(meshCacheKey) &&
+            MeshDataLoader.TryLoadFromDiskCache(meshCacheKey, out MeshDataMessage cachedMesh, fileMsg.content_hash))
+        {
+            if (showDebugLog)
+                Debug.Log($"{LogTag()} Mesh disk cache hit: {meshCacheKey}");
+            ApplyMeshFileEntityIdentity(cachedMesh, fileMsg);
+            lock (stateLock)
+            {
+                pendingMeshDataToApply.Enqueue(cachedMesh);
+            }
+            return;
+        }
+
         string filePath = null;
         if (!string.IsNullOrEmpty(fileMsg.file_path))
         {
@@ -2644,11 +2938,37 @@ public partial class Sync : MonoBehaviour
 
         if (MeshDataLoader.LoadFromPath(filePath, out MeshDataMessage meshData))
         {
+            if (!string.IsNullOrEmpty(meshCacheKey))
+            {
+                try
+                {
+                    string json = System.IO.File.ReadAllText(filePath);
+                    UnisisAssetDiskCache.TryWriteMeshJson(meshCacheKey, json);
+                }
+                catch (Exception ex)
+                {
+                    if (showDebugLog)
+                        Debug.LogWarning($"{LogTag()} Mesh disk cache write skipped: {ex.Message}");
+                }
+            }
+
+            ApplyMeshFileEntityIdentity(meshData, fileMsg);
             lock (stateLock)
             {
                 pendingMeshDataToApply.Enqueue(meshData);
             }
         }
+    }
+
+    static void ApplyMeshFileEntityIdentity(MeshDataMessage meshData, MeshDataFileMessage fileMsg)
+    {
+        if (meshData == null || fileMsg == null)
+            return;
+        meshData.entity_idx = fileMsg.entity_idx;
+        if (!string.IsNullOrEmpty(fileMsg.entity_uid))
+            meshData.entity_uid = fileMsg.entity_uid;
+        if (!string.IsNullOrEmpty(fileMsg.entity_name))
+            meshData.entity_name = fileMsg.entity_name;
     }
 
     /// <summary>
@@ -2764,13 +3084,42 @@ public partial class Sync : MonoBehaviour
         NotifyRobotPreviewUiRefresh();
         TryApplyStoredMaterialOverrides();
         ReflectiveSurface.RefreshAllInScene();
+        MarkMirageDirty();
+        TryExportClientSceneCacheIfReady();
     }
 
-    static void TryApplyStoredMaterialOverrides()
+    void TryApplyStoredMaterialOverrides()
     {
         RuntimeMaterialPalette palette = UnityEngine.Object.FindObjectOfType<RuntimeMaterialPalette>(true);
         if (palette != null)
-            UnisisMaterialOverrideStore.TryApply(palette);
+            UnisisMaterialOverrideStore.TryApply(palette, this);
+    }
+
+    void ResetMeshBuildPipeline()
+    {
+        lock (stateLock)
+        {
+            pendingMeshDataToApply.Clear();
+        }
+        currentMeshBuildMessage = null;
+        currentMeshBuildTasks = null;
+        currentMeshBuildTaskIndex = 0;
+    }
+
+    void ClearHttpTextureCache()
+    {
+        foreach (var kv in _httpTextureCache)
+        {
+            if (kv.Value != null)
+                Destroy(kv.Value);
+        }
+        _httpTextureCache.Clear();
+    }
+
+    void PrepareEntityForMeshReload(int entityIdx)
+    {
+        if (entityMap.TryGetValue(entityIdx, out GameObject root) && root != null)
+            root.SetActive(false);
     }
 
     /// <summary>
@@ -2803,12 +3152,16 @@ public partial class Sync : MonoBehaviour
         MeshRenderer meshRenderer = geomGo.AddComponent<MeshRenderer>();
         Material mat = CreateOrCloneMeshMaterial(entityIdx);
         ApplyDoubleSidedToMaterial(mat);
-        if (entityShapeTypeMap.TryGetValue(entityIdx, out string shapePre) && shapePre == "robot" && defaultRobotMaterial != null)
+        bool hasExplicitColor = geomData.color != null && geomData.color.Length >= 3;
+        bool neutralGreyTint = hasExplicitColor &&
+            IsNeutralGreyAlbedoRgb(geomData.color[0], geomData.color[1], geomData.color[2]);
+        if (entityShapeTypeMap.TryGetValue(entityIdx, out string shapePre) && shapePre == "robot" &&
+            defaultRobotMaterial != null && (!hasExplicitColor || neutralGreyTint))
             ApplyLitAlbedoTint(mat, Color.white);
         bool textureLoaded = false;
         if (!string.IsNullOrEmpty(geomData.texture_path))
         {
-            Texture2D texture = LoadTextureFromPath(geomData.texture_path);
+            Texture2D texture = LoadTextureForGeom(geomData.texture_path);
             if (texture != null)
             {
                 if (mat.HasProperty("_BaseMap"))
@@ -3023,13 +3376,17 @@ public partial class Sync : MonoBehaviour
                     MeshRenderer meshRenderer = geomGo.AddComponent<MeshRenderer>();
                     Material mat = CreateOrCloneMeshMaterial(entityIdx);
                     ApplyDoubleSidedToMaterial(mat);
-                    if (entityShapeTypeMap.TryGetValue(entityIdx, out string shapePre2) && shapePre2 == "robot" && defaultRobotMaterial != null)
+                    bool hasExplicitColor2 = geomData.color != null && geomData.color.Length >= 3;
+                    bool neutralGreyTint2 = hasExplicitColor2 &&
+                        IsNeutralGreyAlbedoRgb(geomData.color[0], geomData.color[1], geomData.color[2]);
+                    if (entityShapeTypeMap.TryGetValue(entityIdx, out string shapePre2) && shapePre2 == "robot" &&
+                        defaultRobotMaterial != null && (!hasExplicitColor2 || neutralGreyTint2))
                         ApplyLitAlbedoTint(mat, Color.white);
 
                     bool textureLoaded = false;
                     if (!string.IsNullOrEmpty(geomData.texture_path))
                     {
-                        Texture2D texture = LoadTextureFromPath(geomData.texture_path);
+                        Texture2D texture = LoadTextureForGeom(geomData.texture_path);
                         if (texture != null)
                         {
                             if (mat.HasProperty("_BaseMap"))
@@ -3188,180 +3545,159 @@ public partial class Sync : MonoBehaviour
         
         ReapplyStoredCameraSensors($"after mesh load for entity {entityIdx}");
         ReapplyStoredTactileSensors($"after mesh load for entity {entityIdx}");
+        MarkMirageDirty();
     }
-    
-    // Removed: AttachCameraToLastMesh method - no longer create automatic head camera
     
     // Removed: CreateSideCamera method - no longer create automatic side camera
     
     // Removed: CreateOrGetCameraCanvas and CreateCameraRawImages methods - no longer create automatic cameras
     
 
-    Texture2D LoadTextureFromPath(string texturePath)
+    void EnsureMeshHttpBaseUrl(string meshUrl)
     {
-        try
+        if (!string.IsNullOrEmpty(meshUrl))
         {
-            if (string.IsNullOrEmpty(texturePath))
-            {
-                return null;
-            }
-            
-            string fullPath = null;
+            string origin = MeshDataLoader.ResolveHttpOrigin(meshUrl, GetSyncSignalHost());
+            if (!string.IsNullOrEmpty(origin))
+                _meshHttpBaseUrl = origin;
+            return;
+        }
 
-            // Use Unity executable working dir + Application.dataPath parent as starting points,
-            // then walk parents to handle different repo layouts.
-            string cwd = System.IO.Directory.GetCurrentDirectory();
-            string unityProjectRoot = cwd;
+        string host = GetSyncSignalHost();
+        if (!string.IsNullOrWhiteSpace(host))
+        {
+            int meshPort = connectedPort > 0 ? connectedPort + 200 : 8080;
+            _meshHttpBaseUrl = $"http://{host.Trim()}:{meshPort}";
+        }
+    }
+
+    Texture2D TryLoadTextureFromLocalPaths(string texturePath)
+    {
+        if (string.IsNullOrEmpty(texturePath))
+            return null;
+
+        string normalized = texturePath.Replace('\\', '/');
+        var candidates = new System.Collections.Generic.List<string>();
+        if (System.IO.Path.IsPathRooted(texturePath))
+            candidates.Add(texturePath);
+
+        if (!string.IsNullOrEmpty(_meshProjectRoot))
+        {
+            candidates.Add(System.IO.Path.Combine(_meshProjectRoot, normalized));
+            const string texPrefix = "unity_mesh_data/textures/";
+            int marker = normalized.IndexOf(texPrefix, StringComparison.Ordinal);
+            if (marker >= 0)
+                candidates.Add(System.IO.Path.Combine(_meshProjectRoot, normalized.Substring(marker)));
+        }
+
+        string unityRoot = System.IO.Directory.GetCurrentDirectory();
+        candidates.Add(System.IO.Path.Combine(unityRoot, normalized));
+        int texMarker = normalized.IndexOf("unity_mesh_data/textures/", StringComparison.Ordinal);
+        if (texMarker >= 0)
+            candidates.Add(System.IO.Path.Combine(unityRoot, normalized.Substring(texMarker)));
+
+        foreach (string candidate in candidates)
+        {
+            if (string.IsNullOrEmpty(candidate) || !System.IO.File.Exists(candidate))
+                continue;
             try
             {
-                if (!string.IsNullOrEmpty(Application.dataPath))
+                byte[] bytes = System.IO.File.ReadAllBytes(candidate);
+                Texture2D tex = TextureFromImageBytes(bytes, System.IO.Path.GetFileName(candidate));
+                if (tex != null)
                 {
-                    string parent = System.IO.Path.GetDirectoryName(Application.dataPath);
-                    if (!string.IsNullOrEmpty(parent))
-                    {
-                        unityProjectRoot = parent;
-                    }
-                }
-            }
-            catch
-            {
-                // Fallback to cwd only.
-            }
-
-            System.Collections.Generic.List<string> bases = new System.Collections.Generic.List<string>();
-            void AddBaseIfValid(string p)
-            {
-                if (string.IsNullOrEmpty(p)) return;
-                p = p.Replace('\\', '/');
-                if (!bases.Contains(p)) bases.Add(p);
-            }
-
-            AddBaseIfValid(unityProjectRoot);
-            AddBaseIfValid(cwd);
-
-            System.IO.DirectoryInfo d = new System.IO.DirectoryInfo(unityProjectRoot);
-            for (int i = 0; i < 8 && d != null; i++)
-            {
-                AddBaseIfValid(d.FullName);
-                d = d.Parent;
-            }
-
-            foreach (string b in bases)
-            {
-                string c1 = System.IO.Path.Combine(b, texturePath).Replace('\\', '/');
-                if (System.IO.File.Exists(c1))
-                {
-                    fullPath = c1;
-                    break;
-                }
-
-                string c2 = System.IO.Path.Combine(b, "unisis", texturePath).Replace('\\', '/');
-                if (System.IO.File.Exists(c2))
-                {
-                    fullPath = c2;
-                    break;
-                }
-            }
-
-            if (string.IsNullOrEmpty(fullPath) && showDebugLog)
-            {
-                Debug.LogWarning($"[Sync] Path does not exist: {System.IO.Path.Combine(unityProjectRoot, texturePath).Replace('\\', '/')}");
-            }
-            
-            if (string.IsNullOrEmpty(fullPath) && System.IO.Path.IsPathRooted(texturePath))
-            {
-                if (System.IO.File.Exists(texturePath))
-                {
-                    fullPath = texturePath;
                     if (showDebugLog)
-                    {
-                        Debug.Log($"[Sync] Found texture file (absolute path): {fullPath}");
-                    }
+                        Debug.Log($"[Sync] Texture loaded from local path: {candidate}");
+                    return tex;
                 }
             }
-
-            if (string.IsNullOrEmpty(fullPath))
-            {
-                // If texturePath is already a relative path (like genesis/assets/urdf/plane/checker.png), use it directly
-                // If texturePath is just a filename (like checker.png), try to find it in genesis/assets/textures/ directory
-                string textureSearchPath = texturePath;
-                if (!texturePath.Contains("/") && !texturePath.Contains("\\"))
-                {
-                    // Just a filename, try to find it in genesis/assets/textures/ directory
-                    textureSearchPath = System.IO.Path.Combine("genesis", "assets", "textures", texturePath);
-                }
-                
-                string genesisAssetsPath = System.IO.Path.Combine(unityProjectRoot, textureSearchPath);
-                genesisAssetsPath = genesisAssetsPath.Replace('\\', '/');
-                if (System.IO.File.Exists(genesisAssetsPath))
-                {
-                    fullPath = genesisAssetsPath;
-                }
-            }
-            
-            // Method 4: Try relative to Assets directory (Unity special path)
-            if (string.IsNullOrEmpty(fullPath))
-            {
-                string assetsPath = System.IO.Path.Combine(unityProjectRoot, "Assets", texturePath);
-                assetsPath = assetsPath.Replace('\\', '/');
-                if (System.IO.File.Exists(assetsPath))
-                {
-                    fullPath = assetsPath;
-                }
-            }
-            
-            if (string.IsNullOrEmpty(fullPath))
+            catch (Exception ex)
             {
                 if (showDebugLog)
-                {
-                    string textureSearchPath = texturePath.Contains("/") || texturePath.Contains("\\") ? texturePath : System.IO.Path.Combine("genesis", "assets", "textures", texturePath);
-                   
-                }
-                return null;
-            }
-            
-            // Read file bytes
-            byte[] fileData = System.IO.File.ReadAllBytes(fullPath);
-            if (fileData == null || fileData.Length == 0)
-            {
-                return null;
-            }
-
-            // Create Texture2D and load image
-            Texture2D texture = new Texture2D(2, 2); // Temporary size, LoadImage will adjust automatically
-            bool loaded = texture.LoadImage(fileData);
-            
-            if (loaded)
-            {
-                // Set texture parameters
-                texture.wrapMode = TextureWrapMode.Repeat;
-                texture.filterMode = FilterMode.Bilinear;
-                texture.name = System.IO.Path.GetFileName(fullPath); // Set texture name for debugging
-                return texture;
-            }
-            else
-            {
-                if (showDebugLog)
-                {
-                    // Check file format (via file header)
-                    if (fileData.Length >= 4)
-                    {
-                        string header = System.Text.Encoding.ASCII.GetString(fileData, 0, Math.Min(4, fileData.Length));
-                    }
-                }
-                Destroy(texture);
-                return null;
+                    Debug.LogWarning($"[Sync] Local texture read failed ({candidate}): {ex.Message}");
             }
         }
-        catch (System.Exception ex)
+        return null;
+    }
+
+    Texture2D LoadTextureForGeom(string texturePath)
+    {
+        if (string.IsNullOrEmpty(texturePath))
+            return null;
+
+        string cacheKey = UnisisAssetDiskCache.NormalizeTextureCacheKey(texturePath);
+        if (!string.IsNullOrEmpty(cacheKey) &&
+            _httpTextureCache.TryGetValue(cacheKey, out Texture2D memCached) && memCached != null)
+            return memCached;
+
+        if (!string.IsNullOrEmpty(cacheKey) &&
+            UnisisAssetDiskCache.TryReadTextureBytes(cacheKey, out byte[] diskBytes))
+        {
+            Texture2D diskTex = TextureFromImageBytes(diskBytes, System.IO.Path.GetFileName(cacheKey));
+            if (diskTex != null)
+            {
+                if (showDebugLog)
+                    Debug.Log($"[Sync] Texture disk cache hit: {cacheKey}");
+                _httpTextureCache[cacheKey] = diskTex;
+                return diskTex;
+            }
+        }
+
+        Texture2D localTex = TryLoadTextureFromLocalPaths(texturePath);
+        if (localTex != null)
+        {
+            if (!string.IsNullOrEmpty(cacheKey))
+                _httpTextureCache[cacheKey] = localTex;
+            return localTex;
+        }
+
+        if (string.IsNullOrEmpty(_meshHttpBaseUrl))
+            return null;
+
+        string fileName = System.IO.Path.GetFileName(texturePath.Replace('\\', '/'));
+        if (string.IsNullOrEmpty(fileName))
+            return null;
+
+        string url = $"{_meshHttpBaseUrl}/textures/{Uri.EscapeDataString(fileName)}";
+        if (!MeshDataLoader.TryDownloadTextureBytes(url, out byte[] downloadedBytes) ||
+            downloadedBytes == null || downloadedBytes.Length == 0)
         {
             if (showDebugLog)
-            {
-                Debug.LogError($"[Sync] Texture loading exception: {ex.Message}");
-                Debug.LogError($"[Sync] Texture path: {texturePath}");
-            }
+                Debug.LogWarning($"[Sync] Texture HTTP load failed: {url}");
             return null;
         }
+
+        if (!string.IsNullOrEmpty(cacheKey))
+            UnisisAssetDiskCache.TryWriteTextureBytes(cacheKey, downloadedBytes);
+
+        Texture2D downloaded = TextureFromImageBytes(downloadedBytes, fileName);
+        if (downloaded == null)
+            return null;
+
+        if (!string.IsNullOrEmpty(cacheKey))
+            _httpTextureCache[cacheKey] = downloaded;
+        if (showDebugLog)
+            Debug.Log($"[Sync] Texture loaded via HTTP: {url}");
+        return downloaded;
+    }
+
+    static Texture2D TextureFromImageBytes(byte[] bytes, string nameHint)
+    {
+        if (bytes == null || bytes.Length == 0)
+            return null;
+
+        Texture2D texture = new Texture2D(2, 2);
+        if (!texture.LoadImage(bytes))
+        {
+            UnityEngine.Object.Destroy(texture);
+            return null;
+        }
+
+        if (!string.IsNullOrEmpty(nameHint))
+            texture.name = nameHint;
+        texture.wrapMode = TextureWrapMode.Repeat;
+        texture.filterMode = FilterMode.Bilinear;
+        return texture;
     }
     
     Mesh CreateMeshFromData(GeomMeshData geomData)
@@ -3516,20 +3852,172 @@ public partial class Sync : MonoBehaviour
             SetLayerRecursively(unisisSceneRoot, gameObject.layer);
             // Root localScale affects world scale of entire subtree: X=-1 corrects unisis mesh X-axis flip
             unisisSceneRoot.transform.localScale = new Vector3(-1f, 1f, 1f);
+            ApplyYamlOffsetOnRootCreate();
         }
 
-        ApplyUnisisSceneRootTransform();
         return unisisSceneRoot;
     }
 
-    /// <summary>
-    /// Apply Inspector base + Python scene.offset to the UnisisScene root (must run whenever offset changes).
-    /// </summary>
-    void ApplyUnisisSceneRootTransform()
+    /// <summary>YAML scene.offset → UnisisScene local Position, once when the root is first created/bound.</summary>
+    void ApplyYamlOffsetOnRootCreate()
     {
-        if (unisisSceneRoot == null)
+        if (unisisSceneRoot == null || !HasEffectiveSceneOffset())
             return;
-        unisisSceneRoot.transform.localPosition = unisisScenePosition + _pythonVisualSceneOffset;
+        Vector3 offset = ResolveEffectiveSceneOffset();
+        if (_unisisSceneRootYamlPositionApplied && _appliedYamlSceneOffset == offset)
+            return;
+        unisisSceneRoot.transform.localPosition = offset;
+        _appliedYamlSceneOffset = offset;
+        _unisisSceneRootYamlPositionApplied = true;
+        string source = _connectionSceneOffsetOverridesPython
+            ? "connections.yaml scene_offset"
+            : (_pythonVisualSceneOffsetKnown ? "Python scene.offset" : "unknown");
+        Debug.Log($"{LogTag()} UnisisScene localPosition = {offset} ({source})");
+    }
+
+    void ProcessPendingSceneOriginLocked()
+    {
+        if (string.IsNullOrEmpty(latestSceneOriginJson))
+            return;
+        string originLine = latestSceneOriginJson;
+        latestSceneOriginJson = null;
+        try
+        {
+            SceneOriginMessage om = JsonUtility.FromJson<SceneOriginMessage>(originLine);
+            if (TryParseSceneOriginMessage(originLine, out Vector3 parsedOff))
+            {
+                NotePythonVisualSceneOffset(parsedOff);
+            }
+            else if (om != null && om.active != 0)
+            {
+                NotePythonVisualSceneOffset(new Vector3(om.x, om.y, om.z));
+            }
+            if (om != null)
+                CaptureSceneOriginCacheMeta(om, originLine);
+            if (om != null)
+                _pythonClickOpensGodView = om.click_god_view != 0;
+            if (NeedsYamlOffsetApply())
+            {
+                GetOrCreateUnisisSceneRoot();
+                ApplyYamlOffsetOnRootCreate();
+            }
+            if (om != null)
+            {
+                SendSceneOriginAck(om.seq);
+                if (showDebugLog)
+                {
+                    Debug.Log($"{LogTag()} scene_origin: seq={om.seq}, offset={_pythonVisualSceneOffset}");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"{LogTag()} scene_origin parse failed: {ex.Message}");
+        }
+    }
+
+    static bool TryParseSceneOriginMessage(string json, out Vector3 offset)
+    {
+        offset = Vector3.zero;
+        if (string.IsNullOrEmpty(json))
+            return false;
+
+        bool isDedicated = json.Contains("\"type\":\"scene_origin\"") || json.Contains("\"type\": \"scene_origin\"");
+        if (isDedicated)
+        {
+            if (!TryReadJsonFloat(json, "active", out float active) || active < 0.5f)
+                return false;
+            if (!TryReadJsonFloat(json, "x", out offset.x))
+                return false;
+            if (!TryReadJsonFloat(json, "y", out offset.y))
+                return false;
+            return TryReadJsonFloat(json, "z", out offset.z);
+        }
+
+        if (!TryReadJsonFloat(json, "scene_origin_active", out float stateActive) || stateActive < 0.5f)
+            return false;
+        if (!TryReadJsonFloat(json, "scene_origin_x", out offset.x))
+            return false;
+        if (!TryReadJsonFloat(json, "scene_origin_y", out offset.y))
+            return false;
+        return TryReadJsonFloat(json, "scene_origin_z", out offset.z);
+    }
+
+    static bool TryReadJsonString(string json, string key, out string value)
+    {
+        value = null;
+        string needle = "\"" + key + "\":";
+        int i = json.IndexOf(needle, StringComparison.Ordinal);
+        if (i < 0)
+        {
+            needle = "\"" + key + "\": ";
+            i = json.IndexOf(needle, StringComparison.Ordinal);
+        }
+        if (i < 0)
+            return false;
+        i += needle.Length;
+        while (i < json.Length && char.IsWhiteSpace(json[i]))
+            i++;
+        if (i >= json.Length || json[i] != '"')
+            return false;
+        i++;
+        int start = i;
+        while (i < json.Length && json[i] != '"')
+            i++;
+        if (i <= start)
+            return false;
+        value = json.Substring(start, i - start);
+        return !string.IsNullOrEmpty(value);
+    }
+
+    static bool TryReadJsonInt(string json, string key, out int value)
+    {
+        value = 0;
+        string needle = "\"" + key + "\":";
+        int i = json.IndexOf(needle, StringComparison.Ordinal);
+        if (i < 0)
+        {
+            needle = "\"" + key + "\": ";
+            i = json.IndexOf(needle, StringComparison.Ordinal);
+        }
+        if (i < 0)
+            return false;
+        i += needle.Length;
+        while (i < json.Length && char.IsWhiteSpace(json[i]))
+            i++;
+        int start = i;
+        while (i < json.Length && (char.IsDigit(json[i]) || json[i] == '-'))
+            i++;
+        if (i <= start)
+            return false;
+        return int.TryParse(json.Substring(start, i - start), out value);
+    }
+
+    static bool TryReadJsonFloat(string json, string key, out float value)
+    {
+        value = 0f;
+        string needle = "\"" + key + "\":";
+        int i = json.IndexOf(needle, StringComparison.Ordinal);
+        if (i < 0)
+        {
+            needle = "\"" + key + "\": ";
+            i = json.IndexOf(needle, StringComparison.Ordinal);
+        }
+        if (i < 0)
+            return false;
+        i += needle.Length;
+        while (i < json.Length && char.IsWhiteSpace(json[i]))
+            i++;
+        int j = i;
+        while (j < json.Length && "0123456789.eE+-".IndexOf(json[j]) >= 0)
+            j++;
+        if (j <= i)
+            return false;
+        return float.TryParse(
+            json.Substring(i, j - i),
+            System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out value);
     }
     
     GameObject GetOrCreateEntityRoot(int idx, string name)
@@ -3767,12 +4255,19 @@ public partial class Sync : MonoBehaviour
         return null;
     }
 
-    /// <summary>True when <paramref name="t"/> is the instance-local UnisisScene root or a descendant.</summary>
+    /// <summary>True when <paramref name="t"/> is under UnisisScene or a mirage render clone owned by this Sync.</summary>
     public bool IsTransformUnderUnisisScene(Transform t)
     {
         if (t == null) return false;
         Transform root = GetOrCreateUnisisSceneRoot().transform;
-        return t == root || t.IsChildOf(root);
+        if (t == root || t.IsChildOf(root))
+            return true;
+
+        MirageRenderClone mirage = t.GetComponentInParent<MirageRenderClone>();
+        if (mirage == null)
+            return false;
+        Sync owner = mirage.GetComponentInParent<Sync>();
+        return owner == this;
     }
 
     /// <summary>
@@ -3842,13 +4337,128 @@ public partial class Sync : MonoBehaviour
     /// <summary>World pose for the overview camera when this scene is selected.</summary>
     public bool TryGetObservationViewPose(out Vector3 worldPosition, out Quaternion worldRotation)
     {
+        return TryGetObservationViewPose(null, out worldPosition, out worldRotation);
+    }
+
+    /// <summary>
+    /// Focus scene A: offsets in A's local space (rotates with mirage yaw); camera always looks at lookAt.
+    /// </summary>
+    public bool TryGetObservationViewPose(Transform focusRoot, out Vector3 worldPosition, out Quaternion worldRotation)
+    {
         worldPosition = default;
         worldRotation = Quaternion.identity;
         if (!enableObservationViewOnSelect)
             return false;
 
-        worldPosition = transform.TransformPoint(observationViewLocalPosition);
-        worldRotation = NormalizeQuaternion(transform.rotation * observationViewLocalRotation);
+        RefreshFocusSettingsFromConnectionManager();
+
+        if (_useLegacyObservationPose)
+        {
+            worldPosition = transform.TransformPoint(observationViewLocalPosition);
+            worldRotation = NormalizeQuaternion(transform.rotation * observationViewLocalRotation);
+            return true;
+        }
+
+        focusRoot = ResolveFocusRoot(focusRoot);
+        if (focusRoot == null)
+            return false;
+
+        Quaternion targetRot = focusRoot.rotation;
+        Vector3 targetWorldPos = focusRoot.position;
+        Vector3 lookAt = targetWorldPos + targetRot * focusLookAtWorldOffset;
+        worldPosition = targetWorldPos + targetRot * focusCameraWorldOffset;
+
+        Vector3 forward = lookAt - worldPosition;
+        if (forward.sqrMagnitude < 1e-8f)
+            worldRotation = targetRot;
+        else
+            worldRotation = Quaternion.LookRotation(forward.normalized, Vector3.up);
+
+        if (showDebugLog)
+        {
+            Debug.Log(
+                $"{LogTag()} Focus A={focusRoot.name} pos={targetWorldPos} rot={targetRot.eulerAngles} " +
+                $"cam={worldPosition} lookAt={lookAt} dist={Vector3.Distance(worldPosition, lookAt):F2}");
+        }
+
+        return true;
+    }
+
+    /// <summary>Lab background (e.g. LabEnvironment :6000) — not a focusable workstation.</summary>
+    public bool IsBackgroundSceneConnection()
+    {
+        return UnisisConnectionSceneLabels.IsBackgroundConnection(ResolveConnectionEntry());
+    }
+
+    UnisisConnectionEntry ResolveConnectionEntry()
+    {
+        UnisisConnectionManager mgr = UnisisConnectionManager.Instance;
+        if (mgr != null)
+        {
+            UnisisConnectionEntry entry = mgr.FindEntryByPort(localPort);
+            if (entry != null)
+                return entry;
+        }
+
+        return new UnisisConnectionEntry
+        {
+            label = string.IsNullOrWhiteSpace(runtimeConfigKey) ? gameObject.name : runtimeConfigKey,
+            cacheProfile = GetActiveClientCacheProfile() ?? "",
+            port = localPort,
+        };
+    }
+
+    /// <summary>Resolve focus root from a physics pick (UnisisScene or mirage mount).</summary>
+    public Transform ResolveFocusRootFromPick(Transform hitTransform)
+    {
+        if (hitTransform == null)
+            return ResolveFocusRoot(null);
+
+        if (MirageRenderClone.IsMiragePick(hitTransform))
+        {
+            Transform mount = SyncMirageRenderer.ResolveMountRootFromHit(hitTransform);
+            if (mount != null)
+                return mount;
+        }
+
+        return GetOrCreateUnisisSceneRoot()?.transform;
+    }
+
+    Transform ResolveFocusRoot(Transform focusRoot)
+    {
+        if (focusRoot != null)
+            return focusRoot;
+        return GetOrCreateUnisisSceneRoot()?.transform;
+    }
+
+    static bool TryComputeFocusBoundsCenter(Transform root, out Vector3 center)
+    {
+        center = root != null ? root.position : Vector3.zero;
+        if (root == null)
+            return false;
+
+        Bounds? merged = null;
+        Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            Renderer r = renderers[i];
+            if (r == null || !r.enabled || !r.gameObject.activeInHierarchy)
+                continue;
+
+            if (!merged.HasValue)
+                merged = r.bounds;
+            else
+            {
+                Bounds b = merged.Value;
+                b.Encapsulate(r.bounds);
+                merged = b;
+            }
+        }
+
+        if (!merged.HasValue)
+            return false;
+
+        center = merged.Value.center;
         return true;
     }
 
@@ -3881,6 +4491,8 @@ public partial class Sync : MonoBehaviour
         if (!changed && !forceNotify) return;
         Debug.Log($"[Sync] Default Sync set to {candidate.gameObject.name} (#{candidate.GetInstanceID()}) changed={changed} force={forceNotify}");
         DefaultSyncChanged?.Invoke(s_defaultSync);
+        UnisisMaterialOverrideStore.ReloadForSync(candidate);
+        candidate.TryApplyStoredMaterialOverrides();
         candidate.RefreshCameraSensorViews();
         candidate.RefreshTactileSensorViews();
         candidate.RefreshRobotTelemetry();
@@ -4100,6 +4712,8 @@ public partial class Sync : MonoBehaviour
             {
                 Debug.Log($"[Sync] Created new entity GameObject: Entity_{idx}_{name}, Shape: {shapeType}");
             }
+
+            MarkMirageDirty();
         }
 
         entityMap[idx] = go;

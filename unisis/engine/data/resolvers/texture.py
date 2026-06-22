@@ -9,6 +9,7 @@ import os
 import xml.etree.ElementTree as ET
 from typing import Optional
 
+from unisis.engine.data.resolvers.mjcf_texture import lookup_mjcf_geom_texture
 from unisis.engine.exceptions import TextureResolveError
 
 
@@ -77,7 +78,17 @@ class TextureResolver:
                                 if mesh_path:
                                     return self._get_texture_path_from_mtl(mesh_path)
 
-            # 方法2：从URDF文件获取纹理路径
+            # Method 2: MJCF material -> texture file (LIBERO assets, etc.)
+            if hasattr(entity, "_morph"):
+                morph = entity._morph
+                if type(morph).__name__ == "MJCF":
+                    mjcf_tex = lookup_mjcf_geom_texture(
+                        morph, vis_geom, link, self.project_root
+                    )
+                    if mjcf_tex:
+                        return self._normalize_path(mjcf_tex)
+
+            # Method 3: Get texture path from URDF file
             if hasattr(entity, "_morph"):
                 morph = entity._morph
                 morph_type_name = type(morph).__name__

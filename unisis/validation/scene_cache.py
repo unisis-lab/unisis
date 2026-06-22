@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional, Union
 from unisis.engine.data.collectors.mesh_cache import mesh_json_path, sanitize_cache_key
 from unisis.scene.entities import BaseEntity
 from unisis.validation.unity_scene_client import (
-    unity_cache_profile_from_scene_raw,
+    resolve_unity_cache_profile,
     unity_click_god_view_from_scene_raw,
     unity_sync_port_from_scene_raw,
     unity_visual_offset_from_scene_raw,
@@ -219,12 +219,12 @@ def export_offline_scene_manifest(
     sim: Any = None,
 ) -> Optional[str]:
     """Write manifest.json when ``scene.unity.cache_profile`` is set."""
-    prof = profile or unity_cache_profile_from_scene_raw(raw)
-    if not prof:
+    profile = profile or resolve_unity_cache_profile(raw)
+    if not profile:
         return None
     payload = build_scene_manifest_payload(
         raw,
-        profile=prof,
+        profile=profile,
         project_root=project_root,
         entities_by_id=entities_by_id,
         source_yaml=source_yaml,
@@ -236,7 +236,7 @@ def export_offline_scene_manifest(
             flush=True,
         )
         return None
-    return write_scene_manifest(project_root, prof, payload)
+    return write_scene_manifest(project_root, profile, payload)
 
 
 def _resolve_project_root(sim: Any) -> str:
@@ -258,7 +258,10 @@ def try_export_offline_scene_manifest_after_materialize(
     *,
     bundle_path: Optional[Union[str, Path]] = None,
 ) -> Optional[str]:
-    profile = unity_cache_profile_from_scene_raw(raw)
+    profile = resolve_unity_cache_profile(
+        raw,
+        str(bundle_path) if bundle_path is not None else None,
+    )
     if not profile:
         return None
     project_root = _resolve_project_root(sim)

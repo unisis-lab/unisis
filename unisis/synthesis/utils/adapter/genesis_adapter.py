@@ -455,6 +455,38 @@ class GenesisAdapter(RobotAdapter):
         attached_entity.set_pos(pos, zero_velocity=True)
         attached_entity.set_quat(quat, zero_velocity=True)
 
+    def _ik_interpolation_plan(
+        self,
+        *,
+        target_pos: Any,
+        target_quat: Any,
+        num_waypoints: int = 120,
+        init_qpos: Any | None = None,
+    ) -> list[np.ndarray]:
+        current_pos, _ = self.get_ee_pose()
+        target_pos_arr = np.asarray(target_pos, dtype=np.float64).reshape(-1)
+        target_quat_arr = np.asarray(target_quat, dtype=np.float64).reshape(-1)
+        q_seed = (
+            to_numpy(init_qpos).reshape(-1).copy()
+            if init_qpos is not None
+            else self.get_current_qpos()
+        )
+        if q_seed.size == 0:
+            return []
+
+        travel_dist = float(np.linalg.norm(target_pos_arr - current_pos))
+        step_count = max(2, min(num_waypoints, int(np.ceil(travel_dist / 0.01)) + 1))
+        path: list[np.ndarray] = []
+        for alpha in np.linspace(0.0, 1.0, step_count + 1)[1:]:
+            waypoint_pos = current_pos + alpha * (target_pos_arr - current_pos)
+            q_seed = self.solve_ik_to_pose(
+                target_pos=waypoint_pos,
+                target_quat=target_quat_arr,
+                init_qpos=q_seed,
+            )
+            path.append(q_seed.copy())
+        return path
+
     def plan_to_pose(
         self,
         *,
@@ -492,8 +524,16 @@ class GenesisAdapter(RobotAdapter):
 
             valid = bool(to_numpy(is_valid).reshape(-1)[0])
             if not valid:
-                print("Genesis motion planner returned no valid path.")
-                return []
+                print(
+                    "Genesis motion planner returned no valid path; "
+                    "falling back to IK interpolation."
+                )
+                return self._ik_interpolation_plan(
+                    target_pos=target_pos,
+                    target_quat=target_quat,
+                    num_waypoints=num_waypoints,
+                    init_qpos=self.get_current_qpos(),
+                )
 
             waypoints = [to_numpy(waypoint).reshape(-1) for waypoint in path]
             # waypoints.append(qpos_goal)

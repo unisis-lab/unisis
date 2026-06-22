@@ -1,9 +1,11 @@
+using System;
 using System.Collections;
 using UnityEngine;
 
 /// <summary>
 /// Animate a UI panel between its startup layout (scene focus) and a configured god-view layout (ESC).
 /// Attach to each UI root that should move. Rest pose is captured automatically on Start.
+/// Optional god-view-only title mode: global = visible at startup layout; scene focus = fly +Y and hide.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class UnisisUiFocusLayout : MonoBehaviour
@@ -21,6 +23,13 @@ public sealed class UnisisUiFocusLayout : MonoBehaviour
 
     [Tooltip("Also animate RectTransform anchoredPosition3D.z.")]
     public bool animateAnchoredPositionZ;
+
+    [Header("God-view-only title (optional)")]
+    [Tooltip("Top banner: visible in global view at the startup layout; on scene focus flies up on screen and hides.")]
+    public bool godViewOnlyTitle;
+
+    [Tooltip("Extra anchoredPosition.y when hiding (Unity UI +Y = screen up).")]
+    public float sceneFocusHideOffsetY = 230f;
 
     [Header("Motion")]
     [Min(0.05f)]
@@ -72,16 +81,60 @@ public sealed class UnisisUiFocusLayout : MonoBehaviour
 
     void OnSceneFocusEntered()
     {
+        if (godViewOnlyTitle)
+        {
+            Vector2 hidePos = _restAnchoredPosition + new Vector2(0f, sceneFocusHideOffsetY);
+            AnimateTo(hidePos, _restAnchoredPositionZ, () =>
+            {
+                if (target != null)
+                    target.gameObject.SetActive(false);
+            });
+            return;
+        }
+
         AnimateTo(_restAnchoredPosition, _restAnchoredPositionZ);
     }
 
     void OnGodViewEntered()
     {
+        if (godViewOnlyTitle)
+        {
+            if (target != null)
+                target.gameObject.SetActive(true);
+            AnimateTo(_restAnchoredPosition, _restAnchoredPositionZ);
+            return;
+        }
+
         AnimateTo(godViewAnchoredPosition, godViewAnchoredPositionZ);
     }
 
     void ApplyLayoutForCurrentMode(bool immediate)
     {
+        if (godViewOnlyTitle)
+        {
+            if (UnisisFocusModeInput.IsGodView)
+            {
+                if (target != null)
+                    target.gameObject.SetActive(true);
+                if (immediate)
+                    ApplyPoseImmediate(_restAnchoredPosition, _restAnchoredPositionZ);
+                else
+                    AnimateTo(_restAnchoredPosition, _restAnchoredPositionZ);
+            }
+            else
+            {
+                Vector2 hidePos = _restAnchoredPosition + new Vector2(0f, sceneFocusHideOffsetY);
+                if (immediate)
+                    ApplyPoseImmediate(hidePos, _restAnchoredPositionZ);
+                else
+                    AnimateTo(hidePos, _restAnchoredPositionZ);
+                if (target != null)
+                    target.gameObject.SetActive(false);
+            }
+
+            return;
+        }
+
         if (UnisisFocusModeInput.IsGodView)
         {
             if (immediate)
@@ -111,17 +164,17 @@ public sealed class UnisisUiFocusLayout : MonoBehaviour
         }
     }
 
-    void AnimateTo(Vector2 endAnchored, float endZ)
+    void AnimateTo(Vector2 endAnchored, float endZ, Action onComplete = null)
     {
         if (target == null)
             return;
 
         if (_motion != null)
             StopCoroutine(_motion);
-        _motion = StartCoroutine(AnimateRoutine(endAnchored, endZ));
+        _motion = StartCoroutine(AnimateRoutine(endAnchored, endZ, onComplete));
     }
 
-    IEnumerator AnimateRoutine(Vector2 endAnchored, float endZ)
+    IEnumerator AnimateRoutine(Vector2 endAnchored, float endZ, Action onComplete)
     {
         Vector2 startAnchored = target.anchoredPosition;
         float startZ = target.anchoredPosition3D.z;
@@ -144,5 +197,6 @@ public sealed class UnisisUiFocusLayout : MonoBehaviour
 
         ApplyPoseImmediate(endAnchored, endZ);
         _motion = null;
+        onComplete?.Invoke();
     }
 }

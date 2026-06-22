@@ -721,8 +721,7 @@ class MuJoCoMeshCollector(IMeshCollector):
                 shutil.copy2(abs_src, dst_path)
         except Exception:
             return None
-        # Use absolute path so Unity can load without needing to infer project_root.
-        return os.path.abspath(dst_path)
+        return os.path.relpath(dst_path, self._project_root).replace("\\", "/")
 
     def _export_texture_png_from_model(
         self, model: Any, tex_id: int, tex_name: str
@@ -733,7 +732,9 @@ class MuJoCoMeshCollector(IMeshCollector):
         """
         key = (id(model), int(tex_id))
         if key in self._tex_png_cache and os.path.isfile(self._tex_png_cache[key]):
-            return self._tex_png_cache[key]
+            return os.path.relpath(self._tex_png_cache[key], self._project_root).replace(
+                "\\", "/"
+            )
         try:
             import numpy as np
             from PIL import Image
@@ -765,8 +766,8 @@ class MuJoCoMeshCollector(IMeshCollector):
             os.makedirs(tex_dir, exist_ok=True)
             dst_path = os.path.join(tex_dir, f"{tex_name}_{tex_id}.png")
             img.save(dst_path)
-            abs_path = os.path.abspath(dst_path)
-            self._tex_png_cache[key] = abs_path
-            return abs_path
+            rel_path = os.path.relpath(dst_path, self._project_root).replace("\\", "/")
+            self._tex_png_cache[key] = dst_path
+            return rel_path
         except Exception:
             return None

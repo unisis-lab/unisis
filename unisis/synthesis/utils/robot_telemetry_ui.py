@@ -156,3 +156,28 @@ class RobotTelemetryUiLogger:
 
         self._original_step = original_step
         self._sim.step = step_with_telemetry  # type: ignore[method-assign]
+
+
+def install_unity_robot_telemetry(
+    env: Any,
+    *,
+    log_prefix: str = "demo",
+) -> RobotTelemetryUiLogger | None:
+    """Push end-effector curves to UnisisRobotTimelineUi and ui_log over Unity TCP."""
+    enable_unity = bool(getattr(getattr(env, "config", None), "enable_unity_sync", True))
+    if not enable_unity:
+        return None
+    adapters = dict(getattr(env, "robot_adapters_by_name", {}) or {})
+    if not adapters:
+        entities = list(getattr(env, "entities_by_name", {}).keys())
+        print(
+            f"[{log_prefix}] robot telemetry skipped: no robot adapters on env "
+            f"(entities={entities})"
+        )
+        return None
+    telemetry = RobotTelemetryUiLogger(env.sim, adapters, enabled=True)
+    telemetry.wait_until_unity_ready()
+    telemetry.publish_schema()
+    telemetry.install_step_hook()
+    print(f"[{log_prefix}] robot telemetry adapters: {sorted(adapters.keys())}")
+    return telemetry

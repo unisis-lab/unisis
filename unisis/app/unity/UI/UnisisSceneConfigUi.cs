@@ -88,7 +88,7 @@ public sealed class UnisisSceneConfigUi : MonoBehaviour
             return;
         }
 
-        int count = UnisisMaterialOverrideStore.Save(palette);
+        int count = UnisisMaterialOverrideStore.Save(palette, Sync.DefaultSync);
         if (count == 0)
             Debug.LogWarning("[UnisisSceneConfigUi] Nothing to save — drag materials onto meshes first.");
     }

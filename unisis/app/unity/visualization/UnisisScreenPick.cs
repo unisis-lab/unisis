@@ -43,6 +43,9 @@ public static class UnisisScreenPick
                 // Some generated meshes may not accept a collider; skip them.
             }
         }
+
+        if (added > 0)
+            Physics.SyncTransforms();
         return added;
     }
 
@@ -173,6 +176,62 @@ public static class UnisisScreenPick
         return Camera.main;
     }
 
+    /// <summary>
+    /// WASD / fly-to camera: the <see cref="CameraController"/> viewport, not per-Sync utility cameras.
+    /// Use for observation fly and ESC god-view restore.
+    /// </summary>
+    public static Camera GetControllableViewCamera(Vector2 screenPixel)
+    {
+        Camera bestAtPoint = null;
+        float bestAtPointDepth = float.NegativeInfinity;
+        Camera bestAny = null;
+        float bestAnyArea = -1f;
+
+        CameraController[] controllers = Object.FindObjectsOfType<CameraController>(true);
+        for (int i = 0; i < controllers.Length; i++)
+        {
+            CameraController cc = controllers[i];
+            if (cc == null || !cc.isActiveAndEnabled)
+                continue;
+
+            Camera c = cc.GetComponent<Camera>();
+            if (c == null || !c.enabled || !c.gameObject.activeInHierarchy || c.targetTexture != null)
+                continue;
+
+            Rect pr = c.pixelRect;
+            if (pr.width < 1f || pr.height < 1f)
+                continue;
+
+            float area = pr.width * pr.height;
+            if (area > bestAnyArea)
+            {
+                bestAnyArea = area;
+                bestAny = c;
+            }
+
+            if (!PixelInsideHalfOpen(pr, screenPixel))
+                continue;
+
+            if (c.depth > bestAtPointDepth)
+            {
+                bestAtPointDepth = c.depth;
+                bestAtPoint = c;
+            }
+        }
+
+        if (bestAtPoint != null)
+            return bestAtPoint;
+
+        if (UnisisFocusModeInput.LastViewCamera != null
+            && UnisisFocusModeInput.LastViewCamera.enabled
+            && UnisisFocusModeInput.LastViewCamera.gameObject.activeInHierarchy
+            && UnisisFocusModeInput.LastViewCamera.GetComponentInParent<CameraController>() != null
+            && PixelInsideHalfOpen(UnisisFocusModeInput.LastViewCamera.pixelRect, screenPixel))
+            return UnisisFocusModeInput.LastViewCamera;
+
+        return null;
+    }
+
     /// <summary>Half-open rect test so abutting viewports do not double-count one pixel.</summary>
     public static bool PixelInsideHalfOpen(Rect pr, Vector2 p)
     {
@@ -186,13 +245,27 @@ public static class UnisisScreenPick
         if (TryRenderTextureRawImageRay(screenPixel, out ray, out _, out _))
             return true;
 
-        Camera c = GetCameraForScreenPoint(screenPixel);
+        Camera c = GetControllableViewCamera(screenPixel);
+        if (c == null)
+            c = GetCameraForScreenPoint(screenPixel);
         if (c == null)
         {
             ray = default;
             return false;
         }
-        ray = c.ScreenPointToRay(screenPixel);
+
+        Rect pr = c.pixelRect;
+        if (!PixelInsideHalfOpen(pr, screenPixel))
+        {
+            ray = default;
+            return false;
+        }
+
+        Vector3 viewport = new Vector3(
+            (screenPixel.x - pr.x) / pr.width,
+            (screenPixel.y - pr.y) / pr.height,
+            0f);
+        ray = c.ViewportPointToRay(viewport);
         return true;
     }
 

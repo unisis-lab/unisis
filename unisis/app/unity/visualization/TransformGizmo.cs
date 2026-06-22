@@ -63,11 +63,14 @@ public class TransformGizmo : MonoBehaviour
     private Plane dragPlane;
     
     // Reference to Sync for finding entities
-    private Sync genesisSync = null;
+    [SerializeField] private Sync genesisSync = null;
     
     void Start()
     {
-        genesisSync = FindObjectOfType<Sync>();
+        if (genesisSync == null)
+            genesisSync = GetComponentInParent<Sync>();
+        if (genesisSync == null)
+            genesisSync = FindObjectOfType<Sync>();
         if (gizmoRoot == null)
         {
             CreateGizmoObjects();
@@ -78,6 +81,11 @@ public class TransformGizmo : MonoBehaviour
         {
             Debug.Log($"[TransformGizmo] Start completed. Gizmo root: {gizmoRoot != null}");
         }
+    }
+
+    public void BindSync(Sync sync)
+    {
+        genesisSync = sync;
     }
     
     void Update()

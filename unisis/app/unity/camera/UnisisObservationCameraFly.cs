@@ -29,7 +29,7 @@ public class UnisisObservationCameraFly : MonoBehaviour
     Quaternion _flyEndRotation;
 
     /// <summary>Fly the camera the user clicked through (required for multi-viewport layouts).</summary>
-    public static void RequestFlyTo(Sync sync, Camera viewCamera)
+    public static void RequestFlyTo(Sync sync, Camera viewCamera, Transform focusRoot = null)
     {
         if (sync == null)
             return;
@@ -41,7 +41,7 @@ public class UnisisObservationCameraFly : MonoBehaviour
             return;
         }
 
-        rig.BeginFlyTo(sync);
+        rig.BeginFlyTo(sync, focusRoot);
     }
 
     /// <summary>Fly to an explicit world-space pose (e.g. global god view on ESC).</summary>
@@ -59,8 +59,7 @@ public class UnisisObservationCameraFly : MonoBehaviour
 
     static UnisisObservationCameraFly ResolveOrCreateForCamera(Camera viewCamera)
     {
-        if (viewCamera == null)
-            viewCamera = Camera.main;
+        viewCamera = ResolveFlyTargetCamera(viewCamera);
 
         if (viewCamera == null)
         {
@@ -85,6 +84,27 @@ public class UnisisObservationCameraFly : MonoBehaviour
         fly.rigCamera = viewCamera;
         fly.BindRig();
         return fly;
+    }
+
+    static Camera ResolveFlyTargetCamera(Camera viewCamera)
+    {
+        if (viewCamera != null)
+        {
+            CameraController onView = viewCamera.GetComponent<CameraController>()
+                ?? viewCamera.GetComponentInParent<CameraController>();
+            if (onView != null)
+                return onView.GetComponent<Camera>() ?? viewCamera;
+        }
+
+        Vector2 screen = Vector2.zero;
+        if (Mouse.current != null)
+            screen = Mouse.current.position.ReadValue();
+
+        Camera controllable = UnisisScreenPick.GetControllableViewCamera(screen);
+        if (controllable != null)
+            return controllable;
+
+        return viewCamera != null ? viewCamera : Camera.main;
     }
 
     void Awake()
@@ -116,14 +136,14 @@ public class UnisisObservationCameraFly : MonoBehaviour
         EndFlight(restoreController: true);
     }
 
-    void BeginFlyTo(Sync sync)
+    void BeginFlyTo(Sync sync, Transform focusRoot)
     {
         if (_flyTransform == null)
             BindRig();
         if (_flyTransform == null || sync == null)
             return;
 
-        if (!sync.TryGetObservationViewPose(out Vector3 targetPos, out Quaternion targetRot))
+        if (!sync.TryGetObservationViewPose(focusRoot, out Vector3 targetPos, out Quaternion targetRot))
         {
             if (showDebugLog)
                 Debug.Log($"[UnisisObservationCameraFly] Skipped (disabled on Sync): {sync.gameObject.name}");

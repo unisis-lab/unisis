@@ -22,23 +22,29 @@ public class ForceSender : MonoBehaviour
     public bool showDebugLog = true;
 
     // Reference Sync to reuse the same connection
-    private Sync genesisSync;
+    [SerializeField] private Sync genesisSync;
     // Reference InteractionUI to get current mode
     private InteractionUI interactionUI;
 
     void Start()
     {
-        // Get Sync component (needs to be on the same GameObject or found via Find)
-        genesisSync = FindObjectOfType<Sync>();
+        if (genesisSync == null)
+            genesisSync = GetComponentInParent<Sync>();
+        if (genesisSync == null)
+            genesisSync = FindObjectOfType<Sync>();
         if (genesisSync == null)
         {
             Debug.LogWarning("[ForceSender] Sync component not found, cannot send force commands");
         }
-        
-        // Get InteractionUI component
-        interactionUI = FindObjectOfType<InteractionUI>();
 
-        // No need for separate connection, use Sync's connection
+        interactionUI = GetComponentInParent<InteractionUI>();
+        if (interactionUI == null)
+            interactionUI = FindObjectOfType<InteractionUI>();
+    }
+
+    public void BindSync(Sync sync)
+    {
+        genesisSync = sync;
     }
 
     void Update()

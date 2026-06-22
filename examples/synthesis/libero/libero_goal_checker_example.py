@@ -50,7 +50,7 @@ def build_env(scene_yaml: Path) -> UnisisBaseEnv:
             device=Device.CPU,
             genesis_precision="32",
             show_viewer=False,
-            enable_unity_sync=False,
+            enable_unity_sync=True,
             auto_add_ground=False,
         )
     )

@@ -1,29 +1,42 @@
-# Unisis Sync configuration (copy this file to config.yaml and edit)
-# Loaded from runtime root on startup; overrides Inspector defaults on the Sync component.
+# Unisis Sync configuration (copy to config.yaml beside the built app)
 #
-# Where to place config.yaml:
-# - Build: same folder as the .exe (Windows) or inside .app/Contents (Mac)
-# - Editor: project root (parent of Assets folder)
+# IMPORTANT: Any uncommented key OVERRIDES the Unity Inspector on every startup.
+# For day-to-day Editor work, leave connection keys commented and set Sync in Inspector.
+# Use this file mainly for packaged builds (Mac .app / Windows .exe) without reopening Unity.
+# - macOS build: MyApp.app/Contents/config.yaml  (right-click app → Show Package Contents)
+#                or MyApp.app/Contents/MacOS/config.yaml (next to the binary)
+#                or config.yaml in the folder that contains MyApp.app
+# - Windows build: same folder as the .exe
+# - Editor: project root (parent of Assets folder), or current working directory
+#
+# Multiple Sync scenes in one UI:
+# - Put app-wide settings under `defaults:` (or top-level keys).
+# - Put per-Sync connection under `syncs:` — key = Sync GameObject name,
+#   or Sync.runtimeConfigKey, or Inspector local_port (e.g. "8888").
 
-# Connection mode: "local" or "remote"
-connection_mode: local
+defaults:
+  show_fps: true
+  show_debug_log: true
+  interaction_control_mode: interaction
 
-# Local connection (e.g. Python/Genesis on same machine)
-local_host: "127.0.0.1"
-local_port: 8888
+syncs:
+  # Match by GameObject name, runtimeConfigKey, or default local_port string.
+  GenesisObject_8888:
+    connection_mode: local
+    local_host: "127.0.0.1"
+    local_port: 8888
+  GenesisObject_8892:
+    connection_mode: local
+    local_host: "127.0.0.1"
+    local_port: 8892
+  lab2_remote:
+    connection_mode: remote
+    remote_host: "192.168.1.10"
+    remote_port: 8888
 
-# Remote connection (e.g. IP of machine running Python/Genesis)
-remote_host: ""
-remote_port: 8888
+# Flat per-sync keys also work:
+# syncs.lab3.local_port: 8892
 
-# Display: show FPS in top-right corner (true/false, 1/0, yes/no)
-show_fps: true
-
-# Debug: show extra sync logs (true/false, 1/0, yes/no)
-show_debug_log: true
-
-# Interaction mode: "interaction" (drag/IK/UI), "joint" (joint debug), "force" (click to apply force)
-interaction_control_mode: interaction
-
-# Show default grid floor at y=0 (true/false)
-show_default_floor: false
+# Single-Sync apps can still use top-level keys only (backward compatible):
+# connection_mode: local
+# local_port: 8888

@@ -38,6 +38,11 @@ def _resolve_entity_mesh_file(bundle_dir: Path, rel: str) -> Path:
     first = (bundle_dir / rel).resolve()
     if first.is_file():
         return first
+    norm = rel.replace("\\", "/")
+    if norm.startswith("mesh/"):
+        stripped = (bundle_dir / norm[5:]).resolve()
+        if stripped.is_file():
+            return stripped
     name = Path(rel).name
     if not name:
         return first
@@ -133,6 +138,12 @@ def materialize_scene(
         enable_unity_flag = bool(enable_unity_sync)
     auto_build = bool(create_kwargs.pop("auto_build", False))
 
+    apply_unity_scene_client_settings(
+        sim,
+        raw,
+        scene_yaml_path=str(bundle_path) if bundle_path is not None else None,
+    )
+
     sim.create_scene(
         auto_build=False,
         camera=cam_cfg,
@@ -182,7 +193,6 @@ def materialize_scene(
         timing.add_sensors_s = time.perf_counter() - t_phase
 
     t_phase = time.perf_counter()
-    apply_unity_scene_client_settings(sim, raw)
     sim.build_scene(sync_entity_pose=bool(raw.get("sync_entity_pose", True)))
     if timing is not None:
         timing.build_scene_s = time.perf_counter() - t_phase

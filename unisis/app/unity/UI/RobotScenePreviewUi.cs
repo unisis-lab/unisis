@@ -111,6 +111,12 @@ public class RobotScenePreviewUi : MonoBehaviour
         return sync == candidate;
     }
 
+    /// <summary>Clears per-frame click routing after focus mode changes (ESC / scene select).</summary>
+    public static void ResetClickRoutingState()
+    {
+        s_lastGlobalClickFrame = -1;
+    }
+
     void Awake()
     {
         ResolveSyncReference();
@@ -197,41 +203,34 @@ public class RobotScenePreviewUi : MonoBehaviour
 
     void TryHandleClick(Vector2 screenPos)
     {
-        if (Time.frameCount == _lastHandledClickFrame || Time.frameCount == s_lastGlobalClickFrame)
+        if (Time.frameCount == _lastHandledClickFrame)
             return;
-        _lastHandledClickFrame = Time.frameCount;
-        s_lastGlobalClickFrame = Time.frameCount;
+        if (Time.frameCount == s_lastGlobalClickFrame)
+            return;
 
         if (!isActiveAndEnabled)
-        {
-            Log("Click ignored: component disabled");
             return;
-        }
 
-        if (IsBlockedByUi(screenPos, out string uiBlock))
-        {
-            Log($"Click ignored: UI blocked ({uiBlock})");
+        if (!ShouldHandleSceneClick())
             return;
-        }
+
+        if (IsBlockedByUi(screenPos, out _))
+            return;
 
         UnisisScreenPick.EnsureMeshCollidersForPicking(force: true);
 
-        Camera pickCamera = UnisisScreenPick.GetCameraForScreenPoint(screenPos);
-        if (pickCamera == null)
-            pickCamera = Camera.main;
-        if (pickCamera == null)
+        if (!UnisisScreenPick.TryScreenPointToRay(screenPos, out Ray ray))
         {
-            Log("Click ignored: no scene camera");
+            LogVerbose($"Click missed: no ray, pick={UnisisScreenPick.DescribePick(screenPos)}");
             return;
         }
 
-        Vector2 rayPos = MapScreenPointToCameraPixels(pickCamera, screenPos);
-        Ray ray = pickCamera.ScreenPointToRay(rayPos);
+        _lastHandledClickFrame = Time.frameCount;
 
         RaycastHit[] hits = Physics.RaycastAll(ray, Mathf.Infinity);
         if (hits == null || hits.Length == 0)
         {
-            Log($"Click missed: no physics hit, pick={UnisisScreenPick.DescribePick(screenPos)}");
+            LogVerbose($"Click missed: no physics hit, pick={UnisisScreenPick.DescribePick(screenPos)}");
             return;
         }
 
@@ -243,13 +242,15 @@ public class RobotScenePreviewUi : MonoBehaviour
             Sync hitSync = hits[i].collider.GetComponentInParent<Sync>();
             if (hitSync == null || !hitSync.IsTransformUnderUnisisScene(hits[i].collider.transform))
                 continue;
+            if (hitSync.IsBackgroundSceneConnection())
+                continue;
             chosen = hits[i];
             break;
         }
 
         if (!chosen.HasValue)
         {
-            Log($"Click missed: no UnisisScene hit among {hits.Length} collider(s)");
+            LogVerbose($"Click missed: no UnisisScene hit among {hits.Length} collider(s)");
             return;
         }
 
@@ -259,36 +260,53 @@ public class RobotScenePreviewUi : MonoBehaviour
 
         // Scene focus is locked until ESC: no switching scenes, no return to god view via click.
         if (!fromGodView)
-        {
-            Log($"Click ignored (press ESC for god view): hit={hit.collider.name} sync={hitSyncChosen.gameObject.name}");
             return;
-        }
 
         Sync.SetDefaultSync(hitSyncChosen, forceNotify: true);
 
+        Camera pickCamera = UnisisScreenPick.GetControllableViewCamera(screenPos);
+        if (pickCamera == null)
+            pickCamera = UnisisScreenPick.GetCameraForScreenPoint(screenPos) ?? Camera.main;
+
         if (hitSyncChosen.ShouldClickOpenGodView)
         {
-            UnisisFocusModeInput.RememberViewCamera(pickCamera);
-            Log($"Click god-view scene (no observation fly): hit={hit.collider.name} sync={hitSyncChosen.gameObject.name}");
+            if (pickCamera != null)
+                UnisisFocusModeInput.RememberViewCamera(pickCamera);
+            s_lastGlobalClickFrame = Time.frameCount;
+            string hitKind = MirageRenderClone.IsMiragePick(hit.collider.transform) ? "mirage" : "scene";
+            Log($"Click god-view scene (no observation fly): hit={hit.collider.name} ({hitKind}) sync={hitSyncChosen.gameObject.name}");
             return;
         }
 
-        UnisisFocusModeInput.NotifySceneFocused(pickCamera);
-        UnisisObservationCameraFly.RequestFlyTo(hitSyncChosen, pickCamera);
+        Transform focusRoot = hitSyncChosen.ResolveFocusRootFromPick(hit.collider.transform);
+        if (pickCamera != null)
+            UnisisFocusModeInput.NotifySceneFocused(pickCamera, focusRoot);
+        UnisisObservationCameraFly.RequestFlyTo(hitSyncChosen, pickCamera, focusRoot);
         hitSyncChosen.RefreshCameraSensorViews();
         hitSyncChosen.RefreshTactileSensorViews();
         hitSyncChosen.RefreshRobotTelemetry();
 
         RobotScenePreviewUi target = ResolvePreviewUiForSync(hitSyncChosen);
         if (target == null)
-        {
-            Log($"Click ignored: no RobotScenePreviewUi for {hitSyncChosen.gameObject.name}");
             return;
-        }
 
+        s_lastGlobalClickFrame = Time.frameCount;
         target.sync = hitSyncChosen;
-        Log($"Click OK: hit={hit.collider.name} sync={hitSyncChosen.gameObject.name} -> {target.gameObject.name}");
+        string hitLabel = MirageRenderClone.IsMiragePick(hit.collider.transform) ? "mirage" : "scene";
+        Log($"Click OK: hit={hit.collider.name} ({hitLabel}) sync={hitSyncChosen.gameObject.name} -> {target.gameObject.name}");
         target.RefreshRobotPreview();
+    }
+
+    /// <summary>Skip orphan/global preview UIs so the first miss does not steal the click from the live Sync instance.</summary>
+    bool ShouldHandleSceneClick()
+    {
+        ResolveSyncReference();
+        Sync parentSync = GetComponentInParent<Sync>();
+        if (parentSync != null)
+            return true;
+        if (sync != null)
+            return sync.GetComponentInChildren<RobotScenePreviewUi>(true) == this;
+        return bindToDefaultSync && Sync.DefaultSync != null;
     }
 
     static RobotScenePreviewUi ResolvePreviewUiForSync(Sync hitSync)
@@ -335,6 +353,12 @@ public class RobotScenePreviewUi : MonoBehaviour
     void Log(string message)
     {
         Debug.Log($"[RobotScenePreviewUi:{gameObject.name}] {message}", this);
+    }
+
+    void LogVerbose(string message)
+    {
+        if (showDebugLog)
+            Log(message);
     }
 
     static bool ShouldIgnoreHitObject(GameObject go)

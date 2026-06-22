@@ -1,0 +1,63 @@
+# UnisisConnectionManager — copy to connections.yaml beside the built app.
+#
+# Search paths (same as config.yaml):
+# - macOS build: MyApp.app/Contents/connections.yaml
+#                or MyApp.app/Contents/MacOS/connections.yaml
+#                or connections.yaml next to MyApp.app
+# - Windows build: same folder as the .exe
+# - Unity Editor: project root (parent of Assets/), or current working directory
+#
+# When this file exists and lists at least one connection, it overrides the
+# Inspector "Connections" array on UnisisConnectionManager at startup.
+
+layout:
+  auto_layout_viewports: false
+  use_full_screen_viewport: true
+
+# Global map camera (digit 0 = macro; 1–9 = regions). ESC after scene focus returns to the last region.
+# rotation: Unity euler (X pitch, Y yaw, Z roll). When set, overrides look_at for camera angle.
+map_views:
+  global:
+    camera_position: [0, 35, -30]
+    look_at: [0, 0, 0]
+    rotation: [50, 0, 0]
+  regions:
+    - key: 1
+      label: ZoneWest
+      camera_position: [-12, 18, 10]
+      look_at: [-5, 0, 2]
+      rotation: [35, 45, 0]
+    - key: 2
+      label: ZoneCenter
+      camera_position: [0, 18, 12]
+      look_at: [0, 0, 2]
+      rotation: [35, 0, 0]
+    - key: 3
+      label: ZoneEast
+      camera_position: [12, 18, 10]
+      look_at: [5, 0, 2]
+      rotation: [35, -45, 0]
+
+connections:
+  - label: Franka
+    host: 127.0.0.1
+    port: 8888
+    scene_offset: [0, 0, 0]
+    focus_camera_offset: [0, 2, 2]
+    focus_look_at_offset: [0, 0, 0]
+    override_viewport: false
+    viewport_rect: [0, 0, 1, 1]
+
+  - label: Test2
+    host: 127.0.0.1
+    port: 8866
+    scene_offset: [0, 0, 0]
+    focus_camera_offset: [0, 2, 2]
+    focus_look_at_offset: [0, 0, 0]
+    override_viewport: false
+    viewport_rect: [0, 0, 1, 1]
+    # Optional world-space mirage copies (render-only, shared meshes):
+    # mirrors:
+    #   - label: Mirage_A
+    #     position: [10, 0, 5]
+    #     rotation: [0, 90, 0]

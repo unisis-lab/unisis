@@ -9,12 +9,13 @@ from typing import Any
 import numpy as np
 import yaml
 
-from unisis.engine.config import Device
+from unisis.engine.config import Device, ServiceConfig, load_default
 from unisis.synthesis.utils import (
     BaseEnvConfig,
     UnisisBaseEnv,
     approach_articulation,
     close_gripper,
+    execute_articulation,
     grasp_object,
     grasp_object_link,
     move_joint_relative_pose,
@@ -24,6 +25,7 @@ from unisis.synthesis.utils import (
     put_on_region,
 )
 from unisis.synthesis.utils.libero_goal_checker import LiberoGoalChecker
+from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
 
 _PREDICATE_PATTERN = re.compile(r"\((On|In|Open|Close|Turnon|Turnoff)\s+([^()]+?)\)")
 _DRAWER_LINK_BY_REGION = {
@@ -40,6 +42,10 @@ _DRAWER_OPEN_QPOS = -0.14
 _DRAWER_CLOSED_QPOS = 0.0
 _DRAWER_MOTION_STEPS = 24
 _DRAWER_HAND_STEP = 0.006
+_MICROWAVE_DOOR_LINK = "microdoorroot"
+_MICROWAVE_DOOR_JOINT = "microjoint"
+_MICROWAVE_OPEN_QPOS = -1.57
+_MICROWAVE_CLOSED_QPOS = 0.0
 
 _GENERIC_GRASP_KWARGS = {
     "grasp_context": {
@@ -209,12 +215,26 @@ def print_libero_goal_evaluation(
     print("[libero goal] ======================")
 
 
+def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
+    if port is None:
+        return
+    cfg = load_default()
+    base = cfg.get("service") or ServiceConfig()
+    env.sim._service = ServiceConfig(
+        host=str(getattr(base, "host", "127.0.0.1")),
+        port=int(port),
+        mesh_http_port=int(port) + 200,
+        mesh_url_host=getattr(base, "mesh_url_host", None),
+    )
+
+
 def run_libero_scene(
     scene_yaml_path: str | Path,
     *,
     show_viewer: bool = False,
     record: bool = False,
     output: str | Path | None = None,
+    port: int | None = None,
 ) -> None:
     spec = load_libero_scene_spec(scene_yaml_path)
     env = UnisisBaseEnv(
@@ -222,27 +242,46 @@ def run_libero_scene(
             device=Device.CPU,
             genesis_precision="32",
             show_viewer=show_viewer,
-            enable_unity_sync=False,
+            enable_unity_sync=True,
             auto_add_ground=False,
             recording_camera_pos=spec.camera.get("camera_pos", (2.0, 0.0, 2.5)),
             recording_camera_lookat=spec.camera.get("camera_lookat", (0.0, 0.0, 0.8)),
             recording_camera_fov=spec.camera.get("camera_fov", 40),
         )
     )
+    apply_unity_port(env, port)
 
     try:
         env.load_scene_from_yaml(spec.path, auto_build=True)
-        if spec.pre_task_settle_steps > 0:
-            env.step(spec.pre_task_settle_steps)
+        install_unity_robot_telemetry(env, log_prefix="libero")
+        if port is not None:
+            print(f"[libero] Unity sync port: {port}")
+
+        def run_episode() -> None:
+            if spec.pre_task_settle_steps > 0:
+                env.step(spec.pre_task_settle_steps)
+            if record:
+                env.start_recording()
+            execute_libero_task(env, spec.path)
+            print_libero_goal_evaluation(env, spec.path)
+            if record:
+                output_path = (
+                    Path(output) if output is not None else _default_output_path(spec)
+                )
+                env.stop_recording(str(output_path))
+            env.step(1000)
+
         if record:
-            env.start_recording()
-        execute_libero_task(env, spec.path)
-        if record:
-            output_path = (
-                Path(output) if output is not None else _default_output_path(spec)
-            )
-            env.stop_recording(str(output_path))
-        env.step(1000)
+            run_episode()
+            return
+
+        run_count = 0
+        while True:
+            run_count += 1
+            print(f"[libero episode] start: {run_count}")
+            run_episode()
+            print(f"[libero episode] done: {run_count}; resetting scene.")
+            env.sim.reset_scene()
     finally:
         env.close()
 
@@ -253,6 +292,12 @@ def main(scene_yaml_path: str | Path | None = None) -> None:
     )
     parser.add_argument("scene_yaml", nargs="?", default=str(scene_yaml_path or ""))
     parser.add_argument("--viewer", action="store_true")
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="Unity sync TCP port (default: from config.yaml).",
+    )
     parser.add_argument("--record", action="store_true")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
@@ -263,6 +308,7 @@ def main(scene_yaml_path: str | Path | None = None) -> None:
         show_viewer=args.viewer,
         record=args.record,
         output=args.output,
+        port=args.port,
     )
 
 
@@ -315,6 +361,10 @@ def _execute_drawer_predicate(
     open_drawer: bool,
 ) -> None:
     target_object_name, region = _split_target_term(predicate.args[0], spec.entity_ids)
+    if "microwave" in target_object_name:
+        _execute_microwave_predicate(env, target_object_name, open_door=open_drawer)
+        return
+
     link_name = _drawer_link_for_region(target_object_name, region)
     if link_name is None:
         raise ValueError(f"Could not resolve drawer link for {predicate.args[0]!r}.")
@@ -327,6 +377,28 @@ def _execute_drawer_predicate(
         articulation_kwargs=_drawer_approach_kwargs(open_drawer=open_drawer),
     )
     _drive_drawer_joint(env, target_object_name, region, open_drawer=open_drawer)
+
+
+def _execute_microwave_predicate(
+    env: UnisisBaseEnv,
+    microwave_name: str,
+    *,
+    open_door: bool,
+) -> None:
+    open_gripper(env)
+    approach_articulation(
+        env,
+        microwave_name,
+        link=_MICROWAVE_DOOR_LINK,
+        articulation_kwargs=_microwave_approach_kwargs(),
+    )
+    execute_articulation(
+        env,
+        microwave_name,
+        link=_MICROWAVE_DOOR_LINK,
+        articulation_kwargs=_microwave_execute_kwargs(open_door=open_door),
+    )
+    move_relative_pose(env, position=(0.0, -0.1, 0.1), planner="cartesian_push")
 
 
 def _set_stove_state(env: UnisisBaseEnv, stove_name: str, *, turn_on: bool) -> None:
@@ -502,6 +574,46 @@ def _drawer_execute_kwargs(*, open_drawer: bool) -> dict[str, Any]:
                     "direction": direction,
                     "frame": "world",
                     "distance": 0.15,
+                    "step_size": 0.002,
+                },
+            },
+        },
+    }
+
+
+def _microwave_approach_kwargs() -> dict[str, Any]:
+    return {
+        "articulation_context": {
+            "num_waypoints": 120,
+        },
+        "articulation_engine": {
+            "push": {
+                "init": {},
+                "context": {
+                    "direction": (0.939, -0.343, 0.0),
+                    "frame": "world",
+                    "offset": 0.1,
+                    "face_percentile": 10.0,
+                    "approach_direction": "-z",
+                    "step_size": 0.002,
+                },
+            },
+        },
+    }
+
+
+def _microwave_execute_kwargs(*, open_door: bool) -> dict[str, Any]:
+    target_qpos = _MICROWAVE_OPEN_QPOS if open_door else _MICROWAVE_CLOSED_QPOS
+    return {
+        "articulation_context": {
+            "num_waypoints": 80,
+        },
+        "articulation_engine": {
+            "hinge": {
+                "init": {},
+                "context": {
+                    "joint": _MICROWAVE_DOOR_JOINT,
+                    "target_joint_position": target_qpos,
                     "step_size": 0.002,
                 },
             },

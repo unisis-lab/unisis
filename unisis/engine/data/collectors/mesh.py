@@ -15,6 +15,7 @@ import torch
 from unisis.engine.data.resolvers.texture import TextureResolver
 from unisis.engine.data.resolvers.urdf_material import URDFMaterialResolver
 from unisis.engine.entities.type import TypeRecognizer
+from unisis.engine.data.collectors.texture_staging import stage_texture_for_unity
 from unisis.engine.exceptions import FileOperationError, MeshExportError
 
 
@@ -189,7 +190,8 @@ class MeshDataCollector:
         # Get texture path (if texture exists)
         texture_path = self.texture_resolver.get_texture_path(vis_geom, entity, link)
         if texture_path:
-            geom_data["texture_path"] = texture_path
+            staged = stage_texture_for_unity(self.project_root, texture_path)
+            geom_data["texture_path"] = staged or texture_path
 
         if normals is not None:
             if normals.ndim > 1:

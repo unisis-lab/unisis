@@ -13,6 +13,7 @@ import torch
 
 from unisis.engine.data.collectors.base_collectors import IMeshCollector
 from unisis.engine.data.collectors.mesh_chunker import MeshChunker
+from unisis.engine.data.collectors.texture_staging import stage_texture_for_unity
 from unisis.engine.data.resolvers.texture import TextureResolver
 from unisis.engine.data.resolvers.urdf_material import URDFMaterialResolver
 from unisis.engine.entities.type import TypeRecognizer
@@ -325,8 +326,32 @@ class GenesisMeshCollector(IMeshCollector):
 
         # Get texture path (if texture exists)
         texture_path = self.texture_resolver.get_texture_path(vis_geom, entity, link)
+        if self._is_collision_proxy_vgeom(vis_geom, texture_path=texture_path):
+            return None
+        if self._is_opaque_world_backdrop_vgeom(vis_geom, link, texture_path=texture_path):
+            return None
         if texture_path:
-            geom_data["texture_path"] = texture_path
+            staged = stage_texture_for_unity(self.project_root, texture_path)
+            geom_data["texture_path"] = staged or texture_path
+
+        if geom_data.get("texture_path"):
+            n_verts = len(vertices)
+            n_uv_verts = 0
+            if uvs is not None:
+                uvs_arr = uvs.reshape(-1, 2) if uvs.ndim > 1 else uvs.reshape(-1, 2)
+                n_uv_verts = len(uvs_arr)
+            needs_box_uvs = uvs is None or n_uv_verts != n_verts
+            if not needs_box_uvs and hasattr(entity, "_morph"):
+                if type(entity._morph).__name__ == "MJCF":
+                    from unisis.engine.data.resolvers.mjcf_texture import (
+                        mjcf_geom_uses_cube_texture,
+                    )
+
+                    needs_box_uvs = mjcf_geom_uses_cube_texture(
+                        entity._morph, vis_geom, link, self.project_root
+                    )
+            if needs_box_uvs:
+                uvs = self._generate_box_uvs(vertices)
 
         if normals is not None:
             if normals.ndim > 1:
@@ -417,6 +442,69 @@ class GenesisMeshCollector(IMeshCollector):
             result.append(new_geom)
 
         return result
+
+    @staticmethod
+    def _is_collision_proxy_vgeom(vis_geom, *, texture_path: Optional[str] = None) -> bool:
+        """Skip semi-transparent MuJoCo collision hulls that cover real textured visuals."""
+        if texture_path:
+            return False
+
+        color = getattr(vis_geom, "_color", None)
+        if color is not None:
+            try:
+                alpha = float(color[3]) if len(color) >= 4 else 1.0
+            except (TypeError, IndexError, ValueError):
+                alpha = 1.0
+            if alpha < 0.95:
+                return True
+
+        vmesh = getattr(vis_geom, "vmesh", None)
+        metadata = getattr(vmesh, "metadata", None) if vmesh is not None else None
+        mesh_path = metadata.get("mesh_path") if isinstance(metadata, dict) else None
+        if mesh_path:
+            return False
+
+        verts = getattr(vis_geom, "init_vverts", None)
+        if verts is None:
+            return False
+        if isinstance(verts, torch.Tensor):
+            n_verts = int(verts.shape[0])
+        else:
+            n_verts = len(verts)
+        return n_verts <= 12
+
+    @staticmethod
+    def _is_opaque_world_backdrop_vgeom(
+        vis_geom, link, *, texture_path: Optional[str] = None
+    ) -> bool:
+        """Skip large untextured world-link shells that paint over table/props in Unity."""
+        if texture_path:
+            return False
+        link_name = str(
+            getattr(link, "name", None) or getattr(link, "link_name", "") or ""
+        )
+        if link_name.lower() != "world":
+            return False
+        verts = getattr(vis_geom, "init_vverts", None)
+        if verts is None:
+            return False
+        if isinstance(verts, torch.Tensor):
+            n_verts = int(verts.shape[0])
+        else:
+            n_verts = len(verts)
+        return n_verts > 5000
+
+    @staticmethod
+    def _generate_box_uvs(vertices: np.ndarray) -> np.ndarray:
+        """Planar UVs from AABB when MJCF/STL assets have textures but no authored UVs."""
+        v = np.asarray(vertices, dtype=np.float32).reshape(-1, 3)
+        vmin = v.min(axis=0)
+        vmax = v.max(axis=0)
+        size = np.maximum(vmax - vmin, 1e-6)
+        vn = (v - vmin) / size
+        u = vn[:, 0]
+        w = vn[:, 2] if v.shape[1] >= 3 else vn[:, 1]
+        return np.column_stack([u, w]).astype(np.float32)
 
     def _ensure_finite_values(self, values: list) -> list:
         """

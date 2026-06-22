@@ -14,6 +14,7 @@ from typing import Any, Dict, Optional, Tuple
 
 _MESH_CACHE_PREFIX = "mesh_"
 _META_SUFFIX = ".meta.json"
+MESH_CACHE_SCHEMA_VERSION = 5
 
 # Bright red, bold — easy to spot in terminal logs.
 _RED = "\033[91m"
@@ -92,9 +93,10 @@ def compute_source_fingerprint(
     *,
     entity_idx: int,
     link_color_overrides: Optional[Dict[Any, Any]] = None,
+    project_root: Optional[str] = None,
 ) -> str:
     """Cheap pre-collect fingerprint: morph source files + params + per-link colors."""
-    parts: list[str] = [f"idx={entity_idx}"]
+    parts: list[str] = [f"idx={entity_idx}", f"schema={MESH_CACHE_SCHEMA_VERSION}"]
 
     morph = getattr(backend_entity, "_morph", None)
     if morph is not None:
@@ -117,6 +119,18 @@ def compute_source_fingerprint(
             val = getattr(morph, attr, None)
             if val is not None:
                 parts.append(f"{attr}={val!r}")
+
+        if type(morph).__name__ == "MJCF" and project_root:
+            from unisis.engine.data.resolvers.mjcf_texture import (
+                _resolve_mjcf_path,
+                mjcf_texture_fingerprint_tokens,
+            )
+
+            resolved = _resolve_mjcf_path(morph, project_root)
+            if resolved:
+                tex_tokens = mjcf_texture_fingerprint_tokens(resolved)
+                if tex_tokens:
+                    parts.append(f"mjcf_textures={'|'.join(tex_tokens)}")
 
     model = getattr(backend_entity, "_model", None)
     if model is not None:
@@ -268,6 +282,8 @@ def try_load_cached_mesh(
     meta = _read_meta(meta_path)
     if meta is None or meta.get("source_fingerprint") != source_fingerprint:
         return None
+    if int(meta.get("schema_version", 1) or 1) < MESH_CACHE_SCHEMA_VERSION:
+        return None
 
     stored_hash = meta.get("content_hash")
     try:
@@ -322,6 +338,7 @@ def save_mesh_cache(
             "cache_key": sanitize_cache_key(cache_key),
             "source_fingerprint": source_fingerprint,
             "content_hash": content_hash,
+            "schema_version": MESH_CACHE_SCHEMA_VERSION,
             "mesh_json": os.path.basename(json_path),
             "written_at": payload["_unity_mesh_cache"]["written_at"],
         },

@@ -19,6 +19,9 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
     /// <summary>True in global overview; false after selecting a scene. Only ESC returns to god view.</summary>
     public static bool IsGodView { get; private set; } = true;
 
+    /// <summary>UnisisScene root or a mirage mount root last focused within the selected Sync.</summary>
+    public static Transform FocusedSceneRoot { get; private set; }
+
     /// <summary>God-view scene mode (YAML click_mode: god_view): M toggled focus-style menu layout while camera stays free.</summary>
     public static bool IsGodViewMenuOverlayVisible { get; private set; }
 
@@ -72,21 +75,32 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
 
     static void TryEnterGodViewFromEsc()
     {
-        UnisisGodViewSettings settings = UnisisGodViewSettings.Instance;
-        if (settings == null)
-        {
-            Debug.LogWarning("[UnisisFocusMode] ESC: no UnisisGodViewSettings in scene.");
-            return;
-        }
+        Vector2 screen = Vector2.zero;
+        if (Mouse.current != null)
+            screen = Mouse.current.position.ReadValue();
 
-        if (!settings.TryGetGodViewPose(out Vector3 pos, out Quaternion rot))
-            return;
-
-        Camera cam = LastViewCamera;
+        Camera cam = UnisisScreenPick.GetControllableViewCamera(screen);
+        if (cam == null)
+            cam = LastViewCamera;
         if (cam == null)
             cam = Camera.main;
 
-        RequestGodView(cam);
+        bool flew = false;
+        UnisisMapViewController mapViews = UnisisMapViewController.Instance;
+        if (mapViews != null && mapViews.HasConfiguredViews)
+            flew = mapViews.TryFlyToActiveRegion(cam);
+
+        if (!flew)
+        {
+            UnisisGodViewSettings settings = UnisisGodViewSettings.Instance;
+            if (settings != null && settings.TryGetGodViewPose(out Vector3 pos, out Quaternion rot))
+                UnisisObservationCameraFly.RequestFlyToWorldPose(pos, rot, cam);
+            else if (settings == null)
+                Debug.LogWarning("[UnisisFocusMode] ESC: no UnisisGodViewSettings in scene (UI still returns to god view).");
+        }
+
+        EnterGodView(cam);
+        RobotScenePreviewUi.ResetClickRoutingState();
     }
 
     static void TryToggleGodViewMenuOverlay()
@@ -145,6 +159,28 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
     /// <summary>Fly to global god pose and enter god-view UI/dimming mode (same as ESC).</summary>
     public static void RequestGodView(Camera viewCamera)
     {
+        Vector2 screen = Vector2.zero;
+        if (Mouse.current != null)
+            screen = Mouse.current.position.ReadValue();
+
+        Camera cam = UnisisScreenPick.GetControllableViewCamera(screen);
+        if (cam == null)
+            cam = viewCamera;
+        if (cam == null)
+            cam = LastViewCamera;
+        if (cam == null)
+            cam = Camera.main;
+
+        EnterGodView(cam);
+        RobotScenePreviewUi.ResetClickRoutingState();
+
+        UnisisMapViewController mapViews = UnisisMapViewController.Instance;
+        if (mapViews != null && mapViews.HasConfiguredViews)
+        {
+            mapViews.RequestRegionView(0, forceFly: true);
+            return;
+        }
+
         UnisisGodViewSettings settings = UnisisGodViewSettings.Instance;
         if (settings == null)
         {
@@ -155,12 +191,7 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
         if (!settings.TryGetGodViewPose(out Vector3 pos, out Quaternion rot))
             return;
 
-        Camera cam = viewCamera;
-        if (cam == null)
-            cam = Camera.main;
-
         UnisisObservationCameraFly.RequestFlyToWorldPose(pos, rot, cam);
-        EnterGodView(cam);
     }
 
     public static void RememberViewCamera(Camera viewCamera)
@@ -171,9 +202,20 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
 
     public static void NotifySceneFocused(Camera viewCamera)
     {
-        RememberViewCamera(viewCamera);
+        NotifySceneFocused(viewCamera, null);
+    }
+
+    public static void NotifySceneFocused(Camera viewCamera, Transform focusRoot)
+    {
+        Camera cam = viewCamera;
+        if (cam == null || cam.GetComponentInParent<CameraController>() == null)
+            cam = UnisisScreenPick.GetControllableViewCamera(Vector2.zero);
+        RememberViewCamera(cam);
+        FocusedSceneRoot = focusRoot;
+        UnisisMapViewController.Instance?.RememberRegionBeforeSceneFocus();
         IsGodViewMenuOverlayVisible = false;
         IsGodView = false;
+        RobotScenePreviewUi.ResetClickRoutingState();
         SceneFocusEntered?.Invoke();
         Sync.DefaultSync?.RefreshRobotTelemetry();
     }
@@ -184,6 +226,7 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
             LastViewCamera = viewCamera;
         IsGodViewMenuOverlayVisible = false;
         IsGodView = true;
+        FocusedSceneRoot = null;
         GodViewEntered?.Invoke();
     }
 }

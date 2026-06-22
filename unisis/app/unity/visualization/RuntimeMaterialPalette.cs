@@ -39,7 +39,7 @@ public class RuntimeMaterialPalette : MonoBehaviour
     }
 
     [Header("Preview")]
-    public PreviewMode previewMode = PreviewMode.RenderSphere3D;
+    public PreviewMode previewMode = PreviewMode.TextureOrColorFallback;
     [Tooltip("Resolution for 3D sphere previews (per material). Higher = nicer, slower.")]
     public int previewResolution = 128;
     [Tooltip("How many previews to bake per frame at startup.")]
@@ -69,6 +69,7 @@ public class RuntimeMaterialPalette : MonoBehaviour
     private static Font _builtinFont;
     private readonly Dictionary<Material, Texture2D> _previewCache = new Dictionary<Material, Texture2D>();
     private SpherePreviewBaker _sphereBaker;
+    private Coroutine _previewBakeRoutine;
     /// <summary>
     /// Prototype for "restore default Lit" palette tile (matches Sync fallback when defaultMeshMaterial is unset).
     /// Apply clones this so each renderer does not share one instance.
@@ -99,11 +100,7 @@ public class RuntimeMaterialPalette : MonoBehaviour
         {
             if (ensureMeshCollidersOnStart)
                 EnsureMeshColliders();
-            if (previewMode == PreviewMode.RenderSphere3D && isActiveAndEnabled && _sphereBaker == null)
-            {
-                EnsureSphereBaker();
-                StartCoroutine(BakeAllSpherePreviewsCoroutine());
-            }
+            RequestPreviewBake();
             return;
         }
 
@@ -115,11 +112,7 @@ public class RuntimeMaterialPalette : MonoBehaviour
             BuildUI();
             bool show = visibleOnStart && !deferVisibilityUntilPiPMaterialToolbar;
             SetVisible(show);
-            if (previewMode == PreviewMode.RenderSphere3D)
-            {
-                EnsureSphereBaker();
-                StartCoroutine(BakeAllSpherePreviewsCoroutine());
-            }
+            RequestPreviewBake();
         }
         catch (Exception e)
         {
@@ -137,6 +130,8 @@ public class RuntimeMaterialPalette : MonoBehaviour
         {
             if (_panelRt != null)
                 _panelRt.gameObject.SetActive(on);
+            if (on)
+                RequestPreviewBake();
             return;
         }
         if (!on)
@@ -147,6 +142,28 @@ public class RuntimeMaterialPalette : MonoBehaviour
         _rootCanvas.gameObject.SetActive(true);
         if (_panelRt != null)
             _panelRt.gameObject.SetActive(true);
+        RefreshAllTilePreviews();
+        RequestPreviewBake();
+    }
+
+    private void RefreshAllTilePreviews()
+    {
+        for (int i = 0; i < _entries.Count; i++)
+        {
+            RuntimeMaterialPaletteEntry e = _entries[i];
+            if (e == null || e.material == null || e.previewRaw == null)
+                continue;
+            if (previewMode == PreviewMode.RenderSphere3D
+                && _previewCache.TryGetValue(e.material, out Texture2D baked)
+                && baked != null)
+                continue;
+            ApplyMaterialPreviewToRawImage(e.material, e.previewRaw);
+        }
+    }
+
+    private void OnEnable()
+    {
+        RequestPreviewBake();
     }
 
     /// <summary>
@@ -156,7 +173,10 @@ public class RuntimeMaterialPalette : MonoBehaviour
     public void EnsureUIReady()
     {
         if (_panelRt != null)
+        {
+            RequestPreviewBake();
             return;
+        }
         EnsureEventSystem();
         if (ensureMeshCollidersOnStart)
             EnsureMeshColliders();
@@ -164,11 +184,7 @@ public class RuntimeMaterialPalette : MonoBehaviour
         try
         {
             BuildUI();
-            if (previewMode == PreviewMode.RenderSphere3D && isActiveAndEnabled)
-            {
-                EnsureSphereBaker();
-                StartCoroutine(BakeAllSpherePreviewsCoroutine());
-            }
+            RequestPreviewBake();
         }
         catch (Exception e)
         {
@@ -519,16 +535,7 @@ public class RuntimeMaterialPalette : MonoBehaviour
             rwRt.offsetMin = new Vector2(2, 2);
             rwRt.offsetMax = new Vector2(-2, -2);
             var raw = rawGo.AddComponent<RawImage>();
-            if (previewMode == PreviewMode.RenderSphere3D)
-            {
-                // Placeholder until the preview is baked.
-                raw.texture = null;
-                raw.color = new Color(0.2f, 0.2f, 0.2f, 1f);
-            }
-            else
-            {
-                ApplyMaterialPreviewToRawImage(mat, raw);
-            }
+            ApplyMaterialPreviewToRawImage(mat, raw);
 
             var lblGo = new GameObject("Label");
             lblGo.transform.SetParent(tile.transform, false);
@@ -565,6 +572,7 @@ public class RuntimeMaterialPalette : MonoBehaviour
     {
         if (mat == null || raw == null) return;
         Texture tex = mat.mainTexture;
+        if (tex == null) tex = SafeGetTexture(mat, "_Albedo");
         if (tex == null) tex = SafeGetTexture(mat, "_BaseMap");
         if (tex == null) tex = SafeGetTexture(mat, "_MainTex");
 
@@ -582,6 +590,33 @@ public class RuntimeMaterialPalette : MonoBehaviour
         _sphereBaker = new SpherePreviewBaker(previewResolution);
     }
 
+    private bool NeedsPreviewBake()
+    {
+        if (previewMode != PreviewMode.RenderSphere3D || _entries.Count == 0)
+            return false;
+        for (int i = 0; i < _entries.Count; i++)
+        {
+            RuntimeMaterialPaletteEntry e = _entries[i];
+            if (e == null || e.material == null || e.previewRaw == null)
+                continue;
+            if (e.previewRaw.texture == null)
+                return true;
+        }
+        return false;
+    }
+
+    private void RequestPreviewBake()
+    {
+        if (!isActiveAndEnabled || previewMode != PreviewMode.RenderSphere3D || _entries.Count == 0)
+            return;
+        if (!NeedsPreviewBake())
+            return;
+        EnsureSphereBaker();
+        if (_previewBakeRoutine != null)
+            StopCoroutine(_previewBakeRoutine);
+        _previewBakeRoutine = StartCoroutine(BakeAllSpherePreviewsCoroutine());
+    }
+
     private System.Collections.IEnumerator BakeAllSpherePreviewsCoroutine()
     {
         int bakedThisFrame = 0;
@@ -589,6 +624,7 @@ public class RuntimeMaterialPalette : MonoBehaviour
         {
             RuntimeMaterialPaletteEntry e = _entries[i];
             if (e == null || e.material == null || e.previewRaw == null) continue;
+            if (e.previewRaw.texture != null) continue;
 
             if (_previewCache.TryGetValue(e.material, out Texture2D cached) && cached != null)
             {
@@ -613,6 +649,10 @@ public class RuntimeMaterialPalette : MonoBehaviour
                 e.previewRaw.texture = tex;
                 e.previewRaw.color = Color.white;
             }
+            else
+            {
+                ApplyMaterialPreviewToRawImage(e.material, e.previewRaw);
+            }
 
             bakedThisFrame++;
             if (bakedThisFrame >= Mathf.Max(1, previewsPerFrame))
@@ -621,6 +661,22 @@ public class RuntimeMaterialPalette : MonoBehaviour
                 yield return null;
             }
         }
+        _previewBakeRoutine = null;
+    }
+
+    internal static void EnsureUrpCameraData(Camera camera)
+    {
+        if (camera == null || GraphicsSettings.currentRenderPipeline == null) return;
+
+        const string urpTypeName =
+            "UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime";
+        System.Type urpType = System.Type.GetType(urpTypeName);
+        if (urpType == null) return;
+        if (camera.GetComponent(urpType) != null) return;
+        var data = camera.gameObject.AddComponent(urpType);
+        var prop = urpType.GetProperty("renderShadows");
+        if (prop != null && prop.CanWrite)
+            prop.SetValue(data, false);
     }
 
     private static Texture SafeGetTexture(Material mat, string prop)
@@ -743,9 +799,13 @@ public class RuntimeMaterialPalette : MonoBehaviour
         }
 
         Material mat = RuntimeMaterialPaletteEntry.CurrentDraggingMaterial;
-        Material matToApply = mat;
-        if (_paletteDefaultLitTemplate != null && ReferenceEquals(mat, _paletteDefaultLitTemplate))
-            matToApply = new Material(_paletteDefaultLitTemplate);
+        string savedName = mat != null && _paletteDefaultLitTemplate != null && ReferenceEquals(mat, _paletteDefaultLitTemplate)
+            ? "Default (Lit)"
+            : (mat != null ? mat.name : string.Empty);
+        float tile = UnisisMaterialOverrideStore.ReadTileFromMaterial(mat);
+        Material matToApply = InstantiateMaterialForRenderer(savedName, tile);
+        if (matToApply == null)
+            return;
         try
         {
             Material[] mats = r.materials;
@@ -804,24 +864,47 @@ public class RuntimeMaterialPalette : MonoBehaviour
         return null;
     }
 
+    public void ForEachPaletteMaterialTemplate(Action<Material> visit)
+    {
+        if (visit == null)
+            return;
+        if (_materials.Count == 0)
+            LoadMaterials();
+        EnsurePaletteDefaultLitTemplate();
+        for (int i = 0; i < _materials.Count; i++)
+            visit(_materials[i]);
+        if (_paletteDefaultLitTemplate != null)
+            visit(_paletteDefaultLitTemplate);
+    }
+
+    public Material InstantiateMaterialForRenderer(string savedName, float tile)
+    {
+        Material template = ResolveMaterialBySavedName(savedName);
+        if (template == null)
+            return null;
+        Material inst = CloneMaterialTemplate(template, savedName);
+        UnisisMaterialOverrideStore.ApplyTileToMaterial(inst, tile);
+        return inst;
+    }
+
+    Material CloneMaterialTemplate(Material template, string savedName)
+    {
+        if (_paletteDefaultLitTemplate != null
+            && (ReferenceEquals(template, _paletteDefaultLitTemplate)
+                || string.Equals(savedName, "Default (Lit)", StringComparison.Ordinal)))
+            return new Material(_paletteDefaultLitTemplate);
+        return new Material(template);
+    }
+
     System.Collections.IEnumerator ApplyMaterialOverridesWhenReady()
     {
         if (!UnisisMaterialOverrideStore.HasOverrideFile(this))
             yield break;
 
-        float deadline = Time.realtimeSinceStartup + 45f;
-        int idlePasses = 0;
+        float deadline = Time.realtimeSinceStartup + 60f;
         while (Time.realtimeSinceStartup < deadline)
         {
-            int applied = UnisisMaterialOverrideStore.TryApply(this);
-            if (applied > 0)
-                idlePasses = 0;
-            else
-                idlePasses++;
-
-            if (idlePasses >= 4)
-                yield break;
-
+            UnisisMaterialOverrideStore.TryApplyAll(this);
             yield return new WaitForSeconds(0.5f);
         }
     }
@@ -918,6 +1001,7 @@ public class RuntimeMaterialPalette : MonoBehaviour
             camGo.hideFlags = HideFlags.HideAndDontSave;
             camGo.transform.SetParent(_root.transform, false);
             _cam = camGo.AddComponent<Camera>();
+            EnsureUrpCameraData(_cam);
             _cam.enabled = false;
             _cam.clearFlags = CameraClearFlags.SolidColor;
             _cam.backgroundColor = new Color(0.08f, 0.08f, 0.08f, 1f);
@@ -1033,6 +1117,7 @@ public class RuntimeMaterialPaletteEntry : MonoBehaviour, IBeginDragHandler, IDr
     public RawImage previewRaw;
 
     public static Material CurrentDraggingMaterial { get; private set; }
+    public static bool IsMaterialDragActive => CurrentDraggingMaterial != null;
 
     private RectTransform _ghostRt;
     private RawImage _ghostPreview;
@@ -1042,6 +1127,9 @@ public class RuntimeMaterialPaletteEntry : MonoBehaviour, IBeginDragHandler, IDr
     {
         if (material == null || canvasRoot == null) return;
         CurrentDraggingMaterial = material;
+        MouseSpringDrag springDrag = FindObjectOfType<MouseSpringDrag>();
+        if (springDrag != null)
+            springDrag.Cancel();
         CreateGhost(eventData);
     }
 

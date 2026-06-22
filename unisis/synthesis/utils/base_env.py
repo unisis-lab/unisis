@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Type
 
 import numpy as np
+import yaml
 
 from unisis import Unisis
 from unisis.engine.config import (
@@ -22,8 +23,8 @@ from unisis.utils import resolve_asset_path_preset
 from unisis.validation.scene_cache import (
     try_export_offline_scene_manifest_after_materialize,
 )
+from unisis.validation.scene import _resolve_entity_mesh_file
 from unisis.validation.scene_position import resolve_position_in_entity_config
-from unisis.validation.spec import load_scene_yaml
 from unisis.validation.unity_scene_client import apply_unity_scene_client_settings
 
 
@@ -207,9 +208,7 @@ class UnisisBaseEnv:
         if isinstance(file_path, str):
             candidate = Path(file_path).expanduser()
             if not candidate.is_absolute():
-                bundle_candidate = (bundle_dir / candidate).resolve()
-                if bundle_candidate.exists():
-                    resolved["file"] = str(bundle_candidate)
+                resolved["file"] = str(_resolve_entity_mesh_file(bundle_dir, file_path))
         if resolved.get("type") == "mjcf" and "file" not in resolved:
             raise ValueError(
                 f"Entity {resolved.get('id') or resolved.get('name')}: "
@@ -259,6 +258,7 @@ class UnisisBaseEnv:
             GenesisFrankaAdapter,
             GenesisR5aAdapter,
             GenesisRizon4Adapter,
+            GenesisUmiAdapter,
         )
 
         def _resolve_genesis_adapter(
@@ -280,6 +280,8 @@ class UnisisBaseEnv:
                 return _resolve_genesis_adapter(GenesisR5aAdapter, "R5a")
             if adapter_key in {"rizon", "rizon4", "genesis_rizon", "genesis_rizon4"}:
                 return _resolve_genesis_adapter(GenesisRizon4Adapter, "Rizon4")
+            if adapter_key in {"umi", "umi_gripper", "genesis_umi"}:
+                return _resolve_genesis_adapter(GenesisUmiAdapter, "UMI")
             raise ValueError(
                 f"Unsupported robot_adapter {adapter_name!r} for "
                 f"{config.get('id') or config.get('name')!r}"
@@ -291,6 +293,8 @@ class UnisisBaseEnv:
                 str(config.get("file_preset", "")),
             ]
         ).lower()
+        if "umi_gripper" in asset_marker or "umi" in asset_marker:
+            return _resolve_genesis_adapter(GenesisUmiAdapter, "UMI")
         if "r5a" in asset_marker:
             return _resolve_genesis_adapter(GenesisR5aAdapter, "R5a")
         if "rizon4" in asset_marker or "rizon" in asset_marker:
@@ -308,13 +312,15 @@ class UnisisBaseEnv:
             return _resolve_genesis_adapter(GenesisR5aAdapter, "R5a")
         if "rizon4" in identity_marker or "rizon" in identity_marker:
             return _resolve_genesis_adapter(GenesisRizon4Adapter, "Rizon4")
+        if identity_marker.startswith("umi") or " umi" in identity_marker:
+            return _resolve_genesis_adapter(GenesisUmiAdapter, "UMI")
         if "franka" in identity_marker or "panda" in identity_marker:
             return _resolve_genesis_adapter(GenesisFrankaAdapter, "Franka")
 
         raise ValueError(
             "robot: true requires a known adapter. "
-            "Set robot_adapter to one of franka, r5a, or rizon4, or use an "
-            "id/name/file containing 'franka', 'panda', 'r5a', or 'rizon4'."
+            "Set robot_adapter to one of franka, r5a, rizon4, or umi, or use an "
+            "id/name/file containing 'franka', 'panda', 'r5a', 'rizon4', or 'umi'."
         )
 
     def _register_yaml_entity(self, entity_config: dict[str, Any]) -> Any:
@@ -405,8 +411,18 @@ class UnisisBaseEnv:
             self.initialize()
 
         path = Path(yaml_path).expanduser().resolve()
-        scene_spec = load_scene_yaml(path)
-        raw = scene_spec.raw
+        with open(path, encoding="utf-8") as f:
+            doc = yaml.safe_load(f) or {}
+        if "scene" in doc:
+            raw = dict(doc["scene"])
+        else:
+            raw = dict(doc)
+        if raw.get("offset") is None and doc.get("offset") is not None:
+            raw["offset"] = doc["offset"]
+        if raw.get("sim_options") is None and doc.get("sim_options") is not None:
+            raw["sim_options"] = doc["sim_options"]
+        if raw.get("rigid_options") is None and doc.get("rigid_options") is not None:
+            raw["rigid_options"] = doc["rigid_options"]
         pr = project_root or raw.get("project_root")
 
         entities_by_id: dict[str, Any] = {}
@@ -431,6 +447,8 @@ class UnisisBaseEnv:
             create_kwargs.pop("enable_unity_sync", self.config.enable_unity_sync)
         )
 
+        apply_unity_scene_client_settings(self.sim, raw, scene_yaml_path=str(path))
+
         sim_options = self._sim_options_config_from_yaml(raw)
         self.sim.create_scene(
             auto_build=False,
@@ -444,8 +462,6 @@ class UnisisBaseEnv:
         self._recording_camera_handle = self._try_add_recording_camera()
         self._scene_created = True
         self._step_dt_seconds = float(sim_options.dt)
-
-        apply_unity_scene_client_settings(self.sim, raw)
 
         sensor_handles: dict[str, str] = {}
         for sensor in raw.get("sensors", []):
@@ -495,6 +511,9 @@ class UnisisBaseEnv:
 
         if auto_build:
             self.build_scene(sync_entity_pose=bool(raw.get("sync_entity_pose", True)))
+
+        # Unity may connect during long scene build; push scene.offset again after plugin is up.
+        apply_unity_scene_client_settings(self.sim, raw, scene_yaml_path=str(path))
 
         try_export_offline_scene_manifest_after_materialize(
             self.sim, raw, entities_by_id, bundle_path=path

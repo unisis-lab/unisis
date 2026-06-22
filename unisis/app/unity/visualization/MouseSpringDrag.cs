@@ -67,6 +67,14 @@ public class MouseSpringDrag : MonoBehaviour
 
     void Update()
     {
+        if (RuntimeMaterialPaletteEntry.IsMaterialDragActive)
+        {
+            if (_holding)
+                EndHold();
+            SetHoverArrowActive(false);
+            return;
+        }
+
         genesisSync = Sync.ResolveCommandSync(genesisSync);
 
         if (interactionUI == null)
@@ -120,6 +128,9 @@ public class MouseSpringDrag : MonoBehaviour
 
     public void OnLeftPress()
     {
+        if (RuntimeMaterialPaletteEntry.IsMaterialDragActive)
+            return;
+
         if (_holding)
             return;
 

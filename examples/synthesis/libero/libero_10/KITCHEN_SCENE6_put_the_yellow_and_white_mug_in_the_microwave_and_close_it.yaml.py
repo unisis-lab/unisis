@@ -1,9 +1,17 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
-from examples.synthesis.libero.libero_common import print_libero_goal_evaluation
+REPO_ROOT = Path(__file__).resolve().parents[4]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from examples.synthesis.libero.libero_common import (
+    apply_unity_port,
+    print_libero_goal_evaluation,
+)
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
     BaseEnvConfig,
@@ -15,6 +23,12 @@ from unisis.synthesis.utils import (
     move_relative_pose,
     open_gripper,
     put_into_region,
+)
+from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
+
+SCENE_YAML = (
+    "examples/synthesis/scene_yaml/libero/libero_10/"
+    "KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it.yaml"
 )
 
 MICROWAVE_NAME = "microwave_1"
@@ -98,7 +112,6 @@ def put_mug_in_microwave(env: UnisisBaseEnv) -> None:
                 "object_axis": "+x",
                 "target_axis": "-y",
             },
-            # "debug_set_object_goal_pose": True,
         },
     )
     open_gripper(env, bound_object=MUG_NAME)
@@ -119,43 +132,63 @@ def close_microwave(env: UnisisBaseEnv) -> None:
         link=MICROWAVE_DOOR_LINK_NAME,
         articulation_kwargs=MICROWAVE_DOOR_CLOSE_KWARGS,
     )
-    # move_relative_pose(env, position=(0.0, -0.1, 0.1), planner="cartesian_push")
 
 
-def main(show_viewer: bool = False) -> None:
-    scene_yaml = "examples/synthesis/scene_yaml/libero/libero_10/KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it.yaml"
+def run_episode(env: UnisisBaseEnv, scene_yaml_path: Path) -> None:
+    env.step(200)
+    put_mug_in_microwave(env)
+    close_microwave(env)
+    env.step(1000)
+    print_libero_goal_evaluation(env, scene_yaml_path)
 
-    scene_yaml_path = Path(scene_yaml).expanduser().resolve()
+
+def main(*, show_viewer: bool = False, port: int | None = None) -> None:
+    scene_yaml_path = (REPO_ROOT / SCENE_YAML).resolve()
     env = UnisisBaseEnv(
         BaseEnvConfig(
             device=Device.CPU,
             genesis_precision="32",
             show_viewer=show_viewer,
-            enable_unity_sync=False,
+            enable_unity_sync=True,
             auto_add_ground=False,
             recording_camera_pos=(2.0, 0.0, 2.5),
             recording_camera_lookat=(0.0, 0.0, 0.8),
             recording_camera_fov=40,
         )
     )
+    apply_unity_port(env, port)
 
     try:
+        print(scene_yaml_path)
+        if port is not None:
+            print(f"[microwave_mug] Unity sync port: {port}")
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
-        env.step(200)
-        microwave = env.require_entity("microwave_1")
-        print(microwave.get_dof_positions())
-        put_mug_in_microwave(env)
-        print(microwave.get_dof_positions())
-        close_microwave(env)
-        print(microwave.get_dof_positions())
-        env.step(1000)
-        print_libero_goal_evaluation(env, scene_yaml_path)
+        install_unity_robot_telemetry(env, log_prefix="microwave_mug")
+
+        run_count = 0
+        while True:
+            run_count += 1
+            print(f"[microwave_mug episode] start: {run_count}")
+            run_episode(env, scene_yaml_path)
+            print(f"[microwave_mug episode] done: {run_count}; resetting scene.")
+            env.sim.reset_scene()
     finally:
         env.close()
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("-v", "--vis", action="store_true", help="Enable viewer.")
+    parser = argparse.ArgumentParser(
+        description=(
+            "Pick up the yellow-and-white mug, place it in the microwave, "
+            "and close the door."
+        )
+    )
+    parser.add_argument("-v", "--vis", action="store_true", help="Show Genesis viewer.")
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="Unity sync TCP port (default: from config.yaml).",
+    )
     args = parser.parse_args()
-    main(show_viewer=args.vis)
+    main(show_viewer=args.vis, port=args.port)

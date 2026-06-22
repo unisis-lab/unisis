@@ -502,6 +502,12 @@ class GenesisEngine(BaseEngine):
         else:
             raise ValueError(f"Unsupported entity type: {entity_type}")
 
+        if entity_type == "plane":
+            add_kwargs: dict[str, Any] = {"morph": morph}
+            if surface_color is not None:
+                add_kwargs["surface"] = gs.surfaces.Default(color=tuple(surface_color))
+            return scene.add_entity(**add_kwargs)
+
         # Add entity to scene with explicit rigid material when requested.
         rigid_material_entity_types = (
             "box",

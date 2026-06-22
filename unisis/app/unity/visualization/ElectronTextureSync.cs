@@ -16,6 +16,7 @@ public class ElectronTextureSync : MonoBehaviour
     private int _lastExceptionFrame = -999999;
     private string _lastExceptionMessage = null;
     private bool _disabledDueToException = false;
+    private bool _nativePluginReady = false;
     private static bool _globalDisabledLogged = false;
     [Header("Camera Settings")]
     [SerializeField] private Camera targetCamera;
@@ -169,11 +170,7 @@ public class ElectronTextureSync : MonoBehaviour
         }
         catch (DllNotFoundException e)
         {
-            if (!_globalDisabledLogged)
-            {
-                Debug.LogError($"[ElectronTextureSync] Native plugin not found (disabling ElectronTextureSync): {e.Message}");
-                _globalDisabledLogged = true;
-            }
+            LogNativePluginUnavailableOnce();
             enabled = false;
             return;
         }
@@ -181,7 +178,8 @@ public class ElectronTextureSync : MonoBehaviour
         {
             if (!_globalDisabledLogged)
             {
-                Debug.LogError($"[ElectronTextureSync] InitIOSurface failed (disabling ElectronTextureSync): {e.GetType().Name}: {e.Message}");
+                if (verboseErrors)
+                    Debug.LogWarning($"[ElectronTextureSync] InitIOSurface failed (disabling): {e.GetType().Name}: {e.Message}");
                 _globalDisabledLogged = true;
             }
             enabled = false;
@@ -189,6 +187,7 @@ public class ElectronTextureSync : MonoBehaviour
         }
         if (result == 1)
         {
+            _nativePluginReady = true;
             iosurfaceID = GetIOSurfaceID();
             uint machPort = GetIOSurfaceMachPort();
             uint receivePort = GetReceivePort();
@@ -460,6 +459,34 @@ public class ElectronTextureSync : MonoBehaviour
         }
     }
     
+    static void LogNativePluginUnavailableOnce()
+    {
+        if (_globalDisabledLogged)
+            return;
+        _globalDisabledLogged = true;
+        Debug.Log("[ElectronTextureSync] Electron native plugin not loaded — texture sync skipped (normal outside Electron shell).");
+    }
+
+    void SafeCleanupIOSurface()
+    {
+        if (!_nativePluginReady)
+            return;
+        try
+        {
+            CleanupIOSurface();
+        }
+        catch (DllNotFoundException)
+        {
+            _nativePluginReady = false;
+        }
+        catch (Exception e)
+        {
+            if (verboseErrors)
+                Debug.LogWarning($"[ElectronTextureSync] CleanupIOSurface failed: {e.Message}");
+            _nativePluginReady = false;
+        }
+    }
+
     void OnDestroy()
     {
         // Unsubscribe from URP callbacks
@@ -479,11 +506,11 @@ public class ElectronTextureSync : MonoBehaviour
             Destroy(renderTexture);
         }
         
-        CleanupIOSurface();
+        SafeCleanupIOSurface();
     }
     
     void OnApplicationQuit()
     {
-        CleanupIOSurface();
+        SafeCleanupIOSurface();
     }
 }

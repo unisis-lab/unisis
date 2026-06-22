@@ -193,14 +193,29 @@ def export_mesh_compare_artifacts(
 
 
 def _make_mesh_file_handler(mesh_dir: str):
-    """Build a request handler class that serves files from mesh_dir under /mesh/."""
+    """Build a request handler class that serves mesh JSON under /mesh/ and textures under /textures/."""
     mesh_dir_abs = os.path.abspath(mesh_dir)
+    textures_dir_abs = os.path.join(mesh_dir_abs, "textures")
+
+    def _texture_content_type(name: str) -> str:
+        lower = name.lower()
+        if lower.endswith(".jpg") or lower.endswith(".jpeg"):
+            return "image/jpeg"
+        if lower.endswith(".webp"):
+            return "image/webp"
+        return "image/png"
 
     class MeshFileHandler(BaseHTTPRequestHandler):
         def do_GET(self):
-            if not self.path.startswith("/mesh/"):
-                self.send_error(404, "Not Found")
+            if self.path.startswith("/mesh/"):
+                self._serve_mesh_json()
                 return
+            if self.path.startswith("/textures/"):
+                self._serve_texture()
+                return
+            self.send_error(404, "Not Found")
+
+        def _serve_mesh_json(self):
             name = self.path[len("/mesh/") :].lstrip("/")
             if ".." in name or "/" in name or "\\" in name:
                 self.send_error(403, "Forbidden")
@@ -217,6 +232,27 @@ def _make_mesh_file_handler(mesh_dir: str):
                 return
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _serve_texture(self):
+            name = self.path[len("/textures/") :].lstrip("/")
+            if ".." in name or "/" in name or "\\" in name:
+                self.send_error(403, "Forbidden")
+                return
+            path = os.path.join(textures_dir_abs, name)
+            if not os.path.isfile(path):
+                self.send_error(404, "Not Found")
+                return
+            try:
+                with open(path, "rb") as f:
+                    data = f.read()
+            except OSError:
+                self.send_error(500, "Internal Server Error")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", _texture_content_type(name))
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -370,7 +406,8 @@ class UnitySyncServer:
                 )
                 self.mesh_base_url = f"http://{self.mesh_url_host}:{port}"
                 print(
-                    f"[UnitySync] Mesh HTTP server started: {self.mesh_base_url}/mesh/"
+                    f"[UnitySync] Mesh HTTP server started: {self.mesh_base_url}/mesh/ "
+                    f"(textures: {self.mesh_base_url}/textures/)"
                 )
                 self._mesh_http_server.serve_forever()
             except OSError as e:
@@ -443,8 +480,10 @@ class UnitySyncServer:
 
         self._flush_pending_ui_logs()
 
-        # Ensure Unity applies scene.offset even if the next SceneState is dropped or parsed without origin fields.
-        self.push_scene_origin_to_unity()
+        # Only push when YAML offset is already known. Avoid active=0 on connect before
+        # apply_unity_scene_client_settings runs (that was zeroing UnisisScene every frame).
+        if self._unity_visual_scene_offset is not None:
+            self.push_scene_origin_to_unity()
 
     def _send_pending_meshes(self):
         """
@@ -716,10 +755,12 @@ class UnitySyncServer:
             except Exception:
                 return
 
-    def push_scene_origin_to_unity(self) -> None:
+    def push_scene_origin_to_unity(self, *, force: bool = False) -> None:
         """Send current visual scene offset immediately (main thread or accept thread; TCP send is locked)."""
         try:
             if not self.transport.is_connected():
+                return
+            if self._unity_visual_scene_offset is None and not force:
                 return
             with self._scene_origin_seq_lock:
                 self._scene_origin_send_seq += 1
@@ -732,6 +773,9 @@ class UnitySyncServer:
                 ok = bool(send_fn(line))
             else:
                 ok = bool(self.transport.send(line))
+            if self._unity_visual_scene_offset is not None:
+                ox, oy, oz = self._unity_visual_scene_offset
+                print(f"[UnitySync] scene.offset -> Unity: ({ox}, {oy}, {oz})")
             if ok:
                 threading.Thread(
                     target=self._scene_origin_resend_worker,
@@ -749,7 +793,7 @@ class UnitySyncServer:
         """
         if offset is None:
             self._unity_visual_scene_offset = None
-            self.push_scene_origin_to_unity()
+            self.push_scene_origin_to_unity(force=True)
             return
         try:
             if isinstance(offset, (list, tuple)) and len(offset) >= 3:
@@ -758,12 +802,15 @@ class UnitySyncServer:
                     float(offset[1]),
                     float(offset[2]),
                 )
-                self.push_scene_origin_to_unity()
+                print(
+                    f"[UnitySync] set scene.offset on server: {self._unity_visual_scene_offset}"
+                )
+                self.push_scene_origin_to_unity(force=True)
                 return
         except (TypeError, ValueError):
             pass
         self._unity_visual_scene_offset = None
-        self.push_scene_origin_to_unity()
+        self.push_scene_origin_to_unity(force=True)
 
     def set_unity_click_god_view(self, enabled: bool) -> None:
         """Unity: clicking this sync opens god view instead of workstation focus / scene dim."""
@@ -1152,6 +1199,7 @@ class UnitySyncServer:
         Mesh type: save to JSON file, send file path. Uses backend_entity for collector.
         """
         from unisis.engine.data.collectors.mesh_cache import (
+            compute_mesh_content_hash,
             compute_source_fingerprint,
             save_mesh_cache,
             try_load_cached_mesh,
@@ -1177,6 +1225,7 @@ class UnitySyncServer:
             backend_entity,
             entity_idx=entity_idx,
             link_color_overrides=self.link_color_overrides,
+            project_root=project_root,
         )
         entity_uid = str(getattr(backend_entity, "uid", "0"))
         entity_name = (
@@ -1230,6 +1279,7 @@ class UnitySyncServer:
         file_msg = self.mesh_data_collector.create_file_message(
             mesh_data, file_path, relative_path
         )
+        file_msg["content_hash"] = compute_mesh_content_hash(mesh_data)
         if self.mesh_base_url:
             filename = os.path.basename(file_path)
             file_msg["mesh_url"] = f"{self.mesh_base_url}/mesh/{filename}"

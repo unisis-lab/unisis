@@ -25,6 +25,7 @@ public sealed class UnisisSceneFocusDimmer : MonoBehaviour
     readonly Dictionary<int, Material[]> _originalSharedByRendererId = new Dictionary<int, Material[]>();
     readonly Dictionary<int, Material[]> _dimmedSharedByRendererId = new Dictionary<int, Material[]>();
     readonly Dictionary<int, Material> _dimmedMaterialBySourceId = new Dictionary<int, Material>();
+    readonly Dictionary<int, ShadowCastingMode> _originalShadowCastingByRendererId = new Dictionary<int, ShadowCastingMode>();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void EnsureHost()
@@ -108,33 +109,64 @@ public sealed class UnisisSceneFocusDimmer : MonoBehaviour
         }
 
         Sync[] all = FindObjectsOfType<Sync>(true);
+        Transform focusedRoot = UnisisFocusModeInput.FocusedSceneRoot;
         for (int i = 0; i < all.Length; i++)
         {
             Sync sync = all[i];
             if (sync == null)
                 continue;
-            SetSyncSceneDimmed(sync, sync != selected);
+            if (sync != selected)
+            {
+                SetSyncSceneDimmed(sync, dimmed: true);
+                continue;
+            }
+
+            ApplyWithinSyncFocusDimming(sync, focusedRoot);
         }
     }
 
-    void SetSyncSceneDimmed(Sync sync, bool dimmed)
+    void ApplyWithinSyncFocusDimming(Sync sync, Transform focusedRoot)
     {
-        GameObject root = sync.GetOrCreateUnisisSceneRoot();
+        GameObject sceneRootGo = sync.GetOrCreateUnisisSceneRoot();
+        Transform mainRoot = sceneRootGo != null ? sceneRootGo.transform : null;
+        if (focusedRoot == null)
+            focusedRoot = mainRoot;
+
+        if (mainRoot != null)
+            SetSubtreeDimmed(mainRoot, dimmed: focusedRoot != mainRoot);
+
+        SyncMirageRenderer.ForEachMountRoot(sync, mount =>
+        {
+            if (mount == null)
+                return;
+            SetSubtreeDimmed(mount, dimmed: focusedRoot != mount);
+        });
+    }
+
+    void SetSubtreeDimmed(Transform root, bool dimmed)
+    {
         if (root == null)
             return;
-
         Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
         for (int i = 0; i < renderers.Length; i++)
         {
             Renderer r = renderers[i];
             if (r == null || !r.enabled || !r.gameObject.activeInHierarchy)
                 continue;
-
             if (dimmed)
                 DimRenderer(r);
             else
                 RestoreRenderer(r);
         }
+    }
+
+    void SetSyncSceneDimmed(Sync sync, bool dimmed)
+    {
+        GameObject root = sync.GetOrCreateUnisisSceneRoot();
+        if (root != null)
+            SetSubtreeDimmed(root.transform, dimmed);
+
+        SyncMirageRenderer.ForEachMountRoot(sync, mount => SetSubtreeDimmed(mount, dimmed));
     }
 
     void RestoreAllScenes()
@@ -164,6 +196,10 @@ public sealed class UnisisSceneFocusDimmer : MonoBehaviour
         int id = renderer.GetInstanceID();
         if (!_originalSharedByRendererId.ContainsKey(id))
             _originalSharedByRendererId[id] = renderer.sharedMaterials;
+
+        if (!_originalShadowCastingByRendererId.ContainsKey(id))
+            _originalShadowCastingByRendererId[id] = renderer.shadowCastingMode;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
 
         if (!_dimmedSharedByRendererId.TryGetValue(id, out Material[] dimmedMats))
         {
@@ -196,6 +232,8 @@ public sealed class UnisisSceneFocusDimmer : MonoBehaviour
             return;
 
         renderer.sharedMaterials = original;
+        if (_originalShadowCastingByRendererId.TryGetValue(id, out ShadowCastingMode shadowMode))
+            renderer.shadowCastingMode = shadowMode;
     }
 
     Material GetOrCreateDimmedMaterial(Material source)
@@ -272,5 +310,6 @@ public sealed class UnisisSceneFocusDimmer : MonoBehaviour
         _dimmedMaterialBySourceId.Clear();
         _dimmedSharedByRendererId.Clear();
         _originalSharedByRendererId.Clear();
+        _originalShadowCastingByRendererId.Clear();
     }
 }

@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Text;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 
 /// <summary>
@@ -195,6 +196,9 @@ public class InteractionUI : MonoBehaviour
         // Handle drag object mode or IK mode
         if (currentMode == InteractionMode.DragObject || ikModeActive)
         {
+            if (RuntimeMaterialPaletteEntry.IsMaterialDragActive)
+                return;
+
             // Check if IK gizmos are being dragged (highest priority in IK mode)
             if (ikModeActive && IsDraggingIKGizmo())
             {
@@ -210,6 +214,9 @@ public class InteractionUI : MonoBehaviour
 
             if (Mouse.current.leftButton.wasPressedThisFrame)
             {
+                if (IsPointerOverBlockingUi())
+                    return;
+
                 if (ikModeActive)
                 {
                     TryStartIKGizmoDrag();
@@ -239,6 +246,13 @@ public class InteractionUI : MonoBehaviour
                 HandleRemoveClick();
             }
         }
+    }
+    
+    static bool IsPointerOverBlockingUi()
+    {
+        if (RuntimeMaterialPaletteEntry.IsMaterialDragActive)
+            return true;
+        return EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
     }
     
     /// <summary>
