@@ -15,14 +15,14 @@ examples/synthesis/demo/run.sh --vis --port 9000
 
 启动脚本可从任意工作目录调用。`--vis`、`--port` 等参数会原样传递给选中的 Python 脚本，场景则由交互菜单通过 `--scene-yaml` 传入。测试脚本不在其可启动列表中。
 
-批量启动篮子、抽屉和微波炉 demo，并分别使用端口 `6000`、`6300` 和 `6600`：
+批量启动篮子、抽屉、微波炉和螺钉螺母 demo，并分别使用端口 `6088`、`6388`、`6688` 和 `7288`：
 
 ```bash
 examples/synthesis/demo/run_batch.sh
 examples/synthesis/demo/run_batch.sh --vis
 ```
 
-批量脚本会并行启动三个 demo；按 `Ctrl+C` 会统一停止全部进程。传入的额外参数会应用到三个 demo，端口固定为上述值。
+批量脚本会并行启动四个 demo；按 `Ctrl+C` 会统一停止全部进程。传入的额外参数会应用到四个 demo，端口固定为上述值。
 
 多数 demo 会在任务完成后重置场景并循环执行，使用 `Ctrl+C` 停止。启用 Unity 同步的脚本默认读取项目配置中的端口，也可以通过 `--port` 覆盖。
 
@@ -96,15 +96,15 @@ uv run python examples/synthesis/demo/load_demo_scene_yaml.py --scene-yaml frank
 
 ### `screw_to_nut_contact_demo.py`
 
-演示螺钉插入螺母、施加扭矩和夹爪旋拧流程，使用 Genesis CPU 后端并固定显示 viewer。
+演示 Franka 在实验室桌面上将螺钉插入螺母、施加扭矩和使用夹爪旋拧的流程。
 
 ```bash
-uv run python examples/synthesis/demo/screw_to_nut_contact_demo.py --scene-yaml franka_bolt_nut.yaml
+uv run python examples/synthesis/demo/screw_to_nut_contact_demo.py
 ```
 
-该脚本不支持 `--port` 和 `--vis`，会固定显示 Genesis viewer。
+默认场景为 `franka_bolt_nut.yaml`，文件名从 `examples/lab` 查找。使用 `-v` 或 `--vis` 显示 Genesis viewer。
 
-- `--scene-yaml`：场景文件名或完整路径，默认 `franka_bolt_nut.yaml`，文件名从 `examples/synthesis/scene_yaml` 查找。
+> 已知问题：实验室桌面场景中，首次插入并释放夹爪后，螺钉可能从螺母上倾倒，接触稳定性尚待处理。
 
 ## 测试脚本
 
