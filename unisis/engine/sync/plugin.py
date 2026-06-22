@@ -105,7 +105,12 @@ class UnitySyncPlugin:
         if transport is None:
             transport = TCP(host=host, port=port)
 
-        url_host = mesh_url_host if mesh_url_host is not None else host
+        from unisis.engine.config import resolve_mesh_url_host
+
+        url_host = resolve_mesh_url_host(
+            mesh_url_host if mesh_url_host is not None else host,
+            bind_host=host,
+        )
         self.server = UnitySyncServer(
             transport=transport,
             mesh_http_port=mesh_http_port,

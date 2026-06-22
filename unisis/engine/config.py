@@ -44,6 +44,19 @@ class ServiceConfig:
     mesh_url_host: Optional[str] = None
 
 
+def resolve_mesh_url_host(
+    mesh_url_host: Optional[str],
+    *,
+    bind_host: str = "127.0.0.1",
+) -> str:
+    """Host name Unity/clients use in mesh+texture HTTP URLs (never 0.0.0.0)."""
+    host = (mesh_url_host or bind_host or "127.0.0.1").strip()
+    lower = host.lower()
+    if lower in ("0.0.0.0", "::", "[::]"):
+        return "127.0.0.1"
+    return host
+
+
 @dataclass
 class CameraConfig:
     """

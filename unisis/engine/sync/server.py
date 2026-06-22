@@ -296,7 +296,10 @@ class UnitySyncServer:
         """
         self.transport = transport
         self.mesh_http_port = mesh_http_port
-        self.mesh_url_host = mesh_url_host or "0.0.0.0"
+        bind_host = getattr(transport, "host", None) or "127.0.0.1"
+        from unisis.engine.config import resolve_mesh_url_host
+
+        self.mesh_url_host = resolve_mesh_url_host(mesh_url_host, bind_host=bind_host)
         self.mesh_base_url = None  # Set in start() when HTTP server is used
         self._mesh_http_server = None
         self._mesh_http_thread = None

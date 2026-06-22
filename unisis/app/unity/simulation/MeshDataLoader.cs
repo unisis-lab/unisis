@@ -347,8 +347,11 @@ public static class MeshDataLoader
             {
             }
 
-            if (request.result != UnityWebRequest.Result.Success)
-                return false;
+        if (request.result != UnityWebRequest.Result.Success)
+        {
+            Debug.LogWarning($"[Sync] Texture HTTP load failed: {url} ({request.error})");
+            return false;
+        }
 
             bytes = request.downloadHandler?.data;
             return bytes != null && bytes.Length > 0;
