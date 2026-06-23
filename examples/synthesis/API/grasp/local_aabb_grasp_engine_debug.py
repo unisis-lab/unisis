@@ -5,7 +5,7 @@ Edit ``LocalAABBGraspSettings`` below, then run from repo root:
 
     uv run python examples/synthesis/API/grasp/local_aabb_grasp_engine_debug.py
 
-Press ``Y`` in the viewer to cycle local AABB grasp candidates.
+Press ``Y`` in the viewer to cycle local AABB debug cases and candidates.
 """
 
 from __future__ import annotations
@@ -53,8 +53,6 @@ class LocalAABBDebug:
 @dataclass
 class LocalAABBGraspSettings:
     local_aabb_surface_offset: float = 0.012
-    # Set to one of "+x", "-x", "+y", "-y", "+z", "-z"; None shows all six.
-    local_aabb_direction: str | None = "+y"
     # Local [x, y, z] offset applied to the AABB center before projecting.
     local_aabb_center_offset: tuple[float, float, float] | None = (0, 0, 0.1)
     pregrasp_offset: float = 0.08
@@ -62,7 +60,54 @@ class LocalAABBGraspSettings:
     max_gripper_width: float = 0.078
     min_gripper_width: float = 0.005
     budget: int = 24
+    case_index: int = 0
     candidate_index: int = 0
+
+    def current_case(self) -> LocalAABBGraspCase:
+        return LOCAL_AABB_GRASP_CASES[self.case_index % len(LOCAL_AABB_GRASP_CASES)]
+
+
+@dataclass(frozen=True)
+class LocalAABBGraspCase:
+    name: str
+    local_aabb_direction: str
+    approach_axis: str | tuple[float, float, float] | None = None
+    approach_axis_frame: str = "object"
+
+
+LOCAL_AABB_DIRECTIONS = ("+x", "+y", "+z", "-x", "-y", "-z")
+LOCAL_AABB_GRASP_CASES = tuple(
+    LocalAABBGraspCase(
+        name=f"direction {direction}",
+        local_aabb_direction=direction,
+    )
+    for direction in LOCAL_AABB_DIRECTIONS
+) + (
+    LocalAABBGraspCase(
+        name="object approach +z",
+        local_aabb_direction="+y",
+        approach_axis="+z",
+        approach_axis_frame="object",
+    ),
+    LocalAABBGraspCase(
+        name="object diagonal approach",
+        local_aabb_direction="+y",
+        approach_axis=(0.0, -0.7071, -0.7071),
+        approach_axis_frame="object",
+    ),
+    LocalAABBGraspCase(
+        name="world approach -z",
+        local_aabb_direction="+y",
+        approach_axis="-z",
+        approach_axis_frame="world",
+    ),
+    LocalAABBGraspCase(
+        name="closing fallback check",
+        local_aabb_direction="+z",
+        approach_axis="+x",
+        approach_axis_frame="object",
+    ),
+)
 
 
 class LocalAABBGraspEngineDebugEnv(UnisisBaseEnv):
@@ -91,11 +136,14 @@ class LocalAABBGraspEngineDebugEnv(UnisisBaseEnv):
         self.load_scene_from_yaml(self.scene_yaml_path, auto_build=True)
 
 
-def _build_grasp_context(settings: LocalAABBGraspSettings) -> GraspContext:
+def _build_grasp_context(
+    settings: LocalAABBGraspSettings,
+    target_entity: Any,
+) -> GraspContext:
     return GraspContext(
         budget=settings.budget,
         object_pos=np.zeros(3, dtype=np.float64),
-        object_quat_wxyz=np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64),
+        object_quat_wxyz=to_numpy(target_entity.get_quat()).reshape(-1),
         pregrasp_offset=settings.pregrasp_offset,
         width_clearance=settings.width_clearance,
         max_gripper_width=settings.max_gripper_width,
@@ -126,12 +174,16 @@ def generate_local_aabb_candidates(
 ) -> list[GraspCandidate]:
     mesh = extract_entity_trimesh(target_entity, prefer_visual=True)
     engine = LocalAABBGraspEngine()
-    common_context = _build_grasp_context(settings)
+    common_context = _build_grasp_context(settings, target_entity)
+    debug_case = settings.current_case()
     private_context = {
         "local_aabb_center_offset": settings.local_aabb_center_offset,
         "local_aabb_surface_offset": settings.local_aabb_surface_offset,
-        "local_aabb_direction": settings.local_aabb_direction,
+        "local_aabb_direction": debug_case.local_aabb_direction,
     }
+    if debug_case.approach_axis is not None:
+        private_context["approach_axis"] = debug_case.approach_axis
+        private_context["approach_axis_frame"] = debug_case.approach_axis_frame
     return engine.run(mesh, common_context, private_context)
 
 
@@ -169,11 +221,16 @@ def print_local_aabb_debug_report(
     local_aabb: LocalAABBDebug,
     world_candidates: list[GraspCandidate],
 ) -> None:
+    debug_case = settings.current_case()
     active_index = settings.candidate_index % len(world_candidates)
     print(
         "[local aabb debug] "
+        f"case={settings.case_index % len(LOCAL_AABB_GRASP_CASES) + 1}/"
+        f"{len(LOCAL_AABB_GRASP_CASES)} {debug_case.name!r} "
         f"local_aabb_surface_offset={settings.local_aabb_surface_offset:.4f} "
-        f"local_aabb_direction={settings.local_aabb_direction!r} "
+        f"local_aabb_direction={debug_case.local_aabb_direction!r} "
+        f"approach_axis={debug_case.approach_axis!r} "
+        f"approach_axis_frame={debug_case.approach_axis_frame!r} "
         f"local_aabb_center_offset={settings.local_aabb_center_offset!r} "
         f"pregrasp_offset={settings.pregrasp_offset:.4f} "
         f"width_clearance={settings.width_clearance:.4f} "
@@ -197,6 +254,11 @@ def print_local_aabb_debug_report(
         )
         print(f"     grasp_pos={np.round(candidate.pos, 4)}")
         print(f"     pregrasp_pos={np.round(candidate.pregrasp_pos, 4)}")
+        print(f"     approach_axis={np.round(candidate.approach_axis, 4)}")
+        print(f"     closing_axis={np.round(candidate.closing_axis, 4)}")
+        motion_axis = candidate.metadata.get("motion_approach_axis")
+        if motion_axis is not None:
+            print(f"     motion_approach_axis={np.round(motion_axis, 4)}")
 
 
 def show_local_aabb_candidate_debug_frames(
@@ -237,12 +299,24 @@ def main() -> None:
         local_aabb = extract_local_aabb(target_entity)
         show_local_aabb_debug(env, target_entity, local_aabb)
 
-        local_candidates = generate_local_aabb_candidates(target_entity, settings)
-        if not local_candidates:
-            raise RuntimeError("LocalAABBGraspEngine produced no candidates.")
+        world_candidates: list[GraspCandidate] = []
+        active_index = 0
 
-        world_candidates = sync_candidates_to_world(local_candidates, target_entity)
-        active_index = settings.candidate_index % len(world_candidates)
+        def rebuild_candidates() -> None:
+            nonlocal active_index, world_candidates
+            local_candidates = generate_local_aabb_candidates(target_entity, settings)
+            if not local_candidates:
+                raise RuntimeError(
+                    "LocalAABBGraspEngine produced no candidates for "
+                    f"{settings.current_case().name!r}."
+                )
+            world_candidates = sync_candidates_to_world(
+                local_candidates,
+                target_entity,
+            )
+            active_index = settings.candidate_index % len(world_candidates)
+
+        rebuild_candidates()
 
         def show_active_candidate() -> None:
             show_local_aabb_candidate_debug_frames(
@@ -254,7 +328,14 @@ def main() -> None:
         def cycle_candidate() -> None:
             nonlocal active_index
             active_index = (active_index + 1) % len(world_candidates)
-            settings.candidate_index = active_index
+            if active_index == 0:
+                settings.case_index = (settings.case_index + 1) % len(
+                    LOCAL_AABB_GRASP_CASES
+                )
+                settings.candidate_index = 0
+                rebuild_candidates()
+            else:
+                settings.candidate_index = active_index
             show_active_candidate()
 
         show_active_candidate()
@@ -272,11 +353,11 @@ def main() -> None:
                     callback=cycle_candidate,
                 ),
             )
-            print("[local aabb debug] Press Y to cycle grasp candidates.")
+            print("[local aabb debug] Press Y to cycle debug cases/candidates.")
         else:
             print(
                 "[local aabb debug] Viewer keybinds unavailable; "
-                "Y will not cycle candidates."
+                "Y will not cycle debug cases/candidates."
             )
 
         while True:

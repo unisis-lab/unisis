@@ -221,8 +221,14 @@ def _grasp_entity(
 
     candidates = []
     for _, engine, engine_private_context in engines_with_context:
+        engine_context = common_context
+        if isinstance(engine, LocalAABBGraspEngine):
+            engine_context = replace(
+                common_context,
+                object_quat_wxyz=target_quat,
+            )
         candidates.extend(
-            engine.run(object_mesh_local, common_context, engine_private_context)
+            engine.run(object_mesh_local, engine_context, engine_private_context)
         )
     if not candidates:
         raise RuntimeError(
@@ -279,9 +285,7 @@ def _grasp_entity(
         env,
         grasp_path,
         final_hold_ms=hold_ms,
-        control_mode=str(
-            getattr(env.config, "grasp_descent_control_mode", "position")
-        ),
+        control_mode=str(getattr(env.config, "grasp_descent_control_mode", "position")),
     )
 
     return {

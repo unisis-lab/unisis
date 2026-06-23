@@ -87,6 +87,8 @@ def put_mug_in_microwave(env: UnisisBaseEnv) -> None:
                         "local_aabb_surface_offset": -0.0,
                         "local_aabb_center_offset": (0.0, 0.0, 0.01),
                         "local_aabb_approach_rotation_deg": 90.0,
+                        "approach_axis": (-0.7071, 0.0, -0.7071),
+                        "approach_axis_frame": "object",
                     },
                 }
             },
@@ -103,7 +105,7 @@ def put_mug_in_microwave(env: UnisisBaseEnv) -> None:
             "preplace_offset": 0.1,
             "approach_axis": "+y",
             "xy_offset": (-0.04, -0.013),
-            "bottom_clearance": 0.01,
+            "bottom_clearance": 0.02,
             "object_orientation": {
                 "object_axis": "+x",
                 "target_axis": "-y",
@@ -128,6 +130,7 @@ def close_microwave(env: UnisisBaseEnv) -> None:
         link=MICROWAVE_DOOR_LINK_NAME,
         articulation_kwargs=MICROWAVE_DOOR_CLOSE_KWARGS,
     )
+    move_relative_pose(env, position=(0.0, 0.1, 0.00), planner="cartesian_push")
 
 
 def run_episode(env: UnisisBaseEnv) -> None:
@@ -154,10 +157,9 @@ def main(*, show_viewer: bool = False) -> None:
     try:
         print(scene_yaml_path)
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
-
         run_episode(env)
-        env.step(1000)
         print_libero_goal_evaluation(env, scene_yaml_path)
+        env.step(1000)
     finally:
         env.close()
 
