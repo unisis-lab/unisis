@@ -92,7 +92,7 @@ def put_object_in_basket(
         placement_kwargs=placement_kwargs,
     )
     open_gripper(env)
-    move_relative_pose(env, position=(0.0, 0.0, 0.02), planner="cartesian_push")
+    move_relative_pose(env, position=(0.0, 0.0, 0.1), planner="cartesian_push")
 
 
 def main(show_viewer: bool = False) -> None:
@@ -125,8 +125,9 @@ def main(show_viewer: bool = False) -> None:
             placement_kwargs=BUTTER_PLACEMENT_KWARGS,
         )
 
-        env.step(1000)
+        env.step(10)
         print_libero_goal_evaluation(env, scene_yaml_path)
+        env.step(1000)
     finally:
         env.close()
 
