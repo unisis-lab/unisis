@@ -40,7 +40,7 @@ ALPHABET_SOUP_GRASP_KWARGS = {
 
 CREAM_CHEESE_GRASP_KWARGS = {
     "grasp_context": {
-        "pregrasp_offset": 0.08,
+        "pregrasp_offset": 0.12,
         "width_clearance": 0.005,
         "max_gripper_width": 0.078,
     },
@@ -82,7 +82,7 @@ def put_object_in_basket(
     placement_kwargs: dict[str, Any],
 ) -> None:
     grasp_object(env, object_name, grasp_kwargs=grasp_kwargs)
-    close_gripper(env, bound_object=object_name)
+    close_gripper(env)
     move_relative_pose(env, position=(0.0, 0.0, 0.2))
     put_into_region(
         env,
@@ -104,7 +104,7 @@ def main(show_viewer: bool = False) -> None:
             device=Device.CPU,
             genesis_precision="32",
             show_viewer=show_viewer,
-            enable_unity_sync=True,
+            enable_unity_sync=False,
             auto_add_ground=False,
         )
     )
@@ -124,9 +124,9 @@ def main(show_viewer: bool = False) -> None:
             grasp_kwargs=CREAM_CHEESE_GRASP_KWARGS,
             placement_kwargs=CREAM_CHEESE_PLACEMENT_KWARGS,
         )
-
         env.step(1000)
         print_libero_goal_evaluation(env, scene_yaml_path)
+        env.step(1000)
     finally:
         env.close()
 

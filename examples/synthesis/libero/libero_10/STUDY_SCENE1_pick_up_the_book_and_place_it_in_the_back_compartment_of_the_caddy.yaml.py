@@ -80,7 +80,7 @@ def main(show_viewer: bool = False) -> None:
             device=Device.CPU,
             genesis_precision="32",
             show_viewer=show_viewer,
-            enable_unity_sync=True,
+            enable_unity_sync=False,
             auto_add_ground=False,
         )
     )

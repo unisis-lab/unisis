@@ -955,9 +955,7 @@ class GenesisEngine(BaseEngine):
         return pos.reshape(-1, 3)
 
     @staticmethod
-    def _tactile_depth_to_displacement(
-        depth: Any, probe_local_normal: Any
-    ) -> Any:
+    def _tactile_depth_to_displacement(depth: Any, probe_local_normal: Any) -> Any:
         """Map per-probe contact depth (m) to link-frame displacement (N, 3)."""
         import numpy as np
 

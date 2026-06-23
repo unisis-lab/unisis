@@ -96,9 +96,7 @@ def _print_button_mjcf_params(stove_xml_path: Path) -> None:
         }
         print(f"[button physics] collision geom {index}: {_format_attrs(attrs)}")
     if len(collision_geoms) > 5:
-        print(
-            "[button physics] collision geoms omitted: " f"{len(collision_geoms) - 5}"
-        )
+        print(f"[button physics] collision geoms omitted: {len(collision_geoms) - 5}")
 
 
 def _print_button_runtime_params(env: UnisisBaseEnv) -> None:
@@ -234,7 +232,7 @@ def main(show_viewer: bool = False) -> None:
             device=Device.CPU,
             genesis_precision="32",
             show_viewer=show_viewer,
-            enable_unity_sync=True,
+            enable_unity_sync=False,
             auto_add_ground=False,
             recording_camera_pos=(2.0, 0.0, 2.5),
             recording_camera_lookat=(0.0, 0.0, 0.8),

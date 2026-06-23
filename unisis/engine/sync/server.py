@@ -307,7 +307,9 @@ class UnitySyncServer:
         # Business logic related state
         self.mesh_sent_map = {}  # Per entity_idx: TCP mesh path delivered to current Unity connection
         self.mesh_sending_map = {}  # Track whether mesh data is being sent per backend entity index
-        self._resync_after_connect = False  # Set on Unity connect; flushed on next sim step (main thread)
+        self._resync_after_connect = (
+            False  # Set on Unity connect; flushed on next sim step (main thread)
+        )
         self.entities_for_mesh = []  # Store entity references that need mesh data sent
         self.mesh_send_lock = threading.Lock()  # Lock for mesh sending
         self.entity_tags = {}  # entity_idx -> list of tag strings, sent to Unity as EntityState.tags

@@ -1,22 +1,30 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree as ET
 
 import numpy as np
 
 from ..engines.grasp.geometry import make_transform, quat_to_rotmat_wxyz, to_numpy
+from ..engines.placement.geometry import transform_from_mjcf_attrs
 from ..engines.placement.site_engine import _load_mjcf_sites
 from .bddl import LiberoBddlProblem, LiberoRegion
 
-STATIC_REGION_OFFSETS = {
-    "top_side": np.array([0.0, 0.0, 0.22], dtype=np.float64),
-    "top_region": np.array([0.0, 0.0, 0.18], dtype=np.float64),
-    "middle_region": np.array([0.0, 0.0, 0.10], dtype=np.float64),
-    "bottom_region": np.array([0.0, 0.0, 0.04], dtype=np.float64),
-}
+# Cache of (file_path → object-body local offset), populated on first use per file.
+_OBJECT_BODY_OFFSET_CACHE: dict[str, np.ndarray] = {}
 
 STUDY_WORKSPACE_OFFSET = np.array([-0.2, 0.0], dtype=np.float64)
+
+
+@dataclass(frozen=True, slots=True)
+class LiberoDebugRegion:
+    relation: str
+    target_name: str
+    center: np.ndarray
+    rotmat: np.ndarray
+    half_size: np.ndarray
 
 
 @dataclass(slots=True)
@@ -75,6 +83,20 @@ class LiberoObjectState:
         lower[2] -= 0.01
         return bool(np.all(pos > lower) and np.all(pos < upper))
 
+    def contain_debug_region(self) -> LiberoDebugRegion | None:
+        bounds = self.world_aabb()
+        if bounds is None:
+            return None
+        lower, upper = bounds
+        lower = lower.copy()
+        lower[2] -= 0.01
+        return _debug_region_from_bounds(
+            relation="in",
+            target_name=self.name,
+            lower=lower,
+            upper=upper,
+        )
+
     def check_ontop(self, other: "LiberoObjectState") -> bool:
         this_pos = self.semantic_position()
         other_pos = other.semantic_position()
@@ -82,16 +104,17 @@ class LiberoObjectState:
             return False
         if np.linalg.norm(this_pos[:2] - other_pos[:2]) >= 0.03:
             return False
-        if self.check_contact(other):
-            return True
+        return self.check_contact(other)
 
-        this_bounds = self.world_aabb()
-        other_bounds = other.world_aabb()
-        if this_bounds is None or other_bounds is None:
-            return False
-        _, this_upper = this_bounds
-        other_lower, _ = other_bounds
-        return bool(abs(float(other_lower[2] - this_upper[2])) <= 0.02)
+    def ontop_debug_region(self) -> LiberoDebugRegion:
+        pos = self.semantic_position()
+        return LiberoDebugRegion(
+            relation="on",
+            target_name=self.name,
+            center=pos + np.array([0.0, 0.0, 0.05], dtype=np.float64),
+            rotmat=np.eye(3, dtype=np.float64),
+            half_size=np.array([0.03, 0.03, 0.05], dtype=np.float64),
+        )
 
     def get_joint_state(self, joint_name: str | None = None) -> list[float]:
         entity = self.entity
@@ -164,7 +187,12 @@ class LiberoObjectState:
         return object_type_for_name(self.problem, self.name)
 
     def semantic_position(self) -> np.ndarray:
-        return _entity_pos(self.entity)
+        entity = self.entity
+        offset = _mjcf_object_body_offset(entity)
+        if np.any(offset != 0.0):
+            rot = quat_to_rotmat_wxyz(_entity_quat(entity))
+            return _entity_pos(entity) + rot @ offset
+        return _entity_pos(entity)
 
     def world_aabb(self) -> tuple[np.ndarray, np.ndarray] | None:
         return _world_aabb(self.entity)
@@ -206,13 +234,51 @@ class LiberoRegionState:
         lower[2] -= 0.01
         return bool(np.all(other_pos > lower) and np.all(other_pos < upper))
 
+    def contain_debug_region(self) -> LiberoDebugRegion:
+        pos, rotmat, size = self._region_pose_size()
+        total_size = np.abs(rotmat @ size)
+        lower = pos - total_size
+        upper = pos + total_size
+        lower[2] -= 0.01
+        return _debug_region_from_bounds(
+            relation="in",
+            target_name=self.name,
+            lower=lower,
+            upper=upper,
+        )
+
     def check_ontop(self, other: LiberoObjectState) -> bool:
         pos, rotmat, size = self._region_pose_size()
         other_pos = other.semantic_position()
         delta = rotmat @ (other_pos - pos)
         above = size[2] - 0.005 < delta[2] < size[2] + 0.10
         in_xy = bool(np.all(np.abs(delta[:2]) < size[:2]))
-        return bool(above and in_xy and self._parent_contact_or_overlap(other))
+        if not (above and in_xy):
+            return False
+        if _get_entity(self.env, self.parent_name) is None:
+            return True
+        parent = LiberoObjectState(self.env, self.parent_name, self.problem)
+        return parent.check_contact(other)
+
+    def ontop_debug_region(self) -> LiberoDebugRegion:
+        pos, rotmat, size = self._region_pose_size()
+        lower_z = float(size[2] - 0.005)
+        upper_z = float(size[2] + 0.10)
+        local_center = np.array(
+            [0.0, 0.0, 0.5 * (lower_z + upper_z)],
+            dtype=np.float64,
+        )
+        world_rot = rotmat.T
+        return LiberoDebugRegion(
+            relation="on",
+            target_name=self.name,
+            center=pos + world_rot @ local_center,
+            rotmat=world_rot,
+            half_size=np.array(
+                [size[0], size[1], 0.5 * (upper_z - lower_z)],
+                dtype=np.float64,
+            ),
+        )
 
     def is_open(self) -> bool:
         parent, joint_name = self._articulation_target()
@@ -268,51 +334,11 @@ class LiberoRegionState:
     def _semantic_region_pose_size(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         parent = LiberoObjectState(self.env, self.parent_name, self.problem)
         site_region = self._site_region_pose_size(parent)
-        if site_region is not None:
-            return site_region
-
-        parent_pos = parent.semantic_position()
-        parent_quat = _entity_quat(parent.entity)
-        parent_rot = quat_to_rotmat_wxyz(parent_quat)
-        parent_bounds = parent.world_aabb()
-        if parent_bounds is None:
-            half_xy = np.array([0.06, 0.06], dtype=np.float64)
-            min_z = parent_pos[2] - 0.03
-            max_z = parent_pos[2] + 0.03
-        else:
-            lower, upper = parent_bounds
-            half_xy = np.maximum(0.01, 0.5 * (upper[:2] - lower[:2]))
-            min_z = float(lower[2])
-            max_z = float(upper[2])
-
-        region_name = self.region.name
-        if region_name in STATIC_REGION_OFFSETS:
-            center = parent_pos + parent_rot @ STATIC_REGION_OFFSETS[region_name]
-            size = np.array([half_xy[0], half_xy[1], 0.04], dtype=np.float64)
-            return center, parent_rot, size
-
-        if region_name == "cook_region":
-            center = np.array(
-                [parent_pos[0], parent_pos[1], max_z + 0.01], dtype=np.float64
+        if site_region is None:
+            raise NotImplementedError(
+                f"No MJCF site found for region {self.region.name!r} on {self.parent_name!r}."
             )
-            size = np.array([half_xy[0], half_xy[1], 0.03], dtype=np.float64)
-            return center, parent_rot, size
-
-        if region_name == "heating_region" or region_name.endswith("contain_region"):
-            center = np.array(
-                [parent_pos[0], parent_pos[1], 0.5 * (min_z + max_z)],
-                dtype=np.float64,
-            )
-            size = np.array([half_xy[0], half_xy[1], max(0.03, 0.5 * (max_z - min_z))])
-            return center, parent_rot, size
-
-        if region_name in {"left_region", "right_region"}:
-            side = -0.5 if region_name == "left_region" else 0.5
-            center = parent_pos + parent_rot @ np.array([side * half_xy[0], 0.0, 0.0])
-            size = np.array([half_xy[0] * 0.5, half_xy[1], 0.04])
-            return center, parent_rot, size
-
-        raise NotImplementedError(f"Unsupported LIBERO semantic region {self.name!r}.")
+        return site_region
 
     def _site_region_pose_size(
         self,
@@ -322,25 +348,57 @@ class LiberoRegionState:
         if site is None:
             return None
 
-        parent_tf = make_transform(
-            _entity_pos(parent.entity),
-            _entity_quat(parent.entity),
-        )
-        site_tf = parent_tf @ site["transform"]
         half_size = site["half_size"]
         if half_size is None:
             half_size = np.array([0.01, 0.01, 0.01], dtype=np.float64)
+        half_size = np.asarray(half_size, dtype=np.float64).reshape(3)
+
+        link_name = site.get("link_name")
+        link_local_tf = site.get("link_local_transform")
+        if not link_name or link_local_tf is None:
+            return None
+
+        link = parent.entity.get_link(link_name)
+        if link is None:
+            # Rigid body: the sub-body is not separately tracked by the backend
+            # (e.g. Genesis treats the whole MJCF assembly as one rigid body).
+            # Fall back to composing the entity-root world transform with the
+            # site's pre-computed entity-root-relative transform.  This is
+            # correct for non-articulated objects because the site's offset
+            # from the entity root is fixed and matches site["transform"].
+            parent_tf = make_transform(
+                _entity_pos(parent.entity),
+                _entity_quat(parent.entity),
+            )
+            site_tf = parent_tf @ site["transform"]
+            return (
+                site_tf[:3, 3].astype(np.float64),
+                site_tf[:3, :3].astype(np.float64),
+                half_size,
+            )
+
+        # GenesisEntity.get_link returns a RigidLink with get_pos/get_quat;
+        # BaseEntity.get_link returns a dict with "position"/"rotation" keys.
+        if isinstance(link, dict):
+            link_pos = link.get("position")
+            link_rot = link.get("rotation")
+            if link_pos is None or link_rot is None:
+                return None
+            link_pos = np.array(link_pos[:3], dtype=np.float64)
+            link_rot = np.array(link_rot[:4], dtype=np.float64)
+        else:
+            if not hasattr(link, "get_pos") or not hasattr(link, "get_quat"):
+                return None
+            link_pos = to_numpy(link.get_pos()).reshape(-1)[:3].astype(np.float64)
+            link_rot = to_numpy(link.get_quat()).reshape(-1)[:4].astype(np.float64)
+
+        link_tf = make_transform(link_pos, link_rot)
+        site_tf = link_tf @ link_local_tf
         return (
             site_tf[:3, 3].astype(np.float64),
             site_tf[:3, :3].astype(np.float64),
-            np.asarray(half_size, dtype=np.float64).reshape(3),
+            half_size,
         )
-
-    def _parent_contact_or_overlap(self, other: LiberoObjectState) -> bool:
-        if _get_entity(self.env, self.parent_name) is None:
-            return True
-        parent = LiberoObjectState(self.env, self.parent_name, self.problem)
-        return parent.check_contact(other) or _aabb_vertical_overlap(parent, other)
 
 
 def make_object_state(
@@ -352,6 +410,24 @@ def make_object_state(
     if region is not None:
         return LiberoRegionState(env, name, problem, region)
     return LiberoObjectState(env, name, problem)
+
+
+def _debug_region_from_bounds(
+    *,
+    relation: str,
+    target_name: str,
+    lower: np.ndarray,
+    upper: np.ndarray,
+) -> LiberoDebugRegion:
+    lower = np.asarray(lower, dtype=np.float64).reshape(3)
+    upper = np.asarray(upper, dtype=np.float64).reshape(3)
+    return LiberoDebugRegion(
+        relation=relation,
+        target_name=target_name,
+        center=0.5 * (lower + upper),
+        rotmat=np.eye(3, dtype=np.float64),
+        half_size=0.5 * (upper - lower),
+    )
 
 
 def object_type_for_name(problem: LiberoBddlProblem, name: str) -> str:
@@ -480,6 +556,63 @@ def _entity_quat(entity: Any) -> np.ndarray:
     return to_numpy(entity.get_quat()).reshape(-1)[:4].astype(np.float64)
 
 
+def _mjcf_object_body_offset(entity: Any) -> np.ndarray:
+    """Return the local-frame offset of the 'object' body from entity root (zero vector if absent).
+
+    Many LIBERO MJCFs have an anonymous outer body (holds the freejoint) with a named child
+    body 'object' at a fixed pos offset — e.g. akita_black_bowl has pos="0 -0.1 0".
+    Genesis's get_pos() returns the outer freejoint body position, which is offset from the
+    actual geometry center.  This function reads the offset once per MJCF file and caches it.
+    """
+    config = getattr(entity, "config", {}) or {}
+    file_path = config.get("file")
+    if not isinstance(file_path, str):
+        return np.zeros(3, dtype=np.float64)
+    if file_path in _OBJECT_BODY_OFFSET_CACHE:
+        return _OBJECT_BODY_OFFSET_CACHE[file_path]
+    offset = np.zeros(3, dtype=np.float64)
+    try:
+        p = Path(file_path).expanduser()
+        if p.exists():
+            xmlroot = ET.parse(p).getroot()
+            compiler = xmlroot.find("compiler")
+            angle = "degree"
+            if compiler is not None:
+                angle = str(compiler.attrib.get("angle", "degree")).lower()
+            worldbody = xmlroot.find("worldbody")
+            if worldbody is not None:
+                tf = _find_body_transform(
+                    worldbody, "object", np.eye(4, dtype=np.float64), angle
+                )
+                if tf is not None:
+                    offset = tf[:3, 3].copy()
+    except Exception:
+        pass
+    _OBJECT_BODY_OFFSET_CACHE[file_path] = offset
+    return offset
+
+
+def _find_body_transform(
+    parent: Any,
+    name: str,
+    parent_tf: np.ndarray,
+    compiler_angle: str,
+) -> np.ndarray | None:
+    """Walk the MJCF body tree and return the accumulated 4×4 transform of the named body."""
+    for child in parent:
+        if child.tag != "body":
+            continue
+        body_tf = parent_tf @ transform_from_mjcf_attrs(
+            child.attrib, compiler_angle=compiler_angle
+        )
+        if child.get("name") == name:
+            return body_tf
+        result = _find_body_transform(child, name, body_tf, compiler_angle)
+        if result is not None:
+            return result
+    return None
+
+
 def _entity_joint_names(entity: Any) -> list[str]:
     if not hasattr(entity, "get_joints"):
         return []
@@ -529,20 +662,3 @@ def _workspace_offset(problem: LiberoBddlProblem) -> np.ndarray:
     if problem.problem_name and "Study" in problem.problem_name:
         return STUDY_WORKSPACE_OFFSET
     return np.zeros(2, dtype=np.float64)
-
-
-def _aabb_vertical_overlap(parent: LiberoObjectState, other: LiberoObjectState) -> bool:
-    parent_bounds = parent.world_aabb()
-    other_bounds = other.world_aabb()
-    if parent_bounds is None or other_bounds is None:
-        return False
-    parent_lower, parent_upper = parent_bounds
-    other_lower, other_upper = other_bounds
-    overlap_x = min(parent_upper[0], other_upper[0]) - max(
-        parent_lower[0], other_lower[0]
-    )
-    overlap_y = min(parent_upper[1], other_upper[1]) - max(
-        parent_lower[1], other_lower[1]
-    )
-    vertical_gap = abs(float(other_lower[2] - parent_upper[2]))
-    return bool(overlap_x >= -0.01 and overlap_y >= -0.01 and vertical_gap <= 0.05)

@@ -164,7 +164,9 @@ def install_unity_robot_telemetry(
     log_prefix: str = "demo",
 ) -> RobotTelemetryUiLogger | None:
     """Push end-effector curves to UnisisRobotTimelineUi and ui_log over Unity TCP."""
-    enable_unity = bool(getattr(getattr(env, "config", None), "enable_unity_sync", True))
+    enable_unity = bool(
+        getattr(getattr(env, "config", None), "enable_unity_sync", True)
+    )
     if not enable_unity:
         return None
     adapters = dict(getattr(env, "robot_adapters_by_name", {}) or {})

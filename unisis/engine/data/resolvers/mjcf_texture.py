@@ -49,7 +49,9 @@ def _resolve_asset_path(mjcf_dir: str, file_attr: str) -> Optional[str]:
     return path if os.path.isfile(path) else None
 
 
-def _class_default_material(default_elem: Optional[ET.Element], class_name: str) -> Optional[str]:
+def _class_default_material(
+    default_elem: Optional[ET.Element], class_name: str
+) -> Optional[str]:
     if default_elem is None or not class_name:
         return None
     for child in default_elem.findall("default"):
@@ -62,7 +64,9 @@ def _class_default_material(default_elem: Optional[ET.Element], class_name: str)
     return None
 
 
-def _geom_material_name(geom: ET.Element, default_elem: Optional[ET.Element]) -> Optional[str]:
+def _geom_material_name(
+    geom: ET.Element, default_elem: Optional[ET.Element]
+) -> Optional[str]:
     mat_name = geom.get("material")
     if mat_name:
         return mat_name
@@ -114,7 +118,9 @@ def _parse_material_texture_map(
     return material_texture, material_tex_type
 
 
-def _parse_material_texture_map_legacy(root: ET.Element, mjcf_dir: str) -> Dict[str, str]:
+def _parse_material_texture_map_legacy(
+    root: ET.Element, mjcf_dir: str
+) -> Dict[str, str]:
     return _parse_material_texture_map(root, mjcf_dir)[0]
 
 
@@ -172,9 +178,7 @@ def get_mjcf_link_visual_materials(mjcf_path: str) -> Dict[str, List[Optional[st
     return index
 
 
-def _material_name_for_vgeom(
-    mjcf_path: str, vis_geom, link: Any
-) -> Optional[str]:
+def _material_name_for_vgeom(mjcf_path: str, vis_geom, link: Any) -> Optional[str]:
     mesh_path = None
     vmesh = getattr(vis_geom, "vmesh", None)
     if vmesh is not None and getattr(vmesh, "metadata", None):
@@ -231,9 +235,7 @@ def _material_name_for_vgeom(
     return None
 
 
-def mjcf_geom_uses_cube_texture(
-    morph, vis_geom, link: Any, project_root: str
-) -> bool:
+def mjcf_geom_uses_cube_texture(morph, vis_geom, link: Any, project_root: str) -> bool:
     mjcf_path = _resolve_mjcf_path(morph, project_root)
     if not mjcf_path:
         return False

@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from .bddl import LiberoBddlProblem
+from .debug_regions import draw_libero_debug_region
 from .object_states import LiberoObjectState, LiberoRegionState, make_object_state
 
 LiberoState = LiberoObjectState | LiberoRegionState
@@ -14,6 +15,7 @@ def eval_predicate(
     *,
     env: Any,
     problem: LiberoBddlProblem,
+    draw_debug_regions: bool = True,
 ) -> bool:
     name = predicate_name.lower()
 
@@ -33,7 +35,17 @@ def eval_predicate(
         arg2 = make_object_state(env, args[1], problem)
         if not isinstance(arg1, LiberoObjectState):
             raise TypeError(f"In first arg must be an object, got {args[0]!r}.")
-        return bool(arg2.check_contact(arg1) and arg2.check_contain(arg1))
+        result = bool(arg2.check_contact(arg1) and arg2.check_contain(arg1))
+        if draw_debug_regions:
+            try:
+                draw_libero_debug_region(
+                    env,
+                    key=f"in:{args[0]}:{args[1]}",
+                    region=arg2.contain_debug_region(),
+                )
+            except Exception:
+                pass
+        return result
     if name == "on":
         if len(args) != 2:
             raise ValueError(f"On expects 2 args, got {args!r}.")
@@ -41,7 +53,17 @@ def eval_predicate(
         arg2 = make_object_state(env, args[1], problem)
         if not isinstance(arg1, LiberoObjectState):
             raise TypeError(f"On first arg must be an object, got {args[0]!r}.")
-        return bool(arg2.check_ontop(arg1))
+        result = bool(arg2.check_ontop(arg1))
+        if draw_debug_regions:
+            try:
+                draw_libero_debug_region(
+                    env,
+                    key=f"on:{args[0]}:{args[1]}",
+                    region=arg2.ontop_debug_region(),
+                )
+            except Exception:
+                pass
+        return result
     if name == "up":
         state = _unary_state(name, args, env, problem)
         return bool(state.get_geom_state()["pos"][2] >= 1.0)

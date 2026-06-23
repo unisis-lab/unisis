@@ -165,6 +165,7 @@ def _collect_body_sites(
     compiler_angle: str,
     sites: dict[str, dict[str, Any]],
 ) -> None:
+    body_name: str | None = body.attrib.get("name")
     body_tf = parent_tf @ transform_from_mjcf_attrs(
         body.attrib,
         compiler_angle=compiler_angle,
@@ -181,6 +182,7 @@ def _collect_body_sites(
             _collect_site(
                 child,
                 parent_tf=body_tf,
+                body_name=body_name,
                 compiler_angle=compiler_angle,
                 sites=sites,
             )
@@ -190,20 +192,24 @@ def _collect_site(
     site: ET.Element,
     *,
     parent_tf: np.ndarray,
+    body_name: str | None = None,
     compiler_angle: str,
     sites: dict[str, dict[str, Any]],
 ) -> None:
     name = site.attrib.get("name")
     if not name:
         return
-    site_tf = parent_tf @ transform_from_mjcf_attrs(
+    site_local_tf = transform_from_mjcf_attrs(
         site.attrib,
         compiler_angle=compiler_angle,
     )
+    site_tf = parent_tf @ site_local_tf
     site_type = str(site.attrib.get("type", "sphere")).lower()
     half_size = _site_half_size(site.attrib.get("size"), site_type)
     sites[name] = {
-        "transform": site_tf,
+        "transform": site_tf,  # site → entity root (zero-joint), used by placement
+        "link_name": body_name,  # name of the body that directly owns this site
+        "link_local_transform": site_local_tf,  # site → its own body (static offset)
         "site_type": site_type,
         "half_size": half_size,
     }

@@ -132,8 +132,12 @@ def test_libero_example_script_completes_libero_goal(
     module = _load_script_module(script_path)
     results: list[LiberoGoalCheckResult] = []
 
+    class GoalEvaluationCapturedError(Exception):
+        pass
+
     def capture_goal_evaluation(env: Any, scene_yaml_path: str | Path) -> None:
         results.append(LiberoGoalChecker.from_scene_yaml(scene_yaml_path).evaluate(env))
+        raise GoalEvaluationCapturedError
 
     monkeypatch.setattr(
         module,
@@ -149,7 +153,8 @@ def test_libero_example_script_completes_libero_goal(
 
     # Example scripts resolve scene_yaml relative to the process cwd.
     monkeypatch.chdir(ROOT)
-    module.main(show_viewer=_enable_libero_test_viewer())
+    with pytest.raises(GoalEvaluationCapturedError):
+        module.main(show_viewer=_enable_libero_test_viewer())
 
     assert results, f"{script_path} did not evaluate the Libero goal."
     assert results[-1].success, _format_failures(results[-1])

@@ -328,7 +328,9 @@ class GenesisMeshCollector(IMeshCollector):
         texture_path = self.texture_resolver.get_texture_path(vis_geom, entity, link)
         if self._is_collision_proxy_vgeom(vis_geom, texture_path=texture_path):
             return None
-        if self._is_opaque_world_backdrop_vgeom(vis_geom, link, texture_path=texture_path):
+        if self._is_opaque_world_backdrop_vgeom(
+            vis_geom, link, texture_path=texture_path
+        ):
             return None
         if texture_path:
             staged = stage_texture_for_unity(self.project_root, texture_path)
@@ -444,7 +446,9 @@ class GenesisMeshCollector(IMeshCollector):
         return result
 
     @staticmethod
-    def _is_collision_proxy_vgeom(vis_geom, *, texture_path: Optional[str] = None) -> bool:
+    def _is_collision_proxy_vgeom(
+        vis_geom, *, texture_path: Optional[str] = None
+    ) -> bool:
         """Skip semi-transparent MuJoCo collision hulls that cover real textured visuals."""
         if texture_path:
             return False

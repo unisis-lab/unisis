@@ -20,10 +20,10 @@ from unisis.engine.config import (
     load_default,
 )
 from unisis.utils import resolve_asset_path_preset
+from unisis.validation.scene import _resolve_entity_mesh_file
 from unisis.validation.scene_cache import (
     try_export_offline_scene_manifest_after_materialize,
 )
-from unisis.validation.scene import _resolve_entity_mesh_file
 from unisis.validation.scene_position import resolve_position_in_entity_config
 from unisis.validation.unity_scene_client import apply_unity_scene_client_settings
 

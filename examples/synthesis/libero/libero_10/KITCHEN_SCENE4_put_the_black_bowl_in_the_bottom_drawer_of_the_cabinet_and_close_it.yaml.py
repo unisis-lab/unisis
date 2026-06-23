@@ -13,7 +13,6 @@ from unisis.synthesis.utils import (
     close_gripper,
     execute_articulation,
     grasp_object,
-    move_joint_relative_pose,
     move_relative_pose,
     open_gripper,
     put_into_region,
@@ -81,7 +80,7 @@ DRAWER_EXECUTE_KWARGS = {
 
 def put_bowl_in_bottom_drawer(env: UnisisBaseEnv) -> None:
     grasp_object(env, BOWL_NAME, grasp_kwargs=BOWL_GRASP_KWARGS)
-    close_gripper(env, bound_object=BOWL_NAME)
+    close_gripper(env)
     move_relative_pose(env, position=(0.0, 0.0, 0.03), planner="cartesian_push")
     put_into_region(
         env,
@@ -119,7 +118,7 @@ def main(show_viewer: bool = False) -> None:
             device=Device.CPU,
             genesis_precision="32",
             show_viewer=show_viewer,
-            enable_unity_sync=True,
+            enable_unity_sync=False,
             auto_add_ground=False,
             recording_camera_pos=(2.0, 0.0, 2.5),
             recording_camera_lookat=(0.0, 0.0, 0.8),

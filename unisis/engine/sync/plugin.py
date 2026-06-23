@@ -269,7 +269,12 @@ class UnitySyncPlugin:
         )
 
     def process_commands(
-        self, scene, entity_map=None, idx_to_unisis_entity=None, callbacks=None, unisis=None
+        self,
+        scene,
+        entity_map=None,
+        idx_to_unisis_entity=None,
+        callbacks=None,
+        unisis=None,
     ):
         """
         Process commands from Unity

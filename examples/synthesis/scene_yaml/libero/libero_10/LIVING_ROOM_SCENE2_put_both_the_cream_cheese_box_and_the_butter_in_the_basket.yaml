@@ -42,6 +42,8 @@ entities:
     file: xml/franka_emika_panda/panda.xml
     position: [-0.51, 0.0, 0.54]
     gravity_compensation: 1.0
+    robot_adapter_kwargs:
+      default_qpos: [0.0, -0.161, 0.0, -2.444, 0.0, 2.227, 0.785, 0.04, 0.04]
 
   - id: living_room_table
     type: mjcf

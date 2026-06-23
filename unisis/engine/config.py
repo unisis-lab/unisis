@@ -329,10 +329,15 @@ def load_default() -> Dict[str, Any]:
         return load_from_file(env_path)
     try:
         from importlib import resources
+
         # Python 3.8's importlib.resources has no `files()`. Fall back to pkgutil.
         if hasattr(resources, "files"):
             # NOTE: Keep syntax compatible with Python < 3.10 (no parenthesized `with` statement).
-            with resources.files("unisis").joinpath("config.yaml").open(encoding="utf-8") as f:
+            with (
+                resources.files("unisis")
+                .joinpath("config.yaml")
+                .open(encoding="utf-8") as f
+            ):
                 raw = yaml.safe_load(f) or {}
         else:
             import pkgutil

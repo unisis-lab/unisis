@@ -318,7 +318,10 @@ class MuJoCoMeshCollector(IMeshCollector):
         return et in ("mjcf", "urdf", "robot")
 
     def collect_mesh_data(
-        self, entity: Any, link_color_overrides: Optional[Dict[str, Any]] = None, **kwargs
+        self,
+        entity: Any,
+        link_color_overrides: Optional[Dict[str, Any]] = None,
+        **kwargs,
     ) -> Dict[str, Any]:
         """Build links/geoms from MjModel; same structure as Genesis for Unity."""
         # entity could be Unisis BaseEntity or backend entity (MuJoCoEntity)
@@ -377,8 +380,12 @@ class MuJoCoMeshCollector(IMeshCollector):
         mesh_vert = model.mesh_vert if nmesh > 0 else None
         mesh_face = model.mesh_face if nmesh > 0 else None
         mesh_texcoord = getattr(model, "mesh_texcoord", None) if nmesh > 0 else None
-        mesh_texcoordadr = getattr(model, "mesh_texcoordadr", None) if nmesh > 0 else None
-        mesh_texcoordnum = getattr(model, "mesh_texcoordnum", None) if nmesh > 0 else None
+        mesh_texcoordadr = (
+            getattr(model, "mesh_texcoordadr", None) if nmesh > 0 else None
+        )
+        mesh_texcoordnum = (
+            getattr(model, "mesh_texcoordnum", None) if nmesh > 0 else None
+        )
 
         body_geoms: Dict[int, List[Dict[str, Any]]] = {}
         for g in range(ngeom):
@@ -541,7 +548,11 @@ class MuJoCoMeshCollector(IMeshCollector):
             try:
                 if geom_matid is not None and mat_texid is not None:
                     mat_id = int(geom_matid[g])
-                    nmat = int(mat_texid.shape[0]) if hasattr(mat_texid, "shape") else len(mat_texid)
+                    nmat = (
+                        int(mat_texid.shape[0])
+                        if hasattr(mat_texid, "shape")
+                        else len(mat_texid)
+                    )
                     if 0 <= mat_id < nmat:
                         tex_roles = mat_texid[mat_id]
                         tex_id = _pick_material_texture_id(tex_roles)
@@ -732,9 +743,9 @@ class MuJoCoMeshCollector(IMeshCollector):
         """
         key = (id(model), int(tex_id))
         if key in self._tex_png_cache and os.path.isfile(self._tex_png_cache[key]):
-            return os.path.relpath(self._tex_png_cache[key], self._project_root).replace(
-                "\\", "/"
-            )
+            return os.path.relpath(
+                self._tex_png_cache[key], self._project_root
+            ).replace("\\", "/")
         try:
             import numpy as np
             from PIL import Image

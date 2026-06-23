@@ -7,6 +7,17 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ASSET_PREFIX = "../../../../../assets/libero/assets"
+LIBERO_FRANKA_DEFAULT_QPOS = [
+    0.0,
+    -0.161,
+    0.0,
+    -2.444,
+    0.0,
+    2.227,
+    0.785,
+    0.04,
+    0.04,
+]
 
 TYPE_TO_FILE = {
     "akita_black_bowl": f"{ASSET_PREFIX}/stable_scanned_objects/akita_black_bowl/akita_black_bowl.xml",
@@ -159,7 +170,9 @@ def parse_typed_block(text: str, block_name: str) -> list[tuple[str, str]]:
 
 
 def parse_regions(text: str) -> dict[str, Region]:
-    regions_block = re.search(r"\(:regions\s*(.*?)\n\s*\)\s*\n\s*\(:fixtures", text, re.S)
+    regions_block = re.search(
+        r"\(:regions\s*(.*?)\n\s*\)\s*\n\s*\(:fixtures", text, re.S
+    )
     if not regions_block:
         raise ValueError("Missing :regions block")
 
@@ -168,7 +181,9 @@ def parse_regions(text: str) -> dict[str, Region]:
     matches = list(re.finditer(r"\n\s*\((\S+)\n", region_text))
     for index, match in enumerate(matches):
         start = match.end()
-        end = matches[index + 1].start() if index + 1 < len(matches) else len(region_text)
+        end = (
+            matches[index + 1].start() if index + 1 < len(matches) else len(region_text)
+        )
         name = match.group(1)
         body = region_text[start:end]
         target_match = re.search(r"\(:target\s+(\S+)\)", body)
@@ -183,7 +198,9 @@ def parse_regions(text: str) -> dict[str, Region]:
                 raise ValueError(f"Invalid ranges for region {name}: {ranges}")
 
         yaw = None
-        yaw_match = re.search(r":yaw_rotation\s*\(\s*\(\s*([-0-9.eE]+)\s+([-0-9.eE]+)\s*\)", body)
+        yaw_match = re.search(
+            r":yaw_rotation\s*\(\s*\(\s*([-0-9.eE]+)\s+([-0-9.eE]+)\s*\)", body
+        )
         if yaw_match:
             yaw = (float(yaw_match.group(1)), float(yaw_match.group(2)))
 
@@ -205,7 +222,9 @@ def parse_bddl(path: Path) -> BddlScene:
         regions=parse_regions(text),
         fixtures=parse_typed_block(text, "fixtures"),
         objects=parse_typed_block(text, "objects"),
-        init_on={item: region for item, region in re.findall(r"\(On\s+(\S+)\s+(\S+)\)", init)},
+        init_on={
+            item: region for item, region in re.findall(r"\(On\s+(\S+)\s+(\S+)\)", init)
+        },
     )
 
 
@@ -216,7 +235,9 @@ def scene_kind(problem: str) -> str:
     raise ValueError(f"Unsupported problem kind: {problem}")
 
 
-def region_position(region: Region, table_z: float, workspace_offset: list[float]) -> list[float]:
+def region_position(
+    region: Region, table_z: float, workspace_offset: list[float]
+) -> list[float]:
     if region.ranges is None:
         raise ValueError(f"Region on {region.target} has no ranges")
     x1, y1, x2, y2 = region.ranges
@@ -260,8 +281,15 @@ def item_position(
         return [0.0, 0.0, table_z]
 
     for region_name, region in scene.regions.items():
-        if init_region_name == f"{region.target}_{region_name}" and region.ranges is not None:
-            z = _object_origin_z(type_name, table_z) if _is_table_region(region, kind) else table_z
+        if (
+            init_region_name == f"{region.target}_{region_name}"
+            and region.ranges is not None
+        ):
+            z = (
+                _object_origin_z(type_name, table_z)
+                if _is_table_region(region, kind)
+                else table_z
+            )
             return _entity_position_from_semantic_position(
                 region_position(region, z, workspace_offset),
                 type_name,
@@ -340,7 +368,9 @@ def _object_origin_z(type_name: str, table_z: float) -> float:
     return round(table_z + absolute_z - OBJECT_ORIGIN_Z_REFERENCE_TABLE, 6)
 
 
-def _entity_position_from_semantic_position(position: list[float], type_name: str) -> list[float]:
+def _entity_position_from_semantic_position(
+    position: list[float], type_name: str
+) -> list[float]:
     x_offset, y_offset = OBJECT_ORIGIN_XY_OFFSETS.get(type_name, (0.0, 0.0))
     return [
         round(position[0] - x_offset, 6),
@@ -349,7 +379,9 @@ def _entity_position_from_semantic_position(position: list[float], type_name: st
     ]
 
 
-def _semantic_position_from_entity_position(position: list[float], type_name: str) -> list[float]:
+def _semantic_position_from_entity_position(
+    position: list[float], type_name: str
+) -> list[float]:
     x_offset, y_offset = OBJECT_ORIGIN_XY_OFFSETS.get(type_name, (0.0, 0.0))
     return [
         round(position[0] + x_offset, 6),
@@ -396,7 +428,9 @@ def _stacked_item_position(
     )
 
 
-def item_euler(item_id: str, type_name: str, scene: BddlScene, *, is_fixture: bool) -> list[float] | None:
+def item_euler(
+    item_id: str, type_name: str, scene: BddlScene, *, is_fixture: bool
+) -> list[float] | None:
     init_region_name = scene.init_on.get(item_id)
     if init_region_name is None:
         return None
@@ -421,6 +455,13 @@ def emit_entity(lines: list[str], entity: dict[str, object]) -> None:
             continue
         if isinstance(value, bool):
             lines.append(f"    {key}: {str(value).lower()}")
+        elif isinstance(value, dict):
+            lines.append(f"    {key}:")
+            for sub_key, sub_value in value.items():
+                if isinstance(sub_value, list):
+                    lines.append(f"      {sub_key}: {yaml_list(sub_value)}")
+                else:
+                    lines.append(f"      {sub_key}: {sub_value}")
         elif isinstance(value, list):
             lines.append(f"    {key}: {yaml_list(value)}")
         else:
@@ -437,12 +478,12 @@ def build_yaml(scene: BddlScene) -> str:
     all_typed = scene.fixtures + scene.objects
     type_by_id = dict(all_typed)
     direct_stack_ids = [
-        item_id
-        for item_id in object_ids
-        if scene.init_on.get(item_id) in type_by_id
+        item_id for item_id in object_ids if scene.init_on.get(item_id) in type_by_id
     ]
 
-    positions = build_positions(scene, all_typed, table_z, kind, defaults["workspace_offset"])
+    positions = build_positions(
+        scene, all_typed, table_z, kind, defaults["workspace_offset"]
+    )
 
     lines = [
         "# Source BDDL:",
@@ -492,6 +533,9 @@ def build_yaml(scene: BddlScene) -> str:
             "type": "mjcf",
             "file": "xml/franka_emika_panda/panda.xml",
             "position": defaults["robot"],
+            "robot_adapter_kwargs": {
+                "default_qpos": LIBERO_FRANKA_DEFAULT_QPOS,
+            },
         },
     )
 
@@ -565,7 +609,9 @@ def build_yaml(scene: BddlScene) -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate Libero scene YAML files from BDDL.")
+    parser = argparse.ArgumentParser(
+        description="Generate Libero scene YAML files from BDDL."
+    )
     parser.add_argument("--bddl-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()

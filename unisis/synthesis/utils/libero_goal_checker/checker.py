@@ -11,6 +11,10 @@ from .bddl import (
     problem_from_path,
     problem_from_scene_yaml,
 )
+from .debug_regions import (
+    begin_libero_debug_region_update,
+    end_libero_debug_region_update,
+)
 from .goal import SExpr, expression_to_string, parse_goal_expression
 from .predicates import eval_predicate
 
@@ -43,13 +47,29 @@ class LiberoGoalChecker:
     def from_bddl_file(cls, bddl_file: str | Path) -> "LiberoGoalChecker":
         return cls(load_bddl_problem(bddl_file))
 
-    def check(self, env: Any) -> bool:
-        return self.evaluate(env).success
+    def check(self, env: Any, *, draw_debug_regions: bool = True) -> bool:
+        return self.evaluate(env, draw_debug_regions=draw_debug_regions).success
 
-    def evaluate(self, env: Any) -> LiberoGoalCheckResult:
+    def evaluate(
+        self,
+        env: Any,
+        *,
+        draw_debug_regions: bool = True,
+    ) -> LiberoGoalCheckResult:
         expr = parse_goal_expression(self.problem.goal)
         predicate_results: list[LiberoPredicateResult] = []
-        success = self._eval_expr(expr, env, predicate_results)
+        if draw_debug_regions:
+            begin_libero_debug_region_update(env)
+        try:
+            success = self._eval_expr(
+                expr,
+                env,
+                predicate_results,
+                draw_debug_regions=draw_debug_regions,
+            )
+        finally:
+            if draw_debug_regions:
+                end_libero_debug_region_update(env)
         return LiberoGoalCheckResult(
             success=success,
             predicate_results=tuple(predicate_results),
@@ -60,9 +80,17 @@ class LiberoGoalChecker:
         expr: SExpr,
         env: Any,
         predicate_results: list[LiberoPredicateResult],
+        *,
+        draw_debug_regions: bool,
     ) -> bool:
         if isinstance(expr, str):
-            result = eval_predicate(expr, (), env=env, problem=self.problem)
+            result = eval_predicate(
+                expr,
+                (),
+                env=env,
+                problem=self.problem,
+                draw_debug_regions=draw_debug_regions,
+            )
             predicate_results.append(LiberoPredicateResult(expr, result))
             return result
         if not expr:
@@ -72,11 +100,25 @@ class LiberoGoalChecker:
         if op.lower() == "and":
             result = True
             for child in expr[1:]:
-                result = self._eval_expr(child, env, predicate_results) and result
+                result = (
+                    self._eval_expr(
+                        child,
+                        env,
+                        predicate_results,
+                        draw_debug_regions=draw_debug_regions,
+                    )
+                    and result
+                )
             return result
 
         args = tuple(_atom(arg) for arg in expr[1:])
-        result = eval_predicate(op, args, env=env, problem=self.problem)
+        result = eval_predicate(
+            op,
+            args,
+            env=env,
+            problem=self.problem,
+            draw_debug_regions=draw_debug_regions,
+        )
         predicate_results.append(
             LiberoPredicateResult(expression_to_string(expr), result)
         )
@@ -90,6 +132,7 @@ def check_libero_success(
     scene_yaml: str | Path | None = None,
     bddl_file: str | Path | None = None,
     goal: str | None = None,
+    draw_debug_regions: bool = True,
 ) -> bool:
     if goal is not None:
         if bddl_file is None:
@@ -111,7 +154,7 @@ def check_libero_success(
                 "goal with bddl_file, or env.scene_yaml_path."
             )
         checker = LiberoGoalChecker.from_scene_yaml(scene_yaml_path)
-    return checker.check(env)
+    return checker.check(env, draw_debug_regions=draw_debug_regions)
 
 
 def _atom(expr: SExpr) -> str:

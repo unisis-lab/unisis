@@ -12,10 +12,10 @@ from typing import Any, Dict, Optional, Tuple
 import numpy as np
 import torch
 
+from unisis.engine.data.collectors.texture_staging import stage_texture_for_unity
 from unisis.engine.data.resolvers.texture import TextureResolver
 from unisis.engine.data.resolvers.urdf_material import URDFMaterialResolver
 from unisis.engine.entities.type import TypeRecognizer
-from unisis.engine.data.collectors.texture_staging import stage_texture_for_unity
 from unisis.engine.exceptions import FileOperationError, MeshExportError
 
 

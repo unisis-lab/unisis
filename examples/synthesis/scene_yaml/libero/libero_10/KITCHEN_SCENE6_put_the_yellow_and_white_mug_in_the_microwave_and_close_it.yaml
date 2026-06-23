@@ -62,7 +62,7 @@ entities:
     type: mjcf
     file: ../../../../../assets/libero/assets/turbosquid_objects/white_yellow_mug/white_yellow_mug.xml
     position: [0.0, 0.0, 0.82]
-    euler: [0.0, 0.0, -135.0]
+    euler: [0.0, 0.0, -90.0]
 
   - id: porcelain_mug_1
     type: mjcf

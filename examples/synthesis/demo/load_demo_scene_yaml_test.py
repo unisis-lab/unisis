@@ -6,7 +6,6 @@ from load_demo_scene_yaml import (
     resolve_scene_yaml_path,
     stack_object_on_target,
 )
-from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
 
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
@@ -16,6 +15,7 @@ from unisis.synthesis.utils import (
     move_relative_pose,
     open_gripper,
 )
+from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
 
 FAILED_VIDEO_DIR = Path("output") / "failed_stack_videos"
 SUCCESS_DISCARD_VIDEO = FAILED_VIDEO_DIR / ".success_discard.mp4"
