@@ -15,14 +15,14 @@ examples/synthesis/demo/run.sh --vis --port 9000
 
 启动脚本可从任意工作目录调用。`--vis`、`--port` 等参数会原样传递给选中的 Python 脚本，场景则由交互菜单通过 `--scene-yaml` 传入。测试脚本不在其可启动列表中。
 
-批量启动篮子、抽屉、微波炉和螺钉螺母 demo，并分别使用端口 `6088`、`6388`、`6688` 和 `7288`：
+批量启动抽屉、微波炉、螺钉螺母 demo，以及 LIBERO basket demo 的 10 个场景。前三个 demo 分别使用端口 `6088`、`6388` 和 `6688`，10 个 basket 场景从端口 `7288` 开始，每个场景递增 `300`：
 
 ```bash
 examples/synthesis/demo/run_batch.sh
 examples/synthesis/demo/run_batch.sh --vis
 ```
 
-批量脚本会并行启动四个 demo；按 `Ctrl+C` 会统一停止全部进程。传入的额外参数会应用到四个 demo，端口固定为上述值。
+批量脚本会并行启动 13 个 demo 进程；按 `Ctrl+C` 会统一停止全部进程。传入的额外参数会应用到全部 demo，端口固定为上述值，basket 场景由脚本逐个传入。
 
 多数 demo 会在任务完成后重置场景并循环执行，使用 `Ctrl+C` 停止。启用 Unity 同步的脚本默认读取项目配置中的端口，也可以通过 `--port` 覆盖。
 
