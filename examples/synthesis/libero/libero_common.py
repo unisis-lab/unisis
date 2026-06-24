@@ -225,7 +225,7 @@ def run_libero_scene(
             device=Device.CPU,
             genesis_precision="32",
             show_viewer=show_viewer,
-            enable_unity_sync=True,
+            enable_unity_sync=False,
             auto_add_ground=False,
             recording_camera_pos=spec.camera.get("camera_pos", (2.0, 0.0, 2.5)),
             recording_camera_lookat=spec.camera.get("camera_lookat", (0.0, 0.0, 0.8)),
@@ -252,19 +252,10 @@ def run_libero_scene(
                     Path(output) if output is not None else _default_output_path(spec)
                 )
                 env.stop_recording(str(output_path))
-            env.step(1000)
+            if show_viewer:
+                env.step(1000)
 
-        if record:
-            run_episode()
-            return
-
-        run_count = 0
-        while True:
-            run_count += 1
-            print(f"[libero episode] start: {run_count}")
-            run_episode()
-            print(f"[libero episode] done: {run_count}; resetting scene.")
-            env.sim.reset_scene()
+        run_episode()
     finally:
         env.close()
 
@@ -274,7 +265,13 @@ def main(scene_yaml_path: str | Path | None = None) -> None:
         description="Run a migrated LIBERO synthesis task."
     )
     parser.add_argument("scene_yaml", nargs="?", default=str(scene_yaml_path or ""))
-    parser.add_argument("--viewer", action="store_true")
+    parser.add_argument(
+        "-v",
+        "--vis",
+        "--viewer",
+        dest="show_viewer",
+        action="store_true",
+    )
     parser.add_argument(
         "--port",
         type=int,
@@ -288,7 +285,7 @@ def main(scene_yaml_path: str | Path | None = None) -> None:
         parser.error("scene_yaml is required.")
     run_libero_scene(
         args.scene_yaml,
-        show_viewer=args.viewer,
+        show_viewer=args.show_viewer,
         record=args.record,
         output=args.output,
         port=args.port,

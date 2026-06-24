@@ -74,28 +74,19 @@ class LiberoObjectState:
             return bool(contacts)
 
     def check_contain(self, other: "LiberoObjectState") -> bool:
-        bounds = self.world_aabb()
-        if bounds is None:
-            return False
-        lower, upper = bounds
-        pos = other.semantic_position()
-        lower = lower.copy()
-        lower[2] -= 0.01
-        return bool(np.all(pos > lower) and np.all(pos < upper))
+        # TODO(libero-goal-checker): Match LIBERO ObjectState.check_contain, which
+        # delegates to CompositeObject.in_box(body_pos, other_body_pos). Official
+        # LIBERO benchmark In goals use region sites (LiberoRegionState.check_contain),
+        # not object containers, so this path is unused today.
+        raise NotImplementedError(
+            f"LiberoObjectState.check_contain is not implemented for container "
+            f"{self.name!r}. LIBERO benchmark In goals target regions such as "
+            f"basket_1_contain_region, not movable object instances."
+        )
 
     def contain_debug_region(self) -> LiberoDebugRegion | None:
-        bounds = self.world_aabb()
-        if bounds is None:
-            return None
-        lower, upper = bounds
-        lower = lower.copy()
-        lower[2] -= 0.01
-        return _debug_region_from_bounds(
-            relation="in",
-            target_name=self.name,
-            lower=lower,
-            upper=upper,
-        )
+        # See check_contain TODO: object-container In is not supported yet.
+        return None
 
     def check_ontop(self, other: "LiberoObjectState") -> bool:
         this_pos = self.semantic_position()
@@ -325,7 +316,7 @@ class LiberoRegionState:
             [
                 max(0.01, float(np.ptp(xs)) * 0.5),
                 max(0.01, float(np.ptp(ys)) * 0.5),
-                0.015,
+                0.007,
             ],
             dtype=np.float64,
         )
@@ -356,25 +347,17 @@ class LiberoRegionState:
         link_name = site.get("link_name")
         link_local_tf = site.get("link_local_transform")
         if not link_name or link_local_tf is None:
-            return None
+            raise ValueError(
+                f"Region {self.region.name!r} on {self.parent_name!r} has no "
+                "owning link in the MJCF site metadata."
+            )
 
         link = parent.entity.get_link(link_name)
         if link is None:
-            # Rigid body: the sub-body is not separately tracked by the backend
-            # (e.g. Genesis treats the whole MJCF assembly as one rigid body).
-            # Fall back to composing the entity-root world transform with the
-            # site's pre-computed entity-root-relative transform.  This is
-            # correct for non-articulated objects because the site's offset
-            # from the entity root is fixed and matches site["transform"].
-            parent_tf = make_transform(
-                _entity_pos(parent.entity),
-                _entity_quat(parent.entity),
-            )
-            site_tf = parent_tf @ site["transform"]
-            return (
-                site_tf[:3, 3].astype(np.float64),
-                site_tf[:3, :3].astype(np.float64),
-                half_size,
+            raise KeyError(
+                f"Link {link_name!r} for LIBERO region {self.region.name!r} "
+                f"was not found on {self.parent_name!r}; cannot evaluate site "
+                "position consistently with LIBERO."
             )
 
         # GenesisEntity.get_link returns a RigidLink with get_pos/get_quat;
@@ -383,12 +366,18 @@ class LiberoRegionState:
             link_pos = link.get("position")
             link_rot = link.get("rotation")
             if link_pos is None or link_rot is None:
-                return None
+                raise ValueError(
+                    f"Link {link_name!r} for LIBERO region {self.region.name!r} "
+                    "does not expose position/rotation."
+                )
             link_pos = np.array(link_pos[:3], dtype=np.float64)
             link_rot = np.array(link_rot[:4], dtype=np.float64)
         else:
             if not hasattr(link, "get_pos") or not hasattr(link, "get_quat"):
-                return None
+                raise ValueError(
+                    f"Link {link_name!r} for LIBERO region {self.region.name!r} "
+                    "does not expose get_pos/get_quat."
+                )
             link_pos = to_numpy(link.get_pos()).reshape(-1)[:3].astype(np.float64)
             link_rot = to_numpy(link.get_quat()).reshape(-1)[:4].astype(np.float64)
 

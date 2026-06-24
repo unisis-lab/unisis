@@ -8,13 +8,15 @@ from typing import Any
 
 import pytest
 
-from examples.synthesis.libero import libero_common
-from unisis.synthesis.utils.libero_goal_checker import LiberoGoalChecker
-from unisis.synthesis.utils.libero_goal_checker.checker import LiberoGoalCheckResult
-
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+from examples.synthesis.libero import libero_common  # noqa: E402
+from unisis.synthesis.utils.libero_goal_checker import LiberoGoalChecker  # noqa: E402
+from unisis.synthesis.utils.libero_goal_checker.checker import (  # noqa: E402
+    LiberoGoalCheckResult,
+)
 
 SCRIPT_ROOT = ROOT / "examples" / "synthesis" / "libero"
 SCENE_ROOT = ROOT / "examples" / "synthesis" / "scene_yaml" / "libero"
