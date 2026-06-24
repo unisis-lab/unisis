@@ -148,8 +148,10 @@ def main(show_viewer: bool = False) -> None:
         pot2: RigidEntity = env.require_entity(MOKA_POT_2_NAME)
         print(pot1.get_pos())
         print(pot2.get_pos())
-        env.step(1000)
+        env.step(10)
         print_libero_goal_evaluation(env, scene_yaml_path)
+        if show_viewer:
+            env.step(1000)
     finally:
         env.close()
 

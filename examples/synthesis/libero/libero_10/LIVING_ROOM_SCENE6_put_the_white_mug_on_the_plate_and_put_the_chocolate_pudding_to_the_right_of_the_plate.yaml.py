@@ -139,8 +139,10 @@ def main(show_viewer: bool = False) -> None:
 
         pudding: RigidEntity = env.require_entity(CHOCOLATE_PUDDING_NAME)
         print(pudding.get_pos())
-        env.step(1000)
+        env.step(10)
         print_libero_goal_evaluation(env, scene_yaml_path)
+        if show_viewer:
+            env.step(1000)
     finally:
         env.close()
 

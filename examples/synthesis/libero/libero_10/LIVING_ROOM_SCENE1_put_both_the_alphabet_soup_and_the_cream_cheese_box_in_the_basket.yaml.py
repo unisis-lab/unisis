@@ -124,9 +124,10 @@ def main(show_viewer: bool = False) -> None:
             grasp_kwargs=CREAM_CHEESE_GRASP_KWARGS,
             placement_kwargs=CREAM_CHEESE_PLACEMENT_KWARGS,
         )
-        env.step(1000)
+        env.step(10)
         print_libero_goal_evaluation(env, scene_yaml_path)
-        env.step(1000)
+        if show_viewer:
+            env.step(1000)
     finally:
         env.close()
 

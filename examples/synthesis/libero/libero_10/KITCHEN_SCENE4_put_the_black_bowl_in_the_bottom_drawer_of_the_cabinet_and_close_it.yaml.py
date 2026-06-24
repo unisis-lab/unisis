@@ -134,8 +134,10 @@ def main(show_viewer: bool = False) -> None:
         cabinet = env.require_entity("white_cabinet_1")
         print(cabinet.get_dof_positions())
         print(cabinet.get_joint_state_value("bottom_level"))
-        env.step(1000)
+        env.step(10)
         print_libero_goal_evaluation(env, scene_yaml_path)
+        if show_viewer:
+            env.step(1000)
     finally:
         env.close()
 

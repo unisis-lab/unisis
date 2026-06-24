@@ -245,8 +245,10 @@ def main(show_viewer: bool = False) -> None:
         print_button_physics(env, scene_yaml_path)
         turn_on_the_stove(env)
         put_moka_pot_on_stove(env)
-        env.step(1000)
+        env.step(10)
         print_libero_goal_evaluation(env, scene_yaml_path)
+        if show_viewer:
+            env.step(1000)
     finally:
         env.close()
 
