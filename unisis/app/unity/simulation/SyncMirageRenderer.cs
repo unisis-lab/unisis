@@ -52,6 +52,9 @@ public class SyncMirageRenderer : MonoBehaviour
         if (_sync == null)
             return;
 
+        if (_sync.WorkstationSceneHiddenByFocus)
+            return;
+
         if (_configs.Count == 0)
         {
             ClearMounts();
@@ -112,6 +115,17 @@ public class SyncMirageRenderer : MonoBehaviour
                     $"euler {cfg.worldEuler} ({mountRoot.childCount} top-level nodes)");
             }
         }
+
+        ReapplyFocusMirageIsolationIfNeeded();
+    }
+
+    void ReapplyFocusMirageIsolationIfNeeded()
+    {
+        if (_sync == null || _sync.WorkstationSceneHiddenByFocus || UnisisFocusModeInput.IsGodView)
+            return;
+        if (Sync.DefaultSync != _sync)
+            return;
+        _sync.ApplyWithinSyncFocusIsolation(UnisisFocusModeInput.FocusedSceneRoot);
     }
 
     void SyncMirrorTransforms()
@@ -256,7 +270,7 @@ public class SyncMirageRenderer : MonoBehaviour
     {
         if (sync == null || visit == null)
             return;
-        Transform mountsRoot = sync.transform.Find(MountsRootName);
+        Transform mountsRoot = Sync.FindDirectChild(sync.transform, MountsRootName);
         if (mountsRoot == null)
             return;
         for (int i = 0; i < mountsRoot.childCount; i++)

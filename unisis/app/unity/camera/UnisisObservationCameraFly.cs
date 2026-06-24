@@ -210,7 +210,18 @@ public class UnisisObservationCameraFly : MonoBehaviour
     {
         if (_flyElapsed < 0.08f)
             return false;
-        return Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame;
+        if (Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame)
+            return true;
+        if (Keyboard.current == null)
+            return false;
+        return Keyboard.current.upArrowKey.wasPressedThisFrame
+            || Keyboard.current.downArrowKey.wasPressedThisFrame
+            || Keyboard.current.leftArrowKey.wasPressedThisFrame
+            || Keyboard.current.rightArrowKey.wasPressedThisFrame
+            || Keyboard.current.wKey.wasPressedThisFrame
+            || Keyboard.current.aKey.wasPressedThisFrame
+            || Keyboard.current.sKey.wasPressedThisFrame
+            || Keyboard.current.dKey.wasPressedThisFrame;
     }
 
     void EndFlight(bool restoreController)

@@ -182,6 +182,11 @@ public partial class Sync
         {
             _clientSceneCacheSignature = signature;
             _clientSceneCacheSkipLogKey = null;
+            string manifestPath = UnisisClientSceneCache.GetSceneManifestPath(_unityCacheProfile);
+            UnisisClientFileLog.Cache(
+                "CACHE_SAVED",
+                $"port={syncPort} profile={_unityCacheProfile} entities={records.Count} " +
+                $"meshes={_clientCacheMeshEntityIds.Count} path={manifestPath}");
         }
     }
 

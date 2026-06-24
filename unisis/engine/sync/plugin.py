@@ -241,11 +241,10 @@ class UnitySyncPlugin:
 
     def wrap_scene_step(self, scene, sync_interval=1):
         """
-        Wrap scene.step() method to automatically sync state to Unity after each call
+        Wrap scene.step() to attempt Unity state sync after each call.
 
-        Args:
-            scene: Genesis Scene object
-            sync_interval: Sync every N steps (default sync every step)
+        Actual wire rate is capped on the server (default 5 Hz) and skips sends when
+        poses change less than the configured delta threshold.
         """
         # Store scene reference so mesh collector can access model
         self.server._scene = scene
@@ -265,8 +264,13 @@ class UnitySyncPlugin:
 
         scene.step = wrapped_step
         print(
-            f"[UnitySyncPlugin] Wrapped scene.step(), sync interval: {sync_interval} steps"
+            f"[UnitySyncPlugin] Wrapped scene.step(); attempt every {sync_interval} step(s), "
+            f"server caps at {self.server._state_sync_hz:g} Hz with pose delta filter"
         )
+
+    def set_state_sync_hz(self, hz: float) -> None:
+        if self.server is not None:
+            self.server.set_state_sync_hz(hz)
 
     def process_commands(
         self,

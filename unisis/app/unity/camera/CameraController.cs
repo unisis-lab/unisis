@@ -2,8 +2,8 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// Camera Controller - Supports WASD movement and right mouse button rotation
-/// Receives input events from ElectronEventManager
+/// Camera Controller - WASD moves in camera space; arrow keys pan on world XZ (Y fixed); right mouse rotates.
+/// Receives input events from ElectronEventManager.
 /// </summary>
 [RequireComponent(typeof(Camera))]
 public class CameraController : MonoBehaviour
@@ -120,6 +120,45 @@ public class CameraController : MonoBehaviour
         HandleRotation();
     }
 
+    bool IsKeyPressed(string electronKey, Key unityKey)
+    {
+        if (ElectronEventManager.Instance != null && ElectronEventManager.Instance.IsKeyPressed(electronKey))
+            return true;
+        if (Keyboard.current != null)
+        {
+            UnityEngine.InputSystem.Controls.KeyControl control = Keyboard.current[unityKey];
+            if (control != null && control.isPressed)
+                return true;
+        }
+        return false;
+    }
+
+    bool IsShiftPressed()
+    {
+        return (ElectronEventManager.Instance != null &&
+                (ElectronEventManager.Instance.IsKeyPressed("ShiftLeft") ||
+                 ElectronEventManager.Instance.IsKeyPressed("ShiftRight"))) ||
+               (Keyboard.current != null && Keyboard.current.leftShiftKey.isPressed);
+    }
+
+    static Vector3 HorizontalOnXZ(Vector3 worldDirection, float yawDegrees)
+    {
+        Vector3 flat = worldDirection;
+        flat.y = 0f;
+        if (flat.sqrMagnitude > 1e-6f)
+            return flat.normalized;
+        return Quaternion.Euler(0f, yawDegrees, 0f) * Vector3.forward;
+    }
+
+    static Vector3 HorizontalRightOnXZ(Vector3 worldRight, float yawDegrees)
+    {
+        Vector3 flat = worldRight;
+        flat.y = 0f;
+        if (flat.sqrMagnitude > 1e-6f)
+            return flat.normalized;
+        return Quaternion.Euler(0f, yawDegrees, 0f) * Vector3.right;
+    }
+
     /// <summary>
     /// Handle camera movement
     /// </summary>
@@ -133,45 +172,53 @@ public class CameraController : MonoBehaviour
             return;
 
         // Determine movement speed (use fast movement when holding Shift)
-        bool shiftPressed = (ElectronEventManager.Instance != null && 
-                            (ElectronEventManager.Instance.IsKeyPressed("ShiftLeft") || 
-                             ElectronEventManager.Instance.IsKeyPressed("ShiftRight"))) ||
-                           (Keyboard.current != null && Keyboard.current.leftShiftKey.isPressed);
+        bool shiftPressed = IsShiftPressed();
         float speed = shiftPressed ? fastMoveSpeed : moveSpeed;
         float deltaTime = Time.deltaTime;
 
-        // Calculate movement direction (based on camera's local coordinate system)
+        // WASD: full camera-local movement (can change height when pitched).
         Vector3 moveDirection = Vector3.zero;
 
-        // W - Move forward
-        bool wPressed = (ElectronEventManager.Instance != null && ElectronEventManager.Instance.IsKeyPressed("KeyW")) ||
-                       (Keyboard.current != null && Keyboard.current.wKey.isPressed);
-        if (wPressed)
+        if (IsKeyPressed("KeyW", Key.W))
             moveDirection += transform.forward;
 
-        // S - Move backward
-        bool sPressed = (ElectronEventManager.Instance != null && ElectronEventManager.Instance.IsKeyPressed("KeyS")) ||
-                       (Keyboard.current != null && Keyboard.current.sKey.isPressed);
-        if (sPressed)
+        if (IsKeyPressed("KeyS", Key.S))
             moveDirection -= transform.forward;
 
-        // A - Move left
-        bool aPressed = (ElectronEventManager.Instance != null && ElectronEventManager.Instance.IsKeyPressed("KeyA")) ||
-                       (Keyboard.current != null && Keyboard.current.aKey.isPressed);
-        if (aPressed)
+        if (IsKeyPressed("KeyA", Key.A))
             moveDirection -= transform.right;
 
-        // D - Move right
-        bool dPressed = (ElectronEventManager.Instance != null && ElectronEventManager.Instance.IsKeyPressed("KeyD")) ||
-                       (Keyboard.current != null && Keyboard.current.dKey.isPressed);
-        if (dPressed)
+        if (IsKeyPressed("KeyD", Key.D))
             moveDirection += transform.right;
 
-        // Apply movement
-        if (moveDirection.magnitude > 0.1f)
+        if (moveDirection.sqrMagnitude > 0.01f)
         {
             moveDirection.Normalize();
             transform.position += moveDirection * speed * deltaTime;
+        }
+
+        // Arrow keys: pan on world XZ only; keep current Y; do not change rotation.
+        Vector3 flatForward = HorizontalOnXZ(transform.forward, currentYaw);
+        Vector3 flatRight = HorizontalRightOnXZ(transform.right, currentYaw);
+        Vector3 horizontalMove = Vector3.zero;
+
+        if (IsKeyPressed("ArrowUp", Key.UpArrow))
+            horizontalMove += flatForward;
+        if (IsKeyPressed("ArrowDown", Key.DownArrow))
+            horizontalMove -= flatForward;
+        if (IsKeyPressed("ArrowLeft", Key.LeftArrow))
+            horizontalMove -= flatRight;
+        if (IsKeyPressed("ArrowRight", Key.RightArrow))
+            horizontalMove += flatRight;
+
+        if (horizontalMove.sqrMagnitude > 0.01f)
+        {
+            horizontalMove.Normalize();
+            float lockedY = transform.position.y;
+            transform.position += horizontalMove * speed * deltaTime;
+            Vector3 pos = transform.position;
+            pos.y = lockedY;
+            transform.position = pos;
         }
     }
 

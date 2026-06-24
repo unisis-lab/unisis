@@ -39,6 +39,7 @@ public sealed class UnisisUiFocusLayout : MonoBehaviour
     float _restAnchoredPositionZ;
     bool _restCaptured;
     Coroutine _motion;
+    CanvasGroup _titleCanvasGroup;
 
     void Awake()
     {
@@ -84,11 +85,7 @@ public sealed class UnisisUiFocusLayout : MonoBehaviour
         if (godViewOnlyTitle)
         {
             Vector2 hidePos = _restAnchoredPosition + new Vector2(0f, sceneFocusHideOffsetY);
-            AnimateTo(hidePos, _restAnchoredPositionZ, () =>
-            {
-                if (target != null)
-                    target.gameObject.SetActive(false);
-            });
+            AnimateTo(hidePos, _restAnchoredPositionZ, () => SetGodViewTitleVisible(false));
             return;
         }
 
@@ -99,13 +96,35 @@ public sealed class UnisisUiFocusLayout : MonoBehaviour
     {
         if (godViewOnlyTitle)
         {
-            if (target != null)
-                target.gameObject.SetActive(true);
+            SetGodViewTitleVisible(true);
             AnimateTo(_restAnchoredPosition, _restAnchoredPositionZ);
             return;
         }
 
         AnimateTo(godViewAnchoredPosition, godViewAnchoredPositionZ);
+    }
+
+    void SetGodViewTitleVisible(bool visible)
+    {
+        if (!godViewOnlyTitle || target == null)
+            return;
+
+        CanvasGroup group = GetOrAddTitleCanvasGroup();
+        group.alpha = visible ? 1f : 0f;
+        group.interactable = visible;
+        group.blocksRaycasts = visible;
+    }
+
+    CanvasGroup GetOrAddTitleCanvasGroup()
+    {
+        if (_titleCanvasGroup == null && target != null)
+        {
+            _titleCanvasGroup = target.GetComponent<CanvasGroup>();
+            if (_titleCanvasGroup == null)
+                _titleCanvasGroup = target.gameObject.AddComponent<CanvasGroup>();
+        }
+
+        return _titleCanvasGroup;
     }
 
     void ApplyLayoutForCurrentMode(bool immediate)
@@ -114,8 +133,7 @@ public sealed class UnisisUiFocusLayout : MonoBehaviour
         {
             if (UnisisFocusModeInput.IsGodView)
             {
-                if (target != null)
-                    target.gameObject.SetActive(true);
+                SetGodViewTitleVisible(true);
                 if (immediate)
                     ApplyPoseImmediate(_restAnchoredPosition, _restAnchoredPositionZ);
                 else
@@ -127,9 +145,9 @@ public sealed class UnisisUiFocusLayout : MonoBehaviour
                 if (immediate)
                     ApplyPoseImmediate(hidePos, _restAnchoredPositionZ);
                 else
-                    AnimateTo(hidePos, _restAnchoredPositionZ);
-                if (target != null)
-                    target.gameObject.SetActive(false);
+                    AnimateTo(hidePos, _restAnchoredPositionZ, () => SetGodViewTitleVisible(false));
+                if (immediate)
+                    SetGodViewTitleVisible(false);
             }
 
             return;

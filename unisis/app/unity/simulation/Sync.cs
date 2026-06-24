@@ -1439,6 +1439,8 @@ public partial class Sync : MonoBehaviour
 
     void Update()
     {
+        TickPoseSmoothing();
+
         // Update FPS for display (smooth over frames)
         if (showFPS)
         {
@@ -2731,74 +2733,48 @@ public partial class Sync : MonoBehaviour
 
             if (go != null && entityState.position != null && entityState.position.Length >= 3)
             {
-                // Unity(x, y, z) = Genesis(x, z, -y). Store as local under UnisisScene so moving UnisisScene moves everything.
-                Vector3 pos = new Vector3(
-                    entityState.position[0],  
-                    entityState.position[2],  // Genesis Z -> Unity Y
-                    -entityState.position[1]  // Genesis Y -> Unity -Z
-                );
-                go.transform.localPosition = pos;
+                Vector3 pos = GenesisPositionToUnityLocal(entityState.position);
+                Quaternion rot = entityState.rotation != null && entityState.rotation.Length >= 4
+                    ? GenesisRotationToUnityLocal(entityState.rotation)
+                    : go.transform.localRotation;
 
-                // Update rotation (quaternion) — local so UnisisScene rotation/position affect the whole scene
-                if (entityState.rotation != null && entityState.rotation.Length >= 4)
-                {
-                    // Unity quaternion order: (x, y, z, w)
-                    // Genesis quaternion order: (w, x, y, z)
-                    Quaternion rot = new Quaternion(
-                        entityState.rotation[1], // x
-                        entityState.rotation[3], // z (after conversion)
-                        -entityState.rotation[2], // -y (after conversion)
-                        entityState.rotation[0]  // w
-                    );
-                    go.transform.localRotation = rot;
-                }
-                
-                // If it's a robot, update position and rotation of all links (all in UnisisScene-local space so moving UnisisScene moves the whole robot)
-                if (entityState.shape_type == "robot" && entityState.links != null && 
+                ApplySmoothLocalPose(go.transform, pos, rot);
+
+                if (entityState.shape_type == "robot" && entityState.links != null &&
                     linkMap.ContainsKey(entityState.idx))
                 {
-                    // Use entity root's LOCAL position/rotation so link locals are in scene-local space (independent of UnisisScene transform)
-                    Vector3 entityLocalPos = go.transform.localPosition;
-                    Quaternion entityLocalRot = go.transform.localRotation;
-                    
+                    Vector3 entityLocalPos = pos;
+                    Quaternion entityLocalRot = rot;
+
                     foreach (LinkState linkState in entityState.links)
                     {
-                        if (linkMap[entityState.idx].ContainsKey(linkState.idx_local))
+                        if (!linkMap[entityState.idx].ContainsKey(linkState.idx_local))
+                            continue;
+
+                        GameObject linkGo = linkMap[entityState.idx][linkState.idx_local];
+
+                        if (linkState.position != null && linkState.position.Length >= 3)
                         {
-                            GameObject linkGo = linkMap[entityState.idx][linkState.idx_local];
-                            
-                            if (linkState.position != null && linkState.position.Length >= 3)
-                            {
-                                // Link position in same scene-local space (Genesis coords converted to Unity)
-                                Vector3 linkScenePos = new Vector3(
-                                    linkState.position[0],
-                                    linkState.position[2],  // Z -> Y
-                                    -linkState.position[1] // -Y -> Z
-                                );
-                                
-                                // Link local position relative to entity root (both in UnisisScene-local space)
-                                Vector3 localPos = Quaternion.Inverse(entityLocalRot) * (linkScenePos - entityLocalPos);
-                                linkGo.transform.localPosition = localPos;
-                            }
-                            
+                            Vector3 linkScenePos = GenesisPositionToUnityLocal(linkState.position);
+                            Vector3 localPos = Quaternion.Inverse(entityLocalRot) * (linkScenePos - entityLocalPos);
+                            Quaternion localRot = linkGo.transform.localRotation;
+
                             if (linkState.rotation != null && linkState.rotation.Length >= 4)
                             {
-                                // Link rotation in Unity coords (scene-local)
-                                Quaternion linkSceneRot = new Quaternion(
-                                    linkState.rotation[1],  // x
-                                    linkState.rotation[3],  // z -> y
-                                    -linkState.rotation[2], // -y -> z
-                                    linkState.rotation[0]   // w
-                                );
-                                
-                                // Link local rotation relative to entity root
-                                Quaternion localRot = Quaternion.Inverse(entityLocalRot) * linkSceneRot;
-                                linkGo.transform.localRotation = localRot;
+                                Quaternion linkSceneRot = GenesisRotationToUnityLocal(linkState.rotation);
+                                localRot = Quaternion.Inverse(entityLocalRot) * linkSceneRot;
                             }
+
+                            ApplySmoothLocalPose(linkGo.transform, localPos, localRot);
+                        }
+                        else if (linkState.rotation != null && linkState.rotation.Length >= 4)
+                        {
+                            Quaternion linkSceneRot = GenesisRotationToUnityLocal(linkState.rotation);
+                            Quaternion localRot = Quaternion.Inverse(entityLocalRot) * linkSceneRot;
+                            ApplySmoothLocalPose(linkGo.transform, linkGo.transform.localPosition, localRot);
                         }
                     }
                 }
-                
             }
             else
             {
@@ -3571,13 +3547,13 @@ public partial class Sync : MonoBehaviour
         }
     }
 
-    Texture2D TryLoadTextureFromLocalPaths(string texturePath)
+    System.Collections.Generic.List<string> CollectTexturePathCandidates(string texturePath)
     {
+        var candidates = new System.Collections.Generic.List<string>();
         if (string.IsNullOrEmpty(texturePath))
-            return null;
+            return candidates;
 
         string normalized = texturePath.Replace('\\', '/');
-        var candidates = new System.Collections.Generic.List<string>();
         if (System.IO.Path.IsPathRooted(texturePath))
             candidates.Add(texturePath);
 
@@ -3596,7 +3572,25 @@ public partial class Sync : MonoBehaviour
         if (texMarker >= 0)
             candidates.Add(System.IO.Path.Combine(unityRoot, normalized.Substring(texMarker)));
 
-        foreach (string candidate in candidates)
+        return candidates;
+    }
+
+    void PersistTextureToDiskCache(string texturePath, string cacheKey, byte[] bytes)
+    {
+        if (string.IsNullOrEmpty(cacheKey) || bytes == null || bytes.Length == 0)
+            return;
+        if (UnisisAssetDiskCache.TryReadTextureBytes(cacheKey, out _))
+            return;
+        UnisisAssetDiskCache.TryWriteTextureBytes(cacheKey, bytes);
+    }
+
+    Texture2D TryLoadTextureFromLocalPaths(string texturePath)
+    {
+        if (string.IsNullOrEmpty(texturePath))
+            return null;
+
+        string cacheKey = UnisisAssetDiskCache.NormalizeTextureCacheKey(texturePath);
+        foreach (string candidate in CollectTexturePathCandidates(texturePath))
         {
             if (string.IsNullOrEmpty(candidate) || !System.IO.File.Exists(candidate))
                 continue;
@@ -3606,6 +3600,7 @@ public partial class Sync : MonoBehaviour
                 Texture2D tex = TextureFromImageBytes(bytes, System.IO.Path.GetFileName(candidate));
                 if (tex != null)
                 {
+                    PersistTextureToDiskCache(texturePath, cacheKey, bytes);
                     if (showDebugLog)
                         Debug.Log($"[Sync] Texture loaded from local path: {candidate}");
                     return tex;
@@ -4388,6 +4383,115 @@ public partial class Sync : MonoBehaviour
     public bool IsBackgroundSceneConnection()
     {
         return UnisisConnectionSceneLabels.IsBackgroundConnection(ResolveConnectionEntry());
+    }
+
+    bool _workstationSceneHiddenByFocus;
+
+    /// <summary>True when another workstation is focused and this scene is hidden.</summary>
+    public bool WorkstationSceneHiddenByFocus => _workstationSceneHiddenByFocus;
+
+    /// <summary>Hide or show this workstation's UnisisScene + mirage mounts during scene focus.</summary>
+    public void SetWorkstationSceneHiddenByFocus(bool hidden, bool forceApply = false)
+    {
+        if (IsBackgroundSceneConnection())
+            return;
+        if (!forceApply && _workstationSceneHiddenByFocus == hidden)
+            return;
+        _workstationSceneHiddenByFocus = hidden;
+        ApplyWorkstationSceneFocusVisibility();
+    }
+
+    /// <summary>
+    /// Within the focused workstation: show only the picked root (UnisisScene or one mirage mount).
+    /// </summary>
+    public void ApplyWithinSyncFocusIsolation(Transform focusedRoot)
+    {
+        if (IsBackgroundSceneConnection() || _workstationSceneHiddenByFocus)
+            return;
+
+        GameObject sceneRootGo = ResolveUnisisSceneRootObject();
+        Transform mainRoot = sceneRootGo != null ? sceneRootGo.transform : null;
+        if (focusedRoot == null)
+            focusedRoot = mainRoot;
+
+        bool showMain = focusedRoot == mainRoot;
+        if (sceneRootGo != null)
+            sceneRootGo.SetActive(showMain);
+
+        Transform mirageMounts = FindDirectChild(transform, SyncMirageRenderer.MountsRootName);
+        if (mirageMounts == null)
+            return;
+
+        if (showMain)
+        {
+            mirageMounts.gameObject.SetActive(false);
+            return;
+        }
+
+        mirageMounts.gameObject.SetActive(true);
+        for (int i = 0; i < mirageMounts.childCount; i++)
+        {
+            Transform mount = mirageMounts.GetChild(i);
+            if (mount != null)
+                mount.gameObject.SetActive(mount == focusedRoot);
+        }
+    }
+
+    public void ClearWithinSyncFocusIsolation()
+    {
+        GameObject sceneRootGo = ResolveUnisisSceneRootObject();
+        if (sceneRootGo != null)
+            sceneRootGo.SetActive(true);
+
+        Transform mirageMounts = FindDirectChild(transform, SyncMirageRenderer.MountsRootName);
+        if (mirageMounts == null)
+            return;
+
+        mirageMounts.gameObject.SetActive(true);
+        for (int i = 0; i < mirageMounts.childCount; i++)
+        {
+            Transform mount = mirageMounts.GetChild(i);
+            if (mount != null)
+                mount.gameObject.SetActive(true);
+        }
+    }
+
+    GameObject ResolveUnisisSceneRootObject()
+    {
+        if (unisisSceneRoot != null)
+            return unisisSceneRoot;
+        Transform existing = FindDirectChild(transform, UnisisSceneRootName);
+        return existing != null ? existing.gameObject : null;
+    }
+
+    void ApplyWorkstationSceneFocusVisibility()
+    {
+        bool visible = !_workstationSceneHiddenByFocus;
+
+        GameObject sceneRoot = ResolveUnisisSceneRootObject();
+        if (sceneRoot != null)
+            sceneRoot.SetActive(visible);
+
+        Transform mirageMounts = FindDirectChild(transform, SyncMirageRenderer.MountsRootName);
+        if (mirageMounts != null)
+            mirageMounts.gameObject.SetActive(visible);
+
+        Transform labelsRoot = FindDirectChild(transform, "ConnectionSceneLabels");
+        if (labelsRoot != null)
+            labelsRoot.gameObject.SetActive(visible);
+    }
+
+    public static Transform FindDirectChild(Transform parent, string childName)
+    {
+        if (parent == null || string.IsNullOrEmpty(childName))
+            return null;
+        for (int i = 0; i < parent.childCount; i++)
+        {
+            Transform child = parent.GetChild(i);
+            if (child != null && child.name == childName)
+                return child;
+        }
+        return null;
     }
 
     UnisisConnectionEntry ResolveConnectionEntry()

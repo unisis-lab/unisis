@@ -207,6 +207,13 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
 
     public static void NotifySceneFocused(Camera viewCamera, Transform focusRoot)
     {
+        BeginSceneFocus(viewCamera, focusRoot);
+        EndSceneFocus();
+    }
+
+    /// <summary>Enter scene-focus mode before DefaultSync changes (so isolation runs with IsGodView=false).</summary>
+    public static void BeginSceneFocus(Camera viewCamera, Transform focusRoot)
+    {
         Camera cam = viewCamera;
         if (cam == null || cam.GetComponentInParent<CameraController>() == null)
             cam = UnisisScreenPick.GetControllableViewCamera(Vector2.zero);
@@ -216,6 +223,11 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
         IsGodViewMenuOverlayVisible = false;
         IsGodView = false;
         RobotScenePreviewUi.ResetClickRoutingState();
+    }
+
+    /// <summary>Notify listeners after DefaultSync is set for the focused scene.</summary>
+    public static void EndSceneFocus()
+    {
         SceneFocusEntered?.Invoke();
         Sync.DefaultSync?.RefreshRobotTelemetry();
     }

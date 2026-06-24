@@ -89,6 +89,7 @@ class Unisis:
         self._pending_unity_visual_scene_offset: Optional[Any] = None
         self._unity_callbacks: Dict[str, Callable] = {}
         self._unity_sync_interval = 1
+        self._unity_sync_hz = 5.0
         self._step_count = 0
         self._sim_dt_seconds: Optional[float] = None
         self._before_step_callbacks: List[Callable[["Unisis", int], None]] = []
@@ -194,6 +195,7 @@ class Unisis:
                 self._unity_started = False
                 return
             self._unity_started = True
+            self._unity_plugin.server.set_state_sync_hz(self._unity_sync_hz)
             if self._pending_unity_visual_scene_offset is not None:
                 self._unity_plugin.server.set_unity_visual_scene_offset(
                     self._pending_unity_visual_scene_offset
@@ -1127,8 +1129,14 @@ class Unisis:
         self.step(**kwargs)
 
     def set_unity_sync_interval(self, interval: int) -> None:
-        """Set state sync to Unity every N steps."""
+        """Minimum sim steps between Unity sync attempts (server also caps Hz and pose delta)."""
         self._unity_sync_interval = max(1, interval)
+
+    def set_unity_sync_hz(self, hz: float) -> None:
+        """Cap Unity SceneState rate (default 5 Hz)."""
+        self._unity_sync_hz = max(0.1, float(hz))
+        if self._unity_plugin is not None and self._unity_plugin.server is not None:
+            self._unity_plugin.server.set_state_sync_hz(self._unity_sync_hz)
 
     def add_entity_sensor(self, entity: BaseEntity, config: Dict[str, Any]) -> str:
         """

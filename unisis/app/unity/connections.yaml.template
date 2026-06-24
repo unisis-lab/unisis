@@ -40,6 +40,7 @@ map_views:
 
 connections:
   - label: Franka
+    task: Pick and place colored blocks
     host: 127.0.0.1
     port: 8888
     scene_offset: [0, 0, 0]
@@ -49,6 +50,7 @@ connections:
     viewport_rect: [0, 0, 1, 1]
 
   - label: Test2
+    task: Secondary workstation demo
     host: 127.0.0.1
     port: 8866
     scene_offset: [0, 0, 0]

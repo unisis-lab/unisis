@@ -306,6 +306,11 @@ public static class UnisisConnectionConfig
             case "label":
                 entry.label = value;
                 break;
+            case "task":
+            case "task_description":
+            case "description":
+                entry.task = value;
+                break;
             case "host":
                 entry.host = value;
                 break;

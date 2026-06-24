@@ -27,6 +27,11 @@ public partial class Sync
         }
 
         int port = GetActivePort();
+        string profile = GetActiveClientCacheProfile() ?? "";
+        string cacheRoot = UnisisAssetDiskCache.CacheRoot.Replace('\\', '/');
+        UnisisClientFileLog.Cache(
+            "OFFLINE_TRY",
+            $"port={port} profile={profile} cacheRoot={cacheRoot}");
         return TryLoadClientSceneCache(port);
     }
 
@@ -34,10 +39,20 @@ public partial class Sync
     {
         if (!UnisisClientSceneCache.TryFindManifestForPort(port, out string manifestPath, out UnisisClientSceneCache.ClientSceneManifest manifest))
         {
+            string msg = $"No client scene cache for port {port}";
             if (showDebugLog)
-                Debug.Log($"{LogTag()} No client scene cache for port {port}");
+                Debug.Log($"{LogTag()} {msg}");
+            UnisisClientFileLog.Cache(
+                "OFFLINE_FAIL",
+                $"port={port} reason=no_manifest cacheRoot={UnisisAssetDiskCache.CacheRoot.Replace('\\', '/')}/scenes/");
             return false;
         }
+
+        UnisisClientFileLog.Cache(
+            "OFFLINE_READ",
+            $"port={port} profile={manifest.profile} path={manifestPath}");
+
+        EnsureMeshHttpBaseUrl(null);
 
         try
         {
@@ -53,6 +68,7 @@ public partial class Sync
             UpdateGameObjects(BuildSceneStateFromClientManifest(manifest));
 
             int meshQueued = 0;
+            int meshMissing = 0;
             if (manifest.entities != null)
             {
                 for (int i = 0; i < manifest.entities.Length; i++)
@@ -62,6 +78,7 @@ public partial class Sync
                         continue;
                     if (!MeshDataLoader.TryLoadFromDiskCache(rec.mesh_cache_key, out MeshDataMessage meshData) || meshData == null)
                     {
+                        meshMissing++;
                         Debug.LogWarning($"{LogTag()} Client cache mesh missing: {rec.mesh_cache_key}");
                         continue;
                     }
@@ -75,14 +92,21 @@ public partial class Sync
             }
 
             offlineSceneActive = true;
+            string summary =
+                $"port={port} profile={manifest.profile} entities={manifest.entities?.Length ?? 0} " +
+                $"meshesQueued={meshQueued} meshesMissing={meshMissing} path={manifestPath}";
             Debug.LogWarning(
-                $"{LogTag()} CLIENT offline scene loaded (port {port}, profile={manifest.profile}) from {manifestPath} — " +
-                $"will NOT connect to Python; {manifest.entities?.Length ?? 0} entities, {meshQueued} meshes queued");
+                $"{LogTag()} CLIENT offline scene loaded ({summary}) — will NOT connect to Python");
+            UnisisClientFileLog.Cache(
+                meshMissing > 0 ? "OFFLINE_PARTIAL" : "OFFLINE_OK",
+                summary);
             return true;
         }
         catch (Exception ex)
         {
-            Debug.LogWarning($"{LogTag()} Client offline scene load failed: {ex.Message}");
+            string msg = $"Client offline scene load failed: {ex.Message}";
+            Debug.LogWarning($"{LogTag()} {msg}");
+            UnisisClientFileLog.Cache("OFFLINE_FAIL", $"port={port} reason={ex.Message} path={manifestPath}");
             return false;
         }
     }

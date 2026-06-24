@@ -19,7 +19,7 @@ scene:
     tolerance: 1.0e-6
   create_scene:
     show_viewer: false # 默认不开可视化；CLI -v 等可覆盖
-    enable_unity_sync: false # 默认不对 Unity；--client 可覆盖
+    enable_unity_sync: true
     auto_build: false # 是否由引擎自动 build
   entities:
     - id: env_floor # 全局唯一 id，供传感器/tracked 引用

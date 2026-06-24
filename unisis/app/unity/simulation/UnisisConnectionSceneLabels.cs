@@ -12,16 +12,27 @@ public class UnisisConnectionSceneLabels : MonoBehaviour
 {
     const string LabelsRootName = "ConnectionSceneLabels";
 
-    [SerializeField] float lineHeight = 2.5f;
-    [SerializeField] float lineWidth = 0.025f;
-    [SerializeField] float labelCharWidth = 0.11f;
-    [SerializeField] float labelPaddingX = 0.18f;
-    [SerializeField] float labelPaddingY = 0.12f;
-    [SerializeField] int labelFontSize = 48;
-    [SerializeField] float labelCharacterSize = 0.045f;
+    [SerializeField] float labelLiftHeight = 0.95f;
+    [SerializeField] float lineWidth = 0.012f;
+    [Tooltip("Fixed vertical offset from scene/mirage root origin to the label anchor.")]
+    [SerializeField] float labelAnchorHeight = 0.32f;
+    [Tooltip("Vertical white connector from anchor to label. Off by default.")]
+    [SerializeField] bool showConnectorLine = false;
+    [SerializeField] float labelCharWidth = 0.077f;
+    [SerializeField] float labelPaddingX = 0.096f;
+    [SerializeField] float labelPaddingY = 0.048f;
+    [SerializeField] int labelFontSize = 34;
+    [SerializeField] float labelCharacterSize = 0.0312f;
+    [Tooltip("Extra gap between the two text lines (world units).")]
+    [SerializeField] float labelLineGap = 0.075f;
+    [Tooltip("Fixed semi-transparent panel height (two-line labels).")]
+    [SerializeField] float fixedTwoLineBackgroundHeight = 0.2f;
+    [Tooltip("Fixed semi-transparent panel height (single-line labels).")]
+    [SerializeField] float fixedOneLineBackgroundHeight = 0.13f;
 
     Sync _sync;
     string _connectionLabel;
+    string _connectionTask;
     Transform _labelsRoot;
     SceneLabelMarker _mainMarker;
     readonly Dictionary<string, SceneLabelMarker> _mirrorMarkers =
@@ -30,7 +41,7 @@ public class UnisisConnectionSceneLabels : MonoBehaviour
     Material _backgroundMaterial;
     Font _labelFont;
 
-    /// <summary>Global toggle for all connection scene labels (default off).</summary>
+    /// <summary>God-view manual toggle (N key): show all labels while in global mode.</summary>
     public static bool LabelsVisible { get; private set; }
 
     public static void ToggleLabelsVisible()
@@ -38,14 +49,23 @@ public class UnisisConnectionSceneLabels : MonoBehaviour
         LabelsVisible = !LabelsVisible;
     }
 
+    static bool IsGodViewLabelMode => UnisisFocusModeInput.IsGodView;
+
+    bool IsFocusedSync => !IsGodViewLabelMode && _sync != null && _sync == Sync.DefaultSync;
+
+    bool ShowAllMarkersInGodView => IsGodViewLabelMode && LabelsVisible;
+
     sealed class SceneLabelMarker
     {
-        public string Text;
+        public string TitleLine1;
+        public string TitleLine2;
         public Transform Root;
         public LineRenderer Line;
         public Transform LabelRoot;
         public Transform Background;
-        public TextMesh TextMesh;
+        public TextMesh TitleLine1Mesh;
+        public TextMesh TitleLine2Mesh;
+        public bool BackgroundFitted;
     }
 
     public static bool IsBackgroundConnection(UnisisConnectionEntry entry)
@@ -78,10 +98,11 @@ public class UnisisConnectionSceneLabels : MonoBehaviour
         _connectionLabel = string.IsNullOrWhiteSpace(entry.label)
             ? $"Port{entry.port}"
             : entry.label.Trim();
+        _connectionTask = string.IsNullOrWhiteSpace(entry.task) ? "" : entry.task.Trim();
 
         EnsureResources();
         EnsureLabelsRoot();
-        _mainMarker = CreateMarker($"{_connectionLabel}-Main");
+        _mainMarker = CreateMarker(_connectionLabel, _connectionTask);
 
         if (entry.mirrors != null)
         {
@@ -92,8 +113,7 @@ public class UnisisConnectionSceneLabels : MonoBehaviour
                     continue;
 
                 string mirrorKey = ResolveMirrorKey(mirror, i);
-                string display = $"{_connectionLabel}-{mirrorKey}";
-                _mirrorMarkers[mirrorKey] = CreateMarker(display);
+                _mirrorMarkers[mirrorKey] = CreateMarker(_connectionLabel, _connectionTask);
             }
         }
 
@@ -107,17 +127,78 @@ public class UnisisConnectionSceneLabels : MonoBehaviour
             return;
 
         ApplyLabelsVisibility();
-        if (!LabelsVisible)
-            return;
 
-        UpdateMainMarker();
-        UpdateMirrorMarkers();
+        if (_mainMarker.Root != null && _mainMarker.Root.gameObject.activeInHierarchy)
+            UpdateMainMarker();
+
+        if (_mirrorMarkers.Count > 0)
+            UpdateMirrorMarkers();
     }
 
     void ApplyLabelsVisibility()
     {
-        if (_labelsRoot != null)
-            _labelsRoot.gameObject.SetActive(LabelsVisible);
+        if (_labelsRoot == null)
+            return;
+
+        bool showMain = ShouldShowMainMarker();
+        bool anyMirror = false;
+
+        SetMarkerVisible(_mainMarker, showMain);
+
+        foreach (KeyValuePair<string, SceneLabelMarker> kv in _mirrorMarkers)
+        {
+            bool showMirror = ShouldShowMirrorMarker(kv.Key);
+            SetMarkerVisible(kv.Value, showMirror);
+            if (showMirror)
+                anyMirror = true;
+        }
+
+        _labelsRoot.gameObject.SetActive(showMain || anyMirror);
+    }
+
+    bool ShouldShowMainMarker()
+    {
+        if (ShowAllMarkersInGodView)
+            return true;
+        if (!IsFocusedSync)
+            return false;
+
+        Transform focusedRoot = UnisisFocusModeInput.FocusedSceneRoot;
+        return focusedRoot == null || IsMainFocusRoot(focusedRoot);
+    }
+
+    bool ShouldShowMirrorMarker(string mirrorKey)
+    {
+        if (ShowAllMarkersInGodView)
+            return true;
+        if (!IsFocusedSync)
+            return false;
+
+        Transform focusedRoot = UnisisFocusModeInput.FocusedSceneRoot;
+        if (focusedRoot == null || IsMainFocusRoot(focusedRoot))
+            return false;
+
+        return string.Equals(focusedRoot.name, mirrorKey, StringComparison.Ordinal);
+    }
+
+    bool IsMainFocusRoot(Transform focusedRoot)
+    {
+        if (focusedRoot == null || _sync == null)
+            return true;
+
+        GameObject sceneRootGo = _sync.GetOrCreateUnisisSceneRoot();
+        Transform mainRoot = sceneRootGo != null ? sceneRootGo.transform : null;
+        if (mainRoot == null)
+            return true;
+        if (focusedRoot == mainRoot)
+            return true;
+        return focusedRoot.IsChildOf(mainRoot);
+    }
+
+    static void SetMarkerVisible(SceneLabelMarker marker, bool visible)
+    {
+        if (marker?.Root != null)
+            marker.Root.gameObject.SetActive(visible);
     }
 
     void UpdateMainMarker()
@@ -127,8 +208,7 @@ public class UnisisConnectionSceneLabels : MonoBehaviour
             return;
 
         Transform focusRoot = sceneRoot.transform;
-        Vector3 boundsCenter = ComputeRendererBoundsCenter(focusRoot, focusRoot.position);
-        Vector3 anchor = ApplyFocusLookAtOffset(focusRoot, boundsCenter);
+        Vector3 anchor = ComputeFixedLabelAnchor(focusRoot);
         UpdateMarker(_mainMarker, anchor);
     }
 
@@ -141,12 +221,13 @@ public class UnisisConnectionSceneLabels : MonoBehaviour
         {
             if (mount == null)
                 return;
-            if (_mirrorMarkers.TryGetValue(mount.name, out SceneLabelMarker marker))
-            {
-                Vector3 boundsCenter = ComputeRendererBoundsCenter(mount, mount.position);
-                Vector3 anchor = ApplyFocusLookAtOffset(mount, boundsCenter);
-                UpdateMarker(marker, anchor);
-            }
+            if (!_mirrorMarkers.TryGetValue(mount.name, out SceneLabelMarker marker))
+                return;
+            if (marker.Root == null || !marker.Root.gameObject.activeInHierarchy)
+                return;
+
+            Vector3 anchor = ComputeFixedLabelAnchor(mount);
+            UpdateMarker(marker, anchor);
         });
     }
 
@@ -157,6 +238,14 @@ public class UnisisConnectionSceneLabels : MonoBehaviour
         return baseAnchor + focusRoot.rotation * _sync.focusLookAtWorldOffset;
     }
 
+    Vector3 ComputeFixedLabelAnchor(Transform focusRoot)
+    {
+        if (focusRoot == null)
+            return Vector3.zero;
+        Vector3 anchor = focusRoot.position + focusRoot.rotation * new Vector3(0f, labelAnchorHeight, 0f);
+        return ApplyFocusLookAtOffset(focusRoot, anchor);
+    }
+
     void UpdateMarker(SceneLabelMarker marker, Vector3 anchorWorld)
     {
         if (marker?.Root == null)
@@ -165,27 +254,44 @@ public class UnisisConnectionSceneLabels : MonoBehaviour
         marker.Root.position = anchorWorld;
         if (marker.Line != null)
         {
-            marker.Line.SetPosition(0, Vector3.zero);
-            marker.Line.SetPosition(1, Vector3.up * lineHeight);
+            marker.Line.enabled = showConnectorLine;
+            if (showConnectorLine)
+            {
+                marker.Line.SetPosition(0, Vector3.zero);
+                marker.Line.SetPosition(1, Vector3.up * labelLiftHeight);
+            }
         }
 
         if (marker.LabelRoot != null)
         {
-            marker.LabelRoot.localPosition = Vector3.up * lineHeight;
+            marker.LabelRoot.localPosition = Vector3.up * labelLiftHeight;
             FaceBillboard(marker.LabelRoot);
-            FitBackground(marker);
         }
+    }
+
+    float SingleLineWorldHeight => labelCharacterSize * 1.55f;
+
+    float ComputeTwoLineHalfOffset()
+    {
+        return (SingleLineWorldHeight + labelLineGap) * 0.5f;
     }
 
     void FitBackground(SceneLabelMarker marker)
     {
-        if (marker?.Background == null || marker.TextMesh == null)
+        if (marker?.Background == null || marker.BackgroundFitted)
             return;
 
-        int charCount = string.IsNullOrEmpty(marker.Text) ? 1 : marker.Text.Length;
-        float width = charCount * labelCharWidth + labelPaddingX * 2f;
-        float height = labelCharacterSize * 1.6f + labelPaddingY * 2f;
+        string line1 = marker.TitleLine1 ?? "";
+        string line2 = marker.TitleLine2 ?? "";
+        int widthChars = Mathf.Max(line1.Length, line2.Length);
+        if (widthChars < 1)
+            widthChars = 1;
+
+        float width = widthChars * labelCharWidth + labelPaddingX * 2f;
+        bool twoLines = !string.IsNullOrWhiteSpace(line2);
+        float height = twoLines ? fixedTwoLineBackgroundHeight : fixedOneLineBackgroundHeight;
         marker.Background.localScale = new Vector3(width, height, 1f);
+        marker.BackgroundFitted = true;
     }
 
     void FaceBillboard(Transform labelRoot)
@@ -202,41 +308,12 @@ public class UnisisConnectionSceneLabels : MonoBehaviour
             * Quaternion.Euler(0f, 180f, 0f);
     }
 
-    static Vector3 ComputeRendererBoundsCenter(Transform root, Vector3 fallback)
+    SceneLabelMarker CreateMarker(string titleLine1, string titleLine2)
     {
-        if (root == null)
-            return fallback;
-
-        Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
-        bool hasBounds = false;
-        Bounds bounds = default;
-        for (int i = 0; i < renderers.Length; i++)
-        {
-            Renderer r = renderers[i];
-            if (r == null || !r.enabled || !r.gameObject.activeInHierarchy)
-                continue;
-            if (r is LineRenderer)
-                continue;
-            if (r.GetComponent<TextMesh>() != null)
-                continue;
-
-            if (!hasBounds)
-            {
-                bounds = r.bounds;
-                hasBounds = true;
-            }
-            else
-            {
-                bounds.Encapsulate(r.bounds);
-            }
-        }
-
-        return hasBounds ? bounds.center : fallback;
-    }
-
-    SceneLabelMarker CreateMarker(string text)
-    {
-        var markerGo = new GameObject(text);
+        string markerName = string.IsNullOrWhiteSpace(titleLine2)
+            ? titleLine1
+            : $"{titleLine1} ({titleLine2})";
+        var markerGo = new GameObject(markerName);
         markerGo.transform.SetParent(_labelsRoot, false);
 
         var lineGo = new GameObject("Line");
@@ -252,6 +329,7 @@ public class UnisisConnectionSceneLabels : MonoBehaviour
         line.material = _lineMaterial;
         line.startColor = Color.white;
         line.endColor = Color.white;
+        line.enabled = showConnectorLine;
 
         var labelRoot = new GameObject("Label").transform;
         labelRoot.SetParent(markerGo.transform, false);
@@ -268,9 +346,33 @@ public class UnisisConnectionSceneLabels : MonoBehaviour
         bgRenderer.shadowCastingMode = ShadowCastingMode.Off;
         bgRenderer.receiveShadows = false;
 
-        var textGo = new GameObject("Text");
+        bool twoLines = !string.IsNullOrWhiteSpace(titleLine2);
+        float halfOffset = twoLines ? ComputeTwoLineHalfOffset() : 0f;
+        TextMesh titleMesh = CreateLabelText(labelRoot, "TitleLine1", titleLine1, halfOffset);
+        TextMesh taskMesh = null;
+        if (twoLines)
+            taskMesh = CreateLabelText(labelRoot, "TitleLine2", titleLine2, -halfOffset);
+
+        var marker = new SceneLabelMarker
+        {
+            TitleLine1 = titleLine1,
+            TitleLine2 = titleLine2 ?? "",
+            Root = markerGo.transform,
+            Line = line,
+            LabelRoot = labelRoot,
+            Background = backgroundGo.transform,
+            TitleLine1Mesh = titleMesh,
+            TitleLine2Mesh = taskMesh,
+        };
+        FitBackground(marker);
+        return marker;
+    }
+
+    TextMesh CreateLabelText(Transform labelRoot, string objectName, string text, float localY)
+    {
+        var textGo = new GameObject(objectName);
         textGo.transform.SetParent(labelRoot, false);
-        textGo.transform.localPosition = new Vector3(0f, 0f, -0.01f);
+        textGo.transform.localPosition = new Vector3(0f, localY, -0.01f);
         TextMesh textMesh = textGo.AddComponent<TextMesh>();
         textMesh.text = text;
         textMesh.font = _labelFont;
@@ -282,16 +384,7 @@ public class UnisisConnectionSceneLabels : MonoBehaviour
         MeshRenderer textRenderer = textGo.GetComponent<MeshRenderer>();
         textRenderer.shadowCastingMode = ShadowCastingMode.Off;
         textRenderer.receiveShadows = false;
-
-        return new SceneLabelMarker
-        {
-            Text = text,
-            Root = markerGo.transform,
-            Line = line,
-            LabelRoot = labelRoot,
-            Background = backgroundGo.transform,
-            TextMesh = textMesh,
-        };
+        return textMesh;
     }
 
     static string ResolveMirrorKey(UnisisSceneMirrorEntry mirror, int index)

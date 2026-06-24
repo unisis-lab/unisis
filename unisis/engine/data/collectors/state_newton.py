@@ -186,7 +186,9 @@ class NewtonStateCollector(IStateCollector):
         return links_out
 
     def serialize(self, state: Dict[str, Any]) -> str:
-        return json.dumps(state) + "\n"
+        from unisis.engine.sync.wire_serialize import serialize_scene_state
+
+        return serialize_scene_state(state)
 
     def get_entity_position(self, scene: Any, entity_idx: int) -> Optional[List[float]]:
         for e in self.get_entities_refs(scene):

@@ -12,6 +12,9 @@ public class UnisisConnectionEntry
     [Tooltip("Optional label for the spawned GameObject (e.g. LeftTop). Empty → UnisisSync_<port>.")]
     public string label = "";
 
+    [Tooltip("Short task description shown on the world-space scene label (line 2).")]
+    public string task = "";
+
     [Tooltip("Python sync TCP host.")]
     public string host = "127.0.0.1";
 

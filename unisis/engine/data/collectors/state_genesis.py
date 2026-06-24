@@ -386,16 +386,9 @@ class GenesisStateCollector(IStateCollector):
         return link_states
 
     def serialize(self, state: Dict[str, Any]) -> str:
-        """
-        Serialize state data to JSON string
+        from unisis.engine.sync.wire_serialize import serialize_scene_state
 
-        Args:
-            state: State data dictionary
-
-        Returns:
-            str: JSON string (with newline)
-        """
-        return json.dumps(state) + "\n"
+        return serialize_scene_state(state)
 
     def get_entity_position(self, scene: Any, entity_idx: int) -> Optional[List[float]]:
         """Get world position [x,y,z] for entity by backend index (Genesis: first link or base)."""

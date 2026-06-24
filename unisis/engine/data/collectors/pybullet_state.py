@@ -137,7 +137,9 @@ class PyBulletStateCollector(IStateCollector):
         return links
 
     def serialize(self, state: Dict[str, Any]) -> str:
-        return json.dumps(state) + "\n"
+        from unisis.engine.sync.wire_serialize import serialize_scene_state
+
+        return serialize_scene_state(state)
 
     def get_entity_position(self, scene: Any, entity_idx: int) -> Optional[List[float]]:
         for entity in getattr(scene, "entity_refs", []):

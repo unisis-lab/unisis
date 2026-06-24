@@ -18,7 +18,7 @@ scene:
     tolerance: 1.0e-6
   create_scene:
     show_viewer: false
-    enable_unity_sync: false
+    enable_unity_sync: true
     auto_build: false
   entities:
     - id: env_floor

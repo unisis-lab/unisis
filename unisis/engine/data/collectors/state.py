@@ -222,13 +222,6 @@ class StateDataCollector:
         return link_states
 
     def serialize(self, state: Dict[str, Any]) -> str:
-        """
-        Serialize state data to JSON string
+        from unisis.engine.sync.wire_serialize import serialize_scene_state
 
-        Args:
-            state: State data dictionary
-
-        Returns:
-            str: JSON string (with newline)
-        """
-        return json.dumps(state) + "\n"
+        return serialize_scene_state(state)

@@ -339,6 +339,19 @@ class UnitySyncServer:
         self._wire_compare_state_count = (
             0  # UNISIS_WIRE_COMPARE: state snapshots written
         )
+        from unisis.engine.sync.wire_state_throttle import (
+            DEFAULT_POSE_DELTA_METERS,
+            DEFAULT_QUAT_DELTA,
+            DEFAULT_STATE_SYNC_HZ,
+            state_sync_min_interval,
+        )
+
+        self._state_sync_hz = DEFAULT_STATE_SYNC_HZ
+        self._state_sync_min_interval = state_sync_min_interval(DEFAULT_STATE_SYNC_HZ)
+        self._last_state_send_time = 0.0
+        self._last_sent_pose_snapshot = None
+        self._pose_delta_meters = DEFAULT_POSE_DELTA_METERS
+        self._quat_delta = DEFAULT_QUAT_DELTA
 
         # Camera frames pushed from Unity (on-demand). Keyed by handle_id.
         self._camera_frame_lock = threading.Lock()
@@ -839,7 +852,24 @@ class UnitySyncServer:
                 self._unity_sync_port = 0
         self.push_scene_origin_to_unity()
 
-    def send_state(self, scene):
+    def set_state_sync_hz(self, hz: float) -> None:
+        """Cap SceneState JSON rate to Unity (default 5 Hz)."""
+        from unisis.engine.sync.wire_state_throttle import state_sync_min_interval
+
+        self._state_sync_hz = max(0.1, float(hz))
+        self._state_sync_min_interval = state_sync_min_interval(self._state_sync_hz)
+
+    def set_pose_delta_threshold(
+        self,
+        position_meters: float,
+        quaternion_radians: float | None = None,
+    ) -> None:
+        """Skip wire send when all poses moved less than this since last successful send."""
+        self._pose_delta_meters = max(0.0, float(position_meters))
+        if quaternion_radians is not None:
+            self._quat_delta = max(0.0, float(quaternion_radians))
+
+    def send_state(self, scene, *, force: bool = False):
         """
         Add scene state to send queue. State is collected on the main thread so that
         backends that are not thread-safe (e.g. PyBullet) are never called from a
@@ -852,6 +882,15 @@ class UnitySyncServer:
             bool: Whether successfully added to send queue (returns False when not connected, no exception thrown)
         """
         if not self.transport.is_connected():
+            return False
+
+        now = time.monotonic()
+        force = force or self._resync_after_connect
+        if (
+            not force
+            and self._last_state_send_time > 0.0
+            and (now - self._last_state_send_time) < self._state_sync_min_interval
+        ):
             return False
 
         # If Unity just connected, send mesh once on the main thread before state.
@@ -897,6 +936,25 @@ class UnitySyncServer:
                 state["scene_origin_x"] = float(ox)
                 state["scene_origin_y"] = float(oy)
                 state["scene_origin_z"] = float(oz)
+
+            from unisis.engine.sync.wire_state_throttle import (
+                extract_pose_snapshot,
+                pose_snapshot_changed_enough,
+            )
+
+            snapshot = extract_pose_snapshot(state)
+            if not force and not pose_snapshot_changed_enough(
+                self._last_sent_pose_snapshot,
+                snapshot,
+                position_eps=self._pose_delta_meters,
+                quat_eps=self._quat_delta,
+            ):
+                self._last_state_send_time = now
+                return False
+
+            self._last_state_send_time = now
+            self._last_sent_pose_snapshot = snapshot
+            self._resync_after_connect = False
 
             # Only serialize and send in background thread (no scene/backend access)
             threading.Thread(

@@ -262,14 +262,13 @@ public class RobotScenePreviewUi : MonoBehaviour
         if (!fromGodView)
             return;
 
-        Sync.SetDefaultSync(hitSyncChosen, forceNotify: true);
-
         Camera pickCamera = UnisisScreenPick.GetControllableViewCamera(screenPos);
         if (pickCamera == null)
             pickCamera = UnisisScreenPick.GetCameraForScreenPoint(screenPos) ?? Camera.main;
 
         if (hitSyncChosen.ShouldClickOpenGodView)
         {
+            Sync.SetDefaultSync(hitSyncChosen, forceNotify: true);
             if (pickCamera != null)
                 UnisisFocusModeInput.RememberViewCamera(pickCamera);
             s_lastGlobalClickFrame = Time.frameCount;
@@ -279,8 +278,9 @@ public class RobotScenePreviewUi : MonoBehaviour
         }
 
         Transform focusRoot = hitSyncChosen.ResolveFocusRootFromPick(hit.collider.transform);
-        if (pickCamera != null)
-            UnisisFocusModeInput.NotifySceneFocused(pickCamera, focusRoot);
+        UnisisFocusModeInput.BeginSceneFocus(pickCamera, focusRoot);
+        Sync.SetDefaultSync(hitSyncChosen, forceNotify: true);
+        UnisisFocusModeInput.EndSceneFocus();
         UnisisObservationCameraFly.RequestFlyTo(hitSyncChosen, pickCamera, focusRoot);
         hitSyncChosen.RefreshCameraSensorViews();
         hitSyncChosen.RefreshTactileSensorViews();
