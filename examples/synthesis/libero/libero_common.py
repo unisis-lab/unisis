@@ -24,6 +24,7 @@ from unisis.synthesis.utils import (
     put_into_region,
     put_on_region,
 )
+from unisis.synthesis.utils.libero_goal_checker import print_libero_goal_evaluation
 from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
 
 _PREDICATE_PATTERN = re.compile(r"\((On|In|Open|Close|Turnon|Turnoff)\s+([^()]+?)\)")

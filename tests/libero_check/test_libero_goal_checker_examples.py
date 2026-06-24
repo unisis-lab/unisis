@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from examples.synthesis.libero import libero_common
 from unisis.synthesis.utils.libero_goal_checker import LiberoGoalChecker
 from unisis.synthesis.utils.libero_goal_checker.checker import LiberoGoalCheckResult
 
@@ -17,7 +18,13 @@ if str(ROOT) not in sys.path:
 
 SCRIPT_ROOT = ROOT / "examples" / "synthesis" / "libero"
 SCENE_ROOT = ROOT / "examples" / "synthesis" / "scene_yaml" / "libero"
-LIBERO_EXAMPLE_SUITES = ("libero_10", "libero_object")
+LIBERO_EXAMPLE_SUITES = (
+    "libero_10",
+    "libero_object",
+    "libero_90",
+    "libero_goal",
+    "libero_spatial",
+)
 VIS_ENV_VAR = "LIBERO_TEST_VIS"
 
 
@@ -56,6 +63,12 @@ def test_libero_example_script_completes_libero_goal(
         module,
         "print_libero_goal_evaluation",
         capture_goal_evaluation,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        libero_common,
+        "print_libero_goal_evaluation",
+        capture_goal_evaluation,
     )
     if hasattr(module, "print_button_physics"):
         monkeypatch.setattr(
@@ -67,7 +80,7 @@ def test_libero_example_script_completes_libero_goal(
     # Example scripts resolve scene_yaml relative to the process cwd.
     monkeypatch.chdir(ROOT)
     with pytest.raises(GoalEvaluationCapturedError):
-        module.main(show_viewer=_enable_libero_test_viewer())
+        _run_script(module, show_viewer=_enable_libero_test_viewer())
 
     assert results, f"{script_path} did not evaluate the Libero goal."
     assert results[-1].success, _format_failures(results[-1])
@@ -84,6 +97,13 @@ def _load_script_module(script_path: Path) -> Any:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _run_script(module: Any, *, show_viewer: bool) -> None:
+    if getattr(module.main, "__module__", None) == libero_common.__name__:
+        libero_common.run_libero_scene(module.SCENE_YAML, show_viewer=show_viewer)
+        return
+    module.main(show_viewer=show_viewer)
 
 
 def _format_failures(result: LiberoGoalCheckResult) -> str:
