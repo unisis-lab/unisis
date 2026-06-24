@@ -236,6 +236,12 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Show Genesis viewer (Unisis physics backend window).",
     )
+    parser.add_argument(
+        "--episodes",
+        type=int,
+        default=None,
+        help="Number of basket episodes to run before exiting. Omit to loop forever.",
+    )
     return parser.parse_args()
 
 
@@ -323,6 +329,9 @@ def run_libero_basket_episode(
 
 def main() -> None:
     args = parse_args()
+    if args.episodes is not None and args.episodes < 0:
+        raise ValueError("--episodes must be non-negative.")
+
     scene_yaml_path = resolve_scene_yaml_path(args.scene_yaml)
     task = resolve_libero_basket_task(scene_yaml_path)
 
@@ -344,8 +353,10 @@ def main() -> None:
         env.load_scene_from_yaml(scene_yaml_path, scene_offset=args.scene_offset)
         install_unity_robot_telemetry(env, log_prefix="libero_basket")
 
-        while True:
+        episode_idx = 0
+        while args.episodes is None or episode_idx < args.episodes:
             run_libero_basket_episode(env, task)
+            episode_idx += 1
             env.sim.reset_scene()
     finally:
         env.close()
