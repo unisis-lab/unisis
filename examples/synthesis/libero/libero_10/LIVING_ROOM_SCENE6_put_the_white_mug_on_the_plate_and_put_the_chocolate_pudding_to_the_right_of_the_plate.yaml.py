@@ -15,6 +15,8 @@ from unisis.synthesis.utils import (
 )
 from unisis.synthesis.utils.libero_goal_checker import print_libero_goal_evaluation
 
+SCENE_YAML = "examples/synthesis/scene_yaml/libero/libero_10/LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate.yaml"
+
 WHITE_MUG_NAME = "porcelain_mug_1"
 CHOCOLATE_PUDDING_NAME = "chocolate_pudding_1"
 PLATE_NAME = "plate_1"
@@ -116,10 +118,13 @@ def put_pudding_to_right_of_plate(env: UnisisBaseEnv) -> None:
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 
-def main(show_viewer: bool = False) -> None:
-    scene_yaml = "examples/synthesis/scene_yaml/libero/libero_10/LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate.yaml"
+def run_task(env: UnisisBaseEnv) -> None:
+    put_white_mug_on_plate(env)
+    put_pudding_to_right_of_plate(env)
 
-    scene_yaml_path = Path(scene_yaml).expanduser().resolve()
+
+def main(show_viewer: bool = False) -> None:
+    scene_yaml_path = Path(SCENE_YAML).expanduser().resolve()
     env = UnisisBaseEnv(
         BaseEnvConfig(
             device=Device.CPU,
@@ -133,8 +138,7 @@ def main(show_viewer: bool = False) -> None:
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
         env.step(200)
-        put_white_mug_on_plate(env)
-        put_pudding_to_right_of_plate(env)
+        run_task(env)
         from genesis.engine.entities.rigid_entity import RigidEntity
 
         pudding: RigidEntity = env.require_entity(CHOCOLATE_PUDDING_NAME)

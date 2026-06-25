@@ -1,5 +1,22 @@
 from __future__ import annotations
 
+# Long-running Genesis integration test.
+#
+# Recommended isolated run:
+#   uv run --extra dev pytest --forked tests/libero_check/test_libero_goal_checker_examples.py
+#
+# Recommended parallel isolated run:
+#   uv run --extra dev pytest -n 2 --forked tests/libero_check/test_libero_goal_checker_examples.py
+#
+# Example: run all suites except libero_90:
+#   uv run --extra dev pytest -n 2 --forked tests/libero_check/test_libero_goal_checker_examples.py -k "not libero_90"
+#
+# Notes:
+# - --forked isolates each parametrized example in a subprocess, which helps
+#   avoid accumulated Genesis/quadrants native state in long runs.
+# - -n comes from pytest-xdist and controls parallel worker count.
+# - Avoid filtering with -k "libero_goal": the file/function names contain that
+#   substring, so it matches every parametrized case.
 import importlib.util
 import os
 import sys

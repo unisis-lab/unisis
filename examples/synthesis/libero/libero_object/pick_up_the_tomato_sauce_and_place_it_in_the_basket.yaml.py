@@ -15,6 +15,8 @@ from unisis.synthesis.utils import (
 )
 from unisis.synthesis.utils.libero_goal_checker import print_libero_goal_evaluation
 
+SCENE_YAML = "examples/synthesis/scene_yaml/libero/libero_object/pick_up_the_tomato_sauce_and_place_it_in_the_basket.yaml"
+
 TOMATO_SAUCE_NAME = "tomato_sauce_1"
 BASKET_NAME = "basket_1"
 BASKET_CONTAIN_REGION = "contain_region"
@@ -64,10 +66,12 @@ def put_tomato_sauce_in_basket(env: UnisisBaseEnv) -> None:
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 
-def main(show_viewer: bool = False) -> None:
-    scene_yaml = "examples/synthesis/scene_yaml/libero/libero_object/pick_up_the_tomato_sauce_and_place_it_in_the_basket.yaml"
+def run_task(env: UnisisBaseEnv) -> None:
+    put_tomato_sauce_in_basket(env)
 
-    scene_yaml_path = Path(scene_yaml).expanduser().resolve()
+
+def main(show_viewer: bool = False) -> None:
+    scene_yaml_path = Path(SCENE_YAML).expanduser().resolve()
     env = UnisisBaseEnv(
         BaseEnvConfig(
             device=Device.CPU,
@@ -81,7 +85,7 @@ def main(show_viewer: bool = False) -> None:
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
         env.step(200)
-        put_tomato_sauce_in_basket(env)
+        run_task(env)
 
         env.step(1000)
         print_libero_goal_evaluation(env, scene_yaml_path)

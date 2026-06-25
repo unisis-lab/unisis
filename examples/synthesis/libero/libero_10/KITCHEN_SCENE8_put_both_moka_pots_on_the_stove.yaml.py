@@ -19,6 +19,8 @@ from unisis.synthesis.utils import (
 )
 from unisis.synthesis.utils.libero_goal_checker import print_libero_goal_evaluation
 
+SCENE_YAML = "examples/synthesis/scene_yaml/libero/libero_10/KITCHEN_SCENE8_put_both_moka_pots_on_the_stove.yaml"
+
 STOVE_NAME = "flat_stove_1"
 STOVE_SWITCH_LINK_NAME = "button"
 STOVE_COOK_REGION_NAME = "cook_region"
@@ -111,10 +113,22 @@ def put_moka_pot_on_stove(
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 
-def main(show_viewer: bool = False) -> None:
-    scene_yaml = "examples/synthesis/scene_yaml/libero/libero_10/KITCHEN_SCENE8_put_both_moka_pots_on_the_stove.yaml"
+def run_task(env: UnisisBaseEnv) -> None:
+    turn_on_the_stove(env)
+    put_moka_pot_on_stove(
+        env,
+        MOKA_POT_1_NAME,
+        cook_region_offset=MOKA_POT_1_COOK_REGION_OFFSET,
+    )
+    put_moka_pot_on_stove(
+        env,
+        MOKA_POT_2_NAME,
+        cook_region_offset=MOKA_POT_2_COOK_REGION_OFFSET,
+    )
 
-    scene_yaml_path = Path(scene_yaml).expanduser().resolve()
+
+def main(show_viewer: bool = False) -> None:
+    scene_yaml_path = Path(SCENE_YAML).expanduser().resolve()
     env = UnisisBaseEnv(
         BaseEnvConfig(
             device=Device.CPU,
@@ -131,17 +145,7 @@ def main(show_viewer: bool = False) -> None:
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
         env.step(200)
-        turn_on_the_stove(env)
-        put_moka_pot_on_stove(
-            env,
-            MOKA_POT_1_NAME,
-            cook_region_offset=MOKA_POT_1_COOK_REGION_OFFSET,
-        )
-        put_moka_pot_on_stove(
-            env,
-            MOKA_POT_2_NAME,
-            cook_region_offset=MOKA_POT_2_COOK_REGION_OFFSET,
-        )
+        run_task(env)
         from genesis.engine.entities.rigid_entity import RigidEntity
 
         pot1: RigidEntity = env.require_entity(MOKA_POT_1_NAME)

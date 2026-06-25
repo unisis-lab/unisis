@@ -19,6 +19,8 @@ from unisis.synthesis.utils import (
 )
 from unisis.synthesis.utils.libero_goal_checker import print_libero_goal_evaluation
 
+SCENE_YAML = "examples/synthesis/scene_yaml/libero/libero_10/KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it.yaml"
+
 CABINET_NAME = "white_cabinet_1"
 BOTTOM_DRAWER_LINK_NAME = "cabinet_bottom"
 # bottom_level slides along cabinet +Y; scene yaw=180° maps that to world -Y.
@@ -109,10 +111,13 @@ def push_bottom_drawer_closed(env: UnisisBaseEnv) -> None:
     move_relative_pose(env, position=(0.0, 0.05, 0.05), planner="cartesian_push")
 
 
-def main(show_viewer: bool = False) -> None:
-    scene_yaml = "examples/synthesis/scene_yaml/libero/libero_10/KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it.yaml"
+def run_task(env: UnisisBaseEnv) -> None:
+    put_bowl_in_bottom_drawer(env)
+    push_bottom_drawer_closed(env)
 
-    scene_yaml_path = Path(scene_yaml).expanduser().resolve()
+
+def main(show_viewer: bool = False) -> None:
+    scene_yaml_path = Path(SCENE_YAML).expanduser().resolve()
     env = UnisisBaseEnv(
         BaseEnvConfig(
             device=Device.CPU,
@@ -129,8 +134,7 @@ def main(show_viewer: bool = False) -> None:
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
         env.step(200)
-        put_bowl_in_bottom_drawer(env)
-        push_bottom_drawer_closed(env)
+        run_task(env)
         cabinet = env.require_entity("white_cabinet_1")
         print(cabinet.get_dof_positions())
         print(cabinet.get_joint_state_value("bottom_level"))

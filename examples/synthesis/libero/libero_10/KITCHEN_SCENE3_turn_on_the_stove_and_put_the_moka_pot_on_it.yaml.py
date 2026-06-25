@@ -16,6 +16,8 @@ from unisis.synthesis.utils import (
 from unisis.synthesis.utils.api.primitives import *
 from unisis.synthesis.utils.libero_goal_checker import print_libero_goal_evaluation
 
+SCENE_YAML = "examples/synthesis/scene_yaml/libero/libero_10/KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it.yaml"
+
 STOVE_NAME = "flat_stove_1"
 STOVE_SWITCH_LINK_NAME = "button"
 STOVE_COOK_REGION_NAME = "cook_region"
@@ -223,10 +225,13 @@ def put_moka_pot_on_stove(env: UnisisBaseEnv) -> None:
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 
-def main(show_viewer: bool = False) -> None:
-    scene_yaml = "examples/synthesis/scene_yaml/libero/libero_10/KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it.yaml"
+def run_task(env: UnisisBaseEnv) -> None:
+    turn_on_the_stove(env)
+    put_moka_pot_on_stove(env)
 
-    scene_yaml_path = Path(scene_yaml).expanduser().resolve()
+
+def main(show_viewer: bool = False) -> None:
+    scene_yaml_path = Path(SCENE_YAML).expanduser().resolve()
     env = UnisisBaseEnv(
         BaseEnvConfig(
             device=Device.CPU,
@@ -244,8 +249,7 @@ def main(show_viewer: bool = False) -> None:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
         env.step(200)
         print_button_physics(env, scene_yaml_path)
-        turn_on_the_stove(env)
-        put_moka_pot_on_stove(env)
+        run_task(env)
         env.step(10)
         print_libero_goal_evaluation(env, scene_yaml_path)
         if show_viewer:

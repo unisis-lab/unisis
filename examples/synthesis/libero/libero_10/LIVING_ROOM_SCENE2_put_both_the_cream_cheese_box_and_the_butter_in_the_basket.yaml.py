@@ -16,6 +16,8 @@ from unisis.synthesis.utils import (
 )
 from unisis.synthesis.utils.libero_goal_checker import print_libero_goal_evaluation
 
+SCENE_YAML = "examples/synthesis/scene_yaml/libero/libero_10/LIVING_ROOM_SCENE2_put_both_the_cream_cheese_box_and_the_butter_in_the_basket.yaml"
+
 CREAM_CHEESE_NAME = "cream_cheese_1"
 BUTTER_NAME = "butter_1"
 BASKET_NAME = "basket_1"
@@ -95,10 +97,23 @@ def put_object_in_basket(
     move_relative_pose(env, position=(0.0, 0.0, 0.1), planner="cartesian_push")
 
 
-def main(show_viewer: bool = False) -> None:
-    scene_yaml = "examples/synthesis/scene_yaml/libero/libero_10/LIVING_ROOM_SCENE2_put_both_the_cream_cheese_box_and_the_butter_in_the_basket.yaml"
+def run_task(env: UnisisBaseEnv) -> None:
+    put_object_in_basket(
+        env,
+        object_name=CREAM_CHEESE_NAME,
+        grasp_kwargs=CREAM_CHEESE_GRASP_KWARGS,
+        placement_kwargs=CREAM_CHEESE_PLACEMENT_KWARGS,
+    )
+    put_object_in_basket(
+        env,
+        object_name=BUTTER_NAME,
+        grasp_kwargs=BUTTER_GRASP_KWARGS,
+        placement_kwargs=BUTTER_PLACEMENT_KWARGS,
+    )
 
-    scene_yaml_path = Path(scene_yaml).expanduser().resolve()
+
+def main(show_viewer: bool = False) -> None:
+    scene_yaml_path = Path(SCENE_YAML).expanduser().resolve()
     env = UnisisBaseEnv(
         BaseEnvConfig(
             device=Device.CPU,
@@ -112,19 +127,7 @@ def main(show_viewer: bool = False) -> None:
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
         env.step(200)
-        put_object_in_basket(
-            env,
-            object_name=CREAM_CHEESE_NAME,
-            grasp_kwargs=CREAM_CHEESE_GRASP_KWARGS,
-            placement_kwargs=CREAM_CHEESE_PLACEMENT_KWARGS,
-        )
-        put_object_in_basket(
-            env,
-            object_name=BUTTER_NAME,
-            grasp_kwargs=BUTTER_GRASP_KWARGS,
-            placement_kwargs=BUTTER_PLACEMENT_KWARGS,
-        )
-
+        run_task(env)
         env.step(10)
         print_libero_goal_evaluation(env, scene_yaml_path)
         if show_viewer:

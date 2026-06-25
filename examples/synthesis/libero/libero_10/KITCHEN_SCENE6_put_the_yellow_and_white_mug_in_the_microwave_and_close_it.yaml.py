@@ -133,8 +133,7 @@ def close_microwave(env: UnisisBaseEnv) -> None:
     move_relative_pose(env, position=(0.0, 0.1, 0.00), planner="cartesian_push")
 
 
-def run_episode(env: UnisisBaseEnv) -> None:
-    env.step(200)
+def run_task(env: UnisisBaseEnv) -> None:
     put_mug_in_microwave(env)
     close_microwave(env)
 
@@ -157,7 +156,8 @@ def main(*, show_viewer: bool = False) -> None:
     try:
         print(scene_yaml_path)
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
-        run_episode(env)
+        env.step(200)
+        run_task(env)
         env.step(10)
         print_libero_goal_evaluation(env, scene_yaml_path)
         if show_viewer:
