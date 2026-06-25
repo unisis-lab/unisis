@@ -51,7 +51,7 @@ MOKA_POT_GRASP_KWARGS = {
         "local_aabb": {
             "init": {},
             "context": {
-                "local_aabb_surface_offset": -0.018,
+                "local_aabb_surface_offset": -0.03,
                 "local_aabb_direction": "+z",
                 "local_aabb_center_offset": (0.0, 0.05, 0.0),
             },
@@ -67,8 +67,8 @@ MOKA_POT_PLACEMENT_KWARGS = {
     "bottom_clearance": 0.004,
     "object_anchor": "bottom_center",
 }
-MOKA_POT_1_COOK_REGION_OFFSET = (-0.025, -0.03)
-MOKA_POT_2_COOK_REGION_OFFSET = (0.031, 0.027)
+MOKA_POT_1_COOK_REGION_OFFSET = (-0.032, -0.032)
+MOKA_POT_2_COOK_REGION_OFFSET = (0.032, 0.032)
 
 
 def turn_on_the_stove(env: UnisisBaseEnv) -> None:
@@ -90,7 +90,7 @@ def put_moka_pot_on_stove(
     cook_region_offset: tuple[float, float],
 ) -> None:
     grasp_object(env, moka_pot_name, grasp_kwargs=MOKA_POT_GRASP_KWARGS)
-    close_gripper(env, grasp_force=(-25, -25))
+    close_gripper(env, grasp_force=(-10, -10))
     move_relative_pose(
         env,
         position=(0.0, 0.0, 0.05),

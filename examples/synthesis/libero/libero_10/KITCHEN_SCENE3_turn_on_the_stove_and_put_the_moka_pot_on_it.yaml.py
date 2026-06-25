@@ -200,7 +200,7 @@ def put_moka_pot_on_stove(env: UnisisBaseEnv) -> None:
                 "local_aabb": {
                     "init": {},
                     "context": {
-                        "local_aabb_surface_offset": -0.012,
+                        "local_aabb_surface_offset": -0.03,
                         "local_aabb_direction": "+z",
                         "local_aabb_center_offset": (0, 0.05, 0),
                     },
@@ -208,7 +208,7 @@ def put_moka_pot_on_stove(env: UnisisBaseEnv) -> None:
             },
         },
     )
-    close_gripper(env, grasp_force=(-22, -22.9))
+    close_gripper(env, grasp_force=(-10, -10))
     move_relative_pose(env, position=(0.0, 0.0, 0.05), planner="cartesian_push")
     put_on_region(
         env,
@@ -242,8 +242,9 @@ def main(show_viewer: bool = False) -> None:
 
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
+        env.step(200)
         print_button_physics(env, scene_yaml_path)
-        turn_on_the_stove(env)
+        # turn_on_the_stove(env)
         put_moka_pot_on_stove(env)
         env.step(10)
         print_libero_goal_evaluation(env, scene_yaml_path)
