@@ -22,6 +22,9 @@ CAMERA_POS = (2.0, 0.0, 2.5)
 CAMERA_LOOKAT = (0.0, 0.0, 0.8)
 CAMERA_FOV = 40
 PRE_TASK_SETTLE_STEPS = 200
+POST_OPEN_DRAWER_CKPT = Path(
+    "output/open_the_top_drawer_and_put_the_bowl_inside_after_open_drawer.ckpt"
+)
 BOWL_OBJECT_NAME = "akita_black_bowl_1"
 CABINET_OBJECT_NAME = "wooden_cabinet_1"
 TOP_DRAWER_LINK_NAME = "cabinet_top"
@@ -70,7 +73,7 @@ _BOWL_GRASP_KWARGS = {
             "context": {
                 "local_aabb_direction": "+z",
                 "local_aabb_surface_offset": -0.02,
-                "local_aabb_center_offset": (-0.05, -0.04, 0.0),
+                "local_aabb_center_offset": (-0.045, -0.035, 0.0),
                 "local_aabb_approach_rotation_deg": 90.0,
             },
         }
@@ -78,15 +81,19 @@ _BOWL_GRASP_KWARGS = {
 }
 _STOVE_PLACEMENT_KWARGS = {"preplace_offset": 0.1}
 
+checkpoint_path = POST_OPEN_DRAWER_CKPT.expanduser().resolve()
+checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+
 
 def run_task(env: UnisisBaseEnv) -> None:
     open_top_drawer(env, target_object_name=CABINET_OBJECT_NAME)
+    env.sim.save_checkpoint(checkpoint_path)
+    env.sim.load_checkpoint(checkpoint_path)
     put_bowl_into_top_drawer(
         env,
         bowl_object_name=BOWL_OBJECT_NAME,
         cabinet_object_name=CABINET_OBJECT_NAME,
     )
-    # run_task_with_stove_staging(env)
 
 
 def open_top_drawer(env: UnisisBaseEnv, *, target_object_name: str) -> None:
@@ -115,7 +122,7 @@ def put_bowl_into_top_drawer(
 ) -> None:
     grasp_object(env, bowl_object_name, grasp_kwargs=_BOWL_GRASP_KWARGS)
     close_gripper(env, grasp_force=(-15, -15))
-    move_relative_pose(env, position=(0.0, 0.0, 0.12), planner="cartesian_push")
+    move_relative_pose(env, position=(0.0, 0.0, 0.05), planner="cartesian_push")
     put_into_region(
         env,
         grasped_object_name=bowl_object_name,
