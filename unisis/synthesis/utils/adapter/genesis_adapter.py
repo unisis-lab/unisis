@@ -524,9 +524,26 @@ class GenesisAdapter(RobotAdapter):
 
             valid = bool(to_numpy(is_valid).reshape(-1)[0])
             if not valid:
+                target_pos_arr = np.asarray(target_pos, dtype=np.float64).reshape(-1)
+                target_quat_arr = np.asarray(target_quat, dtype=np.float64).reshape(-1)
+                current_ee_pos, current_ee_quat = self.get_ee_pose()
+                attached_name = (
+                    None
+                    if attached_entity is None
+                    else getattr(
+                        attached_entity,
+                        "name",
+                        getattr(attached_entity, "uid", type(attached_entity).__name__),
+                    )
+                )
                 print(
-                    "Genesis motion planner returned no valid path; "
-                    "falling back to IK interpolation."
+                    "[GenesisAdapter.plan_to_pose] Genesis motion planner returned "
+                    "no valid path; falling back to IK interpolation. "
+                    f"target_pos={np.array2string(target_pos_arr, precision=4, suppress_small=True)} "
+                    f"target_quat={np.array2string(target_quat_arr, precision=4, suppress_small=True)} "
+                    f"current_ee_pos={np.array2string(current_ee_pos, precision=4, suppress_small=True)} "
+                    f"current_ee_quat={np.array2string(current_ee_quat, precision=4, suppress_small=True)} "
+                    f"num_waypoints={num_waypoints} attached_entity={attached_name}"
                 )
                 return self._ik_interpolation_plan(
                     target_pos=target_pos,

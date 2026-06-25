@@ -63,16 +63,14 @@ _TOP_DRAWER_EXECUTE_KWARGS = {
 _BOWL_GRASP_KWARGS = {
     "grasp_context": {
         "pregrasp_offset": 0.08,
-        "width_clearance": 0.005,
-        "max_gripper_width": 0.078,
     },
     "grasp_engine": {
         "local_aabb": {
             "init": {},
             "context": {
                 "local_aabb_direction": "+z",
-                "local_aabb_surface_offset": -0.006,
-                "local_aabb_center_offset": (-0.05, 0.0, 0.0),
+                "local_aabb_surface_offset": -0.02,
+                "local_aabb_center_offset": (-0.05, -0.04, 0.0),
                 "local_aabb_approach_rotation_deg": 90.0,
             },
         }
@@ -98,7 +96,7 @@ def open_top_drawer(env: UnisisBaseEnv, *, target_object_name: str) -> None:
         TOP_DRAWER_LINK_NAME,
         grasp_kwargs=_TOP_DRAWER_GRASP_KWARGS,
     )
-    close_gripper(env, grasp_force=(-10, -10))
+    close_gripper(env, grasp_force=(-15, -15))
     execute_articulation(
         env,
         target_object_name,
@@ -116,8 +114,8 @@ def put_bowl_into_top_drawer(
     cabinet_object_name: str,
 ) -> None:
     grasp_object(env, bowl_object_name, grasp_kwargs=_BOWL_GRASP_KWARGS)
-    close_gripper(env)
-    move_relative_pose(env, position=(0.0, 0.0, 0.03), planner="cartesian_push")
+    close_gripper(env, grasp_force=(-15, -15))
+    move_relative_pose(env, position=(0.0, 0.0, 0.12), planner="cartesian_push")
     put_into_region(
         env,
         grasped_object_name=bowl_object_name,
