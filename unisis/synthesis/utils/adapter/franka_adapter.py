@@ -34,23 +34,6 @@ class GenesisFrankaAdapter(GenesisAdapter):
     DEFAULT_FORCE_UPPER = (87, 87, 87, 87, 12, 12, 12, 100, 100)
     DEFAULT_GRASP_FORCE = (-3.0, -3.0)
 
-    def plan_to_pose(
-        self,
-        *,
-        target_pos: Any,
-        target_quat: Any,
-        open_width: float,
-        attached_entity: Any | None = None,
-        num_waypoints: int = 120,
-    ) -> list[np.ndarray]:
-        _ = (open_width, attached_entity)
-        return self._ik_interpolation_plan(
-            target_pos=target_pos,
-            target_quat=target_quat,
-            num_waypoints=num_waypoints,
-            init_qpos=self.get_current_qpos(),
-        )
-
 
 class NewtonFrankaAdapter(RobotAdapter):
     """Deprecated Newton FR3 URDF adapter with simple IK interpolation planning."""

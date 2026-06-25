@@ -510,10 +510,13 @@ class GenesisAdapter(RobotAdapter):
                 init_qpos=self.get_current_qpos(),
             )
 
+            planner_max_nodes = 10000 if planning_entity is not None else 2000
+            planner_max_retry = 20 if planning_entity is not None else 5
             path, is_valid = robot.plan_path(
                 qpos_goal=qpos_goal,
                 num_waypoints=num_waypoints,
-                max_retry=5,
+                max_nodes=planner_max_nodes,
+                max_retry=planner_max_retry,
                 smooth_path=True,
                 return_valid_mask=True,
                 ee_link_name=self.get_ee_link_name()
@@ -536,15 +539,17 @@ class GenesisAdapter(RobotAdapter):
                         getattr(attached_entity, "uid", type(attached_entity).__name__),
                     )
                 )
-                print(
+                message = (
                     "[GenesisAdapter.plan_to_pose] Genesis motion planner returned "
-                    "no valid path; falling back to IK interpolation. "
+                    "no valid path. "
                     f"target_pos={np.array2string(target_pos_arr, precision=4, suppress_small=True)} "
                     f"target_quat={np.array2string(target_quat_arr, precision=4, suppress_small=True)} "
                     f"current_ee_pos={np.array2string(current_ee_pos, precision=4, suppress_small=True)} "
                     f"current_ee_quat={np.array2string(current_ee_quat, precision=4, suppress_small=True)} "
-                    f"num_waypoints={num_waypoints} attached_entity={attached_name}"
+                    f"num_waypoints={num_waypoints} attached_entity={attached_name} "
+                    f"max_nodes={planner_max_nodes} max_retry={planner_max_retry}"
                 )
+                print(message + " Falling back to IK interpolation.")
                 return self._ik_interpolation_plan(
                     target_pos=target_pos,
                     target_quat=target_quat,
