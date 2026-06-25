@@ -29,7 +29,12 @@ url = "https://mirrors.ustc.edu.cn/pypi/simple"
 default = true
 
 [project.optional-dependencies]
-dev = ["ruff>=0.14", "grpcio-tools>=1.80.0", "pytest-forked>=1.6.0"]
+dev = [
+    "ruff>=0.14",
+    "grpcio-tools>=1.80.0",
+    "pytest-forked>=1.6.0",
+    "pytest-xdist>=3.8.0",
+]
 # Go2 quadruped demo (go2_policy_runner / OnPolicyRunner); lightweight vs. full train stack
 go2 = ["rsl-rl-lib==2.2.4"]
 # Newton (PyPI) + Warp; use: uv sync --extra newton
