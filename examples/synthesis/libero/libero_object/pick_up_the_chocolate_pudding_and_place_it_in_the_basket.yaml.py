@@ -72,12 +72,13 @@ def run_task(env: UnisisBaseEnv) -> None:
     put_chocolate_pudding_in_basket(env)
 
 
-def main(show_viewer: bool = False) -> None:
+def main(show_viewer: bool = False, seed: int | None = None) -> None:
     scene_yaml_path = Path(SCENE_YAML).expanduser().resolve()
     env = UnisisBaseEnv(
         BaseEnvConfig(
             device=Device.CPU,
             genesis_precision="32",
+            genesis_init_kwargs={"seed": seed} if seed is not None else {},
             show_viewer=show_viewer,
             enable_unity_sync=True,
             auto_add_ground=False,
@@ -98,5 +99,6 @@ def main(show_viewer: bool = False) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("-v", "--vis", action="store_true", help="Enable viewer.")
+    parser.add_argument("--seed", type=int, default=None, help="Genesis random seed.")
     args = parser.parse_args()
-    main(show_viewer=args.vis)
+    main(show_viewer=args.vis, seed=args.seed)

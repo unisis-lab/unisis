@@ -30,6 +30,7 @@ _DEFAULT_PLACEMENT_KWARGS: dict[str, Any] = {
     "preplace_offset": 0.15,
     "approach_step_size": 0.002,
     "num_waypoints": 100,
+    "final_hold_ms": None,
     "settle_steps": 50,
     "clearance": 0.005,
     "bottom_clearance": 0.01,
@@ -245,13 +246,12 @@ def _place_entity(
         }
 
     attached_entity = env.resolve_backend_entity(grasped_object)
-    path_waypoints = int(
-        placement_kwargs.get("num_waypoints", env.config.path_num_waypoints)
+    path_waypoints = int(placement_kwargs["num_waypoints"])
+    approach_step = float(placement_kwargs["approach_step_size"])
+    final_hold_ms = placement_kwargs["final_hold_ms"]
+    hold_ms = float(
+        env.config.joint_path_final_hold_ms if final_hold_ms is None else final_hold_ms
     )
-    approach_step = float(
-        placement_kwargs.get("approach_step_size", env.config.cartesian_step_size)
-    )
-    hold_ms = float(env.config.joint_path_final_hold_ms)
     preplace_path = robot_adapter.plan_to_pose(
         target_pos=preplace_hand_pos,
         target_quat=preplace_hand_quat,

@@ -73,14 +73,7 @@ class BaseEnvConfig:
     max_fps: int = 60
     pd_control_hz: float = 250.0
     target_update_hz: float = 50.0
-    # Motion tuning (pick-place primitives read these from env.config).
-    cartesian_step_size: float = 0.002
-    path_num_waypoints: int = 100
-    joint_path_final_hold_ms: float = 50.0
-    gripper_pre_force_steps: int = 500
-    gripper_post_force_steps: int = 200
-    gripper_sustain_closed_steps: int = 400
-    gripper_open_settle_steps: int = 80
+    joint_path_final_hold_ms: float = 0.0
     # Physics settle after hard_reset_for_run (robot control + velocity cleared).
     reset_settle_steps: int = 280
     # Extra settle after yaw / open_gripper before the first motion primitive.

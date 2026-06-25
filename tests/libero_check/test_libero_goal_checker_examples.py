@@ -11,6 +11,9 @@ from __future__ import annotations
 # Example: run all suites except libero_90:
 #   uv run --extra dev pytest -n 2 --forked tests/libero_check/test_libero_goal_checker_examples.py -k "not libero_90"
 #
+# Example: run with a fixed Genesis seed:
+#   LIBERO_TEST_SEED=0 uv run --extra dev pytest --forked tests/libero_check/test_libero_goal_checker_examples.py
+#
 # Notes:
 # - --forked isolates each parametrized example in a subprocess, which helps
 #   avoid accumulated Genesis/quadrants native state in long runs.
@@ -44,6 +47,7 @@ LIBERO_EXAMPLE_SUITES = (
     "libero_spatial",
 )
 VIS_ENV_VAR = "LIBERO_TEST_VIS"
+SEED_ENV_VAR = "LIBERO_TEST_SEED"
 
 
 def _libero_example_scripts() -> list[Path]:
@@ -93,7 +97,11 @@ def test_libero_example_script_completes_libero_goal(
     # Example scripts resolve scene_yaml relative to the process cwd.
     monkeypatch.chdir(ROOT)
     with pytest.raises(GoalEvaluationCapturedError):
-        _run_script(module, show_viewer=_enable_libero_test_viewer())
+        _run_script(
+            module,
+            show_viewer=_enable_libero_test_viewer(),
+            seed=_libero_test_seed(),
+        )
 
     assert results, f"{script_path} did not evaluate the Libero goal."
     assert results[-1].success, _format_failures(results[-1])
@@ -112,8 +120,8 @@ def _load_script_module(script_path: Path) -> Any:
     return module
 
 
-def _run_script(module: Any, *, show_viewer: bool) -> None:
-    module.main(show_viewer=show_viewer)
+def _run_script(module: Any, *, show_viewer: bool, seed: int | None) -> None:
+    module.main(show_viewer=show_viewer, seed=seed)
 
 
 def _format_failures(result: LiberoGoalCheckResult) -> str:
@@ -128,3 +136,13 @@ def _format_failures(result: LiberoGoalCheckResult) -> str:
 def _enable_libero_test_viewer() -> bool:
     value = os.getenv(VIS_ENV_VAR, "").strip().lower()
     return value in {"1", "true", "yes", "on"}
+
+
+def _libero_test_seed() -> int | None:
+    value = os.getenv(SEED_ENV_VAR)
+    if value is None or not value.strip():
+        return None
+    try:
+        return int(value)
+    except ValueError as exc:
+        raise ValueError(f"{SEED_ENV_VAR} must be an integer, got {value!r}.") from exc

@@ -34,7 +34,13 @@ _ENGINE_FACTORIES: dict[str, type[BaseGraspEngine]] = {
     "center_up": CenterUpGraspEngine,
     "world_center_up": WorldCenterUpGraspEngine,
 }
-_TOP_LEVEL_KEYS = {"num_waypoints", "grasp_context", "grasp_engine"}
+_TOP_LEVEL_KEYS = {
+    "approach_step_size",
+    "final_hold_ms",
+    "num_waypoints",
+    "grasp_context",
+    "grasp_engine",
+}
 _CONTEXT_KEYS = {
     "budget",
     "pregrasp_offset",
@@ -126,9 +132,8 @@ def _grasp_entity(
     target_pos = to_numpy(target_entity.get_pos()).reshape(-1)
     target_quat = to_numpy(target_entity.get_quat()).reshape(-1)
     grasp_kwargs = _normalize_grasp_kwargs(grasp_kwargs)
-    pregrasp_num_waypoints = int(
-        grasp_kwargs.get("num_waypoints", env.config.path_num_waypoints)
-    )
+    pregrasp_num_waypoints = int(grasp_kwargs.get("num_waypoints", 100))
+    approach_step_size = float(grasp_kwargs.get("approach_step_size", 0.002))
     grasp_context_kwargs = grasp_kwargs.get("grasp_context", {})
     if grasp_context_kwargs is None:
         grasp_context_kwargs = {}
@@ -264,13 +269,16 @@ def _grasp_entity(
         open_width=0.0,
         num_waypoints=pregrasp_num_waypoints,  # TODO:根据距离和速度自动计算步数，按照目标更新频率计算
     )
-    hold_ms = float(env.config.joint_path_final_hold_ms)
+    final_hold_ms = grasp_kwargs.get("final_hold_ms")
+    hold_ms = float(
+        env.config.joint_path_final_hold_ms if final_hold_ms is None else final_hold_ms
+    )
     execute_joint_path(env, pregrasp_path, final_hold_ms=hold_ms)
     grasp_path = robot_adapter.cartesian_push_to_pose(
         target_pos=hand_grasp_pos,
         target_quat=hand_grasp_quat,
         open_width=0.0,
-        step_size=float(env.config.cartesian_step_size),
+        step_size=approach_step_size,
     )
     update_grasp_debug_frames(
         env,

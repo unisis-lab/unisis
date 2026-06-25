@@ -17,6 +17,7 @@ def open_gripper(
     *,
     gripper_width: float | None = None,
     bound_object: str | None = None,
+    settle_steps: int = 80,
 ) -> dict[str, Any]:
     """Open the gripper.
 
@@ -39,11 +40,11 @@ def open_gripper(
             )
         robot_adapter.unbind_object_from_gripper(backend_object)
     robot_adapter.open_gripper(gripper_width)
-    settle_steps = int(getattr(env.config, "gripper_open_settle_steps", 80))
     env.step(max(1, settle_steps))
     return {
         "gripper_state": "open",
         "bound_object": bound_object,
+        "settle_steps": settle_steps,
     }
 
 
@@ -51,8 +52,9 @@ def close_gripper(
     env: UnisisBaseEnv,
     grasp_force=None,
     *,
-    pre_force_steps: int | None = None,
-    post_force_steps: int | None = None,
+    pre_force_steps: int = 500,
+    post_force_steps: int = 200,
+    sustain_closed_steps: int = 400,
     gripper_width: float | None = None,
     bound_object: str | None = None,
 ) -> dict[str, Any]:
@@ -70,22 +72,14 @@ def close_gripper(
     """
     robot_adapter = env.require_robot_adapter()
     # TODO: Automatically determine the number of pre/post force steps based on the expected time to complete the gripper close action and the expected time for forces to stabilize after closing, possibly with some safety margin. This could be done by measuring the time taken for these phases in a few test runs and then using those measurements to set the step counts.
-    pre_steps = int(
-        pre_force_steps
-        if pre_force_steps is not None
-        else env.config.gripper_pre_force_steps
-    )
-    post_steps = int(
-        post_force_steps
-        if post_force_steps is not None
-        else env.config.gripper_post_force_steps
-    )
+    pre_steps = int(pre_force_steps)
+    post_steps = int(post_force_steps)
     robot_adapter.close_gripper(gripper_width)
     env.step(max(1, pre_steps))
     if hasattr(robot_adapter, "apply_grasp_force"):
         robot_adapter.apply_grasp_force(grasp_force)
         env.step(max(1, post_steps))
-    sustain_steps = int(getattr(env.config, "gripper_sustain_closed_steps", 400))
+    sustain_steps = int(sustain_closed_steps)
     for _ in range(max(0, sustain_steps)):
         robot_adapter.close_gripper(gripper_width)
         if hasattr(robot_adapter, "apply_grasp_force"):

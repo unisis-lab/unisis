@@ -40,9 +40,9 @@ import contextlib
 import importlib.util
 import io
 import multiprocessing as mp
+import queue
 import sys
 import traceback
-from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
@@ -113,31 +113,15 @@ def parse_args() -> argparse.Namespace:
         help="Number of trials to run.",
     )
     parser.add_argument(
-        "--settle-steps",
-        type=int,
-        default=None,
-        help="Override the task module's PRE_TASK_SETTLE_STEPS.",
-    )
-    parser.add_argument(
-        "--post-task-steps",
-        type=int,
-        default=10,
-        help="Steps to run after the task before checking success.",
-    )
-    parser.add_argument(
         "--vis",
         action="store_true",
         help="Enable viewer while running trials.",
     )
     parser.add_argument(
-        "--draw-debug-regions",
-        action="store_true",
-        help="Draw LIBERO goal-checker debug regions during evaluation.",
-    )
-    parser.add_argument(
-        "--fail-fast",
-        action="store_true",
-        help="Stop after the first failed or errored trial.",
+        "--seed",
+        type=int,
+        default=None,
+        help="Genesis random seed. If omitted, Genesis uses its default RNG behavior.",
     )
     parser.add_argument(
         "--record-samples",
@@ -192,11 +176,17 @@ def load_task_module(task_script: Path) -> ModuleType:
     return module
 
 
-def build_env(task_module: ModuleType, *, show_viewer: bool) -> UnisisBaseEnv:
+def build_env(
+    task_module: ModuleType,
+    *,
+    show_viewer: bool,
+    seed: int | None,
+) -> UnisisBaseEnv:
     return UnisisBaseEnv(
         BaseEnvConfig(
             device=Device.CPU,
             genesis_precision="32",
+            genesis_init_kwargs={"seed": seed} if seed is not None else {},
             show_viewer=show_viewer,
             enable_unity_sync=False,
             auto_add_ground=False,
@@ -258,16 +248,15 @@ def run_trial(
     scene_yaml_path: Path,
     checker: LiberoGoalChecker,
     settle_steps: int,
-    post_task_steps: int,
     show_viewer: bool,
-    draw_debug_regions: bool,
     record_success_sample: bool,
     record_failure_sample: bool,
     record_output_dir: Path,
     task_stem: str,
     record_fps: float | None,
+    seed: int | None,
 ) -> TrialResult:
-    env = build_env(task_module, show_viewer=show_viewer)
+    env = build_env(task_module, show_viewer=show_viewer, seed=seed)
     should_record = record_success_sample or record_failure_sample
     recording_started = False
     try:
@@ -281,10 +270,9 @@ def run_trial(
 
         task_module.run_task(env)
 
-        if post_task_steps > 0:
-            env.step(post_task_steps)
+        env.step(10)
 
-        success = checker.check(env, draw_debug_regions=draw_debug_regions)
+        success = checker.check(env, draw_debug_regions=True)
         video_path = None
         if recording_started:
             keep_video = record_success_sample if success else record_failure_sample
@@ -344,13 +332,9 @@ def run_task_script(
     task_module = load_task_module(task_script)
     scene_yaml_path = resolve_repo_path(getattr(task_module, "SCENE_YAML"))
     task_stem = task_output_stem(task_script)
-    settle_steps = (
-        args.settle_steps
-        if args.settle_steps is not None
-        else int(getattr(task_module, "PRE_TASK_SETTLE_STEPS", 200))
-    )
+    settle_steps = int(getattr(task_module, "PRE_TASK_SETTLE_STEPS", 200))
     if settle_steps < 0:
-        raise ValueError("--settle-steps must be non-negative.")
+        raise ValueError("PRE_TASK_SETTLE_STEPS must be non-negative.")
 
     checker = LiberoGoalChecker.from_scene_yaml(scene_yaml_path)
 
@@ -372,14 +356,13 @@ def run_task_script(
             scene_yaml_path=scene_yaml_path,
             checker=checker,
             settle_steps=settle_steps,
-            post_task_steps=args.post_task_steps,
             show_viewer=args.vis,
-            draw_debug_regions=args.draw_debug_regions,
             record_success_sample=args.record_samples and success_video_path is None,
             record_failure_sample=args.record_samples and failure_video_path is None,
             record_output_dir=record_output_dir,
             task_stem=task_stem,
             record_fps=args.record_fps,
+            seed=args.seed,
         )
         results.append(result)
         if result.video_path is not None:
@@ -394,9 +377,6 @@ def run_task_script(
         if result.video_path is not None:
             status = f"{status}; video={result.video_path}"
         print(f"[libero trials] {index}/{args.num_runs}: {status}")
-
-        if args.fail_fast and not result.success:
-            break
 
     summary = TaskRunSummary(
         task_script=task_script,
@@ -421,23 +401,50 @@ def run_task_script_worker(
     task_script: Path,
     args: argparse.Namespace,
     record_output_dir: Path,
-) -> WorkerTaskResult:
+    result_queue: mp.Queue,
+) -> None:
     stdout_buffer = io.StringIO()
     stderr_buffer = io.StringIO()
-    with (
-        contextlib.redirect_stdout(stdout_buffer),
-        contextlib.redirect_stderr(stderr_buffer),
-    ):
-        summary = run_task_script(
+    try:
+        with (
+            contextlib.redirect_stdout(stdout_buffer),
+            contextlib.redirect_stderr(stderr_buffer),
+        ):
+            summary = run_task_script(
+                task_script=task_script,
+                args=args,
+                record_output_dir=record_output_dir,
+            )
+        output = stdout_buffer.getvalue()
+        stderr_output = stderr_buffer.getvalue()
+        if stderr_output:
+            output = f"{output}{stderr_output}"
+        result_queue.put(WorkerTaskResult(summary=summary, output=output))
+    except BaseException as exc:  # noqa: BLE001
+        output = stdout_buffer.getvalue()
+        stderr_output = stderr_buffer.getvalue()
+        traceback_output = traceback.format_exc()
+        summary = TaskRunSummary(
             task_script=task_script,
-            args=args,
-            record_output_dir=record_output_dir,
+            scene_yaml_path=Path(),
+            results=(
+                TrialResult(
+                    index=0,
+                    success=False,
+                    error="".join(
+                        traceback.format_exception_only(type(exc), exc)
+                    ).strip(),
+                ),
+            ),
+            success_video_path=None,
+            failure_video_path=None,
         )
-    output = stdout_buffer.getvalue()
-    stderr_output = stderr_buffer.getvalue()
-    if stderr_output:
-        output = f"{output}{stderr_output}"
-    return WorkerTaskResult(summary=summary, output=output)
+        result_queue.put(
+            WorkerTaskResult(
+                summary=summary,
+                output=f"{output}{stderr_output}{traceback_output}",
+            )
+        )
 
 
 def print_overall_summary(
@@ -472,8 +479,6 @@ def run_task_scripts_sequential(
             record_output_dir=record_output_dir,
         )
         summaries.append(summary)
-        if args.fail_fast and summary.results and not summary.results[-1].success:
-            break
     return summaries
 
 
@@ -493,33 +498,100 @@ def run_task_scripts_parallel(
 
     summaries: list[TaskRunSummary] = []
     mp_context = mp.get_context("spawn")
-    with ProcessPoolExecutor(
-        max_workers=worker_count,
-        mp_context=mp_context,
-    ) as executor:
-        futures = {
-            executor.submit(
-                run_task_script_worker,
-                task_script,
-                args,
-                record_output_dir,
-            ): task_script
-            for task_script in task_scripts
-        }
+    pending_task_scripts = iter(task_scripts)
+    active_workers: dict[mp.Process, tuple[Path, mp.Queue]] = {}
 
-        for future in as_completed(futures):
-            worker_result = future.result()
-            if worker_result.output:
-                print(worker_result.output, end="")
-            summaries.append(worker_result.summary)
-            if (
-                args.fail_fast
-                and worker_result.summary.results
-                and not worker_result.summary.results[-1].success
-            ):
-                for pending_future in futures:
-                    pending_future.cancel()
-                break
+    def terminate_workers() -> None:
+        for process in active_workers:
+            if process.is_alive():
+                process.terminate()
+        for process in active_workers:
+            process.join(timeout=5.0)
+        for process in active_workers:
+            if process.is_alive():
+                process.kill()
+                process.join(timeout=5.0)
+
+    def start_next_worker() -> bool:
+        try:
+            task_script = next(pending_task_scripts)
+        except StopIteration:
+            return False
+        result_queue = mp_context.Queue()
+        process = mp_context.Process(
+            target=run_task_script_worker,
+            args=(task_script, args, record_output_dir, result_queue),
+        )
+        process.start()
+        active_workers[process] = (task_script, result_queue)
+        return True
+
+    for _ in range(worker_count):
+        if not start_next_worker():
+            break
+
+    try:
+        while active_workers:
+            finished_processes: list[mp.Process] = []
+            for process, (task_script, result_queue) in active_workers.items():
+                process.join(timeout=0.1)
+                if process.is_alive():
+                    continue
+
+                finished_processes.append(process)
+                worker_result: WorkerTaskResult | None = None
+                try:
+                    worker_result = result_queue.get(timeout=1.0)
+                except queue.Empty:
+                    pass
+
+                if worker_result is None:
+                    exitcode = process.exitcode
+                    output = (
+                        "[libero trials] ===== task =====\n"
+                        f"[libero trials] task: {display_task_name(task_script)}\n"
+                        "[libero trials] worker terminated abruptly"
+                        f" with exit code {exitcode}.\n"
+                        "[libero trials] This usually means the child process was "
+                        "killed by the OS or a native backend crash. Try reducing "
+                        "--workers if this is caused by memory or GPU pressure.\n"
+                        "[libero trials] ===================\n"
+                    )
+                    worker_result = WorkerTaskResult(
+                        summary=TaskRunSummary(
+                            task_script=task_script,
+                            scene_yaml_path=Path(),
+                            results=(
+                                TrialResult(
+                                    index=0,
+                                    success=False,
+                                    error=(
+                                        "worker terminated abruptly"
+                                        f" with exit code {exitcode}"
+                                    ),
+                                ),
+                            ),
+                            success_video_path=None,
+                            failure_video_path=None,
+                        ),
+                        output=output,
+                    )
+
+                if worker_result.output:
+                    print(worker_result.output, end="")
+                summaries.append(worker_result.summary)
+
+            for process in finished_processes:
+                active_workers.pop(process, None)
+
+            while len(active_workers) < worker_count:
+                if not start_next_worker():
+                    break
+    except KeyboardInterrupt:
+        print("[libero trials] interrupted; terminating worker processes")
+        terminate_workers()
+        active_workers.clear()
+        raise
 
     return summaries
 
@@ -528,8 +600,6 @@ def main() -> None:
     args = parse_args()
     if args.num_runs <= 0:
         raise ValueError("--num-runs must be positive.")
-    if args.post_task_steps < 0:
-        raise ValueError("--post-task-steps must be non-negative.")
     if args.record_fps is not None and args.record_fps <= 0.0:
         raise ValueError("--record-fps must be positive.")
     if args.workers <= 0:
@@ -557,4 +627,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("[libero trials] interrupted")
+        raise SystemExit(130) from None

@@ -9,10 +9,11 @@ from unisis.synthesis.agent.serialize import to_json_safe
 
 # Minimal tool schema (full TOOL_CATALOG in tools.py is for docs only).
 _COMPACT_TOOLS = (
-    "open_gripper|close_gripper|settle{steps}|"
-    "grasp_object{object_name,pregrasp_offset,world_top_inset,width_clearance,max_gripper_width}|"
-    "move_relative_pose{dx,dy,dz,grasped_object_name?}|"
-    "put_into_region{grasped_object_name,target_object_name,region,bottom_clearance,preplace_offset}"
+    "open_gripper{settle_steps?}|"
+    "close_gripper{pre_force_steps?,post_force_steps?,sustain_closed_steps?}|settle{steps}|"
+    "grasp_object{object_name,pregrasp_offset,world_top_inset,width_clearance,max_gripper_width,num_waypoints?,approach_step_size?,final_hold_ms?}|"
+    "move_relative_pose{dx,dy,dz,grasped_object_name?,cartesian_step_size?,num_waypoints?,final_hold_ms?}|"
+    "put_into_region{grasped_object_name,target_object_name,region,bottom_clearance,preplace_offset,approach_step_size?,num_waypoints?,final_hold_ms?,open_settle_steps?}"
 )
 
 _DEFAULT_SEQUENCE = (
