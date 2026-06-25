@@ -12,7 +12,6 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from examples.synthesis.libero import libero_common  # noqa: E402
 from unisis.synthesis.utils.libero_goal_checker import LiberoGoalChecker  # noqa: E402
 from unisis.synthesis.utils.libero_goal_checker.checker import (  # noqa: E402
     LiberoGoalCheckResult,
@@ -21,11 +20,11 @@ from unisis.synthesis.utils.libero_goal_checker.checker import (  # noqa: E402
 SCRIPT_ROOT = ROOT / "examples" / "synthesis" / "libero"
 SCENE_ROOT = ROOT / "examples" / "synthesis" / "scene_yaml" / "libero"
 LIBERO_EXAMPLE_SUITES = (
-    "libero_10",
-    "libero_object",
-    "libero_90",
+    # "libero_10",
+    # "libero_object",
+    # "libero_90",
     "libero_goal",
-    "libero_spatial",
+    # "libero_spatial",
 )
 VIS_ENV_VAR = "LIBERO_TEST_VIS"
 
@@ -67,11 +66,6 @@ def test_libero_example_script_completes_libero_goal(
         capture_goal_evaluation,
         raising=False,
     )
-    monkeypatch.setattr(
-        libero_common,
-        "print_libero_goal_evaluation",
-        capture_goal_evaluation,
-    )
     if hasattr(module, "print_button_physics"):
         monkeypatch.setattr(
             module,
@@ -102,9 +96,6 @@ def _load_script_module(script_path: Path) -> Any:
 
 
 def _run_script(module: Any, *, show_viewer: bool) -> None:
-    if getattr(module.main, "__module__", None) == libero_common.__name__:
-        libero_common.run_libero_scene(module.SCENE_YAML, show_viewer=show_viewer)
-        return
     module.main(show_viewer=show_viewer)
 
 

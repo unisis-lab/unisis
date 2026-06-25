@@ -533,6 +533,7 @@ def build_yaml(scene: BddlScene) -> str:
             "type": "mjcf",
             "file": "xml/franka_emika_panda/panda.xml",
             "position": defaults["robot"],
+            "gravity_compensation": 1.0,
             "robot_adapter_kwargs": {
                 "default_qpos": LIBERO_FRANKA_DEFAULT_QPOS,
             },

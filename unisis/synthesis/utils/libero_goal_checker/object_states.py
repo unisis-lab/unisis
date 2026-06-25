@@ -468,6 +468,72 @@ def resolve_joint_name(
     return None
 
 
+def _articulation_predicate_threshold(object_type: str, predicate: str) -> str:
+    if object_type == "microwave":
+        if predicate == "open":
+            return "qpos < -1.3"
+        if predicate == "close":
+            return "qpos > -0.005"
+    if object_type == "short_cabinet":
+        if predicate == "open":
+            return "qpos > 0.10"
+        if predicate == "close":
+            return "qpos < 0.0"
+    if object_type == "short_fridge":
+        if predicate == "open":
+            return "qpos > 2.0"
+        if predicate == "close":
+            return "qpos < 0.0"
+    if object_type in {"wooden_cabinet", "white_cabinet"}:
+        if predicate == "open":
+            return "qpos < -0.14"
+        if predicate == "close":
+            return "qpos > 0.0"
+    raise NotImplementedError(
+        f"LIBERO {predicate} predicate threshold is not implemented for object type "
+        f"{object_type!r}."
+    )
+
+
+def iter_articulation_predicate_debug(
+    state: LiberoObjectState | LiberoRegionState,
+    predicate: str,
+) -> list[tuple[str, str | None, str, float, str, bool]]:
+    if isinstance(state, LiberoRegionState):
+        parent, joint_name = state._articulation_target()
+        object_name = parent.name
+        joint_names = [joint_name] if joint_name is not None else []
+    else:
+        parent = state
+        object_name = state.name
+        joint_names = _entity_joint_names(state.entity)
+
+    object_type = parent.object_type
+    threshold = _articulation_predicate_threshold(object_type, predicate)
+    entries: list[tuple[str, str | None, str, float, str, bool]] = []
+    for joint_name in joint_names:
+        if joint_name is None:
+            continue
+        for qpos in parent.get_joint_state(joint_name):
+            joint_ok = _articulation_predicate(object_type, predicate, qpos)
+            entries.append(
+                (object_name, joint_name, object_type, qpos, threshold, joint_ok)
+            )
+    return entries
+
+
+def iter_open_predicate_debug(
+    state: LiberoObjectState | LiberoRegionState,
+) -> list[tuple[str, str | None, str, float, str, bool]]:
+    return iter_articulation_predicate_debug(state, "open")
+
+
+def iter_close_predicate_debug(
+    state: LiberoObjectState | LiberoRegionState,
+) -> list[tuple[str, str | None, str, float, str, bool]]:
+    return iter_articulation_predicate_debug(state, "close")
+
+
 def _articulation_predicate(object_type: str, predicate: str, qpos: float) -> bool:
     if object_type == "microwave":
         if predicate == "open":
