@@ -87,8 +87,8 @@ checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
 
 def run_task(env: UnisisBaseEnv) -> None:
     open_top_drawer(env, target_object_name=CABINET_OBJECT_NAME)
-    env.sim.save_checkpoint(checkpoint_path)
-    env.sim.load_checkpoint(checkpoint_path)
+    # env.sim.save_checkpoint(checkpoint_path)
+    # env.sim.load_checkpoint(checkpoint_path)
     put_bowl_into_top_drawer(
         env,
         bowl_object_name=BOWL_OBJECT_NAME,
@@ -121,7 +121,7 @@ def put_bowl_into_top_drawer(
     cabinet_object_name: str,
 ) -> None:
     grasp_object(env, bowl_object_name, grasp_kwargs=_BOWL_GRASP_KWARGS)
-    close_gripper(env, grasp_force=(-15, -15))
+    close_gripper(env, grasp_force=(-20, -20))
     move_relative_pose(env, position=(0.0, 0.0, 0.05), planner="cartesian_push")
     put_into_region(
         env,
