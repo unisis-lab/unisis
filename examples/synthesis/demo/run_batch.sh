@@ -5,6 +5,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 PIDS=()
+START_SLEEP_SECONDS=15
+FPS_SCENE_YAML=""
+DEMO_ARGS=()
 LIBERO_BASKET_SCENES=(
   "franka_alphabet_soup_basket.yaml"
   "franka_bbq_sauce_basket.yaml"
@@ -17,6 +20,73 @@ LIBERO_BASKET_SCENES=(
   "franka_salad_dressing_basket.yaml"
   "franka_tomato_sauce_basket.yaml"
 )
+
+print_usage() {
+  cat <<EOF
+Usage: $0 [--sleep SECONDS] [demo-arguments...]
+
+Batch-start synthesis demos. Demo arguments are passed to every Python script.
+
+Options:
+  --fps-scene YAML  Show only FPS lines from the process using this scene YAML.
+  --sleep SECONDS  Seconds to wait after each demo starts. Default: 15.
+  -h, --help       Show this help message.
+
+Examples:
+  $0 --vis
+  $0 --sleep 5 --vis
+  $0 --fps-scene franka_ketchup_basket.yaml --vis
+EOF
+}
+
+parse_args() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --sleep)
+        if [[ $# -lt 2 ]]; then
+          echo "Error: --sleep requires a value." >&2
+          exit 2
+        fi
+        START_SLEEP_SECONDS="$2"
+        shift 2
+        ;;
+      --fps-scene)
+        if [[ $# -lt 2 ]]; then
+          echo "Error: --fps-scene requires a value." >&2
+          exit 2
+        fi
+        FPS_SCENE_YAML="$2"
+        shift 2
+        ;;
+      -h|--help)
+        print_usage
+        exit 0
+        ;;
+      --)
+        shift
+        DEMO_ARGS+=("$@")
+        break
+        ;;
+      *)
+        DEMO_ARGS+=("$1")
+        shift
+        ;;
+    esac
+  done
+
+  if ! [[ "${START_SLEEP_SECONDS}" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+    echo "Error: --sleep must be a non-negative number." >&2
+    exit 2
+  fi
+}
+
+matches_fps_scene() {
+  local scene_yaml="$1"
+
+  [[ -n "${FPS_SCENE_YAML}" ]] || return 1
+  [[ "${scene_yaml}" == "${FPS_SCENE_YAML}" ]] && return 0
+  [[ "${scene_yaml##*/}" == "${FPS_SCENE_YAML##*/}" ]]
+}
 
 cleanup() {
   trap - INT TERM EXIT
@@ -33,28 +103,45 @@ cleanup() {
 start_demo() {
   local script_name="$1"
   local port="$2"
-  shift 2
+  local scene_yaml="$3"
+  shift 3
 
-  echo "Starting ${script_name} on port ${port}"
-  uv run python "examples/synthesis/demo/${script_name}.py" \
-    "$@" --port "${port}" &
+  echo "Starting ${script_name} with scene ${scene_yaml} on port ${port}"
+  if matches_fps_scene "${scene_yaml}"; then
+    uv run python "examples/synthesis/demo/${script_name}.py" \
+      "$@" --show-fps-console --port "${port}" \
+      > >(grep --line-buffered -i "fps") \
+      2> >(grep --line-buffered -i "fps" >&2) &
+  else
+    uv run python "examples/synthesis/demo/${script_name}.py" \
+      "$@" --port "${port}" >/dev/null 2>&1 &
+  fi
   PIDS+=("$!")
+
+  if [[ "${START_SLEEP_SECONDS}" != "0" ]]; then
+    sleep "${START_SLEEP_SECONDS}"
+  fi
 }
 
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap cleanup EXIT
 
+parse_args "$@"
+
 cd "${REPO_ROOT}"
 
-start_demo "franka_black_bowl_bottom_drawer_demo" 6088 "$@"
-start_demo "franka_yellow_white_mug_microwave_demo" 6388 "$@"
-start_demo "franka_screw_to_nut_contact_demo" 6688 "$@"
+start_demo "franka_black_bowl_bottom_drawer_demo" 6088 \
+  "franka_black_bowl_bottom_drawer.yaml" "${DEMO_ARGS[@]}"
+start_demo "franka_yellow_white_mug_microwave_demo" 6388 \
+  "franka_yellow_white_mug_microwave.yaml" "${DEMO_ARGS[@]}"
+start_demo "franka_screw_to_nut_contact_demo" 6688 \
+  "franka_bolt_nut.yaml" "${DEMO_ARGS[@]}"
 
 port=7288
 for scene_yaml in "${LIBERO_BASKET_SCENES[@]}"; do
-  start_demo "franka_libero_object_basket_demo" "${port}" \
-    "$@" --scene-yaml "${scene_yaml}"
+  start_demo "franka_libero_object_basket_demo" "${port}" "${scene_yaml}" \
+    "${DEMO_ARGS[@]}" --scene-yaml "${scene_yaml}"
   port=$((port + 300))
 done
 

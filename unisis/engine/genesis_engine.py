@@ -568,6 +568,7 @@ class GenesisEngine(BaseEngine):
         sim_options: Any = None,
         rigid_options: Any = None,
         show_viewer: bool = False,
+        show_fps_console: bool = False,
         **kwargs: Any,
     ) -> Dict[str, Any]:
         """Convert Unisis config to Genesis create_scene kwargs (ViewerOptions, SimOptions, RigidOptions)."""
@@ -694,8 +695,9 @@ class GenesisEngine(BaseEngine):
                 )
             out["rigid_options"] = gs.options.RigidOptions(**rigid_kw)
         out["show_viewer"] = show_viewer
-        # Disable Genesis underlying FPS flooding logs (Running at X.XX FPS)
-        out["profiling_options"] = gs.options.ProfilingOptions(show_FPS=False)
+        out["profiling_options"] = gs.options.ProfilingOptions(
+            show_FPS=show_fps_console
+        )
         return out
 
     def get_state_collector(self) -> Optional[Any]:

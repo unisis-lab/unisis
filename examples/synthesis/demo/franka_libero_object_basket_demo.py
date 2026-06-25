@@ -237,6 +237,11 @@ def parse_args() -> argparse.Namespace:
         help="Show Genesis viewer (Unisis physics backend window).",
     )
     parser.add_argument(
+        "--show-fps-console",
+        action="store_true",
+        help="Show Genesis FPS logs in the console.",
+    )
+    parser.add_argument(
         "--episodes",
         type=int,
         default=None,
@@ -339,6 +344,7 @@ def main() -> None:
         BaseEnvConfig(
             device=Device.CPU,
             genesis_precision="32",
+            show_fps_console=args.show_fps_console,
             show_viewer=args.vis,
             enable_unity_sync=True,
         )

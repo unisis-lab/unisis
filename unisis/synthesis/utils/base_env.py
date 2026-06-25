@@ -59,6 +59,7 @@ class BaseEnvConfig:
     device: Device = Device.CPU
     genesis_precision: str | None = "64"
     genesis_init_kwargs: dict[str, Any] = field(default_factory=dict)
+    show_fps_console: bool = False
     show_viewer: bool = False
     enable_unity_sync: bool = True
     # Skip tactile sensors when Genesis lacks ElastomerDisplacement (scene still loads).
@@ -182,6 +183,7 @@ class UnisisBaseEnv:
             sim_options=sim_options,
             rigid_options=RigidOptionsConfig(),
             show_viewer=self.config.show_viewer,
+            show_fps_console=self.config.show_fps_console,
             enable_unity_sync=self.config.enable_unity_sync,
         )
         self._recording_camera_handle = self._try_add_recording_camera()
@@ -462,6 +464,7 @@ class UnisisBaseEnv:
             sim_options=sim_options,
             rigid_options=self._rigid_options_config_from_yaml(raw),
             show_viewer=self.config.show_viewer,
+            show_fps_console=self.config.show_fps_console,
             enable_unity_sync=yaml_enable_unity,
             **create_kwargs,
         )

@@ -20,9 +20,11 @@ examples/synthesis/demo/run.sh --vis --port 9000
 ```bash
 examples/synthesis/demo/run_batch.sh
 examples/synthesis/demo/run_batch.sh --vis
+examples/synthesis/demo/run_batch.sh --sleep 5 --vis
+examples/synthesis/demo/run_batch.sh --fps-scene franka_ketchup_basket.yaml --vis
 ```
 
-批量脚本会并行启动 13 个 demo 进程；按 `Ctrl+C` 会统一停止全部进程。传入的额外参数会应用到全部 demo，端口固定为上述值，basket 场景由脚本逐个传入。
+批量脚本会并行启动 13 个 demo 进程；按 `Ctrl+C` 会统一停止全部进程。每启动一个 demo 后默认等待 15 秒，可通过 `--sleep SECONDS` 调整，传 `--sleep 0` 可取消等待。默认会静默子进程 stdout/stderr；需要观察某个场景的 FPS 时，可通过 `--fps-scene YAML` 只显示该场景进程中包含 `fps` 的输出行。传入的额外参数会应用到全部 demo，端口固定为上述值，basket 场景由脚本逐个传入。
 
 多数 demo 会在任务完成后重置场景并循环执行，使用 `Ctrl+C` 停止。启用 Unity 同步的脚本默认读取项目配置中的端口，也可以通过 `--port` 覆盖。
 
