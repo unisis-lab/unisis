@@ -20,11 +20,11 @@ from unisis.synthesis.utils.libero_goal_checker.checker import (  # noqa: E402
 SCRIPT_ROOT = ROOT / "examples" / "synthesis" / "libero"
 SCENE_ROOT = ROOT / "examples" / "synthesis" / "scene_yaml" / "libero"
 LIBERO_EXAMPLE_SUITES = (
-    # "libero_10",
-    # "libero_object",
-    # "libero_90",
+    "libero_10",
+    "libero_object",
+    "libero_90",
     "libero_goal",
-    # "libero_spatial",
+    "libero_spatial",
 )
 VIS_ENV_VAR = "LIBERO_TEST_VIS"
 
