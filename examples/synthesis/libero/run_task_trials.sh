@@ -33,12 +33,11 @@ print_usage() {
 Usage: $0 [trial-arguments...]
 
 Start the LIBERO task trial runner with TASK_SCRIPTS defined in this file.
-All arguments are passed as trial arguments, for example -n or --record-samples.
+All arguments are passed as trial arguments, for example -n or --workers.
 
 Examples:
   $0 -n 10
-  $0 -n 10 --record-samples
-  $0 -n 10 --workers 4 --record-samples
+  $0 -n 10 --workers 4
 EOF
 }
 

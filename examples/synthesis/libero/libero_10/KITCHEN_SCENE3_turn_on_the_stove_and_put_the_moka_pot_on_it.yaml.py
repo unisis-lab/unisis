@@ -202,9 +202,9 @@ def put_moka_pot_on_stove(env: UnisisBaseEnv) -> None:
                 "local_aabb": {
                     "init": {},
                     "context": {
-                        "local_aabb_surface_offset": -0.03,
+                        "local_aabb_surface_offset": -0.032,
                         "local_aabb_direction": "+z",
-                        "local_aabb_center_offset": (0, 0.05, 0),
+                        "local_aabb_center_offset": (0, 0.055, 0),
                     },
                 }
             },

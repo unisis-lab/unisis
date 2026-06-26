@@ -32,14 +32,16 @@ BOOK_GRASP_KWARGS = {
             "init": {},
             "context": {
                 "local_aabb_direction": "+z",
-                "local_aabb_surface_offset": -0.008,
+                "local_aabb_surface_offset": -0.01,
             },
         }
     },
 }
 
 BACK_COMPARTMENT_PLACEMENT_KWARGS = {
-    "preplace_offset": 0.3,
+    "num_waypoints": 220,
+    "final_hold_ms": 300,
+    "preplace_offset": 0.2,
     "approach_axis": "-z",
     "clearance": 0.004,
     "bottom_clearance": 0.02,
@@ -69,8 +71,8 @@ def put_book_in_back_compartment(env: UnisisBaseEnv) -> None:
         region=CADDY_BACK_REGION,
         placement_kwargs=BACK_COMPARTMENT_PLACEMENT_KWARGS,
     )
-    open_gripper(env)
-    move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
+    # open_gripper(env)
+    # move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 
 def run_task(env: UnisisBaseEnv) -> None:

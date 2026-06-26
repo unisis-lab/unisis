@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 from .bddl import LiberoBddlProblem
-from .debug_regions import draw_libero_debug_region
+from .debug_regions import draw_libero_debug_point, draw_libero_debug_region
 from .object_states import (
     LiberoObjectState,
     LiberoRegionState,
@@ -45,6 +45,11 @@ def eval_predicate(
         result = bool(arg2.check_contact(arg1) and arg2.check_contain(arg1))
         if draw_debug_regions:
             try:
+                draw_libero_debug_point(
+                    env,
+                    key=f"point:in:{args[0]}:{args[1]}",
+                    position=arg1.semantic_position(),
+                )
                 draw_libero_debug_region(
                     env,
                     key=f"in:{args[0]}:{args[1]}",
@@ -63,6 +68,11 @@ def eval_predicate(
         result = bool(arg2.check_ontop(arg1))
         if draw_debug_regions:
             try:
+                draw_libero_debug_point(
+                    env,
+                    key=f"point:on:{args[0]}:{args[1]}",
+                    position=arg1.semantic_position(),
+                )
                 draw_libero_debug_region(
                     env,
                     key=f"on:{args[0]}:{args[1]}",

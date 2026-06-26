@@ -9,10 +9,12 @@ from .object_states import LiberoDebugRegion
 _HIDDEN_TRANSLATION = np.array([1.0e6, 1.0e6, 1.0e6], dtype=np.float64)
 _IN_COLOR = (0.1, 0.85, 0.35, 0.28)
 _ON_COLOR = (1.0, 0.62, 0.12, 0.32)
+_PREDICATE_POINT_COLOR = np.array([1.0, 0.1, 0.9], dtype=np.float64)
 
 
 def begin_libero_debug_region_update(env: Any) -> None:
     setattr(env, "_libero_goal_debug_active_region_keys", [])
+    setattr(env, "_libero_goal_debug_active_point_keys", [])
 
 
 def draw_libero_debug_region(
@@ -45,17 +47,57 @@ def draw_libero_debug_region(
         return
 
 
+def draw_libero_debug_point(
+    env: Any,
+    *,
+    key: str,
+    position: Any,
+) -> None:
+    try:
+        scene = _debug_scene(env)
+        context = _debug_context(scene)
+        if scene is None or context is None:
+            return
+
+        node = _ensure_debug_point_node(env, scene, key)
+        if node is None:
+            return
+
+        transform = _point_transform(position)
+        if transform is None:
+            return
+
+        active_keys = getattr(env, "_libero_goal_debug_active_point_keys", None)
+        if isinstance(active_keys, list):
+            active_keys.append(key)
+        context.update_debug_objects((node,), (transform,))
+    except Exception:
+        return
+
+
 def end_libero_debug_region_update(env: Any) -> None:
     try:
         scene = _debug_scene(env)
         context = _debug_context(scene)
         if context is None:
             return
-        nodes = getattr(env, "_libero_goal_debug_region_nodes", None)
-        if not isinstance(nodes, dict):
-            return
-        active = set(getattr(env, "_libero_goal_debug_active_region_keys", ()) or ())
-        stale_nodes = [node for key, node in nodes.items() if key not in active]
+        stale_nodes = []
+        region_nodes = getattr(env, "_libero_goal_debug_region_nodes", None)
+        if isinstance(region_nodes, dict):
+            active_regions = set(
+                getattr(env, "_libero_goal_debug_active_region_keys", ()) or ()
+            )
+            stale_nodes.extend(
+                node for key, node in region_nodes.items() if key not in active_regions
+            )
+        point_nodes = getattr(env, "_libero_goal_debug_point_nodes", None)
+        if isinstance(point_nodes, dict):
+            active_points = set(
+                getattr(env, "_libero_goal_debug_active_point_keys", ()) or ()
+            )
+            stale_nodes.extend(
+                node for key, node in point_nodes.items() if key not in active_points
+            )
         if stale_nodes:
             hidden = hidden_transform()
             context.update_debug_objects(
@@ -94,6 +136,32 @@ def _ensure_debug_region_node(
     return node
 
 
+def _ensure_debug_point_node(
+    env: Any,
+    scene: Any,
+    key: str,
+) -> Any | None:
+    nodes = getattr(env, "_libero_goal_debug_point_nodes", None)
+    if nodes is None:
+        nodes = {}
+        setattr(env, "_libero_goal_debug_point_nodes", nodes)
+    node = nodes.get(key)
+    if node is not None:
+        return node
+    if not hasattr(scene, "draw_debug_frame"):
+        return None
+
+    node = scene.draw_debug_frame(
+        T=hidden_transform(),
+        axis_length=0.045,
+        origin_size=0.008,
+        axis_radius=0.003,
+        color=_PREDICATE_POINT_COLOR,
+    )
+    nodes[key] = node
+    return node
+
+
 def _make_box_mesh(color: tuple[float, float, float, float]) -> Any:
     import trimesh
 
@@ -124,6 +192,15 @@ def _region_transform(region: LiberoDebugRegion) -> np.ndarray | None:
     transform[:3, 3] = center
     if not np.all(np.isfinite(transform)):
         return None
+    return transform
+
+
+def _point_transform(position: Any) -> np.ndarray | None:
+    pos = np.asarray(position, dtype=np.float64).reshape(-1)
+    if pos.shape != (3,) or not np.all(np.isfinite(pos)):
+        return None
+    transform = np.eye(4, dtype=np.float64)
+    transform[:3, 3] = pos
     return transform
 
 
