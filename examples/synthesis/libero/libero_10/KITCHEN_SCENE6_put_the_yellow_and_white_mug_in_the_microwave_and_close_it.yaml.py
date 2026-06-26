@@ -85,7 +85,7 @@ def put_mug_in_microwave(env: UnisisBaseEnv) -> None:
                     "context": {
                         "local_aabb_direction": "+x",
                         "local_aabb_surface_offset": -0.0,
-                        "local_aabb_center_offset": (0.0, 0.0, 0.01),
+                        "local_aabb_center_offset": (-0.02, 0.0, 0.01),
                         "local_aabb_approach_rotation_deg": 90.0,
                         "approach_axis": (-0.7071, 0.0, -0.7071),
                         "approach_axis_frame": "object",
@@ -94,14 +94,32 @@ def put_mug_in_microwave(env: UnisisBaseEnv) -> None:
             },
         },
     )
-    close_gripper(env, grasp_force=(-30, -30))
-    move_relative_pose(env, position=(0.0, 0.0, 0.05), planner="cartesian_push")
+    close_gripper(
+        env,
+        grasp_force=(-120, -120),
+        pre_force_steps=700,
+        post_force_steps=300,
+        sustain_closed_steps=800,
+    )
+    move_relative_pose(
+        env,
+        position=(0.0, 0.0, 0.025),
+        cartesian_step_size=0.0005,
+        planner="cartesian_push",
+    )
+    move_relative_pose(
+        env,
+        position=(0.0, 0.0, 0.025),
+        cartesian_step_size=0.0005,
+        planner="cartesian_push",
+    )
     put_into_region(
         env,
         grasped_object_name=MUG_NAME,
         target_object_name=MICROWAVE_NAME,
         region="heating_region",
         placement_kwargs={
+            "num_waypoints": 210,
             "preplace_offset": 0.1,
             "approach_axis": "+y",
             "xy_offset": (-0.04, -0.013),
@@ -112,7 +130,7 @@ def put_mug_in_microwave(env: UnisisBaseEnv) -> None:
             },
         },
     )
-    open_gripper(env, bound_object=MUG_NAME)
+    open_gripper(env)
     move_relative_pose(env, position=(0.0, -0.1, 0.00), planner="cartesian_push")
     move_relative_pose(env, position=(0.0, -0.1, 0.10), planner="cartesian_push")
 
