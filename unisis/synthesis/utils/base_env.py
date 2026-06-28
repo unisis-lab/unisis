@@ -394,6 +394,8 @@ class UnisisBaseEnv:
         auto_build: bool = True,
         project_root: str | None = None,
         scene_offset: tuple[float, float, float] | None = None,
+        load_sensors: bool = True,
+        create_recording_camera: bool = True,
     ) -> tuple[dict[str, Any], dict[str, str]]:
         """
         Load a scene YAML, register entities, create the scene, attach sensors,
@@ -461,12 +463,17 @@ class UnisisBaseEnv:
             enable_unity_sync=yaml_enable_unity,
             **create_kwargs,
         )
-        self._recording_camera_handle = self._try_add_recording_camera()
+        if create_recording_camera:
+            self._recording_camera_handle = self._try_add_recording_camera()
+        else:
+            self._recording_camera_handle = None
+            self._recording_camera_config = None
         self._scene_created = True
         self._step_dt_seconds = float(sim_options.dt)
 
         sensor_handles: dict[str, str] = {}
-        for sensor in raw.get("sensors", []):
+        yaml_sensors = raw.get("sensors", []) if load_sensors else []
+        for sensor in yaml_sensors:
             entity_id = str(sensor["entity_id"])
             entity = self.sim.get_entity(entity_id)
             if entity is None:
@@ -736,6 +743,8 @@ class UnisisBaseEnv:
             if camera_configs is not None
             else self.config.dataset_camera_configs
         )
+        if raw_configs is not None and len(raw_configs) == 0:
+            return [], {}, {}
         if not raw_configs:
             config = self._get_dataset_recording_camera_config(
                 camera_key=camera_key,
