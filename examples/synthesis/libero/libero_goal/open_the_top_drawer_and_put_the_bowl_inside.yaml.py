@@ -72,14 +72,14 @@ _BOWL_GRASP_KWARGS = {
             "init": {},
             "context": {
                 "local_aabb_direction": "+z",
-                "local_aabb_surface_offset": -0.02,
+                "local_aabb_surface_offset": -0.03,
                 "local_aabb_center_offset": (-0.045, -0.035, 0.0),
                 "local_aabb_approach_rotation_deg": 90.0,
             },
         }
     },
 }
-_STOVE_PLACEMENT_KWARGS = {"preplace_offset": 0.1}
+_STOVE_PLACEMENT_KWARGS = {"preplace_offset": 0.08}
 
 checkpoint_path = POST_OPEN_DRAWER_CKPT.expanduser().resolve()
 checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
@@ -87,8 +87,7 @@ checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
 
 def run_task(env: UnisisBaseEnv) -> None:
     open_top_drawer(env, target_object_name=CABINET_OBJECT_NAME)
-    # env.sim.save_checkpoint(checkpoint_path)
-    # env.sim.load_checkpoint(checkpoint_path)
+
     put_bowl_into_top_drawer(
         env,
         bowl_object_name=BOWL_OBJECT_NAME,
@@ -111,7 +110,7 @@ def open_top_drawer(env: UnisisBaseEnv, *, target_object_name: str) -> None:
         articulation_kwargs=_TOP_DRAWER_EXECUTE_KWARGS,
     )
     open_gripper(env)
-    move_relative_pose(env, position=(0.0, -0.06, 0.06), planner="cartesian_push")
+    move_relative_pose(env, position=(0.0, -0.06, 0.15), planner="cartesian_push")
 
 
 def put_bowl_into_top_drawer(
@@ -121,8 +120,12 @@ def put_bowl_into_top_drawer(
     cabinet_object_name: str,
 ) -> None:
     grasp_object(env, bowl_object_name, grasp_kwargs=_BOWL_GRASP_KWARGS)
-    close_gripper(env, grasp_force=(-20, -20))
-    move_relative_pose(env, position=(0.0, 0.0, 0.05), planner="cartesian_push")
+    # env.sim.save_checkpoint(checkpoint_path)
+    # env.sim.load_checkpoint(checkpoint_path)
+    close_gripper(env, grasp_force=(-30, -30))
+    move_relative_pose(env, position=(0.0, -0.05, 0.05), planner="cartesian_push")
+    # env.sim.save_checkpoint(checkpoint_path)
+    # env.sim.load_checkpoint(checkpoint_path)
     put_into_region(
         env,
         grasped_object_name=bowl_object_name,

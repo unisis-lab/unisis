@@ -4,6 +4,10 @@ from typing import Any
 
 import numpy as np
 
+from ..debug.attached_plan import (
+    attached_plan_debug_enabled,
+    replay_attached_plan_contacts,
+)
 from ..engines.grasp.geometry import to_numpy
 from .base_adapter import RobotAdapter
 
@@ -558,6 +562,17 @@ class GenesisAdapter(RobotAdapter):
                 )
 
             waypoints = [to_numpy(waypoint).reshape(-1) for waypoint in path]
+            if (
+                attached_plan_debug_enabled()
+                and attached_entity is not None
+                and planning_entity is not None
+            ):
+                replay_attached_plan_contacts(
+                    robot_adapter=self,
+                    path=waypoints,
+                    attached_entity=attached_entity,
+                    planning_entity=planning_entity,
+                )
             # waypoints.append(qpos_goal)
             return waypoints
         finally:

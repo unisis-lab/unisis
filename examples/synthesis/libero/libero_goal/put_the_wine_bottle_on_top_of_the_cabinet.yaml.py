@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import Any
 
 from unisis.engine.config import Device
 from unisis.synthesis.utils import (
@@ -21,37 +20,31 @@ CAMERA_POS = (2.0, 0.0, 2.5)
 CAMERA_LOOKAT = (0.0, 0.0, 0.8)
 CAMERA_FOV = 40
 PRE_TASK_SETTLE_STEPS = 200
-ACTION_1_OBJECT_NAME = "wine_bottle_1"
-ACTION_1_TARGET_OBJECT_NAME = "wooden_cabinet_1"
-ACTION_1_TARGET_REGION = "top_side"
+WINE_BOTTLE_OBJECT_NAME = "wine_bottle_1"
+WOODEN_CABINET_OBJECT_NAME = "wooden_cabinet_1"
+WOODEN_CABINET_TOP_REGION = "top_side"
 
 
 def run_task(env: UnisisBaseEnv) -> None:
-    place_object_on_region(
+    grasp_object(
         env,
-        object_name=ACTION_1_OBJECT_NAME,
-        target_object_name=ACTION_1_TARGET_OBJECT_NAME,
-        region=ACTION_1_TARGET_REGION,
+        WINE_BOTTLE_OBJECT_NAME,
+        grasp_kwargs=WINE_BOTTLE_GRASP_KWARGS,
     )
+    close_gripper(env, grasp_force=(-20, -20))
+    move_relative_pose(env, position=(0.0, 0.0, 0.20), planner="cartesian_push")
+    put_on_region(
+        env,
+        grasped_object_name=WINE_BOTTLE_OBJECT_NAME,
+        target_object_name=WOODEN_CABINET_OBJECT_NAME,
+        region=WOODEN_CABINET_TOP_REGION,
+        placement_kwargs=WOODEN_CABINET_TOP_PLACEMENT_KWARGS,
+    )
+    open_gripper(env)
+    move_relative_pose(env, position=(0.0, 0.0, 0.02), planner="cartesian_push")
 
 
-_GENERIC_GRASP_KWARGS = {
-    "grasp_context": {
-        "pregrasp_offset": 0.08,
-        "width_clearance": 0.005,
-        "max_gripper_width": 0.078,
-    },
-    "grasp_engine": {
-        "world_center_up": {
-            "init": {},
-            "context": {
-                "world_top_inset": 0.02,
-                "closing_axis": "world_x",
-            },
-        }
-    },
-}
-_BOWL_GRASP_KWARGS = {
+WINE_BOTTLE_GRASP_KWARGS = {
     "grasp_context": {
         "pregrasp_offset": 0.08,
         "width_clearance": 0.005,
@@ -63,107 +56,22 @@ _BOWL_GRASP_KWARGS = {
             "context": {
                 "local_aabb_direction": "+z",
                 "local_aabb_surface_offset": -0.006,
-                "local_aabb_center_offset": (-0.05, 0.0, 0.0),
-                "local_aabb_approach_rotation_deg": 90.0,
+                # "local_aabb_approach_rotation_deg": 15.0,
+                "local_aabb_center_offset": (0.0, 0.001, 0.00),
+                "approach_axis": (0.0, 0.15, -1.0),
+                "approach_axis_frame": "object",
             },
         }
     },
 }
-_MUG_GRASP_KWARGS = {
-    "num_waypoints": 150,
-    "grasp_context": {
-        "pregrasp_offset": 0.02,
-        "width_clearance": 0.005,
-        "max_gripper_width": 0.078,
-    },
-    "grasp_engine": {
-        "local_aabb": {
-            "init": {},
-            "context": {
-                "local_aabb_direction": "+x",
-                "local_aabb_surface_offset": -0.0,
-                "local_aabb_center_offset": (0.0, 0.0, 0.01),
-                "local_aabb_approach_rotation_deg": 90.0,
-            },
-        }
-    },
-}
-_MOKA_POT_GRASP_KWARGS = {
-    "grasp_context": {
-        "pregrasp_offset": 0.08,
-        "width_clearance": 0.01,
-        "max_gripper_width": 0.078,
-    },
-    "grasp_engine": {
-        "local_aabb": {
-            "init": {},
-            "context": {
-                "local_aabb_surface_offset": -0.012,
-                "local_aabb_direction": "+z",
-                "local_aabb_center_offset": (0, 0.05, 0),
-            },
-        }
-    },
-}
-_DEFAULT_PLACEMENT_KWARGS = {
+WOODEN_CABINET_TOP_PLACEMENT_KWARGS = {
     "preplace_offset": 0.1,
+    "num_waypoints": 150,
     "clearance": 0.005,
-    "bottom_clearance": 0.01,
+    "bottom_clearance": 0.00,
     "settle_steps": 80,
+    "xy_offset": (-0.05, -0.05),
 }
-_CONTAINER_PLACEMENT_KWARGS = {
-    **_DEFAULT_PLACEMENT_KWARGS,
-    "bottom_clearance": 0.15,
-}
-
-
-def place_object_on_region(
-    env: UnisisBaseEnv,
-    *,
-    object_name: str,
-    target_object_name: str,
-    region: str | None,
-) -> None:
-    pick_object(env, object_name)
-    put_on_region(
-        env,
-        grasped_object_name=object_name,
-        target_object_name=target_object_name,
-        region=region,
-        placement_kwargs=placement_kwargs_for("On", target_object_name, region),
-    )
-    open_gripper(env)
-    move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
-
-
-def pick_object(env: UnisisBaseEnv, object_name: str) -> None:
-    grasp_object(env, object_name, grasp_kwargs=grasp_kwargs_for(object_name))
-    close_gripper(env)
-    move_relative_pose(env, position=(0.0, 0.0, 0.20), planner="cartesian_push")
-
-
-def placement_kwargs_for(
-    predicate_name: str,
-    target_object_name: str,
-    region: str | None,
-) -> dict[str, Any]:
-    if predicate_name == "In":
-        if region == "contain_region":
-            return _CONTAINER_PLACEMENT_KWARGS
-        return _DEFAULT_PLACEMENT_KWARGS
-    if target_object_name == "flat_stove_1" and region == "cook_region":
-        return {"preplace_offset": 0.1}
-    return _DEFAULT_PLACEMENT_KWARGS
-
-
-def grasp_kwargs_for(object_name: str) -> dict[str, Any]:
-    if "akita_black_bowl" in object_name or "white_bowl" in object_name:
-        return _BOWL_GRASP_KWARGS
-    if "mug" in object_name:
-        return _MUG_GRASP_KWARGS
-    if "moka_pot" in object_name:
-        return _MOKA_POT_GRASP_KWARGS
-    return _GENERIC_GRASP_KWARGS
 
 
 def main(show_viewer: bool = False, seed: int | None = None) -> None:

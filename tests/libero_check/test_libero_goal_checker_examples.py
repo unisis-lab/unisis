@@ -42,9 +42,9 @@ SCENE_ROOT = ROOT / "examples" / "synthesis" / "scene_yaml" / "libero"
 LIBERO_EXAMPLE_SUITES = (
     "libero_10",
     "libero_object",
+    "libero_goal",
+    "libero_spatial",
     # "libero_90",
-    # "libero_goal",
-    # "libero_spatial",
 )
 VIS_ENV_VAR = "LIBERO_TEST_VIS"
 SEED_ENV_VAR = "LIBERO_TEST_SEED"
