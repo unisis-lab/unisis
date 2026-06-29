@@ -17,6 +17,11 @@ Append one task into a shared LIBERO dataset:
         --output-dir <dataset_root> \
         --repo-id record_data/libero \
         --resume
+
+Note:
+    Scene entity states are not recorded by default because LIBERO tasks contain
+    different objects, which makes the flat state vector length task-dependent.
+    Use --include-state only for single-task debugging datasets.
 """
 
 from __future__ import annotations
@@ -128,6 +133,14 @@ def parse_args() -> argparse.Namespace:
         "--load-yaml-sensors",
         action="store_true",
         help="Also load sensors declared by the LIBERO scene YAML.",
+    )
+    parser.add_argument(
+        "--include-state",
+        action="store_true",
+        help=(
+            "Record the variable-length flat entity state. Keep disabled for shared "
+            "multi-task LIBERO datasets because different tasks have different entities."
+        ),
     )
     return parser.parse_args()
 
@@ -351,6 +364,8 @@ def main() -> None:
                     repo_id=repo_id,
                     task=task_text,
                     backend_config={"resume": args.resume},
+                    include_entity_states=args.include_state,
+                    include_flat_state=args.include_state,
                 )
             else:
                 env.sim.reset_scene()
