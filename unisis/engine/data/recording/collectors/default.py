@@ -4,59 +4,27 @@ Default observation collector used by recorder integrations.
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 
 class DefaultObservationCollector:
-    """Collect state and optional camera frames from a Unisis instance."""
+    """Collect optional proprioception and camera frames from a Unisis instance."""
 
     def __init__(
         self,
         sim: Any,
         camera_handles: Optional[Dict[str, str]] = None,
-        include_entity_states: bool = True,
-        include_flat_state: bool = True,
+        observation_state_provider: Optional[Callable[[], Any]] = None,
     ):
         self.sim = sim
         self.camera_handles = dict(camera_handles or {})
-        self.include_entity_states = include_entity_states
-        self.include_flat_state = include_flat_state
-
-    @staticmethod
-    def _build_observation_state(obs: Dict[str, Any]) -> list[float]:
-        out: list[float] = []
-        keys = sorted(k for k in obs if k.startswith("entity_"))
-        for key in keys:
-            value = obs[key]
-            if not isinstance(value, dict):
-                continue
-            for field in ("position", "rotation", "velocity"):
-                field_value = value.get(field)
-                if field_value is None:
-                    continue
-                if hasattr(field_value, "tolist"):
-                    out.extend(field_value.tolist())
-                elif isinstance(field_value, (list, tuple)):
-                    out.extend(float(item) for item in field_value)
-                else:
-                    out.append(float(field_value))
-        return out
+        self.observation_state_provider = observation_state_provider
 
     def collect(self) -> Dict[str, Any]:
         obs: Dict[str, Any] = {}
-        if self.include_entity_states:
-            entities = self.sim.get_entity_manager().get_all_entities()
-            for entity in entities:
-                entity.update_from_backend()
-                obs[f"entity_{entity.id}"] = {
-                    "position": entity.position,
-                    "rotation": entity.rotation,
-                    "velocity": entity.velocity,
-                }
-
         obs.setdefault("observation", {})
-        if self.include_flat_state:
-            obs["observation"]["state"] = self._build_observation_state(obs)
+        if self.observation_state_provider is not None:
+            obs["observation"]["state"] = self.observation_state_provider()
 
         if self.camera_handles:
             obs["observation"].setdefault("images", {})

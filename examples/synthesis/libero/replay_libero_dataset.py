@@ -1,41 +1,25 @@
 """
 Replay a LIBERO LeRobot dataset recorded by record_libero_dataset.py.
 
-Usage:
+Replay demo:
     uv run python examples/synthesis/libero/replay_libero_dataset.py \
-        examples/synthesis/libero/libero_object/pick_up_the_ketchup_and_place_it_in_the_basket.yaml.py \
-        --output-dir output/libero_datasets \
-        --episode-index 0
-
-Replay one recorded episode and only check action playback:
-    uv run python examples/synthesis/libero/replay_libero_dataset.py <task_yaml.py> \
-        --output-dir <dataset_root> \
-        --episode-index <episode_index>
-
-Replay the first matching episode for one task inside a shared LIBERO dataset:
-    uv run python examples/synthesis/libero/replay_libero_dataset.py <task_yaml.py> \
-        --output-dir <dataset_root> \
-        --repo-id record_data/libero \
-        --task-episode-index 0
-
-Replay one recorded episode and fail if the LIBERO goal checker fails:
-    uv run python examples/synthesis/libero/replay_libero_dataset.py <task_yaml.py> \
-        --output-dir <dataset_root> \
-        --episode-index <episode_index> \
+        --scene-yaml examples/synthesis/scene_yaml/libero/libero_object/pick_up_the_ketchup_and_place_it_in_the_basket.yaml \
+        --root output/libero_datasets/record_data/libero \
+        --task-episode-index 0 \
         --check-goal
+
+Arguments:
+    --scene-yaml: LIBERO scene YAML used to rebuild the replay environment.
+    --root: Local LeRobot dataset root, e.g. output/libero_datasets/record_data/libero.
+    --episode-index: Replay a global episode index.
+    --task-episode-index: Replay the Nth episode whose task matches --scene-yaml.
+    --replay-hz: Action replay frequency.
+    --check-goal: Run the LIBERO goal checker after replay.
 
 Preview one recorded episode with the official LeRobot viewer:
     .venv/bin/lerobot-dataset-viz \
         --repo-id record_data/libero \
-        --root <dataset_root>/record_data/libero \
-        --mode local \
-        --episode-index <episode_index> \
-        --num-workers 0
-
-Example:
-    .venv/bin/lerobot-dataset-viz \
-        --repo-id record_data/libero_object_pick_up_the_ketchup_and_place_it_in_the_basket \
-        --root output/libero_datasets/record_data/libero_object_pick_up_the_ketchup_and_place_it_in_the_basket \
+        --root output/libero_datasets/record_data/libero \
         --mode local \
         --episode-index 0 \
         --num-workers 0
@@ -44,74 +28,72 @@ Example:
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import sys
+from dataclasses import dataclass
 from pathlib import Path
-from types import ModuleType
-
-import numpy as np
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from examples.synthesis.libero.libero_common import load_libero_scene_spec
-from examples.synthesis.libero.record_libero_dataset import (
-    DEFAULT_OUTPUT_DIR,
-    DEFAULT_REPO_NAMESPACE,
-    default_repo_id,
-    resolve_repo_path,
-)
-from examples.synthesis.recorder.replay_cube_dataset import (
-    DEFAULT_REPLAY_HZ,
-    CubeReplayEnv,
-    _episode_bounds,
-    _load_lerobot_dataset,
-)
-from unisis.synthesis.utils import BaseEnvConfig, UnisisBaseEnv
+from examples.synthesis.libero.record_libero_dataset import resolve_repo_path
+from unisis.synthesis.utils import BaseEnvConfig, ReplayEnv
 from unisis.synthesis.utils.libero_goal_checker import check_libero_success
 
 BACKEND = "genesis"
+DEFAULT_REPLAY_HZ = 50.0
+PROGRESS_INTERVAL = 25
 
 
-class LiberoReplayEnv(CubeReplayEnv):
-    """CubeReplayEnv action semantics with LIBERO-friendly environment config."""
+@dataclass(frozen=True)
+class ReplayInputs:
+    scene_yaml: Path
+    repo_id: str
+    dataset_root: Path
+    task_text: str
 
-    def __init__(
-        self,
-        *,
-        scene_yaml_path: str | Path,
-        show_viewer: bool = False,
-        action_substeps: int | None = None,
-        libero_y_flip: bool = False,
-        gripper_force_threshold: float = 0.012,
-        hold_grasp_force: bool = True,
-    ) -> None:
-        UnisisBaseEnv.__init__(
-            self,
-            BaseEnvConfig(
-                backend=BACKEND,
-                show_viewer=show_viewer,
-                enable_unity_sync=False,
-                auto_add_ground=False,
-                recording_camera_res=(320, 240),
-            ),
+
+@dataclass(frozen=True)
+class EpisodeRange:
+    episode_index: int
+    start_index: int
+    end_index: int
+    action_start_index: int
+
+    @property
+    def total_actions(self) -> int:
+        return self.end_index - self.action_start_index
+
+
+def _load_lerobot_dataset(repo_id: str, root: str | Path) -> Any:
+    try:
+        from lerobot.datasets.lerobot_dataset import LeRobotDataset
+    except ImportError as exc:
+        raise RuntimeError(
+            "LeRobot is required to replay this dataset. Install the project "
+            "dependencies that provide lerobot, then rerun this script."
+        ) from exc
+
+    return LeRobotDataset(repo_id, root=Path(root).expanduser())
+
+
+def _episode_bounds(dataset: Any, episode_index: int) -> tuple[int, int]:
+    episodes = dataset.meta.episodes
+    try:
+        start = int(episodes["dataset_from_index"][episode_index])
+        end = int(episodes["dataset_to_index"][episode_index])
+    except (KeyError, IndexError, TypeError) as exc:
+        raise RuntimeError(
+            "Could not resolve episode bounds from dataset.meta.episodes. "
+            "Expected 'dataset_from_index' and 'dataset_to_index' entries."
+        ) from exc
+    if end <= start:
+        raise RuntimeError(
+            f"Episode {episode_index} has an empty frame range: {start}..{end}."
         )
-        if action_substeps is not None and action_substeps < 1:
-            raise ValueError("action_substeps must be at least 1.")
-
-        self.scene_yaml_path = Path(scene_yaml_path).resolve()
-        self.action_substeps = (
-            int(action_substeps) if action_substeps is not None else 1
-        )
-        self.libero_y_flip = bool(libero_y_flip)
-        if gripper_force_threshold < 0.0:
-            raise ValueError("gripper_force_threshold must be non-negative.")
-        self.gripper_force_threshold = float(gripper_force_threshold)
-        self.hold_grasp_force = bool(hold_grasp_force)
-        self._action_reference_ee_pos: np.ndarray | None = None
-        self._action_reference_ee_quat: np.ndarray | None = None
-        self._action_reference_gripper_opening: float | None = None
+    return start, end
 
 
 def parse_args() -> argparse.Namespace:
@@ -119,53 +101,33 @@ def parse_args() -> argparse.Namespace:
         description="Replay a recorded LIBERO LeRobot dataset in Unisis."
     )
     parser.add_argument(
-        "task_script",
-        nargs="?",
-        type=Path,
-        help="Path to the LIBERO task script used for recording.",
-    )
-    parser.add_argument(
         "--scene-yaml",
         type=Path,
-        default=None,
-        help="Scene YAML to replay. Required when task_script is omitted.",
-    )
-    parser.add_argument(
-        "--repo-id",
-        type=str,
-        default=None,
-        help="LeRobot dataset repo id. Defaults to the task-derived repo id.",
-    )
-    parser.add_argument(
-        "--repo-namespace",
-        type=str,
-        default=DEFAULT_REPO_NAMESPACE,
-        help="Namespace used when deriving --repo-id from task_script.",
+        required=True,
+        help="Scene YAML to replay.",
     )
     parser.add_argument(
         "--root",
         type=Path,
-        default=None,
-        help="Local LeRobot dataset root. Defaults to <output-dir>/<repo-id>.",
+        required=True,
+        help=(
+            "Local LeRobot dataset root, "
+            "e.g. output/libero_datasets/record_data/libero."
+        ),
     )
-    parser.add_argument(
-        "--output-dir",
-        type=Path,
-        default=DEFAULT_OUTPUT_DIR,
-        help="Dataset output root used when --root is omitted.",
-    )
-    parser.add_argument(
+
+    episode_group = parser.add_mutually_exclusive_group(required=True)
+    episode_group.add_argument(
         "--episode-index",
         type=int,
-        default=0,
         help="Global episode index to replay.",
     )
-    parser.add_argument(
+    episode_group.add_argument(
         "--task-episode-index",
         type=int,
         default=None,
         help=(
-            "Replay the Nth episode whose task text matches task_script. "
+            "Replay the Nth episode whose task text matches --scene-yaml. "
             "Use this for shared multi-task LIBERO datasets."
         ),
     )
@@ -174,12 +136,6 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=None,
         help="Optional maximum number of dataset frames to replay.",
-    )
-    parser.add_argument(
-        "--action-substeps",
-        type=int,
-        default=None,
-        help="Simulation steps after each recorded action. Defaults from replay Hz.",
     )
     parser.add_argument(
         "--replay-hz",
@@ -218,63 +174,41 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Evaluate the LIBERO goal after replay and fail if it is not satisfied.",
     )
-    parser.add_argument(
-        "--load-yaml-sensors",
-        action="store_true",
-        help="Also load sensors declared by the LIBERO scene YAML.",
-    )
     return parser.parse_args()
 
 
-def load_task_module(task_script: Path) -> ModuleType:
-    module_name = f"_libero_dataset_replay_{abs(hash(task_script))}_{task_script.stem.replace('.', '_')}"
-    spec = importlib.util.spec_from_file_location(module_name, task_script)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"Cannot load task script: {task_script}")
-
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
-    spec.loader.exec_module(module)
-    if not hasattr(module, "SCENE_YAML"):
-        raise AttributeError(f"{task_script} does not define SCENE_YAML.")
-    return module
+def infer_repo_id_from_root(dataset_root: Path) -> str:
+    if dataset_root.name == "" or dataset_root.parent == dataset_root:
+        raise ValueError(f"Cannot infer repo id from dataset root: {dataset_root}")
+    return f"{dataset_root.parent.name}/{dataset_root.name}"
 
 
-def resolve_inputs(args: argparse.Namespace) -> tuple[Path, str, Path, str | None]:
-    task_script = resolve_repo_path(args.task_script) if args.task_script else None
-    if task_script is None and args.scene_yaml is None:
-        raise ValueError("Provide task_script or --scene-yaml.")
+def resolve_inputs(args: argparse.Namespace) -> ReplayInputs:
+    scene_yaml = resolve_repo_path(args.scene_yaml)
+    scene_spec = load_libero_scene_spec(scene_yaml)
+    task_text = scene_spec.language
+    if not task_text:
+        raise ValueError(
+            f"Scene YAML does not define a LIBERO language task: {scene_yaml}"
+        )
 
-    task_text = None
-    if task_script is not None:
-        task_module = load_task_module(task_script)
-        scene_yaml = resolve_repo_path(getattr(task_module, "SCENE_YAML"))
-        scene_spec = load_libero_scene_spec(scene_yaml)
-        task_text = scene_spec.language or str(getattr(task_module, "TASK", ""))
-        repo_id = args.repo_id or default_repo_id(task_script, args.repo_namespace)
-    else:
-        scene_yaml = resolve_repo_path(args.scene_yaml)
-        if args.repo_id is None:
-            raise ValueError("--repo-id is required when task_script is omitted.")
-        repo_id = args.repo_id
-
-    dataset_root = (
-        resolve_repo_path(args.root)
-        if args.root is not None
-        else resolve_repo_path(args.output_dir) / repo_id
+    dataset_root = resolve_repo_path(args.root)
+    repo_id = infer_repo_id_from_root(dataset_root)
+    return ReplayInputs(
+        scene_yaml=scene_yaml,
+        repo_id=repo_id,
+        dataset_root=dataset_root,
+        task_text=task_text,
     )
-    return scene_yaml, repo_id, dataset_root, task_text
 
 
 def validate_args(args: argparse.Namespace) -> None:
-    if args.episode_index < 0:
+    if args.episode_index is not None and args.episode_index < 0:
         raise ValueError("--episode-index must be non-negative.")
     if args.task_episode_index is not None and args.task_episode_index < 0:
         raise ValueError("--task-episode-index must be non-negative.")
     if args.max_frames is not None and args.max_frames < 1:
         raise ValueError("--max-frames must be at least 1 when provided.")
-    if args.action_substeps is not None and args.action_substeps < 1:
-        raise ValueError("--action-substeps must be at least 1 when provided.")
     if args.replay_hz <= 0.0:
         raise ValueError("--replay-hz must be positive.")
     if args.gripper_force_threshold < 0.0:
@@ -338,16 +272,13 @@ def _resolve_matching_task_episode(
     return matches[task_episode_index]
 
 
-def main() -> None:
-    args = parse_args()
-    validate_args(args)
-    scene_yaml, repo_id, dataset_root, task_text = resolve_inputs(args)
-
-    dataset = _load_lerobot_dataset(repo_id, dataset_root)
-    episode_index = args.episode_index
+def resolve_episode_range(
+    dataset: object,
+    args: argparse.Namespace,
+    task_text: str,
+) -> EpisodeRange:
+    episode_index = int(args.episode_index) if args.episode_index is not None else 0
     if args.task_episode_index is not None:
-        if task_text is None:
-            raise ValueError("--task-episode-index requires task_script.")
         episode_index = _resolve_matching_task_episode(
             dataset,
             task_text=task_text,
@@ -357,53 +288,94 @@ def main() -> None:
     start_index, end_index = _episode_bounds(dataset, episode_index)
     if args.max_frames is not None:
         end_index = min(end_index, start_index + args.max_frames)
+
     action_start_index = start_index if args.include_initial_action else start_index + 1
     if action_start_index >= end_index:
         raise RuntimeError(
             "No replayable actions remain after skipping the initial historical action."
         )
 
-    env = LiberoReplayEnv(
+    return EpisodeRange(
+        episode_index=episode_index,
+        start_index=start_index,
+        end_index=end_index,
+        action_start_index=action_start_index,
+    )
+
+
+def create_replay_env(args: argparse.Namespace, scene_yaml: Path) -> ReplayEnv:
+    return ReplayEnv(
+        config=BaseEnvConfig(
+            backend=BACKEND,
+            show_viewer=args.vis,
+            enable_unity_sync=False,
+            auto_add_ground=False,
+            recording_camera_res=(320, 240),
+        ),
         scene_yaml_path=scene_yaml,
-        show_viewer=args.vis,
-        action_substeps=args.action_substeps,
         libero_y_flip=args.libero_y_flip,
         gripper_force_threshold=args.gripper_force_threshold,
         hold_grasp_force=not args.disable_grasp_force,
     )
-    try:
-        env.load_scene_from_yaml(
-            scene_yaml,
-            auto_build=True,
-            load_sensors=args.load_yaml_sensors,
-            create_recording_camera=False,
-        )
-        env.sync_action_state()
-        env.configure_action_frequency(
-            replay_hz=args.replay_hz,
-            action_substeps=args.action_substeps,
-        )
-        if not args.include_initial_action:
-            env.align_to_first_recorded_frame()
 
-        total_actions = end_index - action_start_index
+
+def prepare_env(
+    env: ReplayEnv,
+    args: argparse.Namespace,
+    scene_yaml: Path,
+) -> None:
+    env.load_scene_from_yaml(
+        scene_yaml,
+        auto_build=True,
+        load_sensors=False,
+        create_recording_camera=False,
+    )
+    env.sync_action_state()
+    env.configure_action_frequency(replay_hz=args.replay_hz)
+    if not args.include_initial_action:
+        env.align_to_first_recorded_frame()
+
+
+def replay_actions(
+    dataset: object,
+    env: ReplayEnv,
+    episode_range: EpisodeRange,
+) -> None:
+    for local_index, frame_index in enumerate(
+        range(episode_range.action_start_index, episode_range.end_index)
+    ):
+        frame = dict(dataset[frame_index])
+        if "action" not in frame:
+            raise KeyError("Dataset frame does not contain an 'action' field.")
+        env.step_action(frame["action"])
+        if local_index == 0 or (local_index + 1) % PROGRESS_INTERVAL == 0:
+            print(
+                "[replay_libero_dataset] "
+                f"Executed {local_index + 1}/{episode_range.total_actions} actions"
+            )
+
+
+def main() -> None:
+    args = parse_args()
+    validate_args(args)
+    inputs = resolve_inputs(args)
+
+    dataset = _load_lerobot_dataset(inputs.repo_id, inputs.dataset_root)
+    episode_range = resolve_episode_range(dataset, args, inputs.task_text)
+
+    env = create_replay_env(args, inputs.scene_yaml)
+    try:
+        prepare_env(env, args, inputs.scene_yaml)
         print(
             "[replay_libero_dataset] "
-            f"repo_id={repo_id} episode={episode_index} actions={total_actions}"
+            f"repo_id={inputs.repo_id} "
+            f"episode={episode_range.episode_index} "
+            f"actions={episode_range.total_actions}"
         )
-        for local_index, frame_index in enumerate(range(action_start_index, end_index)):
-            frame = dict(dataset[frame_index])
-            if "action" not in frame:
-                raise KeyError("Dataset frame does not contain an 'action' field.")
-            env.step_action(frame["action"])
-            if local_index == 0 or (local_index + 1) % 25 == 0:
-                print(
-                    "[replay_libero_dataset] "
-                    f"Executed {local_index + 1}/{total_actions} actions"
-                )
+        replay_actions(dataset, env, episode_range)
 
         if args.check_goal:
-            success = check_libero_success(env, scene_yaml=scene_yaml)
+            success = check_libero_success(env, scene_yaml=inputs.scene_yaml)
             print(f"[replay_libero_dataset] goal_success={success}")
             if not success:
                 raise RuntimeError("LIBERO goal check failed after replay.")

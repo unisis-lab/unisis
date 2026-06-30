@@ -894,11 +894,10 @@ class Unisis:
         camera_configs: Optional[List[Dict[str, Any]]] = None,
         camera_handles: Optional[Dict[str, str]] = None,
         camera_metadata: Optional[Dict[str, Dict[str, Any]]] = None,
-        include_entity_states: bool = True,
-        include_flat_state: bool = True,
         backend_config: Optional[Dict[str, Any]] = None,
         collector: Optional[Any] = None,
         action_provider: Optional[Callable[["Unisis", int], Any]] = None,
+        observation_state_provider: Optional[Callable[[], Any]] = None,
     ) -> RecorderController:
         """
         Register a recorder on this simulator instance.
@@ -914,11 +913,10 @@ class Unisis:
             camera_configs: Optional scene camera configs to create before build.
             camera_handles: Optional mapping of image_key -> existing sensor handle.
             camera_metadata: Optional mapping of image_key -> width/height/channels.
-            include_entity_states: Whether to include raw entity states in observations.
-            include_flat_state: Whether to build observation.state automatically.
             backend_config: Extra backend-specific kwargs.
             collector: Optional custom collector instance.
             action_provider: Optional callable returning an action at sampled steps.
+            observation_state_provider: Optional callable returning observation.state.
         """
         if repo_id is None:
             raise ValueError("register_recorder requires repo_id")
@@ -955,8 +953,7 @@ class Unisis:
             collector = DefaultObservationCollector(
                 sim=self,
                 camera_handles=camera_handle_map,
-                include_entity_states=include_entity_states,
-                include_flat_state=include_flat_state,
+                observation_state_provider=observation_state_provider,
             )
 
         if backend == "legacy":

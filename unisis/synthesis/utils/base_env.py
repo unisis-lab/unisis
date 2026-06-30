@@ -875,6 +875,45 @@ class UnisisBaseEnv:
             return 0.0
         return float(qpos[-1])
 
+    def get_libero_proprio_observation_state(self) -> list[float]:
+        """Return LIBERO-style 8D robot proprioception state.
+
+        Layout follows the official LeRobot LIBERO dataset convention:
+        end-effector position (3), end-effector orientation axis-angle (3),
+        and gripper qpos (2).
+        """
+        adapter = self.require_robot_adapter()
+        ee_pos, ee_quat = adapter.get_ee_pose()
+        ee_pos_np = np.asarray(ee_pos, dtype=np.float64).reshape(3)
+        ee_axis_angle = self._rotmat_to_axis_angle(self._quat_to_rotmat_wxyz(ee_quat))
+        gripper_qpos = self._get_dataset_gripper_qpos(dim=2)
+        return [
+            *ee_pos_np.astype(float).tolist(),
+            *ee_axis_angle.astype(float).tolist(),
+            *gripper_qpos.astype(float).tolist(),
+        ]
+
+    def _get_dataset_gripper_qpos(self, *, dim: int) -> np.ndarray:
+        adapter = self.require_robot_adapter()
+        qpos = np.asarray(adapter.get_current_qpos(), dtype=np.float64).reshape(-1)
+        fingers_dof = getattr(adapter, "fingers_dof", None)
+        if fingers_dof:
+            indices = [int(index) for index in fingers_dof]
+            values = np.asarray(
+                [qpos[index] for index in indices if 0 <= index < qpos.size],
+                dtype=np.float64,
+            )
+        elif qpos.size >= dim:
+            values = qpos[-dim:]
+        else:
+            values = qpos
+
+        if values.size >= dim:
+            return values[:dim].copy()
+        if values.size == 0:
+            return np.zeros(dim, dtype=np.float64)
+        return np.pad(values, (0, dim - values.size), mode="edge")
+
     def _get_libero_gripper_action(
         self,
         previous_action: float | None,
@@ -974,8 +1013,7 @@ class UnisisBaseEnv:
         camera_config: dict[str, Any] | None = None,
         camera_configs: list[dict[str, Any]] | None = None,
         backend_config: dict[str, Any] | None = None,
-        include_entity_states: bool = True,
-        include_flat_state: bool = True,
+        observation_state_provider: Any | None = None,
     ) -> None:
         """
         Register a dataset recorder, build the scene, and start an episode.
@@ -1026,10 +1064,9 @@ class UnisisBaseEnv:
             camera_configs=scene_camera_configs,
             camera_handles=camera_handles,
             camera_metadata=camera_metadata,
-            include_entity_states=include_entity_states,
-            include_flat_state=include_flat_state,
             backend_config=backend_config,
             action_provider=self._get_dataset_action_provider(action_mode),
+            observation_state_provider=observation_state_provider,
         )
         self._dataset_recorder_registered = True
         self._dataset_recorder_finalized = False
@@ -1268,3 +1305,253 @@ class UnisisBaseEnv:
 
     def __exit__(self, exc_type, exc, tb) -> None:
         self.close()
+
+
+class ReplayEnv(UnisisBaseEnv):
+    """Replay recorded 7D end-effector delta actions in a synthesis BaseEnv."""
+
+    def __init__(
+        self,
+        config: BaseEnvConfig | None = None,
+        *,
+        scene_yaml_path: str | Path | None = None,
+        libero_y_flip: bool = False,
+        gripper_force_threshold: float = 0.012,
+        hold_grasp_force: bool = True,
+    ) -> None:
+        super().__init__(config)
+        self.scene_yaml_path = (
+            Path(scene_yaml_path).resolve() if scene_yaml_path is not None else None
+        )
+        self.action_substeps = 1
+        self.libero_y_flip = bool(libero_y_flip)
+        if gripper_force_threshold < 0.0:
+            raise ValueError("gripper_force_threshold must be non-negative.")
+        self.gripper_force_threshold = float(gripper_force_threshold)
+        self.hold_grasp_force = bool(hold_grasp_force)
+        self._action_reference_ee_pos: np.ndarray | None = None
+        self._action_reference_ee_quat: np.ndarray | None = None
+        self._action_reference_gripper_opening: float | None = None
+
+    def sync_action_state(self) -> None:
+        adapter = self.require_robot_adapter()
+        ee_pos, ee_quat = adapter.get_ee_pose()
+        self._action_reference_ee_pos = np.asarray(ee_pos, dtype=np.float64).reshape(3)
+        self._action_reference_ee_quat = _normalize_quat_wxyz(ee_quat)
+        self._action_reference_gripper_opening = _get_gripper_opening(adapter)
+
+    def align_to_first_recorded_frame(self) -> None:
+        """Match the recorder's first frame, which is captured after one sim step."""
+        self.step()
+        self.sync_action_state()
+
+    def configure_action_frequency(self, *, replay_hz: float) -> None:
+        dt = self.get_sim_dt_seconds()
+        if dt <= 0.0:
+            raise RuntimeError("Simulation dt must be positive.")
+        if replay_hz <= 0.0:
+            raise RuntimeError("Replay Hz must be positive.")
+        self.action_substeps = max(1, int(round(1.0 / (float(replay_hz) * dt))))
+
+    def step_action(self, action: Any) -> dict[str, Any]:
+        """Execute one recorded action: [dx, dy, dz, d_rx, d_ry, d_rz, gripper]."""
+        action_np = _to_numpy_action(action)
+        if action_np.size < 6:
+            raise ValueError(
+                "Recorded action must have at least 6 values: "
+                "[dx, dy, dz, d_rx, d_ry, d_rz]."
+            )
+        if (
+            self._action_reference_ee_pos is None
+            or self._action_reference_ee_quat is None
+        ):
+            self.sync_action_state()
+
+        adapter = self.require_robot_adapter()
+        delta_position = action_np[:3].astype(np.float64).copy()
+        delta_axis_angle = action_np[3:6].astype(np.float64).copy()
+        if self.libero_y_flip:
+            delta_position[1] = -delta_position[1]
+            delta_axis_angle[1] = -delta_axis_angle[1]
+
+        current_pos = np.asarray(
+            self._action_reference_ee_pos, dtype=np.float64
+        ).reshape(3)
+        current_quat = _normalize_quat_wxyz(self._action_reference_ee_quat)
+        target_pos = current_pos + delta_position
+        target_rot = _axis_angle_to_rotmat(delta_axis_angle) @ _quat_to_rotmat_wxyz(
+            current_quat
+        )
+        target_quat = _rotmat_to_quat_wxyz(target_rot)
+
+        # IK + position control can accumulate drift relative to the original rollout.
+        target_qpos = adapter.solve_ik_to_pose(
+            target_pos=target_pos,
+            target_quat=target_quat,
+            init_qpos=adapter.get_current_qpos(),
+        )
+        adapter.control_motion_qpos(target_qpos)
+
+        if action_np.size >= 7:
+            max_opening = _get_default_open_width(adapter)
+            gripper_action = float(action_np[6])
+            target_opening = max_opening if gripper_action > 0.0 else 0.0
+            self._control_gripper(
+                adapter,
+                target_opening,
+                gripper_action=gripper_action,
+            )
+            self._action_reference_gripper_opening = target_opening
+
+        self._action_reference_ee_pos = target_pos
+        self._action_reference_ee_quat = target_quat
+        for _ in range(self.action_substeps):
+            self.step()
+
+        actual_ee_pos, actual_ee_quat = adapter.get_ee_pose()
+        return {
+            "target_ee_pos": target_pos.copy(),
+            "target_ee_quat": target_quat.copy(),
+            "actual_ee_pos": np.asarray(actual_ee_pos, dtype=np.float64).reshape(3),
+            "actual_ee_quat": _normalize_quat_wxyz(actual_ee_quat),
+            "target_gripper_opening": float(
+                self._action_reference_gripper_opening or 0.0
+            ),
+            "actual_gripper_opening": _get_gripper_opening(adapter),
+        }
+
+    def _control_gripper(
+        self,
+        adapter: Any,
+        target_opening: float,
+        *,
+        gripper_action: float = 1.0,
+    ) -> None:
+        if gripper_action < 0.0 or target_opening <= self.gripper_force_threshold:
+            adapter.close_gripper()
+            if self.hold_grasp_force and hasattr(adapter, "apply_grasp_force"):
+                adapter.apply_grasp_force()
+            return
+        adapter.open_gripper(target_opening)
+
+
+def _to_numpy_action(action: Any) -> np.ndarray:
+    if hasattr(action, "detach"):
+        action = action.detach().cpu().numpy()
+    return np.asarray(action, dtype=np.float64).reshape(-1)
+
+
+def _get_gripper_opening(adapter: Any) -> float:
+    qpos = np.asarray(adapter.get_current_qpos(), dtype=np.float64).reshape(-1)
+    if qpos.size == 0:
+        return 0.0
+    return float(qpos[-1])
+
+
+def _get_default_open_width(adapter: Any) -> float:
+    if hasattr(adapter, "get_default_open_width"):
+        return float(adapter.get_default_open_width())
+    return 0.04
+
+
+def _normalize_quat_wxyz(quat: Any) -> np.ndarray:
+    q = np.asarray(quat, dtype=np.float64).reshape(-1)
+    if q.shape != (4,):
+        raise ValueError("Quaternion must have shape (4,) in WXYZ order.")
+    norm = np.linalg.norm(q)
+    if norm < 1e-12:
+        return np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64)
+    return q / norm
+
+
+def _quat_to_rotmat_wxyz(quat: Any) -> np.ndarray:
+    w, x, y, z = _normalize_quat_wxyz(quat)
+    return np.array(
+        [
+            [
+                1.0 - 2.0 * (y * y + z * z),
+                2.0 * (x * y - z * w),
+                2.0 * (x * z + y * w),
+            ],
+            [
+                2.0 * (x * y + z * w),
+                1.0 - 2.0 * (x * x + z * z),
+                2.0 * (y * z - x * w),
+            ],
+            [
+                2.0 * (x * z - y * w),
+                2.0 * (y * z + x * w),
+                1.0 - 2.0 * (x * x + y * y),
+            ],
+        ],
+        dtype=np.float64,
+    )
+
+
+def _rotmat_to_quat_wxyz(rotmat: Any) -> np.ndarray:
+    rot = np.asarray(rotmat, dtype=np.float64).reshape(3, 3)
+    trace = float(np.trace(rot))
+    if trace > 0.0:
+        scale = np.sqrt(trace + 1.0) * 2.0
+        quat = np.array(
+            [
+                0.25 * scale,
+                (rot[2, 1] - rot[1, 2]) / scale,
+                (rot[0, 2] - rot[2, 0]) / scale,
+                (rot[1, 0] - rot[0, 1]) / scale,
+            ],
+            dtype=np.float64,
+        )
+        return _normalize_quat_wxyz(quat)
+
+    axis = int(np.argmax(np.diag(rot)))
+    if axis == 0:
+        scale = np.sqrt(1.0 + rot[0, 0] - rot[1, 1] - rot[2, 2]) * 2.0
+        quat = np.array(
+            [
+                (rot[2, 1] - rot[1, 2]) / scale,
+                0.25 * scale,
+                (rot[0, 1] + rot[1, 0]) / scale,
+                (rot[0, 2] + rot[2, 0]) / scale,
+            ],
+            dtype=np.float64,
+        )
+    elif axis == 1:
+        scale = np.sqrt(1.0 + rot[1, 1] - rot[0, 0] - rot[2, 2]) * 2.0
+        quat = np.array(
+            [
+                (rot[0, 2] - rot[2, 0]) / scale,
+                (rot[0, 1] + rot[1, 0]) / scale,
+                0.25 * scale,
+                (rot[1, 2] + rot[2, 1]) / scale,
+            ],
+            dtype=np.float64,
+        )
+    else:
+        scale = np.sqrt(1.0 + rot[2, 2] - rot[0, 0] - rot[1, 1]) * 2.0
+        quat = np.array(
+            [
+                (rot[1, 0] - rot[0, 1]) / scale,
+                (rot[0, 2] + rot[2, 0]) / scale,
+                (rot[1, 2] + rot[2, 1]) / scale,
+                0.25 * scale,
+            ],
+            dtype=np.float64,
+        )
+    return _normalize_quat_wxyz(quat)
+
+
+def _axis_angle_to_rotmat(axis_angle: Any) -> np.ndarray:
+    vec = np.asarray(axis_angle, dtype=np.float64).reshape(3)
+    angle = float(np.linalg.norm(vec))
+    if angle < 1e-12:
+        return np.eye(3, dtype=np.float64)
+
+    axis = vec / angle
+    x, y, z = axis
+    skew = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]], dtype=np.float64)
+    return (
+        np.eye(3, dtype=np.float64)
+        + np.sin(angle) * skew
+        + (1.0 - np.cos(angle)) * (skew @ skew)
+    )

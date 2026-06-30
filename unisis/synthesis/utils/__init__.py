@@ -59,7 +59,7 @@ from .api import (
     put_on_region,
     servo_to_ee_pose,
 )
-from .base_env import BaseEnvConfig, UnisisBaseEnv
+from .base_env import BaseEnvConfig, ReplayEnv, UnisisBaseEnv
 
 __all__ = [
     "approach_articulation",
@@ -69,6 +69,7 @@ __all__ = [
     "GenesisRizon4Adapter",
     "NewtonFrankaAdapter",
     "BaseEnvConfig",
+    "ReplayEnv",
     "RobotAdapter",
     "UnisisBaseEnv",
     "check_grasped",
