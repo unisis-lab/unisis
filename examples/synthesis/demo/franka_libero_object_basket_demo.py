@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
+import gc
+import sys
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -301,6 +304,15 @@ def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
     )
 
 
+def release_episode_memory() -> None:
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except (AttributeError, OSError):
+            pass
+
+
 def put_libero_object_in_basket(
     env: UnisisBaseEnv,
     task: LiberoBasketTask,
@@ -364,6 +376,7 @@ def main() -> None:
             run_libero_basket_episode(env, task)
             episode_idx += 1
             env.sim.reset_scene()
+            release_episode_memory()
     finally:
         env.close()
 

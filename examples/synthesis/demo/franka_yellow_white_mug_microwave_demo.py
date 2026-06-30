@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
+import gc
+import sys
 from pathlib import Path
 
 from unisis.engine.config import Device, ServiceConfig, load_default
@@ -157,6 +160,15 @@ def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
     )
 
 
+def release_episode_memory() -> None:
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except (AttributeError, OSError):
+            pass
+
+
 def put_mug_in_microwave(env: UnisisBaseEnv) -> None:
     grasp_object(env, MUG_NAME, grasp_kwargs=MUG_GRASP_KWARGS)
     close_gripper(env, grasp_force=(-30, -30), bound_object=MUG_NAME)
@@ -221,6 +233,7 @@ def main() -> None:
         while True:
             run_microwave_episode(env)
             env.sim.reset_scene()
+            release_episode_memory()
     finally:
         env.close()
 

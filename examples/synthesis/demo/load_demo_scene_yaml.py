@@ -1,4 +1,7 @@
 import argparse
+import ctypes
+import gc
+import sys
 from pathlib import Path
 
 from unisis.engine.config import Device, ServiceConfig, load_default
@@ -108,6 +111,15 @@ def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
     )
 
 
+def release_episode_memory() -> None:
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except (AttributeError, OSError):
+            pass
+
+
 def resolve_stack_steps(env: UnisisBaseEnv) -> tuple[tuple[str, str], ...]:
     """Pick cube_* (lab3) or object_* (examples/lab) based on loaded scene entities."""
     for preset in STACK_STEPS_PRESETS:
@@ -204,6 +216,7 @@ if __name__ == "__main__":
 
                 env.step(1000)
                 env.sim.reset_scene()
+                release_episode_memory()
         # while True:
         #     env.step()
     finally:

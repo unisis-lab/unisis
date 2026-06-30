@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
+import gc
+import sys
 from pathlib import Path
 
 from unisis.engine.config import Device, ServiceConfig, load_default
@@ -144,6 +147,15 @@ def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
     )
 
 
+def release_episode_memory() -> None:
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except (AttributeError, OSError):
+            pass
+
+
 def put_bowl_in_bottom_drawer(env: UnisisBaseEnv) -> None:
     grasp_object(env, BOWL_NAME, grasp_kwargs=BOWL_GRASP_KWARGS)
     close_gripper(env, bound_object=BOWL_NAME)
@@ -207,6 +219,7 @@ def main() -> None:
         while True:
             run_drawer_episode(env)
             env.sim.reset_scene()
+            release_episode_memory()
     finally:
         env.close()
 
