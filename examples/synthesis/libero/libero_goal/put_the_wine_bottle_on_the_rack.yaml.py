@@ -23,6 +23,9 @@ PRE_TASK_SETTLE_STEPS = 200
 WINE_BOTTLE_OBJECT_NAME = "wine_bottle_1"
 WINE_RACK_OBJECT_NAME = "wine_rack_1"
 WINE_RACK_REGION = "top_region"
+checkpoint_path = (
+    "./output/open_the_top_drawer_and_put_the_bowl_inside_after_open_drawer.ckpt"
+)
 
 
 def run_task(env: UnisisBaseEnv) -> None:
@@ -33,6 +36,8 @@ def run_task(env: UnisisBaseEnv) -> None:
     )
     close_gripper(env)
     move_relative_pose(env, position=(0.0, 0.0, 0.20), planner="cartesian_push")
+    # env.sim.save_checkpoint(checkpoint_path)
+    # env.sim.load_checkpoint(checkpoint_path)
     put_on_region(
         env,
         grasped_object_name=WINE_BOTTLE_OBJECT_NAME,
@@ -41,6 +46,7 @@ def run_task(env: UnisisBaseEnv) -> None:
         placement_kwargs=WINE_RACK_PLACEMENT_KWARGS,
     )
     open_gripper(env)
+    move_relative_pose(env, position=(0, 0, 0.05))
     env.step(10)
 
 
@@ -55,18 +61,24 @@ WINE_BOTTLE_GRASP_KWARGS = {
             "init": {},
             "context": {
                 "local_aabb_direction": "-y",
-                "local_aabb_surface_offset": -0.05,
+                "local_aabb_surface_offset": -0.04,
                 "local_aabb_approach_rotation_deg": 0.0,
             },
         }
     },
 }
 WINE_RACK_PLACEMENT_KWARGS = {
-    "preplace_offset": 0.1,
+    "preplace_offset": 0.05,
     "clearance": 0.005,
     "bottom_clearance": 0.01,
-    "xy_offset": (0.0, -0.01),
+    "xy_offset": (0.0, -0.05),
     "settle_steps": 20,
+    "object_orientation": {
+        "object_axis": "+z",
+        "target_axis": "+region_z",
+        # "secondary_object_axis": "-y",
+        # "secondary_target_axis": "+region_z",
+    },
 }
 
 
