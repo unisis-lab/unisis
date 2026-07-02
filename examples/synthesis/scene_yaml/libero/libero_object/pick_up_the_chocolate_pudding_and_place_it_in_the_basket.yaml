@@ -43,42 +43,42 @@ entities:
 
   - id: floor
     type: mjcf
-    file: ../../../../../assets/libero/assets/scenes/libero_floor_base_style.xml
+    file: ../../../../../assets/libero/assets/scenes/libero_floor_base_style_unisis_visual.xml
     position: [0.0, 0.0, 0.0]
 
   - id: chocolate_pudding_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_hope_objects/chocolate_pudding/chocolate_pudding.xml
+    file: ../../../../../assets/libero/assets/stable_hope_objects/chocolate_pudding/chocolate_pudding_unisis_visual.xml
     position: [-0.12, 0.24, 0.02]
 
   - id: basket_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_scanned_objects/basket/basket.xml
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/basket/basket_unisis_visual.xml
     position: [0, -0.26, 0.02]
 
   - id: orange_juice_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_hope_objects/orange_juice/orange_juice.xml
+    file: ../../../../../assets/libero/assets/stable_hope_objects/orange_juice/orange_juice_unisis_visual.xml
     position: [0.05, 0.1, 0.02]
 
   - id: bbq_sauce_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_hope_objects/bbq_sauce/bbq_sauce.xml
+    file: ../../../../../assets/libero/assets/stable_hope_objects/bbq_sauce/bbq_sauce_unisis_visual.xml
     position: [-0.15, -0.06, 0.02]
 
   - id: ketchup_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_hope_objects/ketchup/ketchup.xml
+    file: ../../../../../assets/libero/assets/stable_hope_objects/ketchup/ketchup_unisis_visual.xml
     position: [0.1, 0.2, 0.02]
 
   - id: salad_dressing_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_hope_objects/salad_dressing/salad_dressing.xml
+    file: ../../../../../assets/libero/assets/stable_hope_objects/salad_dressing/salad_dressing_unisis_visual.xml
     position: [0.15, -0.03, 0.02]
 
   - id: alphabet_soup_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_hope_objects/alphabet_soup/alphabet_soup.xml
+    file: ../../../../../assets/libero/assets/stable_hope_objects/alphabet_soup/alphabet_soup_unisis_visual.xml
     position: [-0.2, 0.08, 0.02]
 
 sensors:

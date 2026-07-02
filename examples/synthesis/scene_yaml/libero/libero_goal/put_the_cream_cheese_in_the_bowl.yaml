@@ -45,42 +45,42 @@ entities:
 
   - id: main_table
     type: mjcf
-    file: ../../../../../assets/libero/assets/scenes/libero_tabletop_base_style.xml
+    file: ../../../../../assets/libero/assets/scenes/libero_tabletop_base_style_unisis_visual.xml
     position: [0.0, 0.0, 0.0]
 
   - id: wooden_cabinet_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/articulated_objects/wooden_cabinet.xml
+    file: ../../../../../assets/libero/assets/articulated_objects/wooden_cabinet_unisis_visual.xml
     position: [0.03, 0.24, 0.82]
 
   - id: flat_stove_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/articulated_objects/flat_stove.xml
+    file: ../../../../../assets/libero/assets/articulated_objects/flat_stove_unisis_visual.xml
     position: [-0.41, -0.21, 0.82]
 
   - id: wine_rack_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/turbosquid_objects/wine_rack/wine_rack.xml
+    file: ../../../../../assets/libero/assets/turbosquid_objects/wine_rack/wine_rack_unisis_visual.xml
     position: [-0.26, 0.26, 0.82]
 
   - id: akita_black_bowl_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl.xml
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl_unisis_visual.xml
     position: [-0.09, 0.1, 0.79941]
 
   - id: cream_cheese_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_hope_objects/cream_cheese/cream_cheese.xml
+    file: ../../../../../assets/libero/assets/stable_hope_objects/cream_cheese/cream_cheese_unisis_visual.xml
     position: [-0.05, -0.13, 0.809936]
 
   - id: wine_bottle_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/turbosquid_objects/wine_bottle/wine_bottle.xml
+    file: ../../../../../assets/libero/assets/turbosquid_objects/wine_bottle/wine_bottle_unisis_visual.xml
     position: [-0.2, 0.05, 0.7999]
 
   - id: plate_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_scanned_objects/plate/plate.xml
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/plate/plate_unisis_visual.xml
     position: [0.05, 0.02, 0.803513]
 
 sensors:

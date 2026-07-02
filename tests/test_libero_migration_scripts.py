@@ -260,7 +260,9 @@ def test_study_desk_caddy_faces_agentview_after_mirroring() -> None:
         / "STUDY_SCENE1_pick_up_the_book_and_place_it_in_the_front_compartment_of_the_caddy.yaml"
     )
 
-    assert entities["desk_caddy_1"]["file"].endswith("desk_caddy_genesis_mirror_y.xml")
+    assert entities["desk_caddy_1"]["file"].endswith(
+        "desk_caddy_genesis_mirror_y_unisis_visual.xml"
+    )
     assert entities["desk_caddy_1"]["euler"] == [0.0, 0.0, 180.0]
 
 

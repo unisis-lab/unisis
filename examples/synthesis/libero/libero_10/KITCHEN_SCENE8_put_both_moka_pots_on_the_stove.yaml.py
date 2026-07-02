@@ -55,9 +55,9 @@ MOKA_POT_GRASP_KWARGS = {
             "context": {
                 "local_aabb_surface_offset": -0.035,
                 "local_aabb_direction": "+z",
-                "approach_axis": (0.0, -1.0, -4.0),
+                "approach_axis": (0.0, -1.0, -3.5),
                 "approach_axis_frame": "object",
-                "local_aabb_center_offset": (0.0, 0.045, 0.0),
+                "local_aabb_center_offset": (0.0, 0.048, 0.0),
             },
         }
     },

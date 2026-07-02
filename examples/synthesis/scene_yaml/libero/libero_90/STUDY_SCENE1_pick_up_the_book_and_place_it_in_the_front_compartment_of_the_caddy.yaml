@@ -45,23 +45,23 @@ entities:
 
   - id: study_table
     type: mjcf
-    file: ../../../../../assets/libero/assets/scenes/libero_study_base_style.xml
+    file: ../../../../../assets/libero/assets/scenes/libero_study_base_style_unisis_visual.xml
     position: [0.0, 0.0, 0.0]
 
   - id: desk_caddy_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/turbosquid_objects/desk_caddy/desk_caddy_genesis_mirror_y.xml
+    file: ../../../../../assets/libero/assets/turbosquid_objects/desk_caddy/desk_caddy_genesis_mirror_y_unisis_visual.xml
     position: [-0.4, 0.14, 0.9]
     euler: [0.0, 0.0, 180.0]
 
   - id: black_book_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/turbosquid_objects/black_book/black_book.xml
+    file: ../../../../../assets/libero/assets/turbosquid_objects/black_book/black_book_unisis_visual.xml
     position: [-0.2, -0.15, 0.9]
 
   - id: white_yellow_mug_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/turbosquid_objects/white_yellow_mug/white_yellow_mug.xml
+    file: ../../../../../assets/libero/assets/turbosquid_objects/white_yellow_mug/white_yellow_mug_unisis_visual.xml
     position: [-0.1, -0.0, 0.9]
 
 sensors:

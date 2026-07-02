@@ -45,22 +45,22 @@ entities:
 
   - id: kitchen_table
     type: mjcf
-    file: ../../../../../assets/libero/assets/scenes/libero_kitchen_tabletop_base_style.xml
+    file: ../../../../../assets/libero/assets/scenes/libero_kitchen_tabletop_base_style_unisis_visual.xml
     position: [0.0, 0.0, 0.0]
 
   - id: microwave_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/articulated_objects/microwave.xml
+    file: ../../../../../assets/libero/assets/articulated_objects/microwave_unisis_visual.xml
     position: [0.0, 0.25, 0.82]
 
   - id: white_bowl_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_scanned_objects/white_bowl/white_bowl.xml
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/white_bowl/white_bowl_unisis_visual.xml
     position: [0.0, 0.25, 1.04]
 
   - id: plate_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_scanned_objects/plate/plate.xml
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/plate/plate_unisis_visual.xml
     position: [0.0, -0.0, 0.803513]
 
 sensors:
