@@ -5,12 +5,13 @@ The agent reads a natural-language task, maps it to scene objects, plans atomic
 skills (grasp / lift / place), executes in simulation, and retries on failure.
 
 Usage (from repo root):
-  uv run python examples/synthesis/demo/franka_agent_basket_demo.py --cpu \\
+  uv run python examples/synthesis/agent/franka_agent_basket_demo.py --cpu \\
     --task "pick up the ketchup and place it in the basket" \\
-    --scene-yaml franka_ketchup_basket.yaml
+    --scene-yaml franka_ketchup_basket.yaml \\
+    --seed 0
 
   Longer LIBERO-90 example (spatial disambiguation, twin bowls, tray place):
-  uv run python examples/synthesis/demo/franka_agent_basket_demo.py --cpu -v \\
+  uv run python examples/synthesis/agent/franka_agent_basket_demo.py --cpu -v \\
     --task "pick up the black bowl on the left and put it in the tray" \\
     --scene-yaml examples/synthesis/scene_yaml/libero/libero_90/LIVING_ROOM_SCENE4_pick_up_the_black_bowl_on_the_left_and_put_it_in_the_tray.yaml
 
@@ -50,7 +51,12 @@ def parse_args() -> argparse.Namespace:
         "--port",
         type=int,
         default=None,
-        help="Unity sync TCP port (default: from config.yaml).",
+        help="Unity sync TCP port when --unity-sync is enabled.",
+    )
+    parser.add_argument(
+        "--unity-sync",
+        action="store_true",
+        help="Enable Unity sync and robot telemetry. Disabled by default.",
     )
     parser.add_argument(
         "--min-agent-successes",
@@ -69,6 +75,12 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=3,
         help="Max step-level retries (failed check -> reset -> revise that step).",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Genesis random seed.",
     )
     parser.add_argument(
         "-v",
@@ -130,8 +142,9 @@ def main() -> None:
         BaseEnvConfig(
             device=Device.CPU if args.cpu else Device.GPU,
             genesis_precision="32",
+            genesis_init_kwargs={"seed": args.seed} if args.seed is not None else {},
             show_viewer=args.vis,
-            enable_unity_sync=True,
+            enable_unity_sync=args.unity_sync,
             target_update_hz=50.0,
             joint_path_final_hold_ms=0.0,
             reset_settle_steps=280,
@@ -140,15 +153,19 @@ def main() -> None:
             grasp_descent_control_mode="position",
         )
     )
-    apply_unity_port(env, args.port)
+    if args.unity_sync:
+        apply_unity_port(env, args.port)
 
     try:
         print(f"Scene: {scene_path}")
         print(f"Task:  {args.task}")
         print(f"LLM:   {llm_config.model}")
+        print(f"Unity: {'enabled' if args.unity_sync else 'disabled'}")
+        print(f"Seed:  {args.seed if args.seed is not None else '(default)'}")
 
         env.load_scene_from_yaml(scene_path)
-        install_unity_robot_telemetry(env, log_prefix="agent_basket")
+        if args.unity_sync:
+            install_unity_robot_telemetry(env, log_prefix="agent_basket")
 
         agent = TaskAgentRunner(
             llm_config=llm_config,
@@ -174,7 +191,7 @@ def main() -> None:
         if result.learning_successes:
             print(
                 f"Agent learning successes: {len(result.learning_successes)} "
-                f"(min required {args.min_agent_successes})"
+                f"(configured min {args.min_agent_successes}, currently not enforced)"
             )
         if result.validation_runs:
             v_ok = sum(1 for r in result.validation_runs if r.get("success"))

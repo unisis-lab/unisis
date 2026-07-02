@@ -67,8 +67,24 @@ def log_scene_context(scene: dict[str, Any]) -> None:
     )
     positions = scene.get("object_positions") or {}
     if positions:
-        print(f"{_prefix('SCENE', _BLUE)} positions:", flush=True)
-        print(_c(_pretty_json(positions, max_chars=4000), _DIM), flush=True)
+        rounded_positions: dict[str, Any] = {}
+        for name, value in positions.items():
+            if isinstance(value, (list, tuple)):
+                rounded_positions[str(name)] = [
+                    round(float(item), 4) if isinstance(item, (int, float)) else item
+                    for item in value
+                ]
+            else:
+                rounded_positions[str(name)] = value
+        positions_text = json.dumps(
+            rounded_positions,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        print(
+            f"{_prefix('SCENE', _BLUE)} positions={_c(positions_text, _DIM)}",
+            flush=True,
+        )
 
 
 def log_llm_request(phase: str, *, system: str, user: str) -> None:
@@ -104,15 +120,25 @@ def log_llm_response(phase: str, raw_text: str) -> None:
     print(_c(body, _GREEN), flush=True)
 
 
+def _format_summary_text(text: str) -> str:
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        return text
+    return json.dumps(parsed, indent=2, ensure_ascii=False)
+
+
 def log_adjustment_zh(text: str) -> None:
     t = str(text or "").strip()
     if not t:
         return
-    print(f"{_prefix('思路', _CYAN)} {_c(t, _WHITE)}", flush=True)
+    print(f"{_prefix('思路', _CYAN)}", flush=True)
+    print(_c(_format_summary_text(t), _WHITE), flush=True)
 
 
 def log_plan_summary(summary: str, steps: list[dict[str, Any]]) -> None:
-    print(f"{_prefix('PLAN', _CYAN)} {summary}", flush=True)
+    print(f"{_prefix('PLAN', _CYAN)}", flush=True)
+    print(_c(_format_summary_text(str(summary)), _WHITE), flush=True)
     for i, step in enumerate(steps):
         tool = step.get("tool", "?")
         params = step.get("params", {})
@@ -216,8 +242,7 @@ def _emit_step_failure(
         flush=True,
     )
     print(
-        f"{_prefix('判定失败', _RED)} check={check} "
-        f"reason={_c(reason, _BOLD, _RED)}",
+        f"{_prefix('判定失败', _RED)} check={check} reason={_c(reason, _BOLD, _RED)}",
         flush=True,
     )
     for line in _failure_metrics_lines(step_check):

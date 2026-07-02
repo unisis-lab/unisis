@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-import re
 import queue
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -50,11 +50,15 @@ def _chat_completion_raw_blocking(
     temperature: float = 0.2,
     on_token: Callable[[str], None] | None = None,
 ) -> str:
-    client = OpenAI(api_key=config.api_key, base_url=config.base_url, timeout=config.timeout_s)
+    client = OpenAI(
+        api_key=config.api_key, base_url=config.base_url, timeout=config.timeout_s
+    )
     messages = [
         {"role": "system", "content": system},
         {"role": "user", "content": user},
     ]
+    # TODO: Add provider-specific reasoning/thinking controls behind one
+    # project-level config instead of passing vendor-specific fields here.
     if on_token is not None:
         stream = client.chat.completions.create(
             model=config.model,
@@ -165,7 +169,9 @@ def chat_completion_json(
 ) -> dict[str, Any]:
     """Single chat completion; response parsed as JSON object."""
     return parse_json_object(
-        chat_completion_raw(config=config, system=system, user=user, temperature=temperature)
+        chat_completion_raw(
+            config=config, system=system, user=user, temperature=temperature
+        )
     )
 
 
@@ -175,7 +181,9 @@ def chat_completion_text(
     messages: Sequence[dict[str, str]],
     temperature: float = 0.2,
 ) -> str:
-    client = OpenAI(api_key=config.api_key, base_url=config.base_url, timeout=config.timeout_s)
+    client = OpenAI(
+        api_key=config.api_key, base_url=config.base_url, timeout=config.timeout_s
+    )
     resp = client.chat.completions.create(
         model=config.model,
         temperature=temperature,

@@ -27,7 +27,7 @@ from unisis.synthesis.agent.scene_randomize import (
     prepare_stable_run_start,
     randomize_object_yaw,
     restore_run_local_state,
-    snapshot_object_pose,
+    snapshot_run_state,
     stabilize_before_task_motion,
 )
 from unisis.synthesis.agent.step_evaluator import StepEvalContext, evaluate_step
@@ -99,11 +99,16 @@ def _resolve_revise_index(
     fail_tool = str(plan_steps[fail_index].get("tool", ""))
     check = str(step_check.get("check", ""))
     reason = str(step_check.get("reason", ""))
-    if fail_tool == "close_gripper" or check in {"grasp", "lift"} or reason in {
-        "NOT_GRASPED",
-        "NOT_LIFTED",
-        "OBJECT_DETACHED",
-    }:
+    if (
+        fail_tool == "close_gripper"
+        or check in {"grasp", "lift"}
+        or reason
+        in {
+            "NOT_GRASPED",
+            "NOT_LIFTED",
+            "OBJECT_DETACHED",
+        }
+    ):
         return _find_grasp_step_index(plan_steps, fail_index)
     return fail_index
 
@@ -236,9 +241,10 @@ class TaskAgentRunner:
     ):
         self.llm_config = llm_config
         self.min_agent_successes = max(1, int(min_agent_successes))
-        self.max_step_retries = max(
-            1, int(max_attempts) * 4, self.min_agent_successes * 5
-        )
+        # TODO: 暂时保留 min_agent_successes 参数，兼容 CLI 和后续实验配置。
+        # 当前成功一次就进入冻结复检，不再用它作为 learning 阶段的多轮成功门槛。
+        # 后续如果恢复多初始状态/多 yaw 的学习阶段，再把该参数接回成功判定和重试预算。
+        self.max_step_retries = max(1, int(max_attempts))
         self.verbose = verbose
         self.step_recheck_delay_s = max(0.0, float(step_recheck_delay_s))
         self.step_recheck_settle_steps = max(0, int(step_recheck_settle_steps))
@@ -283,7 +289,15 @@ class TaskAgentRunner:
         scene: dict[str, Any],
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """One LLM call: map task to scene ids and emit the first motion plan."""
+        # TODO: 这里的 user prompt 设计需要重做。
+        # 当前只给 LLM 暴露 task、manipulable、containers 和 positions，
+        # 等价于默认任务一定是“从物体列表里选一个 source，再从容器列表里选一个 target”。
+        # 对非容器目标、关节操作、状态切换和组合任务，这个信息结构会误导规划。
         user = user_resolve_and_plan(scene)
+        # TODO: 这里不应一次性让 LLM 同时解析任务、选择 primitive、填写参数。
+        # 后续应改成渐进式披露：第一轮只披露 primitive 摘要，让模型选择需要的能力。
+        # 第二轮再根据已选择的 primitive 暴露具体 schema、engine 和可调参数。
+        # 这样可以避免 primitive 数量变多后 prompt 过长，也减少模型乱填参数。
         raw = self._llm_json("resolve_and_plan", SYSTEM_RESOLVE_AND_PLAN, user)
         for key in ("source_object", "target_container"):
             if key not in raw:
@@ -299,6 +313,10 @@ class TaskAgentRunner:
             "adjustment_zh": _summarize_plan_zh(steps),
             "steps": steps,
         }
+        # TODO: 这里后续需要增加 LLM 输出格式修复重试。
+        # 当前缺字段或 steps schema 不合法会直接抛异常终止整个 agent。
+        # 更合理的做法是把解析错误、期望 JSON schema、原始输出一起回传给 LLM，
+        # 让模型在有限次数内重新生成符合结构约束的 resolved/plan。
         if self.verbose:
             agent_log.log_info(
                 f"Resolved: source={resolved['source_object']} "
@@ -360,7 +378,9 @@ class TaskAgentRunner:
             if isinstance(failed_step.get("params"), dict)
             else {}
         )
-        revised_params = revised.get("params") if isinstance(revised.get("params"), dict) else {}
+        revised_params = (
+            revised.get("params") if isinstance(revised.get("params"), dict) else {}
+        )
         revised["params"] = {**prior_params, **revised_params}
         revised["adjustment_zh"] = _params_revision_zh(
             failed_step,
@@ -387,9 +407,7 @@ class TaskAgentRunner:
     ) -> dict[str, Any]:
         if self.step_recheck_settle_steps > 0:
             env.step(self.step_recheck_settle_steps)
-        check = evaluate_step(
-            env, step=pending.step, resolved=resolved, ctx=ctx
-        )
+        check = evaluate_step(env, step=pending.step, resolved=resolved, ctx=ctx)
         check["recheck"] = True
         check["recheck_delay_s"] = self.step_recheck_delay_s
         if self.verbose and check.get("success"):
@@ -487,7 +505,7 @@ class TaskAgentRunner:
         scene: dict[str, Any] | None,
         step_retry: int,
         history: list[dict[str, Any]],
-        run_initial_snapshot: dict[str, Any] | None,
+        run_initial_state: Any | None,
     ) -> _PlanPassOutcome:
         eval_ctx = StepEvalContext(
             source_object=str(resolved["source_object"]),
@@ -511,7 +529,9 @@ class TaskAgentRunner:
         ) -> None:
             nonlocal failed, fail_event, fail_step_index, fail_step_check
             if self.verbose:
-                params = step.get("params") if isinstance(step.get("params"), dict) else {}
+                params = (
+                    step.get("params") if isinstance(step.get("params"), dict) else {}
+                )
                 agent_log.log_step_failure(
                     event=event,
                     step_index=step_index,
@@ -527,17 +547,13 @@ class TaskAgentRunner:
                 return
             if scene is None:
                 return
-            revise_index = _resolve_revise_index(
-                plan_steps, step_index, step_check
-            )
+            revise_index = _resolve_revise_index(plan_steps, step_index, step_check)
             revise_step = plan_steps[revise_index]
             verified_steps[:] = verified_steps[:revise_index]
-            if run_initial_snapshot is not None:
-                restore_run_local_state(env, run_initial_snapshot)
+            if run_initial_state is not None:
+                restore_run_local_state(env, run_initial_state)
                 if self.verbose:
-                    agent_log.log_info(
-                        "Step failure: hard reset + restored target object"
-                    )
+                    agent_log.log_info("Step failure: restored backend state")
             if self.verbose:
                 agent_log.log_revise_start(
                     revise_index,
@@ -621,9 +637,7 @@ class TaskAgentRunner:
                 _register_step_failure(i, step, step_check, event="step_fail")
                 break
 
-            step_check = evaluate_step(
-                env, step=step, resolved=resolved, ctx=eval_ctx
-            )
+            step_check = evaluate_step(env, step=step, resolved=resolved, ctx=eval_ctx)
             result["step_check"] = step_check
             run_results.append(result)
             eval_ctx.checks.append(step_check)
@@ -706,13 +720,10 @@ class TaskAgentRunner:
                 )
             env.hard_reset_for_run()
             if randomize_target_yaw:
-                yaw_deg = randomize_object_yaw(
-                    env, str(resolved["source_object"])
-                )
+                yaw_deg = randomize_object_yaw(env, str(resolved["source_object"]))
                 if self.verbose:
                     agent_log.log_info(
-                        f"Target {resolved['source_object']} "
-                        f"random yaw={yaw_deg:.1f}°"
+                        f"Target {resolved['source_object']} random yaw={yaw_deg:.1f}°"
                     )
             prepare_stable_run_start(env, pre_steps=pre_steps)
             outcome = self._execute_plan_pass(
@@ -723,7 +734,7 @@ class TaskAgentRunner:
                 scene=None,
                 step_retry=vi,
                 history=[],
-                run_initial_snapshot=None,
+                run_initial_state=None,
             )
             if outcome.failed:
                 last_eval = dict(outcome.fail_step_check or {})
@@ -761,8 +772,8 @@ class TaskAgentRunner:
         *,
         scene_yaml_path: Path,
         task_text: str,
-        pre_steps: int = 180,
-        randomize_target_yaw: bool = True,
+        pre_steps: int = 100,
+        randomize_target_yaw: bool = False,
     ) -> TaskAgentResult:
         self._pump_env = env
         scene = build_scene_context(
@@ -775,49 +786,48 @@ class TaskAgentRunner:
             agent_log.log_scene_context(scene)
 
         resolved, plan = self.resolve_and_plan(scene)
+        # TODO: 在进入 plan_steps 之前需要增加显式任务拆解层。
+        # 当前 resolve_and_plan 默认只有一个 source_object 和一个 target_container，
+        # 本质上只覆盖单目标 pick-place，不覆盖 A and B 这类多子目标任务。
+        # 后续应先生成有序 subgoals，再分别选择 primitive、实例化参数并验证每个子目标。
         plan_steps = copy.deepcopy(plan["steps"])
         verified_steps: list[dict[str, Any]] = []
         history: list[dict[str, Any]] = []
         learning_successes: list[dict[str, Any]] = []
         last_eval: dict[str, Any] = {}
+        last_run_results: list[dict[str, Any]] = []
         step_retry = 0
-        run_initial_snapshot: dict[str, Any] | None = None
         self._learning_successes_for_prompt = learning_successes
         self._failure_reasons_for_prompt = []
+
+        env.hard_reset_for_run()
+        if randomize_target_yaw:
+            yaw_deg = randomize_object_yaw(env, str(resolved["source_object"]))
+            if self.verbose:
+                agent_log.log_info(
+                    f"Target {resolved['source_object']} random yaw={yaw_deg:.1f}°"
+                )
+        stabilize_before_task_motion(env, pre_steps=pre_steps)
+        run_initial_state = snapshot_run_state(env)
 
         while step_retry < self.max_step_retries:
             step_retry += 1
 
-            if (
-                step_retry > 1
-                and run_initial_snapshot is not None
-                and not learning_successes
-            ):
-                restore_run_local_state(env, run_initial_snapshot)
-            else:
-                env.hard_reset_for_run()
-            if randomize_target_yaw and (step_retry == 1 or learning_successes):
-                yaw_deg = randomize_object_yaw(
-                    env, str(resolved["source_object"])
-                )
-                if self.verbose:
-                    agent_log.log_info(
-                        f"Target {resolved['source_object']} "
-                        f"random yaw={yaw_deg:.1f}°"
-                    )
-            run_initial_snapshot = snapshot_object_pose(
-                env, str(resolved["source_object"])
-            )
-            stabilize_before_task_motion(env, pre_steps=pre_steps)
+            if step_retry > 1:
+                restore_run_local_state(env, run_initial_state)
 
             if self.verbose:
                 learn_n = len(learning_successes)
                 agent_log.log_header(
                     f"run {step_retry}/{self.max_step_retries} "
-                    f"(learning {learn_n}/{self.min_agent_successes}, "
+                    f"(success_records {learn_n}, "
                     f"verified {len(verified_steps)}/{len(plan_steps)} steps)"
                 )
 
+            # _execute_plan_pass 只执行当前 plan 的一次 pass，并返回是否有 step 失败。
+            # 如果某个 step 失败，它会在内部调用 revise_step 修改 plan_steps。
+            # 但修完以后不会在同一个 pass 里继续执行修订后的 plan。
+            # 外层 while 会恢复 run_initial_state，并在下一轮从头重跑新的 plan_steps。
             outcome = self._execute_plan_pass(
                 env,
                 resolved=resolved,
@@ -826,14 +836,16 @@ class TaskAgentRunner:
                 scene=scene,
                 step_retry=step_retry,
                 history=history,
-                run_initial_snapshot=run_initial_snapshot,
+                run_initial_state=run_initial_state,
             )
             self._failure_reasons_for_prompt = _collect_failure_reasons(history)
             verified_steps = outcome.verified_steps
-            run_results = outcome.run_results
+            last_run_results = outcome.run_results
             failed = outcome.failed
 
             if failed:
+                # step 级失败时，_execute_plan_pass 已经修订了 plan_steps；
+                # 下一轮会恢复初始 backend state，并从头执行修订后的 plan。
                 continue
 
             last_eval = evaluate_pick_into_basket(
@@ -849,7 +861,7 @@ class TaskAgentRunner:
                     "plan_summary": plan.get("plan_summary"),
                     "plan_steps": copy.deepcopy(plan_steps),
                     "verified_count": len(verified_steps),
-                    "step_results": run_results,
+                    "step_results": last_run_results,
                     "evaluation": last_eval,
                 }
             )
@@ -857,54 +869,14 @@ class TaskAgentRunner:
                 agent_log.log_evaluation(last_eval)
 
             if last_eval.get("success"):
-                factors_zh = _derive_success_factors_zh(
-                    plan_steps=plan_steps,
-                    evaluation=last_eval,
-                    history=history,
-                )
-                learning_record = {
-                    "run": len(learning_successes) + 1,
-                    "event": "learning_success",
-                    "step_retry": step_retry,
-                    "plan_summary": plan.get("plan_summary"),
-                    "adjustment_zh": plan.get("adjustment_zh"),
-                    "success_factors_zh": factors_zh,
-                    "plan_steps": copy.deepcopy(plan_steps),
-                    "step_results": run_results,
-                    "evaluation": last_eval,
-                    "prior_failure_reasons": _collect_failure_reasons(history),
-                }
-                learning_successes.append(learning_record)
-                history.append(learning_record)
-                if self.verbose:
-                    agent_log.log_info(
-                        f"Learning success {len(learning_successes)}/"
-                        f"{self.min_agent_successes}: {factors_zh}"
-                    )
-                if len(learning_successes) >= self.min_agent_successes:
-                    plan["steps"] = copy.deepcopy(plan_steps)
-                    validation_runs = self._run_validation_replays(
-                        env,
-                        resolved=resolved,
-                        plan=plan,
-                        pre_steps=pre_steps,
-                        randomize_target_yaw=randomize_target_yaw,
-                    )
-                    return TaskAgentResult(
-                        success=True,
-                        attempts=step_retry,
-                        resolved=resolved,
-                        last_plan=plan,
-                        last_evaluation=last_eval,
-                        history=history,
-                        verified_steps=verified_steps,
-                        validation_runs=validation_runs,
-                        learning_successes=learning_successes,
-                    )
-                stabilize_before_task_motion(env, pre_steps=pre_steps)
-                verified_steps = []
-                continue
+                # 终局任务成功后跳出 retry loop，统一在循环外记录成功、
+                # 冻结当前 plan_steps，并运行 validation replay。
+                break
 
+            # 能走到这里说明所有 step 都执行完了，但终局任务判定失败。
+            # 当前先把 final evaluation 当成最后一步失败，让 LLM 修订最后一个 step。
+            # TODO: 这里不应固定修最后一步；应根据 last_eval.reason 和 plan 结构
+            # 定位真实需要修的 primitive，例如最近的 put_into_region/place step。
             failed_index = len(plan_steps) - 1
             verified_steps = verified_steps[:failed_index]
             step_check = {**last_eval, "check": "final"}
@@ -918,13 +890,58 @@ class TaskAgentRunner:
                 plan_steps=plan_steps,
             )
 
-        plan["steps"] = copy.deepcopy(plan_steps)
-        return TaskAgentResult(
-            success=False,
-            attempts=step_retry,
-            resolved=resolved,
-            last_plan=plan,
-            last_evaluation=last_eval,
-            history=history,
-            verified_steps=verified_steps,
-        )
+        if last_eval.get("success"):
+            factors_zh = _derive_success_factors_zh(
+                plan_steps=plan_steps,
+                evaluation=last_eval,
+                history=history,
+            )
+            learning_record = {
+                "run": len(learning_successes) + 1,
+                "event": "learning_success",
+                "step_retry": step_retry,
+                "plan_summary": plan.get("plan_summary"),
+                "adjustment_zh": plan.get("adjustment_zh"),
+                "success_factors_zh": factors_zh,
+                "plan_steps": copy.deepcopy(plan_steps),
+                "step_results": last_run_results,
+                "evaluation": last_eval,
+                "prior_failure_reasons": _collect_failure_reasons(history),
+            }
+            learning_successes.append(learning_record)
+            history.append(learning_record)
+            if self.verbose:
+                agent_log.log_info(f"Learning success recorded: {factors_zh}")
+            # TODO: 这里暂时取消多轮 learning success 门槛，成功一次就进入冻结复检。
+            # min_agent_successes 参数保留但当前不参与判定，避免调试阶段反复随机 yaw。
+            # 后续需要稳定性实验时，再恢复 len(learning_successes) >= min_agent_successes。
+            plan["steps"] = copy.deepcopy(plan_steps)
+            validation_runs = self._run_validation_replays(
+                env,
+                resolved=resolved,
+                plan=plan,
+                pre_steps=pre_steps,
+                randomize_target_yaw=randomize_target_yaw,
+            )
+            return TaskAgentResult(
+                success=True,
+                attempts=step_retry,
+                resolved=resolved,
+                last_plan=plan,
+                last_evaluation=last_eval,
+                history=history,
+                verified_steps=verified_steps,
+                validation_runs=validation_runs,
+                learning_successes=learning_successes,
+            )
+        else:
+            plan["steps"] = copy.deepcopy(plan_steps)
+            return TaskAgentResult(
+                success=False,
+                attempts=step_retry,
+                resolved=resolved,
+                last_plan=plan,
+                last_evaluation=last_eval,
+                history=history,
+                verified_steps=verified_steps,
+            )
