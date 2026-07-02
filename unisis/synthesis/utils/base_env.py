@@ -59,6 +59,7 @@ class BaseEnvConfig:
     device: Device = Device.CPU
     genesis_precision: str | None = "64"
     genesis_init_kwargs: dict[str, Any] = field(default_factory=dict)
+    genesis_vis_options_kwargs: dict[str, Any] = field(default_factory=dict)
     show_fps_console: bool = False
     show_viewer: bool = False
     enable_unity_sync: bool = True
@@ -178,6 +179,7 @@ class UnisisBaseEnv:
             show_viewer=self.config.show_viewer,
             show_fps_console=self.config.show_fps_console,
             enable_unity_sync=self.config.enable_unity_sync,
+            **self._genesis_scene_option_kwargs(),
         )
         self._recording_camera_handle = self._try_add_recording_camera()
         self._scene_created = True
@@ -446,6 +448,7 @@ class UnisisBaseEnv:
         create_kwargs = dict(raw.get("create_scene") or {})
         create_kwargs.pop("auto_build", None)
         create_kwargs.pop("show_viewer", None)
+        create_kwargs = self._merge_genesis_scene_option_kwargs(create_kwargs)
         yaml_enable_unity = bool(
             create_kwargs.pop("enable_unity_sync", self.config.enable_unity_sync)
         )
@@ -636,6 +639,31 @@ class UnisisBaseEnv:
             if hasattr(adapter, "configure_robot"):
                 adapter.configure_robot()
 
+    def _genesis_scene_option_kwargs(self) -> dict[str, Any]:
+        if (
+            self.config.backend != "genesis"
+            or not self.config.genesis_vis_options_kwargs
+        ):
+            return {}
+        return {"vis_options": dict(self.config.genesis_vis_options_kwargs)}
+
+    def _merge_genesis_scene_option_kwargs(
+        self,
+        create_kwargs: dict[str, Any],
+    ) -> dict[str, Any]:
+        option_kwargs = self._genesis_scene_option_kwargs()
+        if not option_kwargs:
+            return create_kwargs
+
+        merged = dict(create_kwargs)
+        if isinstance(merged.get("vis_options"), dict):
+            vis_options = dict(option_kwargs["vis_options"])
+            vis_options.update(merged["vis_options"])
+            merged["vis_options"] = vis_options
+        else:
+            merged.setdefault("vis_options", option_kwargs["vis_options"])
+        return merged
+
     def _get_recording_camera_config(self) -> dict[str, Any]:
         return {
             "pos": self.config.recording_camera_pos or self.config.camera_pos,
@@ -738,13 +766,13 @@ class UnisisBaseEnv:
         camera_key: str | None = None,
         camera_config: dict[str, Any] | None = None,
     ) -> tuple[list[dict[str, Any]], dict[str, str], dict[str, dict[str, int]]]:
+        if camera_configs is not None and len(camera_configs) == 0:
+            return [], {}, {}
         raw_configs = (
             camera_configs
             if camera_configs is not None
             else self.config.dataset_camera_configs
         )
-        if raw_configs is not None and len(raw_configs) == 0:
-            return [], {}, {}
         if not raw_configs:
             config = self._get_dataset_recording_camera_config(
                 camera_key=camera_key,

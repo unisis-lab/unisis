@@ -34,10 +34,6 @@ rigid_options:
   tolerance: 0.000001
 
 entities:
-  - id: ground
-    type: plane
-    position: [0.0, 0.0, 0.0]
-
   - id: franka
     robot: true
     type: mjcf

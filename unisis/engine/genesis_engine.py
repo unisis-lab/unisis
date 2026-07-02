@@ -575,6 +575,8 @@ class GenesisEngine(BaseEngine):
         import genesis as gs
 
         out = dict(kwargs)
+        if isinstance(out.get("vis_options"), dict):
+            out["vis_options"] = gs.options.VisOptions(**out["vis_options"])
         if camera is not None:
             res = getattr(camera, "res", None)
             vo = dict(
@@ -773,6 +775,22 @@ class GenesisEngine(BaseEngine):
         )
         sensor = scene.add_sensor(opts)
         return sensor
+
+    @staticmethod
+    def _apply_rasterizer_shadow_config(
+        backend_obj: Any, config: Dict[str, Any]
+    ) -> None:
+        if "shadow" not in config:
+            return
+        context = None
+        shared_metadata = getattr(backend_obj, "_shared_metadata", None)
+        if shared_metadata is not None:
+            context = getattr(shared_metadata, "context", None)
+        if context is None:
+            visualizer = getattr(backend_obj, "_visualizer", None)
+            context = getattr(visualizer, "context", None)
+        if context is not None and hasattr(context, "shadow"):
+            context.shadow = bool(config["shadow"])
 
     @staticmethod
     def _link_name(link: Any) -> str:
@@ -1081,6 +1099,7 @@ class GenesisEngine(BaseEngine):
             return {"displacement": disp, "n_probes": n_probes}
 
         # Camera sensor
+        self._apply_rasterizer_shadow_config(backend_sensor, config)
         data = backend_sensor.read()
         rgb = data.rgb if hasattr(data, "rgb") else None
         if rgb is not None:
@@ -1129,6 +1148,7 @@ class GenesisEngine(BaseEngine):
     ) -> Dict[str, Any]:
         """Get frame from scene camera via render()."""
         want_depth = "depth" in (config.get("output") or ("rgb",))
+        self._apply_rasterizer_shadow_config(backend_camera, config)
         result = backend_camera.render(rgb=True, depth=want_depth)
         if isinstance(result, (tuple, list)):
             rgb = result[0] if len(result) > 0 else None

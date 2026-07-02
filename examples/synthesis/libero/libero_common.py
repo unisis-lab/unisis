@@ -21,6 +21,7 @@ class LiberoSceneSpec:
     path: Path
     language: str
     goal: str
+    fixture_ids: tuple[str, ...]
     entity_ids: tuple[str, ...]
     predicates: tuple[LiberoPredicate, ...]
     camera: dict[str, Any]
@@ -47,6 +48,7 @@ def load_libero_scene_spec(scene_yaml_path: str | Path) -> LiberoSceneSpec:
         path=path,
         language=str(metadata.get("language", "")),
         goal=goal,
+        fixture_ids=tuple(str(item) for item in metadata.get("fixture_ids", [])),
         entity_ids=entity_ids,
         predicates=predicates,
         camera=scene_config.get("camera", {}),

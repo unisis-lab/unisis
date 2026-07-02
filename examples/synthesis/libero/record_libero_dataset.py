@@ -46,6 +46,41 @@ DEFAULT_OUTPUT_DIR = Path("output") / "libero_datasets"
 DEFAULT_REPO_NAMESPACE = "record_data"
 DEFAULT_CAMERA_KEYS = "front,wrist"
 BACKEND = "genesis"
+_LIBERO_TABLE_AGENTVIEW_QUAT = (
+    0.6380177736282349,
+    0.3048497438430786,
+    0.30484986305236816,
+    0.6380177736282349,
+)
+_LIBERO_LOW_AGENTVIEW_QUAT = (
+    0.6182166934013367,
+    0.3432307541370392,
+    0.3432314395904541,
+    0.6182177066802979,
+)
+_LIBERO_AGENTVIEW_CAMERA_BY_FIXTURE = {
+    "floor": (
+        (0.8965773716836134, 5.216182733499864e-07, 0.65),
+        _LIBERO_LOW_AGENTVIEW_QUAT,
+    ),
+    "living_room_table": (
+        (0.6065773716836134, 0.0, 0.96),
+        _LIBERO_LOW_AGENTVIEW_QUAT,
+    ),
+    "main_table": (
+        (0.6586131746834771, 0.0, 1.6103500240372423),
+        _LIBERO_TABLE_AGENTVIEW_QUAT,
+    ),
+    "kitchen_table": (
+        (0.6586131746834771, 0.0, 1.6103500240372423),
+        _LIBERO_TABLE_AGENTVIEW_QUAT,
+    ),
+    "study_table": (
+        (0.4586131746834771, 0.0, 1.6103500240372423),
+        _LIBERO_TABLE_AGENTVIEW_QUAT,
+    ),
+    "coffee_table": ((1.5, 0.0, 0.9), (0.56, 0.43, 0.43, 0.56)),
+}
 
 
 def parse_args() -> argparse.Namespace:
@@ -191,20 +226,51 @@ def _sanitize_repo_component(value: str) -> str:
     return value
 
 
-def _camera_tuple(
-    value: Any, fallback: tuple[float, float, float]
-) -> tuple[float, float, float]:
-    if value is None:
-        return fallback
-    items = tuple(float(item) for item in value)
-    if len(items) != 3:
-        return fallback
-    return items
+def _camera_from_mujoco_pose(
+    *,
+    pos: tuple[float, float, float],
+    quat: tuple[float, float, float, float],
+) -> dict[str, Any]:
+    w, x, y, z = quat
+    rot = (
+        (
+            1.0 - 2.0 * (y * y + z * z),
+            2.0 * (x * y - z * w),
+            2.0 * (x * z + y * w),
+        ),
+        (
+            2.0 * (x * y + z * w),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z - x * w),
+        ),
+        (
+            2.0 * (x * z - y * w),
+            2.0 * (y * z + x * w),
+            1.0 - 2.0 * (x * x + y * y),
+        ),
+    )
+    forward = (-rot[0][2], -rot[1][2], -rot[2][2])
+    lookat = tuple(pos[idx] + forward[idx] for idx in range(3))
+    up = (rot[0][1], rot[1][1], rot[2][1])
+    return {"pos": pos, "lookat": lookat, "up": up, "fov": 45.0}
+
+
+def libero_agentview_camera_for_fixtures(
+    fixture_ids: tuple[str, ...],
+) -> dict[str, Any]:
+    for fixture_id in fixture_ids:
+        if fixture_id in _LIBERO_AGENTVIEW_CAMERA_BY_FIXTURE:
+            pos, quat = _LIBERO_AGENTVIEW_CAMERA_BY_FIXTURE[fixture_id]
+            return _camera_from_mujoco_pose(pos=pos, quat=quat)
+
+    pos, quat = _LIBERO_AGENTVIEW_CAMERA_BY_FIXTURE["main_table"]
+    return _camera_from_mujoco_pose(pos=pos, quat=quat)
 
 
 def dataset_camera_configs(
     *,
     scene_camera: dict[str, Any],
+    fixture_ids: tuple[str, ...],
     camera_keys: str,
     camera_res: tuple[int, int],
 ) -> list[dict[str, Any]]:
@@ -217,19 +283,19 @@ def dataset_camera_configs(
     if unknown:
         raise ValueError(f"Unsupported camera key(s): {', '.join(unknown)}")
 
+    libero_camera = libero_agentview_camera_for_fixtures(fixture_ids)
     if "front" in requested:
         configs.append(
             {
                 "key": "front",
                 "kind": "scene",
-                "pos": _camera_tuple(scene_camera.get("camera_pos"), (2.0, 0.0, 2.5)),
-                "lookat": _camera_tuple(
-                    scene_camera.get("camera_lookat"),
-                    (0.0, 0.0, 0.8),
-                ),
+                "pos": libero_camera["pos"],
+                "lookat": libero_camera["lookat"],
+                "up": libero_camera["up"],
                 "res": camera_res,
-                "fov": float(scene_camera.get("camera_fov", 40)),
+                "fov": libero_camera["fov"],
                 "output": ("rgb",),
+                "shadow": False,
             }
         )
     if "wrist" in requested:
@@ -240,6 +306,7 @@ def dataset_camera_configs(
                 "link": "auto",
                 "res": camera_res,
                 "up": (1.0, 0.0, 0.0),
+                "shadow": False,
             }
         )
     if "top" in requested:
@@ -249,6 +316,7 @@ def dataset_camera_configs(
                 "kind": "scene",
                 "res": camera_res,
                 "up": (1.0, 0.0, 0.0),
+                "shadow": False,
             }
         )
     if not configs:
@@ -260,27 +328,24 @@ def build_env(
     *,
     args: argparse.Namespace,
     scene_camera: dict[str, Any],
+    fixture_ids: tuple[str, ...],
     repo_id: str,
     task: str,
 ) -> UnisisBaseEnv:
+    libero_camera = libero_agentview_camera_for_fixtures(fixture_ids)
     return UnisisBaseEnv(
         BaseEnvConfig(
             backend=BACKEND,
             device=Device.CPU,
             genesis_precision="32",
             genesis_init_kwargs={"seed": args.seed} if args.seed is not None else {},
+            genesis_vis_options_kwargs={"shadow": False},
             show_viewer=args.vis,
             enable_unity_sync=False,
             auto_add_ground=False,
-            recording_camera_pos=_camera_tuple(
-                scene_camera.get("camera_pos"),
-                (2.0, 0.0, 2.5),
-            ),
-            recording_camera_lookat=_camera_tuple(
-                scene_camera.get("camera_lookat"),
-                (0.0, 0.0, 0.8),
-            ),
-            recording_camera_fov=float(scene_camera.get("camera_fov", 40)),
+            recording_camera_pos=libero_camera["pos"],
+            recording_camera_lookat=libero_camera["lookat"],
+            recording_camera_fov=libero_camera["fov"],
             recording_camera_res=tuple(args.camera_res),
             dataset_output_dir=str(resolve_repo_path(args.output_dir)),
             dataset_repo_id=repo_id,
@@ -290,6 +355,7 @@ def build_env(
             dataset_action_mode="libero_eef_delta",
             dataset_camera_configs=dataset_camera_configs(
                 scene_camera=scene_camera,
+                fixture_ids=fixture_ids,
                 camera_keys=args.cameras,
                 camera_res=tuple(args.camera_res),
             ),
@@ -337,6 +403,7 @@ def main() -> None:
     env = build_env(
         args=args,
         scene_camera=scene_spec.camera,
+        fixture_ids=scene_spec.fixture_ids,
         repo_id=repo_id,
         task=task_text,
     )

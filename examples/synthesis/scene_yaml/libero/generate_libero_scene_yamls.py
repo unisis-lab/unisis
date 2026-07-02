@@ -524,7 +524,6 @@ def build_yaml(scene: BddlScene) -> str:
         "entities:",
     ]
 
-    emit_entity(lines, {"id": "ground", "type": "plane", "position": [0.0, 0.0, 0.0]})
     emit_entity(
         lines,
         {

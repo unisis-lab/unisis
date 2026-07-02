@@ -33,10 +33,6 @@ rigid_options:
   enable_mujoco_compatibility: true
 
 entities:
-  - id: ground
-    type: plane
-    position: [0.0, 0.0, 0.0]
-
   - id: franka
     robot: true
     type: mjcf

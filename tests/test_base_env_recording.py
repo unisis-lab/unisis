@@ -3,12 +3,18 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 # Add project root directory to path for direct test invocation.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from examples.synthesis.libero.record_libero_dataset import (
+    dataset_camera_configs,
+    libero_agentview_camera_for_fixtures,
+)
+from unisis.engine.genesis_engine import GenesisEngine
 from unisis.synthesis.utils.adapter import (
     GenesisFrankaAdapter,
     GenesisR5aAdapter,
@@ -44,6 +50,11 @@ class FakeScene:
         return self.camera
 
 
+class FakeEntityManager:
+    def get_all_entities(self):
+        return []
+
+
 class FakeUnisis:
     def __init__(self, backend: str, service, device) -> None:
         self.backend = backend
@@ -57,10 +68,12 @@ class FakeUnisis:
         self._sensor_handles = {}
         self._sensor_counter = 0
         self.add_entity_sensor_calls: list[tuple[object, dict]] = []
+        self.create_scene_calls: list[dict] = []
         self.register_recorder_calls: list[dict] = []
         self.start_recording_episode_calls: list[dict] = []
         self.stop_recording_episode_calls = 0
         self.finalize_recorder_calls = 0
+        self.entity_manager = FakeEntityManager()
 
     def initialize(self, **kwargs) -> None:
         self.initialize_kwargs = kwargs
@@ -72,10 +85,14 @@ class FakeUnisis:
         self.sync_started = False
 
     def create_scene(self, **kwargs) -> None:
+        self.create_scene_calls.append(kwargs)
         self.scene_open = True
 
     def get_scene(self) -> FakeScene:
         return self.scene
+
+    def get_entity_manager(self):
+        return self.entity_manager
 
     def add_scene_camera(self, config):
         self._sensor_counter += 1
@@ -285,6 +302,40 @@ def test_base_env_recording_uses_default_camera_config(monkeypatch) -> None:
     assert camera_kwargs["res"] == (640, 360)
 
 
+def test_base_env_passes_genesis_vis_options(monkeypatch) -> None:
+    monkeypatch.setattr("unisis.synthesis.utils.base_env.Unisis", FakeUnisis)
+
+    env = DummyEnv(
+        BaseEnvConfig(
+            genesis_vis_options_kwargs={"shadow": False},
+        )
+    )
+    env.create_scene(auto_build=False)
+
+    [create_scene_call] = env.sim.create_scene_calls
+    assert create_scene_call["vis_options"] == {"shadow": False}
+
+
+def test_genesis_engine_applies_camera_shadow_config() -> None:
+    sensor_context = SimpleNamespace(shadow=True)
+    backend_sensor = SimpleNamespace(
+        _shared_metadata=SimpleNamespace(context=sensor_context)
+    )
+    GenesisEngine._apply_rasterizer_shadow_config(
+        backend_sensor,
+        {"shadow": False},
+    )
+    assert sensor_context.shadow is False
+
+    scene_context = SimpleNamespace(shadow=True)
+    backend_camera = SimpleNamespace(_visualizer=SimpleNamespace(context=scene_context))
+    GenesisEngine._apply_rasterizer_shadow_config(
+        backend_camera,
+        {"shadow": False},
+    )
+    assert scene_context.shadow is False
+
+
 def test_base_env_recording_default_fps_uses_sim_dt(
     monkeypatch, tmp_path: Path
 ) -> None:
@@ -406,6 +457,49 @@ def test_base_env_dataset_recording_accepts_multiview_cameras(monkeypatch) -> No
     assert sensor_config["up"] == (1.0, 0.0, 0.0)
     assert sensor_config["fov"] == 75
     assert sensor_config["near"] == 0.01
+
+
+def test_libero_dataset_cameras_disable_genesis_shadows() -> None:
+    configs = dataset_camera_configs(
+        scene_camera={},
+        fixture_ids=("floor",),
+        camera_keys="front,wrist,top",
+        camera_res=(320, 240),
+    )
+
+    assert [config["key"] for config in configs] == ["front", "wrist", "top"]
+    assert all(config["shadow"] is False for config in configs)
+
+
+def test_libero_front_dataset_camera_uses_fixture_agentview_pose() -> None:
+    [front_config] = dataset_camera_configs(
+        scene_camera={
+            "camera_pos": (2.0, 0.0, 2.5),
+            "camera_lookat": (0.0, 0.0, 0.8),
+            "camera_fov": 40,
+        },
+        fixture_ids=("floor",),
+        camera_keys="front",
+        camera_res=(320, 240),
+    )
+    camera = libero_agentview_camera_for_fixtures(("floor",))
+
+    assert front_config["pos"] == camera["pos"]
+    assert front_config["lookat"] == camera["lookat"]
+    assert front_config["up"] == camera["up"]
+    assert front_config["fov"] == camera["fov"]
+
+
+def test_libero_agentview_camera_varies_by_workspace_fixture() -> None:
+    floor_camera = libero_agentview_camera_for_fixtures(("floor",))
+    living_room_camera = libero_agentview_camera_for_fixtures(("living_room_table",))
+    table_camera = libero_agentview_camera_for_fixtures(("main_table",))
+    study_camera = libero_agentview_camera_for_fixtures(("study_table",))
+
+    assert floor_camera["pos"] == (0.8965773716836134, 5.216182733499864e-07, 0.65)
+    assert living_room_camera["pos"] == (0.6065773716836134, 0.0, 0.96)
+    assert table_camera["pos"] == (0.6586131746834771, 0.0, 1.6103500240372423)
+    assert study_camera["pos"] == (0.4586131746834771, 0.0, 1.6103500240372423)
 
 
 def test_base_env_dataset_recording_manual_action_mode(monkeypatch) -> None:
