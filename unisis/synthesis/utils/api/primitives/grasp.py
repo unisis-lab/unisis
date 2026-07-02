@@ -143,6 +143,11 @@ def _grasp_entity(
         "grasp_kwargs.grasp_context", grasp_context_kwargs, _CONTEXT_KEYS
     )
 
+    # TODO: Decide whether grasp planning should use collision geoms by default.
+    # Genesis 1.0.0 duplicates MJCF collision geoms with group 0/1/2 into vgeoms,
+    # so prefer_visual=True can still include collision boxes. For example,
+    # white_yellow_mug.xml group=0 collision boxes affect the local AABB grasp
+    # frame, while white_yellow_mug_unisis_visual.xml group=3 boxes do not.
     object_mesh_local = extract_entity_trimesh(target_entity, prefer_visual=True)
     engine_specs = grasp_kwargs.get(
         "grasp_engine",

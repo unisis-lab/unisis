@@ -86,7 +86,7 @@ def put_mug_in_microwave(env: UnisisBaseEnv) -> None:
                         "local_aabb_direction": "+x",
                         "local_aabb_surface_offset": -0.0,
                         "local_aabb_center_offset": (-0.02, 0.0, 0.01),
-                        "local_aabb_approach_rotation_deg": 90.0,
+                        "local_aabb_approach_rotation_deg": 0.0,
                         "approach_axis": (-0.7071, 0.0, -0.7071),
                         "approach_axis_frame": "object",
                     },
