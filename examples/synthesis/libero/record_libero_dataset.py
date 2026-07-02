@@ -22,6 +22,7 @@ Note:
     observation.state follows the official LeRobot LIBERO convention by default:
     8D robot proprioception = ee position (3), ee orientation axis-angle (3),
     and gripper qpos (2).
+    The default image observations are video-backed 256x256 front/wrist cameras.
 """
 
 from __future__ import annotations
@@ -131,14 +132,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--record-hz",
         type=float,
-        default=50.0,
+        default=10.0,
         help="Dataset frame sampling frequency. Also written as LeRobot dataset FPS.",
     )
     parser.add_argument(
         "--camera-res",
         type=int,
         nargs=2,
-        default=(320, 240),
+        default=(256, 256),
         metavar=("WIDTH", "HEIGHT"),
         help="Dataset camera resolution.",
     )
@@ -422,7 +423,7 @@ def main() -> None:
                     output_dir=str(resolve_repo_path(args.output_dir)),
                     repo_id=repo_id,
                     task=task_text,
-                    backend_config={"resume": args.resume},
+                    backend_config={"resume": args.resume, "use_videos": True},
                     observation_state_provider=env.get_libero_proprio_observation_state,
                 )
             else:
