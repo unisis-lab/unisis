@@ -218,6 +218,7 @@ class TaskAgentRunner:
         max_primitive_retries: int = 5,
         validation_run_count: int = 3,
         min_agent_successes: int = 3,
+        interactive_revision_guidance: bool = False,
     ):
         self.llm_config = llm_config
         self.min_agent_successes = max(1, int(min_agent_successes))
@@ -230,6 +231,7 @@ class TaskAgentRunner:
         self.step_recheck_delay_s = max(0.0, float(step_recheck_delay_s))
         self.step_recheck_settle_steps = max(0, int(step_recheck_settle_steps))
         self.validation_run_count = max(0, int(validation_run_count))
+        self.interactive_revision_guidance = bool(interactive_revision_guidance)
         self._pump_env: UnisisBaseEnv | None = None
         self._learning_successes_for_prompt: list[dict[str, Any]] = []
         self._failure_reasons_for_prompt: list[str] = []
@@ -263,6 +265,28 @@ class TaskAgentRunner:
             history.append({"role": "user", "content": user})
             history.append({"role": "assistant", "content": raw_text})
         return parse_json_object(raw_text)
+
+    def _read_revision_human_guidance(
+        self,
+        *,
+        step_index: int,
+        failed_step: dict[str, Any],
+        step_check: dict[str, Any],
+    ) -> str | None:
+        if not self.interactive_revision_guidance:
+            return None
+        tool = str(failed_step.get("tool", ""))
+        reason = str(step_check.get("reason", "") or "")
+        prompt = (
+            f"\n[primitive {step_index + 1} revise] {tool}"
+            f" failed ({reason or 'unknown'}). "
+            "人工引导（直接回车跳过）: "
+        )
+        try:
+            line = input(prompt).strip()
+        except EOFError:
+            return None
+        return line or None
 
     def resolve_task(self, scene: dict[str, Any]) -> dict[str, Any]:
         user = user_resolve_task(scene)
@@ -353,6 +377,11 @@ class TaskAgentRunner:
         conversation: list[dict[str, str]] | None = None,
     ) -> dict[str, Any]:
         remaining = plan_steps[step_index + 1 :]
+        human_guidance = self._read_revision_human_guidance(
+            step_index=step_index,
+            failed_step=failed_step,
+            step_check=step_check,
+        )
         user = user_revise_step(
             scene,
             resolved,
@@ -365,7 +394,13 @@ class TaskAgentRunner:
             fail_tool=fail_tool,
             prior_learning_successes=self._learning_successes_for_prompt,
             prior_failure_reasons=self._failure_reasons_for_prompt,
+            human_guidance=human_guidance,
         )
+        if self.verbose and human_guidance:
+            agent_log.log_info(
+                f"Human revise guidance: {human_guidance}",
+                scope=log_scope,
+            )
         system = system_revise_primitive(str(failed_step.get("tool", "")))
         raw = self._llm_json(llm_phase, system, user, history=conversation)
         revised = _validate_step(raw)

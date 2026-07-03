@@ -93,6 +93,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Use CPU backend (recommended).",
     )
+    parser.add_argument(
+        "--interactive-revise",
+        action="store_true",
+        help="Prompt for one-line human guidance before each primitive revise.",
+    )
     return parser.parse_args()
 
 
@@ -172,6 +177,7 @@ def main() -> None:
             max_attempts=args.max_attempts,
             validation_run_count=args.validation_runs,
             min_agent_successes=args.min_agent_successes,
+            interactive_revision_guidance=args.interactive_revise,
             verbose=True,
         )
         result = agent.run(

@@ -25,6 +25,10 @@ _FIRST_TRY = (
     "preplace_offset=0.1,settle=80"
 )
 
+_COORDINATE_FRAME = (
+    "Coordinate frame: world +x and +y are horizontal tabletop axes, +z points upward"
+)
+
 SYSTEM_RESOLVE = """Map task to scene entity ids. Output ONLY JSON:
 {"source_object":"<id>","target_container":"<id>"}
 source_object from manipulable; target_container from containers list."""
@@ -36,6 +40,7 @@ SYSTEM_RESOLVE_AND_PLAN = f"""Pick-place for Franka. Output ONLY JSON:
 Sequence: {_DEFAULT_SEQUENCE}
 Omit numeric params defaults to 0. Set explicit numbers on grasp_object, lift move_relative_pose(dz), put_into_region, settle.
 First-try: {_FIRST_TRY}
+{_COORDINATE_FRAME}
 Tools: {_COMPACT_TOOLS}
 No closing_axis/bound_object/weld. put_into_region auto-opens gripper."""
 
@@ -43,6 +48,7 @@ SYSTEM_PLAN = f"""Plan Franka pick-place. Output ONLY JSON: {{"steps":[{{"tool":
 Sequence: {_DEFAULT_SEQUENCE}
 Omit numeric params defaults to 0. Set explicit numbers on grasp_object, lift move_relative_pose(dz), put_into_region, settle.
 First-try: {_FIRST_TRY}
+{_COORDINATE_FRAME}
 Tools: {_COMPACT_TOOLS}
 No closing_axis/bound_object/weld. put_into_region auto-opens gripper."""
 
@@ -53,6 +59,7 @@ def system_revise_primitive(tool: str) -> str:
     return (
         "Revise ONE failed primitive. Output ONLY JSON: "
         f'{{"tool":"{str(tool or "")}","params":{{...}}}}\n'
+        f"{_COORDINATE_FRAME}\n"
         f"{primitive_prompt}\n"
         "Only change this primitive's params. Do not add, remove, reorder, or "
         "switch primitives. Keep tool unchanged."
@@ -175,6 +182,7 @@ def user_revise_step(
     fail_tool: str = "",
     prior_learning_successes: list[dict[str, Any]] | None = None,
     prior_failure_reasons: list[str] | None = None,
+    human_guidance: str | None = None,
 ) -> str:
     del scene, locked_steps, remaining_steps  # kept for caller API compatibility
     header = f"revise_step:{step_index}"
@@ -198,4 +206,7 @@ def user_revise_step(
             for s in prior_learning_successes
         ]
         parts.append(f"prior_ok_params:{_json_block(slim)}")
+    guidance = str(human_guidance or "").strip()
+    if guidance:
+        parts.append(f"human_guidance:{_json_block(guidance)}")
     return "\n".join(parts)
