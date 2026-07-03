@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from typing import Any
 
 from unisis.synthesis.agent.primitive_registry import (
@@ -169,22 +170,24 @@ def user_make_plan(
     return "\n".join(parts)
 
 
-def user_revise_step(
-    scene: dict[str, Any],
+@dataclass(frozen=True, slots=True)
+class RevisePrimitivePrompt:
+    system: str
+    user: str
+
+
+def _build_revise_user_prompt(
     resolved: dict[str, Any],
     *,
     step_index: int,
     failed_step: dict[str, Any],
     step_check: dict[str, Any],
-    locked_steps: list[dict[str, Any]],
-    remaining_steps: list[dict[str, Any]],
     fail_index: int | None = None,
     fail_tool: str = "",
     prior_learning_successes: list[dict[str, Any]] | None = None,
     prior_failure_reasons: list[str] | None = None,
     human_guidance: str | None = None,
 ) -> str:
-    del scene, locked_steps, remaining_steps  # kept for caller API compatibility
     header = f"revise_step:{step_index}"
     if fail_index is not None and fail_tool:
         header += f" fail_at:{fail_index} tool:{fail_tool}"
@@ -210,3 +213,35 @@ def user_revise_step(
     if guidance:
         parts.append(f"human_guidance:{_json_block(guidance)}")
     return "\n".join(parts)
+
+
+def build_revise_primitive_prompt(
+    scene: dict[str, Any],
+    resolved: dict[str, Any],
+    *,
+    step_index: int,
+    failed_step: dict[str, Any],
+    step_check: dict[str, Any],
+    locked_steps: list[dict[str, Any]],
+    remaining_steps: list[dict[str, Any]],
+    fail_index: int | None = None,
+    fail_tool: str = "",
+    prior_learning_successes: list[dict[str, Any]] | None = None,
+    prior_failure_reasons: list[str] | None = None,
+    human_guidance: str | None = None,
+) -> RevisePrimitivePrompt:
+    """Build system/user prompts for primitive parameter revision."""
+    del scene, locked_steps, remaining_steps  # kept for caller API compatibility
+    tool = str(failed_step.get("tool", ""))
+    user = _build_revise_user_prompt(
+        resolved,
+        step_index=step_index,
+        failed_step=failed_step,
+        step_check=step_check,
+        fail_index=fail_index,
+        fail_tool=fail_tool,
+        prior_learning_successes=prior_learning_successes,
+        prior_failure_reasons=prior_failure_reasons,
+        human_guidance=human_guidance,
+    )
+    return RevisePrimitivePrompt(system=system_revise_primitive(tool), user=user)

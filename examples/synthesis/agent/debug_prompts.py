@@ -1,4 +1,4 @@
-from unisis.synthesis.agent.prompts import system_revise_primitive, user_revise_step
+from unisis.synthesis.agent.prompts import build_revise_primitive_prompt
 
 failed_step = {
     "tool": "grasp_object",
@@ -15,21 +15,20 @@ step_check = {
     "gripper_object_contact": True,
 }
 
-print(system_revise_primitive("grasp_object"))
-print(
-    user_revise_step(
-        {},
-        {
-            "source_object": "mug_1",
-            "target_container": "basket_1",
-            "target_region": "contain_region",
-        },
-        step_index=1,
-        failed_step=failed_step,
-        step_check=step_check,
-        locked_steps=[],
-        remaining_steps=[],
-        fail_index=1,
-        fail_tool="grasp_object",
-    )
+revise_prompt = build_revise_primitive_prompt(
+    {},
+    {
+        "source_object": "mug_1",
+        "target_container": "basket_1",
+        "target_region": "contain_region",
+    },
+    step_index=1,
+    failed_step=failed_step,
+    step_check=step_check,
+    locked_steps=[],
+    remaining_steps=[],
+    fail_index=1,
+    fail_tool="grasp_object",
 )
+print(revise_prompt.system)
+print(revise_prompt.user)

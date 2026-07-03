@@ -16,12 +16,11 @@ from unisis.synthesis.agent.prompts import (
     SYSTEM_PLAN,
     SYSTEM_RESOLVE,
     SYSTEM_RESOLVE_AND_PLAN,
+    build_revise_primitive_prompt,
     slim_tunable_params,
-    system_revise_primitive,
     user_make_plan,
     user_resolve_and_plan,
     user_resolve_task,
-    user_revise_step,
 )
 from unisis.synthesis.agent.scene_context import build_scene_context
 from unisis.synthesis.agent.scene_randomize import (
@@ -383,7 +382,12 @@ class TaskAgentRunner:
             failed_step=failed_step,
             step_check=step_check,
         )
-        user = user_revise_step(
+        if self.verbose and human_guidance:
+            agent_log.log_info(
+                f"Human revise guidance: {human_guidance}",
+                scope=log_scope,
+            )
+        revise_prompt = build_revise_primitive_prompt(
             scene,
             resolved,
             step_index=step_index,
@@ -397,13 +401,12 @@ class TaskAgentRunner:
             prior_failure_reasons=self._failure_reasons_for_prompt,
             human_guidance=human_guidance,
         )
-        if self.verbose and human_guidance:
-            agent_log.log_info(
-                f"Human revise guidance: {human_guidance}",
-                scope=log_scope,
-            )
-        system = system_revise_primitive(str(failed_step.get("tool", "")))
-        raw = self._llm_json(llm_phase, system, user, history=conversation)
+        raw = self._llm_json(
+            llm_phase,
+            revise_prompt.system,
+            revise_prompt.user,
+            history=conversation,
+        )
         revised = _validate_step(raw)
         prior_params = (
             failed_step.get("params")
