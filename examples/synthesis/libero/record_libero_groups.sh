@@ -29,9 +29,6 @@ for group in "${LIBERO_GROUPS[@]}"; do
       --output-dir "${OUTPUT_DIR}"
       --repo-id "${REPO_ID}"
     )
-    if [[ -d "${OUTPUT_DIR}/${REPO_ID}/meta" ]]; then
-      record_args+=(--resume)
-    fi
     uv run python "examples/synthesis/libero/record_libero_dataset.py" \
       "${record_args[@]}" \
       "$@"

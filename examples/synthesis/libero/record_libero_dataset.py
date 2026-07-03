@@ -18,6 +18,9 @@ Append one task into a shared LIBERO dataset:
         --repo-id record_data/libero \
         --resume
 
+If the target dataset directory already exists and --resume is not passed, the
+script asks whether to resume the existing dataset or delete it before recording.
+
 Note:
     observation.state follows the official LeRobot LIBERO convention by default:
     8D robot proprioception = ee position (3), ee orientation axis-angle (3),
@@ -30,6 +33,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import re
+import shutil
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -178,6 +182,10 @@ def resolve_repo_path(path: str | Path) -> Path:
     if not resolved_path.is_absolute():
         resolved_path = REPO_ROOT / resolved_path
     return resolved_path.resolve()
+
+
+def resolve_dataset_path(output_dir: str | Path, repo_id: str) -> Path:
+    return (resolve_repo_path(output_dir) / repo_id).resolve()
 
 
 def load_task_module(task_script: Path) -> ModuleType:
@@ -381,6 +389,31 @@ def validate_args(args: argparse.Namespace) -> None:
         raise ValueError("--camera-res values must be positive.")
 
 
+def confirm_existing_dataset(dataset_path: Path) -> bool:
+    prompt = (
+        f"[record_libero_dataset] Dataset already exists: {dataset_path}\n"
+        "Choose action: [r]esume / [d]elete / [a]bort: "
+    )
+    while True:
+        try:
+            answer = input(prompt).strip().lower()
+        except EOFError as exc:
+            raise RuntimeError(
+                "Target dataset already exists, but no interactive input is "
+                "available. Pass --resume to append to it, or delete it manually "
+                "before recording."
+            ) from exc
+        if answer in {"r", "resume"}:
+            return True
+        if answer in {"d", "delete"}:
+            shutil.rmtree(dataset_path)
+            print(f"[record_libero_dataset] deleted existing dataset: {dataset_path}")
+            return False
+        if answer in {"a", "abort", "q", "quit"}:
+            raise SystemExit("[record_libero_dataset] aborted by user.")
+        print("Please enter 'r' to resume, 'd' to delete, or 'a' to abort.")
+
+
 def main() -> None:
     args = parse_args()
     validate_args(args)
@@ -391,6 +424,10 @@ def main() -> None:
     scene_spec = load_libero_scene_spec(scene_yaml_path)
     task_text = scene_spec.language or str(getattr(task_module, "TASK", ""))
     repo_id = args.repo_id or default_repo_id(task_script, args.repo_namespace)
+    dataset_path = resolve_dataset_path(args.output_dir, repo_id)
+    resume = args.resume
+    if dataset_path.exists() and not resume:
+        resume = confirm_existing_dataset(dataset_path)
     settle_steps = (
         args.settle_steps
         if args.settle_steps is not None
@@ -423,7 +460,7 @@ def main() -> None:
                     output_dir=str(resolve_repo_path(args.output_dir)),
                     repo_id=repo_id,
                     task=task_text,
-                    backend_config={"resume": args.resume, "use_videos": True},
+                    backend_config={"resume": resume, "use_videos": True},
                     observation_state_provider=env.get_libero_proprio_observation_state,
                 )
             else:
@@ -444,9 +481,9 @@ def main() -> None:
                 f"{num_frames} frames"
             )
 
-        dataset_path = env.finalize_dataset_recording()
+        recorded_dataset_path = env.finalize_dataset_recording()
         print(f"[record_libero_dataset] repo_id={repo_id}")
-        print(f"[record_libero_dataset] dataset_path={dataset_path}")
+        print(f"[record_libero_dataset] dataset_path={recorded_dataset_path}")
         print(f"[record_libero_dataset] total_frames={sum(frame_counts)}")
     finally:
         env.close()
