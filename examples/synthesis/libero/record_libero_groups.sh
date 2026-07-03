@@ -19,6 +19,7 @@ LIBERO_GROUPS=(
 
 cd "${REPO_ROOT}"
 
+recorded_any=false
 for group in "${LIBERO_GROUPS[@]}"; do
   while IFS= read -r task_script; do
     [[ -n "${task_script}" ]] || continue
@@ -29,8 +30,12 @@ for group in "${LIBERO_GROUPS[@]}"; do
       --output-dir "${OUTPUT_DIR}"
       --repo-id "${REPO_ID}"
     )
+    if [[ "${recorded_any}" == true ]]; then
+      record_args+=(--resume)
+    fi
     uv run python "examples/synthesis/libero/record_libero_dataset.py" \
       "${record_args[@]}" \
       "$@"
+    recorded_any=true
   done < <(find "examples/synthesis/libero/${group}" -maxdepth 1 -type f -name "*.yaml.py" | sort)
 done
