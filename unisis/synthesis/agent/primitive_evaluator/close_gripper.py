@@ -14,7 +14,6 @@ def evaluate_close_gripper(env: UnisisBaseEnv, *, source: str) -> dict[str, obje
         out = {
             "success": False,
             "reason": "POSE_UNAVAILABLE",
-            "check": "grasp",
             "message": str(exc),
         }
         out["geometry"] = build_grasp_geometry_feedback(env, object_name=source)
@@ -25,7 +24,6 @@ def evaluate_close_gripper(env: UnisisBaseEnv, *, source: str) -> dict[str, obje
     out = {
         "success": success,
         "reason": "OK" if success else "NOT_GRASPED",
-        "check": "grasp",
         "ee_object_xy_distance_m": dist_xy,
         "ee_object_distance_m": dist_3d,
     }

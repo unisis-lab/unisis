@@ -18,4 +18,4 @@ def evaluate_open_gripper(
         ctx.baseline_object_z = z
     except Exception:
         pass
-    return {"success": True, "reason": "OK", "check": "open_gripper"}
+    return {"success": True, "reason": "OK"}

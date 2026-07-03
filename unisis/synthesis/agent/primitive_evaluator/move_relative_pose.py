@@ -23,7 +23,6 @@ def _evaluate_lift_move(
         return {
             "success": False,
             "reason": "POSE_UNAVAILABLE",
-            "check": "lift",
             "message": str(exc),
         }
 
@@ -36,7 +35,6 @@ def _evaluate_lift_move(
     return {
         "success": success,
         "reason": "OK" if success else "NOT_LIFTED",
-        "check": "lift",
         "object_z_m": obj_z,
         "baseline_z_m": baseline,
         "lift_delta_m": lift_delta,
@@ -53,5 +51,5 @@ def evaluate_move_relative_pose(
 ) -> dict[str, Any]:
     grasped = params.get("grasped_object_name")
     if not grasped:
-        return {"success": True, "reason": "OK", "check": "retreat"}
+        return {"success": True, "reason": "OK"}
     return _evaluate_lift_move(env, grasped_object=str(grasped), ctx=ctx)

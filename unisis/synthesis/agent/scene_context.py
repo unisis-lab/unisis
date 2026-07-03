@@ -9,7 +9,11 @@ import numpy as np
 import yaml
 
 from unisis.synthesis.utils import UnisisBaseEnv
-from unisis.synthesis.utils.api.queries.state_queries import get_object_position
+from unisis.synthesis.utils.api.queries.state_queries import (
+    get_eef_pose,
+    get_object_pose,
+    get_object_position,
+)
 
 
 def _load_scene_doc(yaml_path: Path) -> dict[str, Any]:
@@ -28,7 +32,9 @@ def build_scene_context(
 ) -> dict[str, Any]:
     """Return a JSON-serializable scene snapshot for prompts."""
     scene_doc = _load_scene_doc(scene_yaml_path)
-    metadata = scene_doc.get("metadata") if isinstance(scene_doc.get("metadata"), dict) else {}
+    metadata = (
+        scene_doc.get("metadata") if isinstance(scene_doc.get("metadata"), dict) else {}
+    )
     object_ids = [str(x) for x in (metadata.get("object_ids") or [])]
     fixture_ids = [str(x) for x in (metadata.get("fixture_ids") or [])]
     language = str(metadata.get("language") or "").strip()
@@ -39,13 +45,17 @@ def build_scene_context(
         manipulable = [
             name
             for name in known_entities
-            if name not in fixture_ids and name != "franka" and not name.startswith("table")
+            if name not in fixture_ids
+            and name != "franka"
+            and not name.startswith("table")
         ]
 
     positions: dict[str, list[float]] = {}
     for name in manipulable:
         try:
-            pos = np.asarray(get_object_position(env, name), dtype=np.float64).reshape(-1)[:3]
+            pos = np.asarray(get_object_position(env, name), dtype=np.float64).reshape(
+                -1
+            )[:3]
             positions[name] = [float(x) for x in pos]
         except Exception:
             continue
@@ -69,3 +79,43 @@ def build_scene_context(
         "object_positions": positions,
         "known_entities": known_entities,
     }
+
+
+def _round_xyz(value: Any, *, digits: int = 3) -> list[float]:
+    return [
+        round(float(x), digits)
+        for x in np.asarray(value, dtype=np.float64).reshape(-1)[:3]
+    ]
+
+
+def _round_quat_wxyz(value: Any, *, digits: int = 4) -> list[float]:
+    return [
+        round(float(x), digits)
+        for x in np.asarray(value, dtype=np.float64).reshape(-1)[:4]
+    ]
+
+
+def build_primitive_scene_snapshot(
+    env: UnisisBaseEnv,
+    *,
+    object_name: str,
+) -> dict[str, Any]:
+    """Live gripper + manipulated object pose snapshot for primitive revise prompts."""
+    name = str(object_name or "").strip()
+    out: dict[str, Any] = {"object": {"name": name}}
+    if name:
+        try:
+            pos, quat = get_object_pose(env, name)
+            out["object"]["position"] = _round_xyz(pos)
+            out["object"]["quaternion_wxyz"] = _round_quat_wxyz(quat)
+        except Exception as exc:
+            out["object"]["error"] = str(exc)
+    try:
+        ee_pos, ee_quat = get_eef_pose(env)
+        out["eef"] = {
+            "position": _round_xyz(ee_pos),
+            "quaternion_wxyz": _round_quat_wxyz(ee_quat),
+        }
+    except Exception as exc:
+        out["eef"] = {"error": str(exc)}
+    return out

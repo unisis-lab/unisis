@@ -184,14 +184,39 @@ def _check_grasp_target_reached(
     }
 
 
+def _grasp_failure_message(
+    *,
+    object_name: str,
+    has_contact: bool,
+    target_check: dict[str, Any],
+) -> str:
+    parts: list[str] = []
+    if has_contact:
+        parts.append(
+            f"After grasp_object motion completed, gripper fingertips are in "
+            f"contact with object '{object_name}'."
+        )
+    if not target_check.get("reached", True):
+        distance = target_check.get("ee_target_distance_m")
+        tolerance = target_check.get("ee_target_tolerance_m")
+        if distance is not None and tolerance is not None:
+            parts.append(
+                "End-effector did not reach the planned grasp pose "
+                f"(distance {float(distance):.4f}m > tolerance {float(tolerance):.4f}m)."
+            )
+        else:
+            parts.append("End-effector did not reach the planned grasp pose.")
+    return " ".join(parts)
+
+
 def evaluate_grasp_object(
     env: UnisisBaseEnv,
     *,
     source: str,
     result: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    # Approach only: fingers are still open, so target contact here means the
-    # computed grasp pose or approach motion already contacts the object.
+    # Fingers are still open at check time. Contact / pose checks reflect the
+    # end state after both pregrasp travel and cartesian descent have finished.
 
     has_contact = is_gripper_in_contact(env, source)
     target_check = _check_grasp_target_reached(env, result=result)
@@ -199,8 +224,11 @@ def evaluate_grasp_object(
         out = {
             "success": False,
             "reason": "GRASP_CONTACT",
-            "check": "approach",
-            "gripper_object_contact": has_contact,
+            "message": _grasp_failure_message(
+                object_name=source,
+                has_contact=has_contact,
+                target_check=target_check,
+            ),
             **target_check,
         }
         out["geometry"] = build_grasp_geometry_feedback(env, object_name=source)
@@ -209,8 +237,11 @@ def evaluate_grasp_object(
         out = {
             "success": False,
             "reason": "GRASP_CONTACT",
-            "check": "approach",
-            "gripper_object_contact": True,
+            "message": _grasp_failure_message(
+                object_name=source,
+                has_contact=True,
+                target_check=target_check,
+            ),
             **target_check,
         }
         out["geometry"] = build_grasp_geometry_feedback(env, object_name=source)
@@ -218,7 +249,5 @@ def evaluate_grasp_object(
     return {
         "success": True,
         "reason": "OK",
-        "check": "approach",
-        "gripper_object_contact": False,
         **target_check,
     }

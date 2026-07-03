@@ -416,7 +416,7 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
             ),
             PrimitiveParamSpec(
                 "region",
-                "string target region name, default contain_region",
+                "MJCF site name on target, e.g. contain_region (not wooden_tray_1_contain_region); default contain_region",
             ),
             PrimitiveParamSpec(
                 "bottom_clearance",

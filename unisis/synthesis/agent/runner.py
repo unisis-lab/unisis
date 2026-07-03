@@ -219,7 +219,7 @@ class TaskAgentRunner:
                 resolved,
                 primitives=plan_primitives,
                 verified_primitives=verified_primitives,
-                final_check={**last_eval, "check": "final"},
+                final_check=last_eval,
             )
 
         last_plan = {

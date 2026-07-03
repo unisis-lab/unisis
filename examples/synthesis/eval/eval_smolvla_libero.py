@@ -172,7 +172,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--replay-hz",
         type=float,
         default=DEFAULT_REPLAY_HZ,
-        help="Policy control frequency in Hz.",
+        help=(
+            "Policy control frequency in Hz. Official LIBERO rollouts use a "
+            f"20 Hz control loop by default; adjust only when the recorded action "
+            "semantics require a different execution rate."
+        ),
     )
     parser.add_argument(
         "--camera-res",

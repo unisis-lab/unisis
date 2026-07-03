@@ -19,5 +19,4 @@ def evaluate_settle(
         basket_name=basket,
         region=region,
     )
-    result["check"] = "final"
     return result

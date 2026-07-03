@@ -11,8 +11,14 @@ failed_primitive = {
 primitive_check = {
     "success": False,
     "reason": "GRASP_CONTACT",
-    "check": "approach",
-    "gripper_object_contact": True,
+    "message": "After grasp_object motion completed, gripper fingertips are in contact with object 'mug_1'.",
+    "ee_target_distance_m": 0.0206,
+    "ee_target_tolerance_m": 0.02,
+    "geometry": {
+        "xy_offset_m": 0.031,
+        "z_offset_m": -0.018,
+        "ee_yaw_deg": 12.5,
+    },
 }
 
 revise_prompt = build_revise_primitive_prompt(
@@ -29,6 +35,29 @@ revise_prompt = build_revise_primitive_prompt(
     remaining_primitives=[],
     fail_index=1,
     fail_tool="grasp_object",
+    scene_before={
+        "object": {
+            "name": "mug_1",
+            "position": [0.45, 0.12, 0.03],
+            "quaternion_wxyz": [1.0, 0.0, 0.0, 0.0],
+        },
+        "eef": {
+            "position": [0.42, 0.1, 0.28],
+            "quaternion_wxyz": [0.0, 1.0, 0.0, 0.0],
+        },
+    },
+    scene_after={
+        "object": {
+            "name": "mug_1",
+            "position": [0.451, 0.121, 0.031],
+            "quaternion_wxyz": [1.0, 0.0, 0.0, 0.0],
+        },
+        "eef": {
+            "position": [0.449, 0.119, 0.052],
+            "quaternion_wxyz": [0.0, 1.0, 0.0, 0.0],
+        },
+    },
 )
 print(revise_prompt.system)
+print()
 print(revise_prompt.user)

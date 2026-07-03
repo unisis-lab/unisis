@@ -22,7 +22,11 @@ from ...engines.placement import (
     SitePlacementRegionEngine,
     SupportSurfaceRegionEngine,
 )
-from ...engines.placement.geometry import compute_object_anchor_local, parse_axis_spec
+from ...engines.placement.geometry import (
+    compute_object_anchor_local,
+    normalize_site_region_name,
+    parse_axis_spec,
+)
 from ..control import execute_joint_path
 
 _DEFAULT_PLACEMENT_KWARGS: dict[str, Any] = {
@@ -106,6 +110,10 @@ def _place_entity(
         raise ValueError("relation must be 'in' or 'on'.")
 
     placement_kwargs = _normalize_placement_kwargs(placement_kwargs)
+    region = normalize_site_region_name(
+        region,
+        target_object_name=target_object_name,
+    )
 
     robot_adapter = env.require_robot_adapter()
     grasped_object = env.require_entity(grasped_object_name)
@@ -154,8 +162,12 @@ def _place_entity(
     )
     candidates = engine.run(object_mesh, target_mesh, context)
     if not candidates:
+        region_hint = f" region={region!r}" if region else ""
         raise RuntimeError(
-            f"No placement region candidates generated for {grasped_object_name!r} -> {target_object_name!r}."
+            "No placement region candidates generated for "
+            f"{grasped_object_name!r} -> {target_object_name!r}{region_hint}. "
+            "Use the MJCF site name (e.g. 'contain_region'), not the BDDL compound "
+            f"name (e.g. '{target_object_name}_contain_region')."
         )
     candidate = candidates[0]
 

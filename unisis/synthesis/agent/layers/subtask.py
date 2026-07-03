@@ -252,7 +252,6 @@ class SubtaskLayer:
                 last_eval = dict(outcome.fail_primitive_check or {})
                 last_eval.setdefault("success", False)
                 last_eval.setdefault("reason", "PRIMITIVE_FAIL")
-                last_eval["check"] = last_eval.get("check", "validation")
             else:
                 last_eval = evaluate_pick_into_basket(
                     env,

@@ -272,6 +272,9 @@ class PolicyBundle:
 
         observation = preprocess_observation(raw_observation)
         observation = self.env_preprocessor.process_observation(observation)
+        # LiberoProcessorStep converts robot_state to observation.state but also
+        # rotates LIBERO images by 180 degrees. Unisis-recorded training data is
+        # already upright, so undo only the image rotation here.
         for key in list(observation.keys()):
             if key.startswith("observation.images.") and hasattr(
                 observation[key], "flip"

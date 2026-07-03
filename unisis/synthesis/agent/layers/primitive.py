@@ -23,6 +23,7 @@ from unisis.synthesis.agent.runner_types import (
     PendingPrimitiveRecheck,
     PrimitiveExecutionOutcome,
 )
+from unisis.synthesis.agent.scene_context import build_primitive_scene_snapshot
 from unisis.synthesis.agent.scene_randomize import (
     restore_run_local_state,
     snapshot_run_state,
@@ -55,6 +56,8 @@ class PrimitiveLayer:
         fail_tool: str = "",
         log_scope: str = "",
         llm_phase: str = "revise_primitive",
+        scene_before: dict[str, Any] | None = None,
+        scene_after: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         remaining = plan_primitives[primitive_index + 1 :]
         human_guidance = self._read_revision_human_guidance(
@@ -80,7 +83,8 @@ class PrimitiveLayer:
             prior_learning_successes=self._runner._learning_successes_for_prompt,
             prior_failure_reasons=self._runner._failure_reasons_for_prompt,
             human_guidance=human_guidance,
-            session=session,
+            scene_before=scene_before,
+            scene_after=scene_after,
         )
         revised = session.revise(
             self._runner,
@@ -96,18 +100,18 @@ class PrimitiveLayer:
         if self._runner.verbose:
             scene_analysis = str(revised.get("scene_analysis", "") or "").strip()
             failure_analysis = str(revised.get("failure_analysis", "") or "").strip()
-            if scene_analysis:
-                agent_log.log_revise_analysis(
-                    "场景分析",
-                    scene_analysis,
-                    scope=log_scope,
-                )
-            if failure_analysis:
-                agent_log.log_revise_analysis(
-                    "失败分析",
-                    failure_analysis,
-                    scope=log_scope,
-                )
+            # if scene_analysis:
+            #     agent_log.log_revise_analysis(
+            #         "场景分析",
+            #         scene_analysis,
+            #         scope=log_scope,
+            #     )
+            # if failure_analysis:
+            #     agent_log.log_revise_analysis(
+            #         "失败分析",
+            #         failure_analysis,
+            #         scope=log_scope,
+            #     )
             agent_log.log_adjustment_zh(revised["adjustment_zh"], scope=log_scope)
             loc = f"primitive {primitive_index + 1}"
             if fail_index is not None and fail_index != primitive_index:
@@ -165,6 +169,10 @@ class PrimitiveLayer:
 
         for attempt in range(1, max_attempts + 1):
             current_primitive = plan_primitives[primitive_index]
+            operated_object = str(resolved.get("source_object", "") or "")
+            scene_before = build_primitive_scene_snapshot(
+                env, object_name=operated_object
+            )
             try:
                 result = self._execute_one(
                     env,
@@ -180,7 +188,6 @@ class PrimitiveLayer:
                     "ok": False,
                     "primitive_index": primitive_index,
                     "error": str(exc),
-                    "traceback": tb_text,
                     "params": current_primitive.get("params", {}),
                 }
                 if self._runner.verbose:
@@ -192,9 +199,7 @@ class PrimitiveLayer:
                 primitive_check = {
                     "success": False,
                     "reason": "EXEC_ERROR",
-                    "check": "exec",
-                    "message": str(exc),
-                    "traceback": tb_text,
+                    "message": tb_text,
                 }
             else:
                 primitive_check = evaluate_primitive(
@@ -231,6 +236,10 @@ class PrimitiveLayer:
             if session is None or scene is None:
                 break
 
+            scene_after = build_primitive_scene_snapshot(
+                env, object_name=operated_object
+            )
+
             if self._runner.verbose:
                 agent_log.log_info(
                     "failure: restored backend state",
@@ -257,6 +266,8 @@ class PrimitiveLayer:
                 fail_tool=original_tool,
                 log_scope=log_scope,
                 llm_phase="primitive_revise",
+                scene_before=scene_before,
+                scene_after=scene_after,
             )
             revised["tool"] = original_tool
             plan_primitives[primitive_index] = revised

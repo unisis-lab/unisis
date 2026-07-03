@@ -6,38 +6,11 @@ import copy
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from unisis.synthesis.agent.prompts import slim_primitive_check, slim_tunable_params
 from unisis.synthesis.agent.serialize import to_json_safe
 from unisis.utils.llm_client import parse_json_object
 
 if TYPE_CHECKING:
     from unisis.synthesis.agent.runner import TaskAgentRunner
-
-
-def _slim_primitive_params(primitive: dict[str, Any]) -> dict[str, Any]:
-    tool = str(primitive.get("tool", ""))
-    params = (
-        primitive.get("params") if isinstance(primitive.get("params"), dict) else {}
-    )
-    if not params:
-        return {}
-    slim = slim_tunable_params([primitive])
-    if slim:
-        return slim
-    return dict(params)
-
-
-def _param_changes(
-    before: dict[str, Any],
-    after: dict[str, Any],
-) -> dict[str, Any] | None:
-    old_params = before.get("params") if isinstance(before.get("params"), dict) else {}
-    new_params = after.get("params") if isinstance(after.get("params"), dict) else {}
-    changes: dict[str, Any] = {}
-    for key in sorted(set(old_params) | set(new_params)):
-        if old_params.get(key) != new_params.get(key):
-            changes[key] = new_params.get(key)
-    return changes or None
 
 
 @dataclass
@@ -89,37 +62,6 @@ class PrimitiveReviseSession:
 
     def primitive_attempts(self) -> list[dict[str, Any]]:
         return copy.deepcopy(self.simulation_attempts)
-
-    def attempt_history(self) -> list[dict[str, Any]]:
-        entries: list[dict[str, Any]] = []
-        for turn in self.turns:
-            metrics = slim_primitive_check(turn.primitive_check)
-            if str(turn.primitive_check.get("reason", "") or "") == "EXEC_ERROR":
-                error = turn.result.get("error")
-                if error:
-                    metrics["error"] = str(error)
-            entry: dict[str, Any] = {
-                "attempt": turn.attempt,
-                "params": _slim_primitive_params(turn.primitive),
-                "reason": str(turn.primitive_check.get("reason", "") or ""),
-                "metrics": metrics,
-            }
-            if turn.revised_primitive is not None:
-                entry["param_changes"] = _param_changes(
-                    turn.primitive, turn.revised_primitive
-                )
-                scene_analysis = str(
-                    turn.revised_primitive.get("scene_analysis", "") or ""
-                ).strip()
-                failure_analysis = str(
-                    turn.revised_primitive.get("failure_analysis", "") or ""
-                ).strip()
-                if scene_analysis:
-                    entry["scene_analysis"] = scene_analysis
-                if failure_analysis:
-                    entry["failure_analysis"] = failure_analysis
-            entries.append(entry)
-        return entries
 
     def revise(
         self,

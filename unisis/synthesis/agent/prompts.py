@@ -71,20 +71,56 @@ def system_revise_primitive(tool: str) -> str:
     )
 
 
-_STEP_CHECK_KEYS = (
+_FAILURE_SUMMARY_KEYS = (
     "success",
     "reason",
-    "check",
     "message",
+)
+
+# Numeric pose/region metrics swept into geometry_judgment for revise prompts.
+_GEOMETRY_JUDGMENT_KEYS = (
     "xy_distance_m",
     "z_relative_m",
     "ee_object_xy_distance_m",
     "ee_object_distance_m",
     "ee_target_distance_m",
     "ee_target_tolerance_m",
-    "gripper_object_contact",
     "lift_delta_m",
+    "object_z_m",
+    "baseline_z_m",
+    "xy_offset_m",
+    "z_offset_m",
 )
+
+# Selected scalars from evaluator ``geometry`` blocks (e.g. grasp_object).
+_GEOMETRY_BLOCK_JUDGMENT_KEYS = (
+    "xy_offset_m",
+    "z_offset_m",
+    "ee_yaw_deg",
+    "angle_closing_vs_long_deg",
+    "angle_closing_vs_short_deg",
+)
+
+
+def _build_geometry_judgment(primitive_check: dict[str, Any]) -> dict[str, Any]:
+    judgment: dict[str, Any] = {}
+    for key in _GEOMETRY_JUDGMENT_KEYS:
+        if key in primitive_check and primitive_check[key] is not None:
+            judgment[key] = primitive_check[key]
+    geometry = primitive_check.get("geometry")
+    if isinstance(geometry, dict):
+        for key in _GEOMETRY_BLOCK_JUDGMENT_KEYS:
+            if key in geometry and geometry[key] is not None:
+                judgment.setdefault(key, geometry[key])
+    return judgment
+
+
+def slim_primitive_check(primitive_check: dict[str, Any]) -> dict[str, Any]:
+    out = {k: primitive_check[k] for k in _FAILURE_SUMMARY_KEYS if k in primitive_check}
+    judgment = _build_geometry_judgment(primitive_check)
+    if judgment:
+        out["geometry_judgment"] = judgment
+    return out
 
 
 def _json_block(data: Any, *, compact: bool = True) -> str:
@@ -101,14 +137,6 @@ def _round_positions(positions: dict[str, Any]) -> dict[str, list[float]]:
             out[str(name)] = [round(float(x), 2) for x in pos[:3]]
         except (TypeError, ValueError, IndexError):
             continue
-    return out
-
-
-def slim_primitive_check(primitive_check: dict[str, Any]) -> dict[str, Any]:
-    out = {k: primitive_check[k] for k in _STEP_CHECK_KEYS if k in primitive_check}
-    traceback_text = primitive_check.get("traceback")
-    if traceback_text:
-        out["traceback"] = str(traceback_text)
     return out
 
 
@@ -217,8 +245,9 @@ def _build_revise_user_prompt(
     prior_learning_successes: list[dict[str, Any]] | None = None,
     prior_failure_reasons: list[str] | None = None,
     human_guidance: str | None = None,
-    session: Any | None = None,
     scene: dict[str, Any] | None = None,
+    scene_before: dict[str, Any] | None = None,
+    scene_after: dict[str, Any] | None = None,
 ) -> str:
     header = f"revise_primitive:{primitive_index}"
     if fail_index is not None and fail_tool:
@@ -227,9 +256,12 @@ def _build_revise_user_prompt(
         header,
         f"resolved:{_json_block(resolved)}",
         f"failed_primitive:{_json_block(failed_primitive)}",
-        f"failure_reason:{_json_block(str(primitive_check.get('reason', '') or ''))}",
-        f"check:{_json_block(slim_primitive_check(primitive_check))}",
+        f"failure:{_json_block(slim_primitive_check(primitive_check))}",
     ]
+    if scene_before is not None:
+        parts.append(f"scene_before:{_json_block(scene_before)}")
+    if scene_after is not None:
+        parts.append(f"scene_after:{_json_block(scene_after)}")
     if scene is not None:
         positions = _scene_positions_block(scene, resolved)
         if positions:
@@ -248,10 +280,6 @@ def _build_revise_user_prompt(
     guidance = str(human_guidance or "").strip()
     if guidance:
         parts.append(f"human_guidance:{_json_block(guidance)}")
-    if session is not None:
-        attempt_history = session.attempt_history()
-        if attempt_history:
-            parts.append(f"attempt_history:{_json_block(attempt_history)}")
     return "\n".join(parts)
 
 
@@ -269,7 +297,8 @@ def build_revise_primitive_prompt(
     prior_learning_successes: list[dict[str, Any]] | None = None,
     prior_failure_reasons: list[str] | None = None,
     human_guidance: str | None = None,
-    session: Any | None = None,
+    scene_before: dict[str, Any] | None = None,
+    scene_after: dict[str, Any] | None = None,
 ) -> RevisePrimitivePrompt:
     """Build system/user prompts for primitive parameter revision."""
     del locked_primitives, remaining_primitives  # kept for caller API compatibility
@@ -284,7 +313,8 @@ def build_revise_primitive_prompt(
         prior_learning_successes=prior_learning_successes,
         prior_failure_reasons=prior_failure_reasons,
         human_guidance=human_guidance,
-        session=session,
         scene=scene,
+        scene_before=scene_before,
+        scene_after=scene_after,
     )
     return RevisePrimitivePrompt(system=system_revise_primitive(tool), user=user)

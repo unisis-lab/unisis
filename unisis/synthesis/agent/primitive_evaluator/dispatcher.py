@@ -53,4 +53,4 @@ def evaluate_primitive(
     if tool == "settle":
         return evaluate_settle(env, source=source, basket=basket, region=region)
 
-    return {"success": True, "reason": "NO_CHECK", "check": tool}
+    return {"success": True, "reason": "NO_CHECK"}

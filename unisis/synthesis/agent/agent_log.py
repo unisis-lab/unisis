@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import sys
+import textwrap
 from typing import Any
 
 # ANSI colors (disabled when stdout is not a TTY or UNISIS_AGENT_LOG_NO_COLOR=1).
@@ -38,6 +41,50 @@ def _prefix(tag: str, color: str) -> str:
     return _c(f"[TaskAgent:{tag}]", _BOLD, color)
 
 
+def _log_width() -> int | None:
+    raw = os.environ.get("UNISIS_AGENT_LOG_WIDTH", "120").strip()
+    try:
+        configured = int(raw)
+    except ValueError:
+        configured = 120
+    if configured <= 0:
+        return None
+    terminal_width = shutil.get_terminal_size((configured, 20)).columns
+    return max(60, min(configured, terminal_width))
+
+
+def _print_wrapped(
+    text: str,
+    *,
+    prefix: str = "",
+    color: str = "",
+    subsequent_indent: str = "  ",
+) -> None:
+    width = _log_width()
+    if width is None:
+        print(f"{prefix}{_c(text, color) if color else text}", flush=True)
+        return
+
+    first_prefix = prefix
+    next_prefix = " " * len(prefix) + subsequent_indent
+    for raw_line in str(text).splitlines() or [""]:
+        if not raw_line:
+            print(first_prefix, flush=True)
+            first_prefix = next_prefix
+            continue
+        line_width = max(20, width - len(first_prefix))
+        wrapped = textwrap.wrap(
+            raw_line,
+            width=line_width,
+            break_long_words=False,
+            break_on_hyphens=False,
+        ) or [raw_line]
+        for part in wrapped:
+            body = _c(part, color) if color else part
+            print(f"{first_prefix}{body}", flush=True)
+            first_prefix = next_prefix
+
+
 def _pretty_json(data: Any, *, max_chars: int = 12000) -> str:
     try:
         text = json.dumps(data, indent=2, ensure_ascii=False)
@@ -66,7 +113,7 @@ def _log_gap() -> None:
 
 
 def log_info(msg: str, *, scope: str = "") -> None:
-    print(f"{_prefix('INFO', _CYAN)} {_scope_text(scope)}{msg}", flush=True)
+    _print_wrapped(str(msg), prefix=f"{_prefix('INFO', _CYAN)} {_scope_text(scope)}")
     _log_gap()
 
 
@@ -92,9 +139,10 @@ def log_scene_context(scene: dict[str, Any]) -> None:
             ensure_ascii=False,
             separators=(",", ":"),
         )
-        print(
-            f"{_prefix('SCENE', _BLUE)} positions={_c(positions_text, _DIM)}",
-            flush=True,
+        _print_wrapped(
+            f"positions={positions_text}",
+            prefix=f"{_prefix('SCENE', _BLUE)} ",
+            color=_DIM,
         )
     _log_gap()
 
@@ -108,7 +156,7 @@ def log_llm_request(
 ) -> None:
     print(f"{_prefix('LLM→IN', _MAGENTA)} phase={phase}", flush=True)
     print(_c("--- system ---", _BOLD, _MAGENTA), flush=True)
-    print(_c(system.strip(), _DIM), flush=True)
+    _print_wrapped(system.strip(), color=_DIM)
     if history:
         print(
             _c(f"--- history ({len(history)} messages) ---", _BOLD, _MAGENTA),
@@ -119,9 +167,9 @@ def log_llm_request(
             content = str(message.get("content", "")).strip()
             color = _WHITE if role == "user" else _GREEN
             print(_c(f"[{index}] {role}:", _BOLD, _DIM), flush=True)
-            print(_c(content, color), flush=True)
+            _print_wrapped(content, color=color)
     print(_c("--- user (current) ---", _BOLD, _MAGENTA), flush=True)
-    print(_c(user.strip(), _WHITE), flush=True)
+    _print_wrapped(user.strip(), color=_WHITE)
     _log_gap()
 
 
@@ -149,7 +197,7 @@ def log_llm_response(phase: str, raw_text: str) -> None:
         body = json.dumps(parsed, indent=2, ensure_ascii=False)
     except json.JSONDecodeError:
         pass
-    print(_c(body, _GREEN), flush=True)
+    _print_wrapped(body, color=_GREEN)
     _log_gap()
 
 
@@ -166,7 +214,7 @@ def log_adjustment_zh(text: str, *, scope: str = "") -> None:
     if not t:
         return
     print(f"{_prefix('思路', _CYAN)} {_scope_text(scope)}".rstrip(), flush=True)
-    print(_c(_format_summary_text(t), _WHITE), flush=True)
+    _print_wrapped(_format_summary_text(t), color=_WHITE)
     _log_gap()
 
 
@@ -178,22 +226,21 @@ def log_revise_analysis(label: str, text: str, *, scope: str = "") -> None:
         f"{_prefix(label, _CYAN)} {_scope_text(scope)}".rstrip(),
         flush=True,
     )
-    print(_c(t, _WHITE), flush=True)
+    _print_wrapped(t, color=_WHITE)
     _log_gap()
 
 
 def log_plan_summary(summary: str, primitives: list[dict[str, Any]]) -> None:
     print(f"{_prefix('PLAN', _CYAN)}", flush=True)
-    print(_c(_format_summary_text(str(summary)), _WHITE), flush=True)
+    _print_wrapped(_format_summary_text(str(summary)), color=_WHITE)
     for i, primitive in enumerate(primitives):
         tool = primitive.get("tool", "?")
         params = primitive.get("params", {})
         note = primitive.get("note", "")
-        print(
-            f"{_prefix('PLAN', _CYAN)}   {i + 1}. {_c(tool, _BOLD, _YELLOW)} "
-            f"params={params}  {_c(note, _DIM)}",
-            flush=True,
-        )
+        line = f"{i + 1}. {tool} params={params}"
+        if note:
+            line += f"  {note}"
+        _print_wrapped(line, prefix=f"{_prefix('PLAN', _CYAN)}   ", color=_YELLOW)
     _log_gap()
 
 
@@ -226,14 +273,14 @@ def log_tool_fail(
     scope: str = "",
     traceback_text: str | None = None,
 ) -> None:
-    print(f"{_prefix('EXEC', _RED)} {_scope_text(scope)}  FAILED: {error}", flush=True)
+    _print_wrapped(
+        f"FAILED: {error}",
+        prefix=f"{_prefix('EXEC', _RED)} {_scope_text(scope)}  ",
+        color=_RED,
+    )
     if traceback_text:
         print(f"{_prefix('TRACE', _RED)} {_scope_text(scope)}", flush=True)
-        print(
-            traceback_text,
-            end="" if traceback_text.endswith("\n") else "\n",
-            flush=True,
-        )
+        _print_wrapped(traceback_text.rstrip("\n"), color=_RED)
     _log_gap()
 
 
@@ -245,7 +292,6 @@ def log_primitive_pass(
     event: str = "check",
     scope: str = "",
 ) -> None:
-    check = str(evaluation.get("check", "?"))
     reason = str(evaluation.get("reason", "OK"))
     tag = {"check": "CHECK", "recheck": "RECHECK", "recheck_skip": "RECHECK"}.get(
         event, "CHECK"
@@ -258,12 +304,12 @@ def log_primitive_pass(
     metrics = " ".join(_failure_metrics_lines(evaluation))
     line = (
         f"{_prefix(tag, _GREEN)} {_scope_text(scope)}primitive {primitive_index + 1} {tool} "
-        f"{_c('PASS', _BOLD, _GREEN)} check={check} reason={reason}{extra}"
+        f"{_c('PASS', _BOLD, _GREEN)} reason={reason}{extra}"
     )
     if metrics:
         line += f" {metrics}"
     print(_c("─" * 48, _GREEN), flush=True)
-    print(line, flush=True)
+    _print_wrapped(line)
     print(_c("─" * 48, _GREEN), flush=True)
     _log_gap()
 
@@ -316,7 +362,6 @@ def _emit_primitive_failure(
     scope: str = "",
 ) -> None:
     reason = str(primitive_check.get("reason", "?"))
-    check = str(primitive_check.get("check", "?"))
     sep = _c("!" * 64, _BOLD, _RED)
     print(sep, flush=True)
     print(
@@ -325,19 +370,23 @@ def _emit_primitive_failure(
         flush=True,
     )
     print(
-        f"{_prefix('判定失败', _RED)} check={check} reason={_c(reason, _BOLD, _RED)}",
+        f"{_prefix('判定失败', _RED)} reason={_c(reason, _BOLD, _RED)}",
         flush=True,
     )
     for line in _failure_metrics_lines(primitive_check):
-        print(f"{_prefix('判定失败', _RED)}   {line}", flush=True)
+        _print_wrapped(line, prefix=f"{_prefix('判定失败', _RED)}   ")
     if primitive_params:
-        print(
-            f"{_prefix('判定失败', _RED)}   params={primitive_params}",
-            flush=True,
+        _print_wrapped(
+            f"params={primitive_params}",
+            prefix=f"{_prefix('判定失败', _RED)}   ",
         )
     geom = primitive_check.get("geometry") or {}
     for hint in geom.get("hints_zh") or geom.get("hints") or []:
-        print(f"{_prefix('判定失败', _RED)}   {_c(str(hint), _YELLOW)}", flush=True)
+        _print_wrapped(
+            str(hint),
+            prefix=f"{_prefix('判定失败', _RED)}   ",
+            color=_YELLOW,
+        )
     print(sep, flush=True)
     _log_gap()
 
@@ -420,12 +469,12 @@ def log_primitive_check(
 def log_evaluation(evaluation: dict[str, Any]) -> None:
     if evaluation.get("success"):
         print(_c("─" * 48, _GREEN), flush=True)
-        print(
-            f"{_prefix('EVAL', _GREEN)} {_c('PASS', _BOLD, _GREEN)} "
-            f"reason={evaluation.get('reason')} "
+        _print_wrapped(
+            f"PASS reason={evaluation.get('reason')} "
             f"xy={evaluation.get('xy_distance_m')} "
             f"z_rel={evaluation.get('z_relative_m')}",
-            flush=True,
+            prefix=f"{_prefix('EVAL', _GREEN)} ",
+            color=_GREEN,
         )
         print(_c("─" * 48, _GREEN), flush=True)
         _log_gap()

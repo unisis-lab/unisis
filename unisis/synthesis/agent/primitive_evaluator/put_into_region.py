@@ -21,5 +21,4 @@ def evaluate_put_into_region(
         basket_name=basket,
         region=step_region,
     )
-    result["check"] = "place"
     return result

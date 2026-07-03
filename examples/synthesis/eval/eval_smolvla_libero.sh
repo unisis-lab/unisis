@@ -58,7 +58,8 @@
 #       reset + settle 后、policy 开始前的零动作等待步数。默认 10。
 #
 #   --replay-hz=<float>
-#       策略控制频率（Hz），对齐 ReplayEnv.step_action。默认 20（robosuite 控制频率）。
+#       策略控制频率（Hz），对齐 ReplayEnv.step_action。默认 20，贴近官方 LIBERO rollout。
+#       如果训练数据的 action 是帧间 eef delta，可临时改成录制 fps 做诊断。
 #
 # 【观测 / 相机】
 #   --camera-res <W> <H>

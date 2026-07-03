@@ -230,11 +230,12 @@ def execute_primitive(env: UnisisBaseEnv, primitive: dict[str, Any]) -> dict[str
             if params.get("final_hold_ms") is not None
             else None,
         )
+        region = str(params.get("region") or "contain_region")
         out = put_into_region(
             env,
             grasped_object_name=str(grasped),
             target_object_name=str(target),
-            region=str(params.get("region", "contain_region")),
+            region=region,
             placement_kwargs=deepcopy(placement_kwargs),
         )
         release = open_gripper(
