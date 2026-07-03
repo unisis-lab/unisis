@@ -5,16 +5,13 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from unisis.synthesis.agent.primitive_registry import (
+    compact_tool_schema,
+    primitive_revision_prompt,
+)
 from unisis.synthesis.agent.serialize import to_json_safe
 
-# Minimal tool schema (full TOOL_CATALOG in tools.py is for docs only).
-_COMPACT_TOOLS = (
-    "open_gripper{settle_steps?}|"
-    "close_gripper{pre_force_steps?,post_force_steps?,sustain_closed_steps?}|settle{steps}|"
-    "grasp_object{object_name,pregrasp_offset,world_top_inset,width_clearance,max_gripper_width,num_waypoints?,approach_step_size?,final_hold_ms?}|"
-    "move_relative_pose{dx,dy,dz,grasped_object_name?,cartesian_step_size?,num_waypoints?,final_hold_ms?}|"
-    "put_into_region{grasped_object_name,target_object_name,region,bottom_clearance,preplace_offset,approach_step_size?,num_waypoints?,final_hold_ms?,open_settle_steps?}"
-)
+_COMPACT_TOOLS = compact_tool_schema()
 
 _DEFAULT_SEQUENCE = (
     "open_gripper->grasp_object->close_gripper->"
@@ -23,8 +20,9 @@ _DEFAULT_SEQUENCE = (
 )
 
 _FIRST_TRY = (
-    "pregrasp_offset=0.08,world_top_inset=0.015,width_clearance=0.005,"
-    "max_gripper_width=0.078,lift_dz=0.2,bottom_clearance=0.12,preplace_offset=0.1,settle=80"
+    "pregrasp_offset=0.08,world_top_inset=0.0,"
+    "grasp_force=(-20,-20),lift_dz=0.2,bottom_clearance=0.12,"
+    "preplace_offset=0.1,settle=80"
 )
 
 SYSTEM_RESOLVE = """Map task to scene entity ids. Output ONLY JSON:
@@ -48,10 +46,18 @@ First-try: {_FIRST_TRY}
 Tools: {_COMPACT_TOOLS}
 No closing_axis/bound_object/weld. put_into_region auto-opens gripper."""
 
-SYSTEM_REVISE_STEP = f"""Revise ONE failed step. Output ONLY JSON: {{"tool":"...","params":{{...}}}}
-Change only this step's params; keep tool unless necessary.
-NOT_GRASPED->grasp params; NOT_LIFTED->grasp and/or lift dz; XY_OFFSET/Z_OFFSET->put_into_region.
-Tools: {_COMPACT_TOOLS}"""
+
+def system_revise_primitive(tool: str) -> str:
+    """Build a tool-specific system prompt for primitive parameter revision."""
+    primitive_prompt = primitive_revision_prompt(tool)
+    return (
+        "Revise ONE failed primitive. Output ONLY JSON: "
+        f'{{"tool":"{str(tool or "")}","params":{{...}}}}\n'
+        f"{primitive_prompt}\n"
+        "Only change this primitive's params. Do not add, remove, reorder, or "
+        "switch primitives. Keep tool unchanged."
+    )
+
 
 _STEP_CHECK_KEYS = (
     "success",
@@ -61,6 +67,10 @@ _STEP_CHECK_KEYS = (
     "xy_distance_m",
     "z_relative_m",
     "ee_object_xy_distance_m",
+    "ee_object_distance_m",
+    "ee_target_distance_m",
+    "ee_target_tolerance_m",
+    "gripper_object_contact",
     "lift_delta_m",
 )
 
@@ -99,8 +109,6 @@ def slim_tunable_params(steps: list[dict[str, Any]]) -> dict[str, Any]:
                     "object_name",
                     "pregrasp_offset",
                     "world_top_inset",
-                    "width_clearance",
-                    "max_gripper_width",
                 )
                 if k in params
             }
@@ -176,6 +184,7 @@ def user_revise_step(
         header,
         f"resolved:{_json_block(resolved)}",
         f"failed_step:{_json_block(failed_step)}",
+        f"failure_reason:{_json_block(str(step_check.get('reason', '') or ''))}",
         f"check:{_json_block(slim_step_check(step_check))}",
     ]
     if prior_failure_reasons:

@@ -1,5 +1,3 @@
-"""Geometric grasp hints for step-level LLM feedback."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -7,13 +5,19 @@ from typing import Any
 import numpy as np
 
 from unisis.synthesis.utils import UnisisBaseEnv
+from unisis.synthesis.utils.api.queries.contact_queries import is_gripper_in_contact
 from unisis.synthesis.utils.api.queries.relation_queries import _world_aabb
-from unisis.synthesis.utils.api.queries.state_queries import get_eef_pose, get_object_pose
+from unisis.synthesis.utils.api.queries.state_queries import (
+    get_eef_pose,
+    get_object_pose,
+)
 from unisis.synthesis.utils.engines.grasp.geometry import (
     extract_entity_trimesh,
     quat_to_rotmat_wxyz,
     to_numpy,
 )
+
+_GRASP_TARGET_TOLERANCE_M = 0.02
 
 
 def _eef_yaw_deg(quat_wxyz: Any) -> float:
@@ -110,12 +114,12 @@ def build_grasp_geometry_feedback(
     hints: list[str] = []
     hints_zh: list[str] = []
 
-    if xy_offset > 0.04:
-        hints.append(
-            f"Gripper XY offset {xy_offset:.3f}m from object center — tune pregrasp_offset "
-            "or world_top_inset."
-        )
-        hints_zh.append("夹爪水平偏移偏大，调 pregrasp_offset 或 world_top_inset")
+    # Disabled for now: these prescriptive hints can mislead primitive revision.
+    # if xy_offset > 0.04:
+    #     hints.append(
+    #         f"Gripper XY offset {xy_offset:.3f}m from object center."
+    #     )
+    #     hints_zh.append("夹爪水平偏移偏大")
 
     return {
         "object_pos": obj_pos.tolist(),
@@ -126,9 +130,15 @@ def build_grasp_geometry_feedback(
         "object_extent_xyz_m": [extent_x, extent_y, extent_z]
         if extent_x is not None
         else None,
-        "local_extent_xyz_m": axis_info.get("local_extent_xyz_m") if axis_info else None,
-        "gripper_closing_dir_xy": closing_xy.tolist() if closing_xy is not None else None,
-        "gripper_jaw_open_dir_xy": jaw_open_xy.tolist() if jaw_open_xy is not None else None,
+        "local_extent_xyz_m": axis_info.get("local_extent_xyz_m")
+        if axis_info
+        else None,
+        "gripper_closing_dir_xy": closing_xy.tolist()
+        if closing_xy is not None
+        else None,
+        "gripper_jaw_open_dir_xy": jaw_open_xy.tolist()
+        if jaw_open_xy is not None
+        else None,
         "gripper_approach_dir": approach_dir.tolist(),
         "object_long_axis_xy": (
             axis_info.get("long_axis_xy").tolist()
@@ -141,4 +151,74 @@ def build_grasp_geometry_feedback(
         "closing_axis_mode": "object_short_axis",
         "hints": hints,
         "hints_zh": hints_zh,
+    }
+
+
+def _extract_grasp_target_pos(result: dict[str, Any] | None) -> np.ndarray | None:
+    if not isinstance(result, dict):
+        return None
+    detail = result.get("detail") if isinstance(result.get("detail"), dict) else {}
+    target = detail.get("grasp_pos")
+    if target is None:
+        target = result.get("grasp_pos")
+    if target is None:
+        return None
+    return to_numpy(target).reshape(-1)[:3]
+
+
+def _check_grasp_target_reached(
+    env: UnisisBaseEnv,
+    *,
+    result: dict[str, Any] | None,
+) -> dict[str, Any]:
+    target_pos = _extract_grasp_target_pos(result)
+    if target_pos is None:
+        return {"reached": True}
+    ee_pos = to_numpy(get_eef_pose(env)[0]).reshape(-1)[:3]
+    distance = float(np.linalg.norm(ee_pos - target_pos))
+    return {
+        "reached": distance <= _GRASP_TARGET_TOLERANCE_M,
+        "ee_target_distance_m": distance,
+        "ee_target_tolerance_m": _GRASP_TARGET_TOLERANCE_M,
+        "grasp_target_pos": target_pos.tolist(),
+    }
+
+
+def evaluate_grasp_object(
+    env: UnisisBaseEnv,
+    *,
+    source: str,
+    result: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    # Approach only: fingers are still open, so target contact here means the
+    # computed grasp pose or approach motion already contacts the object.
+
+    has_contact = is_gripper_in_contact(env, source)
+    target_check = _check_grasp_target_reached(env, result=result)
+    if not target_check["reached"]:
+        out = {
+            "success": False,
+            "reason": "GRASP_CONTACT",
+            "check": "approach",
+            "gripper_object_contact": has_contact,
+            **target_check,
+        }
+        out["geometry"] = build_grasp_geometry_feedback(env, object_name=source)
+        return out
+    if has_contact:
+        out = {
+            "success": False,
+            "reason": "GRASP_CONTACT",
+            "check": "approach",
+            "gripper_object_contact": True,
+            **target_check,
+        }
+        out["geometry"] = build_grasp_geometry_feedback(env, object_name=source)
+        return out
+    return {
+        "success": True,
+        "reason": "OK",
+        "check": "approach",
+        "gripper_object_contact": False,
+        **target_check,
     }

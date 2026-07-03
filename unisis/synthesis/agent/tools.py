@@ -5,6 +5,10 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from unisis.synthesis.agent.primitive_registry import (
+    primitive_catalog,
+    primitive_names,
+)
 from unisis.synthesis.utils import (
     UnisisBaseEnv,
     close_gripper,
@@ -14,94 +18,57 @@ from unisis.synthesis.utils import (
     put_into_region,
 )
 
-TOOL_NAMES: tuple[str, ...] = (
-    "open_gripper",
-    "close_gripper",
-    "grasp_object",
-    "move_relative_pose",
-    "put_into_region",
-    "settle",
-)
-
-# JSON schema excerpt for LLM prompts (not enforced by a formal validator).
-TOOL_CATALOG: list[dict[str, Any]] = [
-    {
-        "name": "open_gripper",
-        "description": "Open gripper before a new grasp.",
-        "params": {
-            "settle_steps": "int sim steps after opening, default 80",
-        },
-    },
-    {
-        "name": "grasp_object",
-        "description": "Approach and grasp (top-down; closing axis auto from object short axis).",
-        "params": {
-            "object_name": "string, required",
-            "pregrasp_offset": "float meters above grasp (code default 0; you must suggest a try value)",
-            "world_top_inset": "float meters below object top (code default 0; you must suggest a try value)",
-            "width_clearance": "float (code default 0; you must suggest a try value)",
-            "max_gripper_width": "float meters (code default 0; you must suggest a try value)",
-            "num_waypoints": "optional int pregrasp path waypoints, default 100",
-            "approach_step_size": "optional float cartesian grasp approach step, default 0.002",
-            "final_hold_ms": "optional float final hold after joint paths; omitted uses env default",
-        },
-    },
-    {
-        "name": "close_gripper",
-        "description": "Close gripper after grasp_object (contact/friction only).",
-        "params": {
-            "pre_force_steps": "int sim steps before force application, default 500",
-            "post_force_steps": "int sim steps after force application, default 200",
-            "sustain_closed_steps": "int sim steps to sustain close command, default 400",
-        },
-    },
-    {
-        "name": "move_relative_pose",
-        "description": "Move end-effector by world-frame delta; optional orientation change.",
-        "params": {
-            "dx": "float meters",
-            "dy": "float meters",
-            "dz": "float meters",
-            "orientation_deg": "optional [roll, pitch, yaw] Euler degrees in world frame",
-            "grasped_object_name": "optional, for collision-aware lift while grasped",
-            "cartesian_step_size": "optional float cartesian step for cartesian_push, default 0.002",
-            "num_waypoints": "optional int waypoints for planner='plan', default 100",
-            "final_hold_ms": "optional float final hold after path; omitted uses env default",
-        },
-    },
-    {
-        "name": "put_into_region",
-        "description": "Place grasped object into a container region; auto-opens gripper when done.",
-        "params": {
-            "grasped_object_name": "string, required",
-            "target_object_name": "string, required (e.g. basket_1)",
-            "region": "string, default contain_region",
-            "bottom_clearance": "float (code default 0; you must suggest a try value)",
-            "preplace_offset": "float (code default 0; you must suggest a try value)",
-            "approach_step_size": "optional float cartesian placement approach step, default 0.002",
-            "num_waypoints": "optional int preplace path waypoints, default 100",
-            "final_hold_ms": "optional float final hold after joint paths; omitted uses env default",
-        },
-    },
-    {
-        "name": "settle",
-        "description": "Run simulation steps to let physics settle.",
-        "params": {"steps": "int (code default 0; you must suggest a try value)"},
-    },
-]
+TOOL_NAMES: tuple[str, ...] = primitive_names()
+TOOL_CATALOG: list[dict[str, Any]] = primitive_catalog()
 
 
 def _default_grasp_kwargs(
     *,
+    grasp_engine: str = "world_center_up",
     pregrasp_offset: float = 0.0,
     world_top_inset: float = 0.0,
     closing_axis: str = "object_short_axis",
     width_clearance: float = 0.0,
     max_gripper_width: float = 0.0,
+    local_aabb_approach_rotation_deg: float | None = None,
+    local_aabb_center_offset: Any | None = None,
+    local_aabb_direction: str | None = None,
+    local_aabb_surface_offset: float | None = None,
+    approach_axis: Any | None = None,
+    approach_axis_frame: str | None = None,
     num_waypoints: int | None = None,
     approach_step_size: float | None = None,
     final_hold_ms: float | None = None,
 ) -> dict[str, Any]:
+    grasp_engine = str(grasp_engine or "world_center_up")
+    if grasp_engine not in {"world_center_up", "local_aabb"}:
+        raise ValueError(
+            "grasp_object params.grasp_engine must be 'world_center_up' or "
+            f"'local_aabb', got {grasp_engine!r}."
+        )
+    engine_context: dict[str, Any]
+    if grasp_engine == "world_center_up":
+        engine_context = {
+            "world_top_inset": world_top_inset,
+            "closing_axis": closing_axis,
+        }
+    else:
+        engine_context = {}
+        if local_aabb_approach_rotation_deg is not None:
+            engine_context["local_aabb_approach_rotation_deg"] = (
+                local_aabb_approach_rotation_deg
+            )
+        if local_aabb_center_offset is not None:
+            engine_context["local_aabb_center_offset"] = local_aabb_center_offset
+        if local_aabb_direction is not None:
+            engine_context["local_aabb_direction"] = local_aabb_direction
+        if local_aabb_surface_offset is not None:
+            engine_context["local_aabb_surface_offset"] = local_aabb_surface_offset
+        if approach_axis is not None:
+            engine_context["approach_axis"] = approach_axis
+        if approach_axis_frame is not None:
+            engine_context["approach_axis_frame"] = approach_axis_frame
+
     grasp_kwargs = {
         "grasp_context": {
             "pregrasp_offset": pregrasp_offset,
@@ -109,12 +76,9 @@ def _default_grasp_kwargs(
             "max_gripper_width": max_gripper_width,
         },
         "grasp_engine": {
-            "world_center_up": {
+            grasp_engine: {
                 "init": {},
-                "context": {
-                    "world_top_inset": world_top_inset,
-                    "closing_axis": closing_axis,
-                },
+                "context": engine_context,
             }
         },
     }
@@ -151,10 +115,12 @@ def _default_placement_kwargs(
     return placement_kwargs
 
 
-def execute_tool(env: UnisisBaseEnv, step: dict[str, Any]) -> dict[str, Any]:
-    """Run one agent plan step. ``step`` must contain ``tool`` and optional ``params``."""
-    tool = str(step.get("tool", "")).strip()
-    params = step.get("params") if isinstance(step.get("params"), dict) else {}
+def execute_primitive(env: UnisisBaseEnv, primitive: dict[str, Any]) -> dict[str, Any]:
+    """Run one agent primitive call. It must contain ``tool`` and optional ``params``."""
+    tool = str(primitive.get("tool", "")).strip()
+    params = (
+        primitive.get("params") if isinstance(primitive.get("params"), dict) else {}
+    )
 
     if tool not in TOOL_NAMES:
         raise ValueError(f"Unknown tool {tool!r}. Allowed: {TOOL_NAMES}")
@@ -166,6 +132,7 @@ def execute_tool(env: UnisisBaseEnv, step: dict[str, Any]) -> dict[str, Any]:
     if tool == "close_gripper":
         out = close_gripper(
             env,
+            grasp_force=params.get("grasp_force"),
             pre_force_steps=int(params.get("pre_force_steps", 500)),
             post_force_steps=int(params.get("post_force_steps", 200)),
             sustain_closed_steps=int(params.get("sustain_closed_steps", 400)),
@@ -177,11 +144,28 @@ def execute_tool(env: UnisisBaseEnv, step: dict[str, Any]) -> dict[str, Any]:
         if not object_name:
             raise ValueError("grasp_object requires params.object_name")
         grasp_kwargs = _default_grasp_kwargs(
+            grasp_engine=str(params.get("grasp_engine") or "world_center_up"),
             pregrasp_offset=float(params.get("pregrasp_offset", 0.0)),
             world_top_inset=float(params.get("world_top_inset", 0.0)),
             closing_axis="object_short_axis",
             width_clearance=float(params.get("width_clearance", 0.0)),
             max_gripper_width=float(params.get("max_gripper_width", 0.0)),
+            local_aabb_approach_rotation_deg=float(
+                params["local_aabb_approach_rotation_deg"]
+            )
+            if params.get("local_aabb_approach_rotation_deg") is not None
+            else None,
+            local_aabb_center_offset=params.get("local_aabb_center_offset"),
+            local_aabb_direction=str(params["local_aabb_direction"])
+            if params.get("local_aabb_direction") is not None
+            else None,
+            local_aabb_surface_offset=float(params["local_aabb_surface_offset"])
+            if params.get("local_aabb_surface_offset") is not None
+            else None,
+            approach_axis=params.get("approach_axis"),
+            approach_axis_frame=str(params["approach_axis_frame"])
+            if params.get("approach_axis_frame") is not None
+            else None,
             num_waypoints=int(params["num_waypoints"])
             if params.get("num_waypoints") is not None
             else None,

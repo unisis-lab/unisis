@@ -15,8 +15,8 @@ from unisis.synthesis.agent.prompts import (
     SYSTEM_PLAN,
     SYSTEM_RESOLVE,
     SYSTEM_RESOLVE_AND_PLAN,
-    SYSTEM_REVISE_STEP,
     slim_tunable_params,
+    system_revise_primitive,
     user_make_plan,
     user_resolve_and_plan,
     user_resolve_task,
@@ -31,7 +31,7 @@ from unisis.synthesis.agent.scene_randomize import (
     stabilize_before_task_motion,
 )
 from unisis.synthesis.agent.step_evaluator import StepEvalContext, evaluate_step
-from unisis.synthesis.agent.tools import execute_tool
+from unisis.synthesis.agent.tools import execute_primitive
 from unisis.synthesis.utils import UnisisBaseEnv, open_gripper
 from unisis.utils.llm_client import chat_completion_raw, parse_json_object
 from unisis.utils.llm_config import LLMConfig
@@ -60,6 +60,14 @@ class _PlanPassOutcome:
     fail_step_check: dict[str, Any] | None = None
 
 
+@dataclass
+class _PrimitiveExecutionOutcome:
+    result: dict[str, Any]
+    step_check: dict[str, Any]
+    attempts: list[dict[str, Any]]
+    succeeded: bool
+
+
 def _validate_plan(plan: dict[str, Any]) -> list[dict[str, Any]]:
     steps = plan.get("steps")
     if not isinstance(steps, list) or not steps:
@@ -81,36 +89,6 @@ class _PendingStepRecheck:
     step_index: int
     step: dict[str, Any]
     deadline: float
-
-
-def _find_grasp_step_index(plan_steps: list[dict[str, Any]], before: int) -> int:
-    for j in range(min(before, len(plan_steps) - 1), -1, -1):
-        if str(plan_steps[j].get("tool")) == "grasp_object":
-            return j
-    return before
-
-
-def _resolve_revise_index(
-    plan_steps: list[dict[str, Any]],
-    fail_index: int,
-    step_check: dict[str, Any],
-) -> int:
-    """Grasp failures on close/lift should revise grasp_object, not empty close_gripper."""
-    fail_tool = str(plan_steps[fail_index].get("tool", ""))
-    check = str(step_check.get("check", ""))
-    reason = str(step_check.get("reason", ""))
-    if (
-        fail_tool == "close_gripper"
-        or check in {"grasp", "lift"}
-        or reason
-        in {
-            "NOT_GRASPED",
-            "NOT_LIFTED",
-            "OBJECT_DETACHED",
-        }
-    ):
-        return _find_grasp_step_index(plan_steps, fail_index)
-    return fail_index
 
 
 def _collect_failure_reasons(history: list[dict[str, Any]]) -> list[str]:
@@ -162,6 +140,7 @@ def _params_revision_zh(
 
 _REASON_ZH = {
     "NOT_GRASPED": "未夹住",
+    "GRASP_CONTACT": "抓取位接触",
     "NOT_LIFTED": "未抬起",
     "XY_OFFSET": "放置水平偏差",
     "Z_OFFSET": "放置高度偏差",
@@ -236,6 +215,7 @@ class TaskAgentRunner:
         verbose: bool = True,
         step_recheck_delay_s: float = 2.0,
         step_recheck_settle_steps: int = 40,
+        max_primitive_retries: int = 5,
         validation_run_count: int = 3,
         min_agent_successes: int = 3,
     ):
@@ -245,6 +225,7 @@ class TaskAgentRunner:
         # 当前成功一次就进入冻结复检，不再用它作为 learning 阶段的多轮成功门槛。
         # 后续如果恢复多初始状态/多 yaw 的学习阶段，再把该参数接回成功判定和重试预算。
         self.max_step_retries = max(1, int(max_attempts))
+        self.max_primitive_retries = max(1, int(max_primitive_retries))
         self.verbose = verbose
         self.step_recheck_delay_s = max(0.0, float(step_recheck_delay_s))
         self.step_recheck_settle_steps = max(0, int(step_recheck_settle_steps))
@@ -253,7 +234,14 @@ class TaskAgentRunner:
         self._learning_successes_for_prompt: list[dict[str, Any]] = []
         self._failure_reasons_for_prompt: list[str] = []
 
-    def _llm_json(self, phase: str, system: str, user: str) -> dict[str, Any]:
+    def _llm_json(
+        self,
+        phase: str,
+        system: str,
+        user: str,
+        *,
+        history: list[dict[str, str]] | None = None,
+    ) -> dict[str, Any]:
         if self.verbose:
             agent_log.log_llm_request(phase, system=system, user=user)
             agent_log.log_llm_stream_start(phase)
@@ -264,12 +252,16 @@ class TaskAgentRunner:
             config=self.llm_config,
             system=system,
             user=user,
+            history=history,
             temperature=0.2,
             on_token=agent_log.log_llm_stream_token if self.verbose else None,
             ui_pump=ui_pump,
         )
         if self.verbose:
             agent_log.log_llm_stream_end()
+        if history is not None:
+            history.append({"role": "user", "content": user})
+            history.append({"role": "assistant", "content": raw_text})
         return parse_json_object(raw_text)
 
     def resolve_task(self, scene: dict[str, Any]) -> dict[str, Any]:
@@ -344,7 +336,7 @@ class TaskAgentRunner:
             agent_log.log_plan_summary(plan["plan_summary"], steps)
         return plan
 
-    def revise_step(
+    def revise_primitive_params(
         self,
         scene: dict[str, Any],
         resolved: dict[str, Any],
@@ -356,6 +348,9 @@ class TaskAgentRunner:
         plan_steps: list[dict[str, Any]],
         fail_index: int | None = None,
         fail_tool: str = "",
+        log_scope: str = "",
+        llm_phase: str = "revise_step",
+        conversation: list[dict[str, str]] | None = None,
     ) -> dict[str, Any]:
         remaining = plan_steps[step_index + 1 :]
         user = user_revise_step(
@@ -371,7 +366,8 @@ class TaskAgentRunner:
             prior_learning_successes=self._learning_successes_for_prompt,
             prior_failure_reasons=self._failure_reasons_for_prompt,
         )
-        raw = self._llm_json("revise_step", SYSTEM_REVISE_STEP, user)
+        system = system_revise_primitive(str(failed_step.get("tool", "")))
+        raw = self._llm_json(llm_phase, system, user, history=conversation)
         revised = _validate_step(raw)
         prior_params = (
             failed_step.get("params")
@@ -388,14 +384,35 @@ class TaskAgentRunner:
             reason=str(step_check.get("reason", "")),
         )
         if self.verbose:
-            agent_log.log_adjustment_zh(revised["adjustment_zh"])
+            agent_log.log_adjustment_zh(revised["adjustment_zh"], scope=log_scope)
             loc = f"step {step_index + 1}"
             if fail_index is not None and fail_index != step_index:
                 loc = f"step {step_index + 1} (failure at {fail_index + 1})"
             agent_log.log_info(
-                f"Revised {loc}: {revised['tool']} params={revised['params']}"
+                f"Revised {loc}: {revised['tool']}",
+                scope=log_scope,
+            )
+            agent_log.log_info(
+                "params=" + json.dumps(revised["params"], indent=2, ensure_ascii=False),
+                scope=log_scope,
             )
         return revised
+
+    def revise_task(
+        self,
+        scene: dict[str, Any],
+        resolved: dict[str, Any],
+        *,
+        plan_steps: list[dict[str, Any]],
+        verified_steps: list[dict[str, Any]],
+        final_check: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        del scene, resolved, plan_steps, verified_steps, final_check
+        raise NotImplementedError(
+            "Task-level revision is not implemented yet. "
+            "Primitive-level parameter revision is handled by "
+            "revise_primitive_params()."
+        )
 
     def _run_step_recheck(
         self,
@@ -473,27 +490,150 @@ class TaskAgentRunner:
                 verified_steps.append(copy.deepcopy(plan_steps[item.step_index]))
         return remaining, None, None
 
-    def _execute_one_step(
+    def _execute_one_primitive(
         self,
         env: UnisisBaseEnv,
-        step: dict[str, Any],
+        primitive: dict[str, Any],
         *,
-        step_index: int,
-        total_steps: int,
+        primitive_index: int,
+        total_primitives: int,
     ) -> dict[str, Any]:
-        note = step.get("note", "")
-        if self.verbose:
-            agent_log.log_tool_start(
-                step_index + 1, total_steps, str(step["tool"]), str(note)
-            )
         t0 = time.monotonic()
-        detail = execute_tool(env, step)
-        detail["step_index"] = step_index
+        detail = execute_primitive(env, primitive)
+        detail["step_index"] = primitive_index
         detail["elapsed_s"] = round(time.monotonic() - t0, 2)
-        detail["params"] = step.get("params", {})
-        if self.verbose:
-            agent_log.log_tool_ok(float(detail["elapsed_s"]))
+        detail["params"] = primitive.get("params", {})
         return detail
+
+    def _execute_and_check_primitive(
+        self,
+        env: UnisisBaseEnv,
+        primitive: dict[str, Any],
+        *,
+        resolved: dict[str, Any],
+        eval_ctx: StepEvalContext,
+        primitive_index: int,
+        total_primitives: int,
+        enable_agent_revision: bool,
+        scene: dict[str, Any] | None,
+        plan_steps: list[dict[str, Any]],
+        locked_steps: list[dict[str, Any]],
+        step_retry: int,
+    ) -> _PrimitiveExecutionOutcome:
+        primitive_initial_state = snapshot_run_state(env)
+        attempts: list[dict[str, Any]] = []
+        original_tool = str(primitive.get("tool", ""))
+        max_attempts = (
+            self.max_primitive_retries
+            if enable_agent_revision and scene is not None
+            else 1
+        )
+        result: dict[str, Any] = {}
+        step_check: dict[str, Any] = {}
+        primitive_conversation: list[dict[str, str]] = []
+        succeeded = False
+        log_scope = "Primitive"
+        if self.verbose:
+            agent_log.log_info(
+                f"start adjusting primitive step "
+                f"{primitive_index + 1}/{total_primitives}: {original_tool}",
+                scope=log_scope,
+            )
+
+        for attempt in range(1, max_attempts + 1):
+            current_primitive = plan_steps[primitive_index]
+            try:
+                result = self._execute_one_primitive(
+                    env,
+                    current_primitive,
+                    primitive_index=primitive_index,
+                    total_primitives=total_primitives,
+                )
+                result["ok"] = True
+            except Exception as exc:
+                result = {
+                    "tool": current_primitive["tool"],
+                    "ok": False,
+                    "step_index": primitive_index,
+                    "error": str(exc),
+                    "params": current_primitive.get("params", {}),
+                }
+                if self.verbose:
+                    agent_log.log_tool_fail(str(exc), scope=log_scope)
+                step_check = {
+                    "success": False,
+                    "reason": "EXEC_ERROR",
+                    "check": "exec",
+                    "message": str(exc),
+                }
+            else:
+                step_check = evaluate_step(
+                    env,
+                    step=current_primitive,
+                    resolved=resolved,
+                    ctx=eval_ctx,
+                    result=result,
+                )
+                if self.verbose:
+                    agent_log.log_step_check(
+                        primitive_index,
+                        str(current_primitive["tool"]),
+                        step_check,
+                        scope=log_scope,
+                    )
+
+            result["step_check"] = step_check
+            attempts.append(
+                {
+                    "attempt": attempt,
+                    "run": step_retry,
+                    "primitive": copy.deepcopy(current_primitive),
+                    "result": copy.deepcopy(result),
+                    "step_check": copy.deepcopy(step_check),
+                }
+            )
+
+            if result.get("ok") and step_check.get("success"):
+                succeeded = True
+                break
+
+            if self.verbose:
+                agent_log.log_info(
+                    "failure: restored backend state",
+                    scope=log_scope,
+                )
+
+            if self.verbose:
+                agent_log.log_revise_start(
+                    primitive_index,
+                    original_tool,
+                    fail_index=primitive_index,
+                    scope=log_scope,
+                )
+            revised = self.revise_primitive_params(
+                scene,
+                resolved,
+                step_index=primitive_index,
+                failed_step=current_primitive,
+                step_check=step_check,
+                locked_steps=locked_steps,
+                plan_steps=plan_steps,
+                fail_index=primitive_index,
+                fail_tool=original_tool,
+                log_scope=log_scope,
+                llm_phase="primitive_revise_step",
+                conversation=primitive_conversation,
+            )
+            revised["tool"] = original_tool
+            plan_steps[primitive_index] = revised
+            restore_run_local_state(env, primitive_initial_state)
+        result["primitive_attempts"] = attempts
+        return _PrimitiveExecutionOutcome(
+            result=result,
+            step_check=step_check,
+            attempts=attempts,
+            succeeded=succeeded,
+        )
 
     def _execute_plan_pass(
         self,
@@ -505,17 +645,14 @@ class TaskAgentRunner:
         scene: dict[str, Any] | None,
         step_retry: int,
         history: list[dict[str, Any]],
-        run_initial_state: Any | None,
     ) -> _PlanPassOutcome:
         eval_ctx = StepEvalContext(
             source_object=str(resolved["source_object"]),
             basket_object=str(resolved["target_container"]),
         )
         run_results: list[dict[str, Any]] = []
-        pending_rechecks: list[_PendingStepRecheck] = []
         verified_steps: list[dict[str, Any]] = []
         failed = False
-        furthest_initial_pass = -1
         fail_event: str | None = None
         fail_step_index: int | None = None
         fail_step_check: dict[str, Any] | None = None
@@ -543,43 +680,12 @@ class TaskAgentRunner:
             fail_step_index = step_index
             fail_step_check = step_check
             failed = True
-            if not enable_agent_revision:
-                return
-            if scene is None:
-                return
-            revise_index = _resolve_revise_index(plan_steps, step_index, step_check)
-            revise_step = plan_steps[revise_index]
-            verified_steps[:] = verified_steps[:revise_index]
-            if run_initial_state is not None:
-                restore_run_local_state(env, run_initial_state)
-                if self.verbose:
-                    agent_log.log_info("Step failure: restored backend state")
-            if self.verbose:
-                agent_log.log_revise_start(
-                    revise_index,
-                    str(revise_step.get("tool", "")),
-                    fail_index=step_index,
-                )
-            revised = self.revise_step(
-                scene,
-                resolved,
-                step_index=revise_index,
-                failed_step=revise_step,
-                step_check=step_check,
-                locked_steps=verified_steps,
-                plan_steps=plan_steps,
-                fail_index=step_index,
-                fail_tool=str(step.get("tool", "")),
-            )
-            if str(revise_step.get("tool")) == "grasp_object":
-                revised["tool"] = "grasp_object"
-            plan_steps[revise_index] = revised
             history.append(
                 {
                     "run": step_retry,
                     "event": event,
                     "step_index": step_index,
-                    "revise_index": revise_index,
+                    "revise_index": step_index,
                     "tool": step["tool"],
                     "step_check": step_check,
                     "verified_count": len(verified_steps),
@@ -589,106 +695,43 @@ class TaskAgentRunner:
             )
 
         for i in range(len(plan_steps)):
-            remaining, fail_i, fail_check = self._process_due_rechecks(
-                env,
-                pending=pending_rechecks,
-                resolved=resolved,
-                ctx=eval_ctx,
-                verified_steps=verified_steps,
-                plan_steps=plan_steps,
-                furthest_initial_pass=furthest_initial_pass,
-            )
-            pending_rechecks = remaining
-            if fail_i is not None and fail_check is not None:
-                _register_step_failure(
-                    fail_i,
-                    plan_steps[fail_i],
-                    fail_check,
-                    event="step_recheck_fail",
-                )
-                break
+            # TODO: 暂时停用 delayed recheck。
+            # 当前目标是先让单个 primitive 的执行-检查-修正流程在本层闭环；
+            # delayed recheck 失败不再注册 step_recheck_fail，也不会 break 回 run。
+            # 后续稳定性检查需要重新设计为 primitive 内部或子目标级验证。
 
             step = plan_steps[i]
-            try:
-                result = self._execute_one_step(
-                    env,
-                    step,
-                    step_index=i,
-                    total_steps=len(plan_steps),
-                )
-                result["ok"] = True
-            except Exception as exc:
-                result = {
-                    "tool": step["tool"],
-                    "ok": False,
-                    "step_index": i,
-                    "error": str(exc),
-                    "params": step.get("params", {}),
-                }
-                if self.verbose:
-                    agent_log.log_tool_fail(str(exc))
-                step_check = {
-                    "success": False,
-                    "reason": "EXEC_ERROR",
-                    "check": "exec",
-                    "message": str(exc),
-                }
-                run_results.append({**result, "step_check": step_check})
-                _register_step_failure(i, step, step_check, event="step_fail")
-                break
-
-            step_check = evaluate_step(env, step=step, resolved=resolved, ctx=eval_ctx)
-            result["step_check"] = step_check
-            run_results.append(result)
-            eval_ctx.checks.append(step_check)
-
-            if self.verbose and step_check.get("success"):
-                agent_log.log_step_check(i, str(step["tool"]), step_check)
-
-            if not step_check.get("success"):
-                _register_step_failure(i, step, step_check, event="step_fail")
-                break
-
-            furthest_initial_pass = max(furthest_initial_pass, i)
-            pending_rechecks = _cancel_superseded_rechecks(
-                pending_rechecks,
-                furthest_initial_pass=furthest_initial_pass,
+            outcome = self._execute_and_check_primitive(
+                env,
+                step,
+                resolved=resolved,
+                eval_ctx=eval_ctx,
+                primitive_index=i,
+                total_primitives=len(plan_steps),
+                enable_agent_revision=enable_agent_revision,
+                scene=scene,
+                plan_steps=plan_steps,
+                locked_steps=verified_steps,
+                step_retry=step_retry,
             )
+            result = outcome.result
+            step_check = outcome.step_check
+            run_results.append(result)
+            step = plan_steps[i]
 
-            if _needs_step_recheck(step) and self.step_recheck_delay_s > 0:
-                if self.verbose:
-                    agent_log.log_recheck_scheduled(
-                        i, str(step["tool"]), self.step_recheck_delay_s
-                    )
-                pending_rechecks.append(
-                    _PendingStepRecheck(
-                        step_index=i,
-                        step=copy.deepcopy(step),
-                        deadline=time.monotonic() + self.step_recheck_delay_s,
-                    )
-                )
-                step_check["recheck_pending"] = True
-            elif i == len(verified_steps):
+            if outcome.succeeded:
+                eval_ctx.checks.append(step_check)
+            else:
+                _register_step_failure(i, step, step_check, event="step_fail")
+                break
+
+            # TODO: delayed recheck 调度也先停用。
+            # 成功的 primitive 直接进入 verified_steps，不再设置 recheck_pending。
+            if i == len(verified_steps):
                 verified_steps.append(copy.deepcopy(step))
 
-        if not failed and pending_rechecks:
-            pending_rechecks, fail_i, fail_check = self._process_due_rechecks(
-                env,
-                pending=pending_rechecks,
-                resolved=resolved,
-                ctx=eval_ctx,
-                verified_steps=verified_steps,
-                plan_steps=plan_steps,
-                furthest_initial_pass=furthest_initial_pass,
-                force_all=True,
-            )
-            if fail_i is not None and fail_check is not None:
-                _register_step_failure(
-                    fail_i,
-                    plan_steps[fail_i],
-                    fail_check,
-                    event="step_recheck_fail",
-                )
+        # TODO: 暂时不在 pass 结束时强制执行 delayed recheck。
+        # 否则 recheck 失败仍会把控制流带回 run 的外层 retry。
 
         return _PlanPassOutcome(
             failed=failed,
@@ -734,7 +777,6 @@ class TaskAgentRunner:
                 scene=None,
                 step_retry=vi,
                 history=[],
-                run_initial_state=None,
             )
             if outcome.failed:
                 last_eval = dict(outcome.fail_step_check or {})
@@ -824,10 +866,10 @@ class TaskAgentRunner:
                     f"verified {len(verified_steps)}/{len(plan_steps)} steps)"
                 )
 
-            # _execute_plan_pass 只执行当前 plan 的一次 pass，并返回是否有 step 失败。
-            # 如果某个 step 失败，它会在内部调用 revise_step 修改 plan_steps。
-            # 但修完以后不会在同一个 pass 里继续执行修订后的 plan。
-            # 外层 while 会恢复 run_initial_state，并在下一轮从头重跑新的 plan_steps。
+            # _execute_plan_pass 会顺序执行 primitive plan。
+            # 单个 primitive 的执行、检查、恢复 state、修正和 retry
+            # 已经在 _execute_and_check_primitive 内部闭环。
+            # 只有 primitive 内部 retry 耗尽时，才返回 failed 给外层 while 兜底。
             outcome = self._execute_plan_pass(
                 env,
                 resolved=resolved,
@@ -836,7 +878,6 @@ class TaskAgentRunner:
                 scene=scene,
                 step_retry=step_retry,
                 history=history,
-                run_initial_state=run_initial_state,
             )
             self._failure_reasons_for_prompt = _collect_failure_reasons(history)
             verified_steps = outcome.verified_steps
@@ -844,8 +885,7 @@ class TaskAgentRunner:
             failed = outcome.failed
 
             if failed:
-                # step 级失败时，_execute_plan_pass 已经修订了 plan_steps；
-                # 下一轮会恢复初始 backend state，并从头执行修订后的 plan。
+                # primitive 内部 retry 已经耗尽；外层保留一次完整 plan 级兜底重试。
                 continue
 
             last_eval = evaluate_pick_into_basket(
@@ -873,21 +913,14 @@ class TaskAgentRunner:
                 # 冻结当前 plan_steps，并运行 validation replay。
                 break
 
-            # 能走到这里说明所有 step 都执行完了，但终局任务判定失败。
-            # 当前先把 final evaluation 当成最后一步失败，让 LLM 修订最后一个 step。
-            # TODO: 这里不应固定修最后一步；应根据 last_eval.reason 和 plan 结构
-            # 定位真实需要修的 primitive，例如最近的 put_into_region/place step。
-            failed_index = len(plan_steps) - 1
-            verified_steps = verified_steps[:failed_index]
-            step_check = {**last_eval, "check": "final"}
-            plan_steps[failed_index] = self.revise_step(
+            # 能走到这里说明所有 primitive 都执行通过了，但终局任务判定失败。
+            # 这已经不是单个 primitive 参数修正，应进入 task-level revision。
+            plan_steps = self.revise_task(
                 scene,
                 resolved,
-                step_index=failed_index,
-                failed_step=plan_steps[failed_index],
-                step_check=step_check,
-                locked_steps=verified_steps,
                 plan_steps=plan_steps,
+                verified_steps=verified_steps,
+                final_check={**last_eval, "check": "final"},
             )
 
         if last_eval.get("success"):

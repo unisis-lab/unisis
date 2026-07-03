@@ -47,16 +47,20 @@ def _chat_completion_raw_blocking(
     config: LLMConfig,
     system: str,
     user: str,
+    history: Sequence[dict[str, str]] | None = None,
     temperature: float = 0.2,
     on_token: Callable[[str], None] | None = None,
 ) -> str:
     client = OpenAI(
         api_key=config.api_key, base_url=config.base_url, timeout=config.timeout_s
     )
-    messages = [
-        {"role": "system", "content": system},
-        {"role": "user", "content": user},
-    ]
+    messages = [{"role": "system", "content": system}]
+    if history:
+        messages.extend(
+            {"role": str(message["role"]), "content": str(message["content"])}
+            for message in history
+        )
+    messages.append({"role": "user", "content": user})
     # TODO: Add provider-specific reasoning/thinking controls behind one
     # project-level config instead of passing vendor-specific fields here.
     if on_token is not None:
@@ -90,6 +94,7 @@ def chat_completion_raw(
     config: LLMConfig,
     system: str,
     user: str,
+    history: Sequence[dict[str, str]] | None = None,
     temperature: float = 0.2,
     on_token: Callable[[str], None] | None = None,
     ui_pump: Callable[[], None] | None = None,
@@ -105,6 +110,7 @@ def chat_completion_raw(
             config=config,
             system=system,
             user=user,
+            history=history,
             temperature=temperature,
             on_token=on_token,
         )
@@ -125,6 +131,7 @@ def chat_completion_raw(
                     config=config,
                     system=system,
                     user=user,
+                    history=history,
                     temperature=temperature,
                     on_token=_worker_on_token if on_token is not None else None,
                 )

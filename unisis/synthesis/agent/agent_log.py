@@ -53,10 +53,21 @@ def log_header(msg: str) -> None:
     print(_c(line, _DIM), flush=True)
     print(f"{_prefix('RUN', _CYAN)} {_c(msg, _BOLD, _WHITE)}", flush=True)
     print(_c(line, _DIM), flush=True)
+    _log_gap()
 
 
-def log_info(msg: str) -> None:
-    print(f"{_prefix('INFO', _CYAN)} {msg}", flush=True)
+def _scope_text(scope: str = "") -> str:
+    scope = str(scope or "").strip()
+    return f"[{scope}] " if scope else ""
+
+
+def _log_gap() -> None:
+    print(flush=True)
+
+
+def log_info(msg: str, *, scope: str = "") -> None:
+    print(f"{_prefix('INFO', _CYAN)} {_scope_text(scope)}{msg}", flush=True)
+    _log_gap()
 
 
 def log_scene_context(scene: dict[str, Any]) -> None:
@@ -85,6 +96,7 @@ def log_scene_context(scene: dict[str, Any]) -> None:
             f"{_prefix('SCENE', _BLUE)} positions={_c(positions_text, _DIM)}",
             flush=True,
         )
+    _log_gap()
 
 
 def log_llm_request(phase: str, *, system: str, user: str) -> None:
@@ -93,10 +105,12 @@ def log_llm_request(phase: str, *, system: str, user: str) -> None:
     print(_c(system.strip(), _DIM), flush=True)
     print(_c("--- user ---", _BOLD, _MAGENTA), flush=True)
     print(_c(user.strip(), _WHITE), flush=True)
+    _log_gap()
 
 
 def log_llm_stream_start(phase: str) -> None:
     print(f"{_prefix('LLM←OUT', _GREEN)} phase={phase} streaming:", flush=True)
+    _log_gap()
 
 
 def log_llm_stream_token(token: str) -> None:
@@ -106,6 +120,7 @@ def log_llm_stream_token(token: str) -> None:
 
 def log_llm_stream_end() -> None:
     print(flush=True)
+    _log_gap()
 
 
 def log_llm_response(phase: str, raw_text: str) -> None:
@@ -118,6 +133,7 @@ def log_llm_response(phase: str, raw_text: str) -> None:
     except json.JSONDecodeError:
         pass
     print(_c(body, _GREEN), flush=True)
+    _log_gap()
 
 
 def _format_summary_text(text: str) -> str:
@@ -128,12 +144,13 @@ def _format_summary_text(text: str) -> str:
     return json.dumps(parsed, indent=2, ensure_ascii=False)
 
 
-def log_adjustment_zh(text: str) -> None:
+def log_adjustment_zh(text: str, *, scope: str = "") -> None:
     t = str(text or "").strip()
     if not t:
         return
-    print(f"{_prefix('思路', _CYAN)}", flush=True)
+    print(f"{_prefix('思路', _CYAN)} {_scope_text(scope)}".rstrip(), flush=True)
     print(_c(_format_summary_text(t), _WHITE), flush=True)
+    _log_gap()
 
 
 def log_plan_summary(summary: str, steps: list[dict[str, Any]]) -> None:
@@ -148,22 +165,35 @@ def log_plan_summary(summary: str, steps: list[dict[str, Any]]) -> None:
             f"params={params}  {_c(note, _DIM)}",
             flush=True,
         )
+    _log_gap()
 
 
-def log_tool_start(index: int, total: int, tool: str, note: str) -> None:
+def log_tool_start(
+    index: int,
+    total: int,
+    tool: str,
+    note: str,
+    *,
+    scope: str = "",
+) -> None:
     print(
-        f"{_prefix('EXEC', _YELLOW)} step {index}/{total}: "
+        f"{_prefix('EXEC', _YELLOW)} {_scope_text(scope)}step {index}/{total}: "
         f"{_c(tool, _BOLD, _YELLOW)} ({note})",
         flush=True,
     )
+    _log_gap()
 
 
-def log_tool_ok(elapsed_s: float) -> None:
-    print(f"{_prefix('EXEC', _GREEN)}   ok ({elapsed_s}s)", flush=True)
+def log_tool_ok(elapsed_s: float, *, scope: str = "") -> None:
+    print(
+        f"{_prefix('EXEC', _GREEN)} {_scope_text(scope)}  ok ({elapsed_s}s)", flush=True
+    )
+    _log_gap()
 
 
-def log_tool_fail(error: str) -> None:
-    print(f"{_prefix('EXEC', _RED)}   FAILED: {error}", flush=True)
+def log_tool_fail(error: str, *, scope: str = "") -> None:
+    print(f"{_prefix('EXEC', _RED)} {_scope_text(scope)}  FAILED: {error}", flush=True)
+    _log_gap()
 
 
 def log_step_pass(
@@ -172,6 +202,7 @@ def log_step_pass(
     evaluation: dict[str, Any],
     *,
     event: str = "check",
+    scope: str = "",
 ) -> None:
     check = str(evaluation.get("check", "?"))
     reason = str(evaluation.get("reason", "OK"))
@@ -185,7 +216,7 @@ def log_step_pass(
         extra = " (superseded by later step)"
     metrics = " ".join(_failure_metrics_lines(evaluation))
     line = (
-        f"{_prefix(tag, _GREEN)} step {step_index + 1} {tool} "
+        f"{_prefix(tag, _GREEN)} {_scope_text(scope)}step {step_index + 1} {tool} "
         f"{_c('PASS', _BOLD, _GREEN)} check={check} reason={reason}{extra}"
     )
     if metrics:
@@ -193,17 +224,25 @@ def log_step_pass(
     print(_c("─" * 48, _GREEN), flush=True)
     print(line, flush=True)
     print(_c("─" * 48, _GREEN), flush=True)
+    _log_gap()
 
 
-def log_step_recheck(step_index: int, tool: str, evaluation: dict[str, Any]) -> None:
+def log_step_recheck(
+    step_index: int,
+    tool: str,
+    evaluation: dict[str, Any],
+    *,
+    scope: str = "",
+) -> None:
     if evaluation.get("success"):
-        log_step_pass(step_index, tool, evaluation, event="recheck")
+        log_step_pass(step_index, tool, evaluation, event="recheck", scope=scope)
         return
     _emit_step_failure(
         event="recheck",
         step_index=step_index,
         tool=tool,
         step_check=evaluation,
+        scope=scope,
     )
 
 
@@ -231,13 +270,14 @@ def _emit_step_failure(
     tool: str,
     step_check: dict[str, Any],
     step_params: dict[str, Any] | None = None,
+    scope: str = "",
 ) -> None:
     reason = str(step_check.get("reason", "?"))
     check = str(step_check.get("check", "?"))
     sep = _c("!" * 64, _BOLD, _RED)
     print(sep, flush=True)
     print(
-        f"{_prefix('判定失败', _RED)} {_c(event, _BOLD, _RED)} "
+        f"{_prefix('判定失败', _RED)} {_scope_text(scope)}{_c(event, _BOLD, _RED)} "
         f"step {step_index + 1} tool={tool}",
         flush=True,
     )
@@ -253,6 +293,7 @@ def _emit_step_failure(
     for hint in geom.get("hints_zh") or geom.get("hints") or []:
         print(f"{_prefix('判定失败', _RED)}   {_c(str(hint), _YELLOW)}", flush=True)
     print(sep, flush=True)
+    _log_gap()
 
 
 def log_step_failure(
@@ -262,6 +303,7 @@ def log_step_failure(
     tool: str,
     step_check: dict[str, Any],
     step_params: dict[str, Any] | None = None,
+    scope: str = "",
 ) -> None:
     """Prominent red banner when a step-level check fails."""
     _emit_step_failure(
@@ -270,36 +312,59 @@ def log_step_failure(
         tool=tool,
         step_check=step_check,
         step_params=step_params,
+        scope=scope,
     )
 
 
-def log_recheck_scheduled(step_index: int, tool: str, delay_s: float) -> None:
+def log_recheck_scheduled(
+    step_index: int,
+    tool: str,
+    delay_s: float,
+    *,
+    scope: str = "",
+) -> None:
     print(
-        f"{_prefix('RECHECK', _CYAN)} step {step_index + 1} {tool}: "
+        f"{_prefix('RECHECK', _CYAN)} {_scope_text(scope)}step {step_index + 1} {tool}: "
         f"wait {delay_s}s then re-check (sim keeps running)",
         flush=True,
     )
+    _log_gap()
 
 
-def log_revise_start(step_index: int, tool: str, fail_index: int | None = None) -> None:
+def log_revise_start(
+    step_index: int,
+    tool: str,
+    fail_index: int | None = None,
+    *,
+    scope: str = "",
+) -> None:
     loc = f"step {step_index + 1}"
     if fail_index is not None and fail_index != step_index:
         loc = f"step {step_index + 1} (failed at {fail_index + 1})"
     print(
-        f"{_prefix('修订', _YELLOW)} {_c(f'LLM revising {loc} ({tool})...', _BOLD, _YELLOW)}",
+        f"{_prefix('修订', _YELLOW)} {_scope_text(scope)}"
+        f"{_c(f'LLM revising {loc} ({tool})...', _BOLD, _YELLOW)}",
         flush=True,
     )
+    _log_gap()
 
 
-def log_step_check(step_index: int, tool: str, evaluation: dict[str, Any]) -> None:
+def log_step_check(
+    step_index: int,
+    tool: str,
+    evaluation: dict[str, Any],
+    *,
+    scope: str = "",
+) -> None:
     if evaluation.get("success"):
-        log_step_pass(step_index, tool, evaluation, event="check")
+        log_step_pass(step_index, tool, evaluation, event="check", scope=scope)
         return
     _emit_step_failure(
         event="immediate",
         step_index=step_index,
         tool=tool,
         step_check=evaluation,
+        scope=scope,
     )
 
 
@@ -314,6 +379,7 @@ def log_evaluation(evaluation: dict[str, Any]) -> None:
             flush=True,
         )
         print(_c("─" * 48, _GREEN), flush=True)
+        _log_gap()
         return
     _emit_step_failure(
         event="final",

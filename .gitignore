@@ -218,6 +218,10 @@ __marimo__/
 
 .claude
 AGENTS.md
+
+# Local synthesis agent debug artifacts
+SYNTHESIS_AGENT_REFACTOR_PROGRESS.md
+examples/synthesis/demo/agent_reports/
 CLAUDE.md
 
 logs
