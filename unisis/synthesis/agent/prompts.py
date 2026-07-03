@@ -104,20 +104,26 @@ def _round_positions(positions: dict[str, Any]) -> dict[str, list[float]]:
     return out
 
 
-def slim_step_check(step_check: dict[str, Any]) -> dict[str, Any]:
-    out = {k: step_check[k] for k in _STEP_CHECK_KEYS if k in step_check}
-    traceback_text = step_check.get("traceback")
+def slim_primitive_check(primitive_check: dict[str, Any]) -> dict[str, Any]:
+    out = {k: primitive_check[k] for k in _STEP_CHECK_KEYS if k in primitive_check}
+    traceback_text = primitive_check.get("traceback")
     if traceback_text:
         out["traceback"] = str(traceback_text)
     return out
 
 
-def slim_tunable_params(steps: list[dict[str, Any]]) -> dict[str, Any]:
+# Backward-compatible alias (internal migration).
+slim_step_check = slim_primitive_check
+
+
+def slim_tunable_params(primitives: list[dict[str, Any]]) -> dict[str, Any]:
     """Extract grasp/lift/place numbers for revise context."""
     out: dict[str, Any] = {}
-    for step in steps:
-        tool = str(step.get("tool", ""))
-        params = step.get("params") if isinstance(step.get("params"), dict) else {}
+    for primitive in primitives:
+        tool = str(primitive.get("tool", ""))
+        params = (
+            primitive.get("params") if isinstance(primitive.get("params"), dict) else {}
+        )
         if tool == "grasp_object" and params:
             out["grasp"] = {
                 k: params[k]
@@ -203,9 +209,9 @@ def _scene_positions_block(
 def _build_revise_user_prompt(
     resolved: dict[str, Any],
     *,
-    step_index: int,
-    failed_step: dict[str, Any],
-    step_check: dict[str, Any],
+    primitive_index: int,
+    failed_primitive: dict[str, Any],
+    primitive_check: dict[str, Any],
     fail_index: int | None = None,
     fail_tool: str = "",
     prior_learning_successes: list[dict[str, Any]] | None = None,
@@ -214,15 +220,15 @@ def _build_revise_user_prompt(
     session: Any | None = None,
     scene: dict[str, Any] | None = None,
 ) -> str:
-    header = f"revise_step:{step_index}"
+    header = f"revise_primitive:{primitive_index}"
     if fail_index is not None and fail_tool:
         header += f" fail_at:{fail_index} tool:{fail_tool}"
     parts = [
         header,
         f"resolved:{_json_block(resolved)}",
-        f"failed_step:{_json_block(failed_step)}",
-        f"failure_reason:{_json_block(str(step_check.get('reason', '') or ''))}",
-        f"check:{_json_block(slim_step_check(step_check))}",
+        f"failed_primitive:{_json_block(failed_primitive)}",
+        f"failure_reason:{_json_block(str(primitive_check.get('reason', '') or ''))}",
+        f"check:{_json_block(slim_primitive_check(primitive_check))}",
     ]
     if scene is not None:
         positions = _scene_positions_block(scene, resolved)
@@ -234,7 +240,7 @@ def _build_revise_user_prompt(
         slim = [
             {
                 "run": s.get("run"),
-                "params": slim_tunable_params(s.get("plan_steps") or []),
+                "params": slim_tunable_params(s.get("primitives") or []),
             }
             for s in prior_learning_successes
         ]
@@ -253,11 +259,11 @@ def build_revise_primitive_prompt(
     scene: dict[str, Any],
     resolved: dict[str, Any],
     *,
-    step_index: int,
-    failed_step: dict[str, Any],
-    step_check: dict[str, Any],
-    locked_steps: list[dict[str, Any]],
-    remaining_steps: list[dict[str, Any]],
+    primitive_index: int,
+    failed_primitive: dict[str, Any],
+    primitive_check: dict[str, Any],
+    locked_primitives: list[dict[str, Any]],
+    remaining_primitives: list[dict[str, Any]],
     fail_index: int | None = None,
     fail_tool: str = "",
     prior_learning_successes: list[dict[str, Any]] | None = None,
@@ -266,13 +272,13 @@ def build_revise_primitive_prompt(
     session: Any | None = None,
 ) -> RevisePrimitivePrompt:
     """Build system/user prompts for primitive parameter revision."""
-    del locked_steps, remaining_steps  # kept for caller API compatibility
-    tool = str(failed_step.get("tool", ""))
+    del locked_primitives, remaining_primitives  # kept for caller API compatibility
+    tool = str(failed_primitive.get("tool", ""))
     user = _build_revise_user_prompt(
         resolved,
-        step_index=step_index,
-        failed_step=failed_step,
-        step_check=step_check,
+        primitive_index=primitive_index,
+        failed_primitive=failed_primitive,
+        primitive_check=primitive_check,
         fail_index=fail_index,
         fail_tool=fail_tool,
         prior_learning_successes=prior_learning_successes,

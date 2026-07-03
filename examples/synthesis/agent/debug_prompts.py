@@ -1,6 +1,6 @@
 from unisis.synthesis.agent.prompts import build_revise_primitive_prompt
 
-failed_step = {
+failed_primitive = {
     "tool": "grasp_object",
     "params": {
         "object_name": "mug_1",
@@ -8,7 +8,7 @@ failed_step = {
         "world_top_inset": 0.015,
     },
 }
-step_check = {
+primitive_check = {
     "success": False,
     "reason": "GRASP_CONTACT",
     "check": "approach",
@@ -22,11 +22,11 @@ revise_prompt = build_revise_primitive_prompt(
         "target_container": "basket_1",
         "target_region": "contain_region",
     },
-    step_index=1,
-    failed_step=failed_step,
-    step_check=step_check,
-    locked_steps=[],
-    remaining_steps=[],
+    primitive_index=1,
+    failed_primitive=failed_primitive,
+    primitive_check=primitive_check,
+    locked_primitives=[],
+    remaining_primitives=[],
     fail_index=1,
     fail_tool="grasp_object",
 )

@@ -5,8 +5,8 @@ from typing import Any
 
 
 @dataclass
-class StepEvalContext:
-    """Mutable state carried across steps within one pick-place run."""
+class PrimitiveEvalContext:
+    """Mutable state carried across primitives within one subtask run."""
 
     source_object: str
     basket_object: str

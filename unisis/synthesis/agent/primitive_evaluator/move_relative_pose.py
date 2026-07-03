@@ -6,14 +6,14 @@ from unisis.synthesis.utils import UnisisBaseEnv
 from unisis.synthesis.utils.api.queries.state_queries import get_object_position
 
 from .common import as_xyz, object_ee_distance, object_ee_xy_distance
-from .context import StepEvalContext
+from .context import PrimitiveEvalContext
 
 
 def _evaluate_lift_move(
     env: UnisisBaseEnv,
     *,
     grasped_object: str,
-    ctx: StepEvalContext,
+    ctx: PrimitiveEvalContext,
 ) -> dict[str, Any]:
     try:
         obj_z = float(as_xyz(get_object_position(env, grasped_object))[2])
@@ -49,7 +49,7 @@ def evaluate_move_relative_pose(
     env: UnisisBaseEnv,
     *,
     params: dict[str, Any],
-    ctx: StepEvalContext,
+    ctx: PrimitiveEvalContext,
 ) -> dict[str, Any]:
     grasped = params.get("grasped_object_name")
     if not grasped:

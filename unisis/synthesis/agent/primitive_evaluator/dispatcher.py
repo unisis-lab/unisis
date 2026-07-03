@@ -5,7 +5,7 @@ from typing import Any
 from unisis.synthesis.utils import UnisisBaseEnv
 
 from .close_gripper import evaluate_close_gripper
-from .context import StepEvalContext
+from .context import PrimitiveEvalContext
 from .grasp_object import evaluate_grasp_object
 from .move_relative_pose import evaluate_move_relative_pose
 from .open_gripper import evaluate_open_gripper
@@ -13,16 +13,18 @@ from .put_into_region import evaluate_put_into_region
 from .settle import evaluate_settle
 
 
-def evaluate_step(
+def evaluate_primitive(
     env: UnisisBaseEnv,
     *,
-    step: dict[str, Any],
+    primitive: dict[str, Any],
     resolved: dict[str, Any],
-    ctx: StepEvalContext,
+    ctx: PrimitiveEvalContext,
     result: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    tool = str(step.get("tool", ""))
-    params = step.get("params") if isinstance(step.get("params"), dict) else {}
+    tool = str(primitive.get("tool", ""))
+    params = (
+        primitive.get("params") if isinstance(primitive.get("params"), dict) else {}
+    )
     source = str(resolved.get("source_object", ""))
     basket = str(resolved.get("target_container", ""))
     region = str(resolved.get("target_region") or "contain_region")

@@ -6,7 +6,7 @@ import copy
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from unisis.synthesis.agent.prompts import slim_step_check, slim_tunable_params
+from unisis.synthesis.agent.prompts import slim_primitive_check, slim_tunable_params
 from unisis.synthesis.agent.serialize import to_json_safe
 from unisis.utils.llm_client import parse_json_object
 
@@ -45,17 +45,17 @@ class ReviseTurn:
     attempt: int
     primitive: dict[str, Any]
     result: dict[str, Any]
-    step_check: dict[str, Any]
+    primitive_check: dict[str, Any]
     user: str
     assistant_raw: str
-    revised_step: dict[str, Any] | None = None
+    revised_primitive: dict[str, Any] | None = None
 
 
 @dataclass
 class PrimitiveReviseSession:
     """Owns chat + simulation history for one primitive's retry loop."""
 
-    step_index: int
+    primitive_index: int
     tool: str
     run: int
     system: str
@@ -75,7 +75,7 @@ class PrimitiveReviseSession:
         attempt: int,
         primitive: dict[str, Any],
         result: dict[str, Any],
-        step_check: dict[str, Any],
+        primitive_check: dict[str, Any],
     ) -> None:
         self.simulation_attempts.append(
             {
@@ -83,7 +83,7 @@ class PrimitiveReviseSession:
                 "run": self.run,
                 "primitive": copy.deepcopy(primitive),
                 "result": copy.deepcopy(result),
-                "step_check": copy.deepcopy(step_check),
+                "primitive_check": copy.deepcopy(primitive_check),
             }
         )
 
@@ -93,26 +93,26 @@ class PrimitiveReviseSession:
     def attempt_history(self) -> list[dict[str, Any]]:
         entries: list[dict[str, Any]] = []
         for turn in self.turns:
-            metrics = slim_step_check(turn.step_check)
-            if str(turn.step_check.get("reason", "") or "") == "EXEC_ERROR":
+            metrics = slim_primitive_check(turn.primitive_check)
+            if str(turn.primitive_check.get("reason", "") or "") == "EXEC_ERROR":
                 error = turn.result.get("error")
                 if error:
                     metrics["error"] = str(error)
             entry: dict[str, Any] = {
                 "attempt": turn.attempt,
                 "params": _slim_primitive_params(turn.primitive),
-                "reason": str(turn.step_check.get("reason", "") or ""),
+                "reason": str(turn.primitive_check.get("reason", "") or ""),
                 "metrics": metrics,
             }
-            if turn.revised_step is not None:
+            if turn.revised_primitive is not None:
                 entry["param_changes"] = _param_changes(
-                    turn.primitive, turn.revised_step
+                    turn.primitive, turn.revised_primitive
                 )
                 scene_analysis = str(
-                    turn.revised_step.get("scene_analysis", "") or ""
+                    turn.revised_primitive.get("scene_analysis", "") or ""
                 ).strip()
                 failure_analysis = str(
-                    turn.revised_step.get("failure_analysis", "") or ""
+                    turn.revised_primitive.get("failure_analysis", "") or ""
                 ).strip()
                 if scene_analysis:
                     entry["scene_analysis"] = scene_analysis
@@ -129,10 +129,10 @@ class PrimitiveReviseSession:
         attempt: int,
         primitive: dict[str, Any],
         result: dict[str, Any],
-        step_check: dict[str, Any],
-        llm_phase: str = "primitive_revise_step",
-        validate_step: Any,
-        merge_revised_step: Any,
+        primitive_check: dict[str, Any],
+        llm_phase: str = "primitive_revise",
+        validate_primitive: Any,
+        merge_revised_primitive: Any,
     ) -> dict[str, Any]:
         """One failed simulation round followed by an LLM revise Q&A turn."""
         assistant_raw = runner._call_llm(
@@ -142,16 +142,16 @@ class PrimitiveReviseSession:
             history=self.chat_history(),
         )
         parsed = parse_json_object(assistant_raw)
-        revised = validate_step(parsed)
-        revised = merge_revised_step(primitive, revised, step_check)
+        revised = validate_primitive(parsed)
+        revised = merge_revised_primitive(primitive, revised, primitive_check)
         turn = ReviseTurn(
             attempt=attempt,
             primitive=copy.deepcopy(primitive),
             result=copy.deepcopy(result),
-            step_check=copy.deepcopy(step_check),
+            primitive_check=copy.deepcopy(primitive_check),
             user=user,
             assistant_raw=assistant_raw,
-            revised_step=copy.deepcopy(revised),
+            revised_primitive=copy.deepcopy(revised),
         )
         self.turns.append(turn)
         return revised
@@ -159,7 +159,7 @@ class PrimitiveReviseSession:
     def to_json_safe(self) -> dict[str, Any]:
         return to_json_safe(
             {
-                "step_index": self.step_index,
+                "primitive_index": self.primitive_index,
                 "tool": self.tool,
                 "run": self.run,
                 "system": self.system,
@@ -169,10 +169,10 @@ class PrimitiveReviseSession:
                         "attempt": turn.attempt,
                         "primitive": turn.primitive,
                         "result": turn.result,
-                        "step_check": turn.step_check,
+                        "primitive_check": turn.primitive_check,
                         "user": turn.user,
                         "assistant_raw": turn.assistant_raw,
-                        "revised_step": turn.revised_step,
+                        "revised_primitive": turn.revised_primitive,
                     }
                     for turn in self.turns
                 ],

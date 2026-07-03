@@ -182,13 +182,13 @@ def log_revise_analysis(label: str, text: str, *, scope: str = "") -> None:
     _log_gap()
 
 
-def log_plan_summary(summary: str, steps: list[dict[str, Any]]) -> None:
+def log_plan_summary(summary: str, primitives: list[dict[str, Any]]) -> None:
     print(f"{_prefix('PLAN', _CYAN)}", flush=True)
     print(_c(_format_summary_text(str(summary)), _WHITE), flush=True)
-    for i, step in enumerate(steps):
-        tool = step.get("tool", "?")
-        params = step.get("params", {})
-        note = step.get("note", "")
+    for i, primitive in enumerate(primitives):
+        tool = primitive.get("tool", "?")
+        params = primitive.get("params", {})
+        note = primitive.get("note", "")
         print(
             f"{_prefix('PLAN', _CYAN)}   {i + 1}. {_c(tool, _BOLD, _YELLOW)} "
             f"params={params}  {_c(note, _DIM)}",
@@ -206,7 +206,7 @@ def log_tool_start(
     scope: str = "",
 ) -> None:
     print(
-        f"{_prefix('EXEC', _YELLOW)} {_scope_text(scope)}step {index}/{total}: "
+        f"{_prefix('EXEC', _YELLOW)} {_scope_text(scope)}primitive {index}/{total}: "
         f"{_c(tool, _BOLD, _YELLOW)} ({note})",
         flush=True,
     )
@@ -237,8 +237,8 @@ def log_tool_fail(
     _log_gap()
 
 
-def log_step_pass(
-    step_index: int,
+def log_primitive_pass(
+    primitive_index: int,
     tool: str,
     evaluation: dict[str, Any],
     *,
@@ -254,10 +254,10 @@ def log_step_pass(
     if event == "recheck" and "recheck_delay_s" in evaluation:
         extra = f" after {evaluation['recheck_delay_s']}s"
     if event == "recheck_skip":
-        extra = " (superseded by later step)"
+        extra = " (superseded by later primitive)"
     metrics = " ".join(_failure_metrics_lines(evaluation))
     line = (
-        f"{_prefix(tag, _GREEN)} {_scope_text(scope)}step {step_index + 1} {tool} "
+        f"{_prefix(tag, _GREEN)} {_scope_text(scope)}primitive {primitive_index + 1} {tool} "
         f"{_c('PASS', _BOLD, _GREEN)} check={check} reason={reason}{extra}"
     )
     if metrics:
@@ -268,26 +268,28 @@ def log_step_pass(
     _log_gap()
 
 
-def log_step_recheck(
-    step_index: int,
+def log_primitive_recheck(
+    primitive_index: int,
     tool: str,
     evaluation: dict[str, Any],
     *,
     scope: str = "",
 ) -> None:
     if evaluation.get("success"):
-        log_step_pass(step_index, tool, evaluation, event="recheck", scope=scope)
+        log_primitive_pass(
+            primitive_index, tool, evaluation, event="recheck", scope=scope
+        )
         return
-    _emit_step_failure(
+    _emit_primitive_failure(
         event="recheck",
-        step_index=step_index,
+        primitive_index=primitive_index,
         tool=tool,
-        step_check=evaluation,
+        primitive_check=evaluation,
         scope=scope,
     )
 
 
-def _failure_metrics_lines(step_check: dict[str, Any]) -> list[str]:
+def _failure_metrics_lines(primitive_check: dict[str, Any]) -> list[str]:
     lines: list[str] = []
     for key in (
         "message",
@@ -299,73 +301,77 @@ def _failure_metrics_lines(step_check: dict[str, Any]) -> list[str]:
         "xy_distance_m",
         "z_relative_m",
     ):
-        if key in step_check and step_check[key] is not None:
-            lines.append(f"{key}={step_check[key]}")
+        if key in primitive_check and primitive_check[key] is not None:
+            lines.append(f"{key}={primitive_check[key]}")
     return lines
 
 
-def _emit_step_failure(
+def _emit_primitive_failure(
     *,
     event: str,
-    step_index: int,
+    primitive_index: int,
     tool: str,
-    step_check: dict[str, Any],
-    step_params: dict[str, Any] | None = None,
+    primitive_check: dict[str, Any],
+    primitive_params: dict[str, Any] | None = None,
     scope: str = "",
 ) -> None:
-    reason = str(step_check.get("reason", "?"))
-    check = str(step_check.get("check", "?"))
+    reason = str(primitive_check.get("reason", "?"))
+    check = str(primitive_check.get("check", "?"))
     sep = _c("!" * 64, _BOLD, _RED)
     print(sep, flush=True)
     print(
         f"{_prefix('判定失败', _RED)} {_scope_text(scope)}{_c(event, _BOLD, _RED)} "
-        f"step {step_index + 1} tool={tool}",
+        f"primitive {primitive_index + 1} tool={tool}",
         flush=True,
     )
     print(
         f"{_prefix('判定失败', _RED)} check={check} reason={_c(reason, _BOLD, _RED)}",
         flush=True,
     )
-    for line in _failure_metrics_lines(step_check):
+    for line in _failure_metrics_lines(primitive_check):
         print(f"{_prefix('判定失败', _RED)}   {line}", flush=True)
-    if step_params:
-        print(f"{_prefix('判定失败', _RED)}   params={step_params}", flush=True)
-    geom = step_check.get("geometry") or {}
+    if primitive_params:
+        print(
+            f"{_prefix('判定失败', _RED)}   params={primitive_params}",
+            flush=True,
+        )
+    geom = primitive_check.get("geometry") or {}
     for hint in geom.get("hints_zh") or geom.get("hints") or []:
         print(f"{_prefix('判定失败', _RED)}   {_c(str(hint), _YELLOW)}", flush=True)
     print(sep, flush=True)
     _log_gap()
 
 
-def log_step_failure(
+def log_primitive_failure(
     *,
     event: str,
-    step_index: int,
+    primitive_index: int,
     tool: str,
-    step_check: dict[str, Any],
-    step_params: dict[str, Any] | None = None,
+    primitive_check: dict[str, Any],
+    primitive_params: dict[str, Any] | None = None,
     scope: str = "",
 ) -> None:
-    """Prominent red banner when a step-level check fails."""
-    _emit_step_failure(
+    """Prominent red banner when a primitive-level check fails."""
+    _emit_primitive_failure(
         event=event,
-        step_index=step_index,
+        primitive_index=primitive_index,
         tool=tool,
-        step_check=step_check,
-        step_params=step_params,
+        primitive_check=primitive_check,
+        primitive_params=primitive_params,
         scope=scope,
     )
 
 
 def log_recheck_scheduled(
-    step_index: int,
+    primitive_index: int,
     tool: str,
     delay_s: float,
     *,
     scope: str = "",
 ) -> None:
     print(
-        f"{_prefix('RECHECK', _CYAN)} {_scope_text(scope)}step {step_index + 1} {tool}: "
+        f"{_prefix('RECHECK', _CYAN)} {_scope_text(scope)}"
+        f"primitive {primitive_index + 1} {tool}: "
         f"wait {delay_s}s then re-check (sim keeps running)",
         flush=True,
     )
@@ -373,15 +379,15 @@ def log_recheck_scheduled(
 
 
 def log_revise_start(
-    step_index: int,
+    primitive_index: int,
     tool: str,
     fail_index: int | None = None,
     *,
     scope: str = "",
 ) -> None:
-    loc = f"step {step_index + 1}"
-    if fail_index is not None and fail_index != step_index:
-        loc = f"step {step_index + 1} (failed at {fail_index + 1})"
+    loc = f"primitive {primitive_index + 1}"
+    if fail_index is not None and fail_index != primitive_index:
+        loc = f"primitive {primitive_index + 1} (failed at {fail_index + 1})"
     print(
         f"{_prefix('修订', _YELLOW)} {_scope_text(scope)}"
         f"{_c(f'LLM revising {loc} ({tool})...', _BOLD, _YELLOW)}",
@@ -390,21 +396,23 @@ def log_revise_start(
     _log_gap()
 
 
-def log_step_check(
-    step_index: int,
+def log_primitive_check(
+    primitive_index: int,
     tool: str,
     evaluation: dict[str, Any],
     *,
     scope: str = "",
 ) -> None:
     if evaluation.get("success"):
-        log_step_pass(step_index, tool, evaluation, event="check", scope=scope)
+        log_primitive_pass(
+            primitive_index, tool, evaluation, event="check", scope=scope
+        )
         return
-    _emit_step_failure(
+    _emit_primitive_failure(
         event="immediate",
-        step_index=step_index,
+        primitive_index=primitive_index,
         tool=tool,
-        step_check=evaluation,
+        primitive_check=evaluation,
         scope=scope,
     )
 
@@ -422,9 +430,9 @@ def log_evaluation(evaluation: dict[str, Any]) -> None:
         print(_c("─" * 48, _GREEN), flush=True)
         _log_gap()
         return
-    _emit_step_failure(
+    _emit_primitive_failure(
         event="final",
-        step_index=-1,
+        primitive_index=-1,
         tool="settle",
-        step_check=evaluation,
+        primitive_check=evaluation,
     )
