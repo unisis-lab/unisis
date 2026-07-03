@@ -191,8 +191,20 @@ def log_tool_ok(elapsed_s: float, *, scope: str = "") -> None:
     _log_gap()
 
 
-def log_tool_fail(error: str, *, scope: str = "") -> None:
+def log_tool_fail(
+    error: str,
+    *,
+    scope: str = "",
+    traceback_text: str | None = None,
+) -> None:
     print(f"{_prefix('EXEC', _RED)} {_scope_text(scope)}  FAILED: {error}", flush=True)
+    if traceback_text:
+        print(f"{_prefix('TRACE', _RED)} {_scope_text(scope)}", flush=True)
+        print(
+            traceback_text,
+            end="" if traceback_text.endswith("\n") else "\n",
+            flush=True,
+        )
     _log_gap()
 
 

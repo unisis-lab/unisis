@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import time
+import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -586,20 +587,27 @@ class TaskAgentRunner:
                 )
                 result["ok"] = True
             except Exception as exc:
+                tb_text = traceback.format_exc()
                 result = {
                     "tool": current_primitive["tool"],
                     "ok": False,
                     "step_index": primitive_index,
                     "error": str(exc),
+                    "traceback": tb_text,
                     "params": current_primitive.get("params", {}),
                 }
                 if self.verbose:
-                    agent_log.log_tool_fail(str(exc), scope=log_scope)
+                    agent_log.log_tool_fail(
+                        str(exc),
+                        scope=log_scope,
+                        traceback_text=tb_text,
+                    )
                 step_check = {
                     "success": False,
                     "reason": "EXEC_ERROR",
                     "check": "exec",
                     "message": str(exc),
+                    "traceback": tb_text,
                 }
             else:
                 step_check = evaluate_step(
