@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from unisis.synthesis.agent.runner import TaskAgentResult
+
 _DEFAULT_REPORT_DIR = (
     Path(__file__).resolve().parents[3]
     / "examples"
@@ -52,6 +53,43 @@ def _step_lines(step_results: list[dict[str, Any]]) -> list[str]:
         elif chk:
             chk_txt = "，检查通过"
         lines.append(f"  {i}. **{tool}** — {status}{timing}{chk_txt}")
+    return lines
+
+
+def _primitive_revision_lines(revisions: list[dict[str, Any]]) -> list[str]:
+    lines: list[str] = []
+    if not revisions:
+        return lines
+    lines.append("## Primitive 调参对话")
+    lines.append("")
+    for session in revisions:
+        step_i = int(session.get("step_index", 0)) + 1
+        tool = session.get("tool", "?")
+        run = session.get("run", "?")
+        lines.append(f"### 第 {step_i} 步 `{tool}`（run {run}）")
+        lines.append("")
+        turns = session.get("turns") or []
+        if not turns:
+            sims = session.get("simulation_attempts") or []
+            lines.append(f"- 仿真尝试 {len(sims)} 次，无 LLM 修订轮次")
+            lines.append("")
+            continue
+        for turn in turns:
+            attempt = turn.get("attempt", "?")
+            reason = str((turn.get("step_check") or {}).get("reason", "?"))
+            reason_zh = _REASON_ZH.get(reason, reason)
+            lines.append(f"- 尝试 {attempt} 失败（{reason_zh}）")
+            revised = turn.get("revised_step") or {}
+            scene_analysis = str(revised.get("scene_analysis", "") or "").strip()
+            failure_analysis = str(revised.get("failure_analysis", "") or "").strip()
+            if scene_analysis:
+                lines.append(f"  - 场景分析：{scene_analysis}")
+            if failure_analysis:
+                lines.append(f"  - 失败分析：{failure_analysis}")
+            adjustment = revised.get("adjustment_zh")
+            if adjustment:
+                lines.append(f"  - 修订：{adjustment}")
+        lines.append("")
     return lines
 
 
@@ -156,10 +194,10 @@ def build_report_markdown(
         total = len(result.validation_runs)
         lines.append("## 冻结参数复检（无 Agent）")
         lines.append("")
+        lines.append(f"- 复检轮数：{total}，通过：**{passed}/{total}**")
         lines.append(
-            f"- 复检轮数：{total}，通过：**{passed}/{total}**"
+            "- 说明：使用 Agent 最终参数重复执行，仍做步级/终局检查，失败不调用 LLM。"
         )
-        lines.append("- 说明：使用 Agent 最终参数重复执行，仍做步级/终局检查，失败不调用 LLM。")
         lines.append("")
         for record in result.validation_runs:
             vi = record.get("run", "?")
@@ -170,9 +208,7 @@ def build_report_markdown(
             lines.append(f"### 复检第 {vi} 轮 — **{_fmt_bool(ok)}**（{reason_zh}）")
             lines.append("")
             if record.get("fail_step_index") is not None and not ok:
-                lines.append(
-                    f"- 失败步骤：第 {int(record['fail_step_index']) + 1} 步"
-                )
+                lines.append(f"- 失败步骤：第 {int(record['fail_step_index']) + 1} 步")
             if ev.get("xy_distance_m") is not None:
                 lines.append(f"- 水平偏差：{ev['xy_distance_m']:.4f} m")
             if ev.get("z_relative_m") is not None:
@@ -213,7 +249,9 @@ def build_report_markdown(
                 suffix = f"（{note}）" if note else ""
                 lines.append(f"  - {j}. `{tool}` 参数 {params}{suffix}")
         if event == "run_complete":
-            lines.append(f"- 判定：**{_fmt_bool(bool(ev.get('success')))}**（{reason_zh}）")
+            lines.append(
+                f"- 判定：**{_fmt_bool(bool(ev.get('success')))}**（{reason_zh}）"
+            )
         elif event == "step_fail":
             lines.append(f"- 步级检查：**失败**（{reason_zh}）")
         if ev and event == "run_complete":
@@ -236,6 +274,8 @@ def build_report_markdown(
         else:
             lines.append("  （无步骤记录）")
         lines.append("")
+
+    lines.extend(_primitive_revision_lines(result.primitive_revisions))
 
     lines.append("## 最终结论")
     lines.append("")
@@ -263,7 +303,9 @@ def build_report_markdown(
         reason_zh = _REASON_ZH.get(str(reason), str(reason))
         lines.append(f"全部尝试未达标。最后一次失败原因：**{reason_zh}**。")
         lines.append("")
-        lines.append("建议关注：抓取高度（world_top_inset）、抬高距离（dz）、放置高度（bottom_clearance）。")
+        lines.append(
+            "建议关注：抓取高度（world_top_inset）、抬高距离（dz）、放置高度（bottom_clearance）。"
+        )
     lines.append("")
 
     return "\n".join(lines)

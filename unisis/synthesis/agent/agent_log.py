@@ -99,11 +99,28 @@ def log_scene_context(scene: dict[str, Any]) -> None:
     _log_gap()
 
 
-def log_llm_request(phase: str, *, system: str, user: str) -> None:
+def log_llm_request(
+    phase: str,
+    *,
+    system: str,
+    user: str,
+    history: list[dict[str, str]] | None = None,
+) -> None:
     print(f"{_prefix('LLM→IN', _MAGENTA)} phase={phase}", flush=True)
     print(_c("--- system ---", _BOLD, _MAGENTA), flush=True)
     print(_c(system.strip(), _DIM), flush=True)
-    print(_c("--- user ---", _BOLD, _MAGENTA), flush=True)
+    if history:
+        print(
+            _c(f"--- history ({len(history)} messages) ---", _BOLD, _MAGENTA),
+            flush=True,
+        )
+        for index, message in enumerate(history):
+            role = str(message.get("role", "?"))
+            content = str(message.get("content", "")).strip()
+            color = _WHITE if role == "user" else _GREEN
+            print(_c(f"[{index}] {role}:", _BOLD, _DIM), flush=True)
+            print(_c(content, color), flush=True)
+    print(_c("--- user (current) ---", _BOLD, _MAGENTA), flush=True)
     print(_c(user.strip(), _WHITE), flush=True)
     _log_gap()
 
@@ -150,6 +167,18 @@ def log_adjustment_zh(text: str, *, scope: str = "") -> None:
         return
     print(f"{_prefix('思路', _CYAN)} {_scope_text(scope)}".rstrip(), flush=True)
     print(_c(_format_summary_text(t), _WHITE), flush=True)
+    _log_gap()
+
+
+def log_revise_analysis(label: str, text: str, *, scope: str = "") -> None:
+    t = str(text or "").strip()
+    if not t:
+        return
+    print(
+        f"{_prefix(label, _CYAN)} {_scope_text(scope)}".rstrip(),
+        flush=True,
+    )
+    print(_c(t, _WHITE), flush=True)
     _log_gap()
 
 

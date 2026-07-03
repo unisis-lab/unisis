@@ -12,12 +12,14 @@ from typing import Any
 
 from unisis.synthesis.agent import agent_log
 from unisis.synthesis.agent.evaluator import evaluate_pick_into_basket
+from unisis.synthesis.agent.primitive_revise_session import PrimitiveReviseSession
 from unisis.synthesis.agent.prompts import (
     SYSTEM_PLAN,
     SYSTEM_RESOLVE,
     SYSTEM_RESOLVE_AND_PLAN,
     build_revise_primitive_prompt,
     slim_tunable_params,
+    system_revise_primitive,
     user_make_plan,
     user_resolve_and_plan,
     user_resolve_task,
@@ -48,6 +50,7 @@ class TaskAgentResult:
     verified_steps: list[dict[str, Any]] = field(default_factory=list)
     validation_runs: list[dict[str, Any]] = field(default_factory=list)
     learning_successes: list[dict[str, Any]] = field(default_factory=list)
+    primitive_revisions: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -58,6 +61,7 @@ class _PlanPassOutcome:
     fail_event: str | None = None
     fail_step_index: int | None = None
     fail_step_check: dict[str, Any] | None = None
+    primitive_revisions: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -66,6 +70,7 @@ class _PrimitiveExecutionOutcome:
     step_check: dict[str, Any]
     attempts: list[dict[str, Any]]
     succeeded: bool
+    revision_session: PrimitiveReviseSession | None = None
 
 
 def _validate_plan(plan: dict[str, Any]) -> list[dict[str, Any]]:
@@ -134,7 +139,7 @@ def _params_revision_zh(
     tool = str(after.get("tool", before.get("tool", "")))
     prefix = _REASON_ZH.get(reason, reason) if reason else "修订"
     if changes:
-        return f"{prefix}：{tool} " + ", ".join(changes)
+        return f"{prefix}：{tool} 变化参数：" + ", ".join(changes)
     return f"{prefix}：{tool} 保持参数"
 
 
@@ -206,6 +211,15 @@ def _validate_step(step: dict[str, Any]) -> dict[str, Any]:
     return {"tool": str(tool), "params": params}
 
 
+def _validate_revise_step(step: dict[str, Any]) -> dict[str, Any]:
+    revised = _validate_step(step)
+    for key in ("scene_analysis", "failure_analysis"):
+        value = step.get(key)
+        if value is not None and str(value).strip():
+            revised[key] = str(value).strip()
+    return revised
+
+
 class TaskAgentRunner:
     def __init__(
         self,
@@ -236,16 +250,21 @@ class TaskAgentRunner:
         self._learning_successes_for_prompt: list[dict[str, Any]] = []
         self._failure_reasons_for_prompt: list[str] = []
 
-    def _llm_json(
+    def _call_llm(
         self,
         phase: str,
         system: str,
         user: str,
         *,
         history: list[dict[str, str]] | None = None,
-    ) -> dict[str, Any]:
+    ) -> str:
         if self.verbose:
-            agent_log.log_llm_request(phase, system=system, user=user)
+            agent_log.log_llm_request(
+                phase,
+                system=system,
+                user=user,
+                history=history,
+            )
             agent_log.log_llm_stream_start(phase)
         ui_pump = None
         if self._pump_env is not None:
@@ -261,10 +280,44 @@ class TaskAgentRunner:
         )
         if self.verbose:
             agent_log.log_llm_stream_end()
+            agent_log.log_llm_response(phase, raw_text)
+        return raw_text
+
+    def _llm_json(
+        self,
+        phase: str,
+        system: str,
+        user: str,
+        *,
+        history: list[dict[str, str]] | None = None,
+    ) -> dict[str, Any]:
+        raw_text = self._call_llm(phase, system, user, history=history)
         if history is not None:
             history.append({"role": "user", "content": user})
             history.append({"role": "assistant", "content": raw_text})
         return parse_json_object(raw_text)
+
+    def _merge_revised_step(
+        self,
+        failed_step: dict[str, Any],
+        revised: dict[str, Any],
+        step_check: dict[str, Any],
+    ) -> dict[str, Any]:
+        prior_params = (
+            failed_step.get("params")
+            if isinstance(failed_step.get("params"), dict)
+            else {}
+        )
+        revised_params = (
+            revised.get("params") if isinstance(revised.get("params"), dict) else {}
+        )
+        revised["params"] = {**prior_params, **revised_params}
+        revised["adjustment_zh"] = _params_revision_zh(
+            failed_step,
+            revised,
+            reason=str(step_check.get("reason", "")),
+        )
+        return revised
 
     def _read_revision_human_guidance(
         self,
@@ -370,11 +423,13 @@ class TaskAgentRunner:
         step_check: dict[str, Any],
         locked_steps: list[dict[str, Any]],
         plan_steps: list[dict[str, Any]],
+        session: PrimitiveReviseSession,
+        attempt: int,
+        result: dict[str, Any],
         fail_index: int | None = None,
         fail_tool: str = "",
         log_scope: str = "",
         llm_phase: str = "revise_step",
-        conversation: list[dict[str, str]] | None = None,
     ) -> dict[str, Any]:
         remaining = plan_steps[step_index + 1 :]
         human_guidance = self._read_revision_human_guidance(
@@ -400,29 +455,34 @@ class TaskAgentRunner:
             prior_learning_successes=self._learning_successes_for_prompt,
             prior_failure_reasons=self._failure_reasons_for_prompt,
             human_guidance=human_guidance,
+            session=session,
         )
-        raw = self._llm_json(
-            llm_phase,
-            revise_prompt.system,
-            revise_prompt.user,
-            history=conversation,
-        )
-        revised = _validate_step(raw)
-        prior_params = (
-            failed_step.get("params")
-            if isinstance(failed_step.get("params"), dict)
-            else {}
-        )
-        revised_params = (
-            revised.get("params") if isinstance(revised.get("params"), dict) else {}
-        )
-        revised["params"] = {**prior_params, **revised_params}
-        revised["adjustment_zh"] = _params_revision_zh(
-            failed_step,
-            revised,
-            reason=str(step_check.get("reason", "")),
+        revised = session.revise(
+            self,
+            user=revise_prompt.user,
+            attempt=attempt,
+            primitive=failed_step,
+            result=result,
+            step_check=step_check,
+            llm_phase=llm_phase,
+            validate_step=_validate_revise_step,
+            merge_revised_step=self._merge_revised_step,
         )
         if self.verbose:
+            scene_analysis = str(revised.get("scene_analysis", "") or "").strip()
+            failure_analysis = str(revised.get("failure_analysis", "") or "").strip()
+            if scene_analysis:
+                agent_log.log_revise_analysis(
+                    "场景分析",
+                    scene_analysis,
+                    scope=log_scope,
+                )
+            if failure_analysis:
+                agent_log.log_revise_analysis(
+                    "失败分析",
+                    failure_analysis,
+                    scope=log_scope,
+                )
             agent_log.log_adjustment_zh(revised["adjustment_zh"], scope=log_scope)
             loc = f"step {step_index + 1}"
             if fail_index is not None and fail_index != step_index:
@@ -560,16 +620,22 @@ class TaskAgentRunner:
         step_retry: int,
     ) -> _PrimitiveExecutionOutcome:
         primitive_initial_state = snapshot_run_state(env)
-        attempts: list[dict[str, Any]] = []
         original_tool = str(primitive.get("tool", ""))
         max_attempts = (
             self.max_primitive_retries
             if enable_agent_revision and scene is not None
             else 1
         )
+        session: PrimitiveReviseSession | None = None
+        if enable_agent_revision and scene is not None:
+            session = PrimitiveReviseSession(
+                step_index=primitive_index,
+                tool=original_tool,
+                run=step_retry,
+                system=system_revise_primitive(original_tool),
+            )
         result: dict[str, Any] = {}
         step_check: dict[str, Any] = {}
-        primitive_conversation: list[dict[str, str]] = []
         succeeded = False
         log_scope = "Primitive"
         if self.verbose:
@@ -629,18 +695,22 @@ class TaskAgentRunner:
                     )
 
             result["step_check"] = step_check
-            attempts.append(
-                {
-                    "attempt": attempt,
-                    "run": step_retry,
-                    "primitive": copy.deepcopy(current_primitive),
-                    "result": copy.deepcopy(result),
-                    "step_check": copy.deepcopy(step_check),
-                }
-            )
+            if session is not None:
+                session.record_simulation(
+                    attempt=attempt,
+                    primitive=current_primitive,
+                    result=result,
+                    step_check=step_check,
+                )
 
             if result.get("ok") and step_check.get("success"):
                 succeeded = True
+                break
+
+            if attempt >= max_attempts:
+                break
+
+            if session is None or scene is None:
                 break
 
             if self.verbose:
@@ -664,21 +734,28 @@ class TaskAgentRunner:
                 step_check=step_check,
                 locked_steps=locked_steps,
                 plan_steps=plan_steps,
+                session=session,
+                attempt=attempt,
+                result=result,
                 fail_index=primitive_index,
                 fail_tool=original_tool,
                 log_scope=log_scope,
                 llm_phase="primitive_revise_step",
-                conversation=primitive_conversation,
             )
             revised["tool"] = original_tool
             plan_steps[primitive_index] = revised
             restore_run_local_state(env, primitive_initial_state)
+
+        attempts = session.primitive_attempts() if session is not None else []
+        if session is not None:
+            result["primitive_revision"] = session.to_json_safe()
         result["primitive_attempts"] = attempts
         return _PrimitiveExecutionOutcome(
             result=result,
             step_check=step_check,
             attempts=attempts,
             succeeded=succeeded,
+            revision_session=session,
         )
 
     def _execute_plan_pass(
@@ -698,6 +775,7 @@ class TaskAgentRunner:
         )
         run_results: list[dict[str, Any]] = []
         verified_steps: list[dict[str, Any]] = []
+        primitive_revisions: list[dict[str, Any]] = []
         failed = False
         fail_event: str | None = None
         fail_step_index: int | None = None
@@ -764,6 +842,8 @@ class TaskAgentRunner:
             step_check = outcome.step_check
             run_results.append(result)
             step = plan_steps[i]
+            if outcome.revision_session is not None:
+                primitive_revisions.append(outcome.revision_session.to_json_safe())
 
             if outcome.succeeded:
                 eval_ctx.checks.append(step_check)
@@ -786,6 +866,7 @@ class TaskAgentRunner:
             fail_event=fail_event,
             fail_step_index=fail_step_index,
             fail_step_check=fail_step_check,
+            primitive_revisions=primitive_revisions,
         )
 
     def _run_validation_replays(
@@ -884,6 +965,7 @@ class TaskAgentRunner:
         learning_successes: list[dict[str, Any]] = []
         last_eval: dict[str, Any] = {}
         last_run_results: list[dict[str, Any]] = []
+        primitive_revisions: list[dict[str, Any]] = []
         step_retry = 0
         self._learning_successes_for_prompt = learning_successes
         self._failure_reasons_for_prompt = []
@@ -928,6 +1010,7 @@ class TaskAgentRunner:
             self._failure_reasons_for_prompt = _collect_failure_reasons(history)
             verified_steps = outcome.verified_steps
             last_run_results = outcome.run_results
+            primitive_revisions.extend(outcome.primitive_revisions)
             failed = outcome.failed
 
             if failed:
@@ -1012,6 +1095,7 @@ class TaskAgentRunner:
                 verified_steps=verified_steps,
                 validation_runs=validation_runs,
                 learning_successes=learning_successes,
+                primitive_revisions=primitive_revisions,
             )
         else:
             plan["steps"] = copy.deepcopy(plan_steps)
@@ -1023,4 +1107,5 @@ class TaskAgentRunner:
                 last_evaluation=last_eval,
                 history=history,
                 verified_steps=verified_steps,
+                primitive_revisions=primitive_revisions,
             )
