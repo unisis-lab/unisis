@@ -738,8 +738,8 @@ class UnisisBaseEnv:
             return {
                 "type": "camera",
                 "link": "auto",
-                "pos": (0.0, 0.0, 0.05),
-                "lookat": (0.0, 0.0, 0.2),
+                "pos": (0.05, 0.0, 0.0),
+                "lookat": (0.05, 0.0, 0.2),
                 "up": (1.0, 0.0, 0.0),
                 "res": self.config.recording_camera_res,
                 "fov": 75,
