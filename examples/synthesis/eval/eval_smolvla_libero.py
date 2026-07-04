@@ -101,6 +101,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="Override policy empty_cameras (SmolVLA LIBERO typically uses 1).",
     )
     parser.add_argument(
+        "--policy.chunk-size",
+        "--policy-chunk-size",
+        dest="policy_chunk_size",
+        type=int,
+        default=None,
+        help="Override policy chunk_size. Defaults to the checkpoint config.",
+    )
+    parser.add_argument(
+        "--policy.n-action-steps",
+        "--policy-n-action-steps",
+        dest="policy_n_action_steps",
+        type=int,
+        default=None,
+        help="Override policy n_action_steps. Defaults to the checkpoint config.",
+    )
+    parser.add_argument(
         "--env.task",
         "--env-task",
         dest="env_task",
@@ -224,7 +240,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--debug-actions-limit",
         type=int,
-        default=30,
+        default=500,
         help="Maximum number of rollout steps to print per episode.",
     )
     parser.add_argument(
@@ -264,6 +280,16 @@ def validate_args(args: argparse.Namespace) -> None:
         raise ValueError("Genesis evaluation only supports --eval.batch-size=1.")
     if args.env_max_parallel_tasks < 1:
         raise ValueError("--env.max-parallel-tasks must be at least 1.")
+    if args.policy_chunk_size is not None and args.policy_chunk_size < 1:
+        raise ValueError("--policy.chunk-size must be at least 1 when provided.")
+    if args.policy_n_action_steps is not None and args.policy_n_action_steps < 1:
+        raise ValueError("--policy.n-action-steps must be at least 1 when provided.")
+    if (
+        args.policy_chunk_size is not None
+        and args.policy_n_action_steps is not None
+        and args.policy_n_action_steps > args.policy_chunk_size
+    ):
+        raise ValueError("--policy.n-action-steps must be <= --policy.chunk-size.")
     if args.num_steps_wait < 0:
         raise ValueError("--num-steps-wait must be non-negative.")
     if args.replay_hz <= 0.0:
@@ -391,6 +417,8 @@ def _worker_evaluate_task(payload: dict[str, Any]) -> dict[str, Any]:
         device=payload["policy_device"],
         rename_map=payload["rename_map"],
         empty_cameras=payload["policy_empty_cameras"],
+        chunk_size=payload["policy_chunk_size"],
+        n_action_steps=payload["policy_n_action_steps"],
         local_files_only=payload["local_files_only"],
     )
     result = evaluate_task(
@@ -407,7 +435,7 @@ def _worker_evaluate_task(payload: dict[str, Any]) -> dict[str, Any]:
         action_debug=ActionDebugConfig(
             enabled=bool(payload.get("debug_actions")),
             interval=int(payload.get("debug_actions_interval", 1)),
-            limit=int(payload.get("debug_actions_limit", 30)),
+            limit=int(payload.get("debug_actions_limit", 500)),
         ),
         camera_preview_config=CameraPreviewConfig(
             enabled=bool(payload.get("show_cameras")),
@@ -445,6 +473,8 @@ def run_tasks(args: argparse.Namespace, tasks: list[TaskSpec]) -> list[TaskEvalR
         "policy_device": args.policy_device,
         "rename_map": rename_map,
         "policy_empty_cameras": args.policy_empty_cameras,
+        "policy_chunk_size": args.policy_chunk_size,
+        "policy_n_action_steps": args.policy_n_action_steps,
         "local_files_only": args.local_files_only,
         "eval_n_episodes": args.eval_n_episodes,
         "max_steps": args.max_steps,
@@ -480,6 +510,8 @@ def run_tasks(args: argparse.Namespace, tasks: list[TaskSpec]) -> list[TaskEvalR
             device=worker_payload["policy_device"],
             rename_map=rename_map,
             empty_cameras=args.policy_empty_cameras,
+            chunk_size=args.policy_chunk_size,
+            n_action_steps=args.policy_n_action_steps,
             local_files_only=args.local_files_only,
         )
         results: list[TaskEvalResult] = []
@@ -606,6 +638,8 @@ def main() -> None:
             ),
             "policy_device": args.policy_device,
             "policy_empty_cameras": args.policy_empty_cameras,
+            "policy_chunk_size": args.policy_chunk_size,
+            "policy_n_action_steps": args.policy_n_action_steps,
             "env_task": suites,
             "env_task_ids": args.env_task_ids,
             "eval_n_episodes": args.eval_n_episodes,

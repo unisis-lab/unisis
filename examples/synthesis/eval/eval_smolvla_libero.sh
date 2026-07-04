@@ -26,6 +26,12 @@
 #       覆盖 checkpoint 的 empty_cameras。SmolVLA LIBERO 训练通常为 1（占位第三路相机）。
 #       未传时由 checkpoint config 决定。
 #
+#   --policy.chunk-size=<int>
+#       覆盖 checkpoint 的 chunk_size。SmolVLA 默认通常为 50。
+#
+#   --policy.n-action-steps=<int>
+#       覆盖 checkpoint 的 n_action_steps，必须小于等于 chunk_size。默认由 checkpoint config 决定。
+#
 #   --local-files-only
 #       只从本地加载 policy / preprocessor，不访问 Hub。
 #
@@ -88,7 +94,7 @@
 #       每 N 步打印一次 action。默认 1。
 #
 #   --debug-actions-limit=<int>
-#       每 episode 最多打印多少步 action。默认 30。
+#       每 episode 最多打印多少步 action。默认 500。
 #
 #   --show-cameras / --no-show-cameras
 #       OpenCV 实时窗口：左 front / 右 wrist。--task-script 时默认开启。
@@ -109,11 +115,14 @@ set -euo pipefail
 UNISIS_DISABLE_UNITY="${UNISIS_DISABLE_UNITY:-1}" \
 MUJOCO_GL="${MUJOCO_GL:-egl}" \
 uv run python examples/synthesis/eval/eval_smolvla_libero.py \
-  --policy.path=/Users/shiinarikka/PycharmProjects/unisis/output/train/smolVLA/last/pretrained_model \
+  --policy.path=./output/train/smolvla_unisis_test/last/pretrained_model \
   --policy.device=cpu \
   --policy.empty-cameras=1 \
+  --policy.chunk-size=20 \
+  --policy.n-action-steps=10 \
   --task-script examples/synthesis/libero/libero_object/pick_up_the_ketchup_and_place_it_in_the_basket.yaml.py \
   --eval.n-episodes=1 \
   --rename-map='{"observation.images.image":"observation.images.camera1","observation.images.image2":"observation.images.camera2"}' \
   --output-dir=./output/eval/smolVLA_last_ketchup_cpu \
+  --replay-hz 10 \
   --vis

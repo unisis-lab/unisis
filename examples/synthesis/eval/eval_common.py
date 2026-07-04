@@ -207,6 +207,12 @@ class PolicyEvalEnv(ReplayEnv):
         }
 
 
+@dataclass(frozen=True)
+class InferResult:
+    action: np.ndarray
+    re_inferred: bool
+
+
 @dataclass
 class PolicyBundle:
     policy: Any
@@ -223,6 +229,8 @@ class PolicyBundle:
         device: str,
         rename_map: dict[str, str],
         empty_cameras: int | None = None,
+        chunk_size: int | None = None,
+        n_action_steps: int | None = None,
         local_files_only: bool = False,
     ) -> "PolicyBundle":
         from lerobot.configs.policies import PreTrainedConfig
@@ -233,6 +241,10 @@ class PolicyBundle:
         cli_overrides = [f"--device={device}"]
         if empty_cameras is not None:
             cli_overrides.append(f"--empty_cameras={empty_cameras}")
+        if chunk_size is not None:
+            cli_overrides.append(f"--chunk_size={chunk_size}")
+        if n_action_steps is not None:
+            cli_overrides.append(f"--n_action_steps={n_action_steps}")
 
         policy_cfg = PreTrainedConfig.from_pretrained(
             str(policy_path),
@@ -283,12 +295,25 @@ class PolicyBundle:
         observation["task"] = task_text
         return self.preprocess(observation)
 
+    @staticmethod
+    def _policy_action_queue_size(policy: Any) -> int | None:
+        queues = getattr(policy, "_queues", None)
+        if not isinstance(queues, dict):
+            return None
+        from lerobot.utils.constants import ACTION
+
+        action_queue = queues.get(ACTION)
+        if action_queue is None:
+            return None
+        return len(action_queue)
+
     @torch.inference_mode()
-    def infer(self, batch: dict[str, Any]) -> np.ndarray:
+    def infer(self, batch: dict[str, Any]) -> InferResult:
+        queue_size = self._policy_action_queue_size(self.policy)
+        re_inferred = queue_size == 0 if queue_size is not None else False
+
         action = self.policy.select_action(batch)
-        # print("before postprocess",action)
         action = self.postprocess(action)
-        # print("after postprocess", action)
         if hasattr(action, "detach"):
             action = action.detach().cpu().numpy()
         action_np = np.asarray(action, dtype=np.float64).reshape(-1)
@@ -296,7 +321,7 @@ class PolicyBundle:
             raise ValueError(
                 f"Policy action must have at least 7 values, got {action_np.size}."
             )
-        return action_np[:7]
+        return InferResult(action=action_np[:7], re_inferred=re_inferred)
 
 
 def resolve_repo_path(path: str | Path, *, repo_root: Path) -> Path:
@@ -356,7 +381,7 @@ def build_policy_eval_env(
 class ActionDebugConfig:
     enabled: bool = False
     interval: int = 1
-    limit: int = 30
+    limit: int = 500
 
 
 @dataclass(frozen=True)
@@ -595,7 +620,15 @@ def run_episode(
                 )
 
             batch = policy_bundle.prepare_batch(raw_observation, task_text)
-            action = policy_bundle.infer(batch)
+            infer_result = policy_bundle.infer(batch)
+            action = infer_result.action
+            if infer_result.re_inferred:
+                print(
+                    f"[eval][chunk] episode={episode_index} step={step_index} "
+                    "re-infer (action queue was empty, new chunk)",
+                    flush=True,
+                )
+
             _log_action(
                 action=action,
                 step_index=step_index,
@@ -609,7 +642,7 @@ def run_episode(
                 step_index=step_index,
                 action=action,
             )
-            env.step_action(action)
+            env.step_action(action, sync_reference=infer_result.re_inferred)
             steps = step_index + 1
             _log_rollout_progress(
                 step_index=steps,

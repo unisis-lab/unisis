@@ -1381,7 +1381,9 @@ class ReplayEnv(UnisisBaseEnv):
             raise RuntimeError("Replay Hz must be positive.")
         self.action_substeps = max(1, int(round(1.0 / (float(replay_hz) * dt))))
 
-    def step_action(self, action: Any) -> dict[str, Any]:
+    def step_action(
+        self, action: Any, *, sync_reference: bool = False
+    ) -> dict[str, Any]:
         """Execute one recorded action: [dx, dy, dz, d_rx, d_ry, d_rz, gripper]."""
         action_np = _to_numpy_action(action)
         if action_np.size < 6:
@@ -1389,7 +1391,7 @@ class ReplayEnv(UnisisBaseEnv):
                 "Recorded action must have at least 6 values: "
                 "[dx, dy, dz, d_rx, d_ry, d_rz]."
             )
-        if (
+        if sync_reference or (
             self._action_reference_ee_pos is None
             or self._action_reference_ee_quat is None
         ):
