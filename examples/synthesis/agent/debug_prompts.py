@@ -1,4 +1,8 @@
-from unisis.synthesis.agent.prompts import build_revise_primitive_prompt
+from unisis.synthesis.agent.prompts import (
+    append_llm_output_language,
+    build_revise_primitive_prompt,
+    system_revise_primitive,
+)
 
 failed_primitive = {
     "tool": "grasp_object",
@@ -40,6 +44,7 @@ revise_prompt = build_revise_primitive_prompt(
             "name": "mug_1",
             "position": [0.45, 0.12, 0.03],
             "quaternion_wxyz": [1.0, 0.0, 0.0, 0.0],
+            "obb": {"length_m": 0.082, "width_m": 0.082, "height_m": 0.105},
         },
         "eef": {
             "position": [0.42, 0.1, 0.28],
@@ -58,6 +63,11 @@ revise_prompt = build_revise_primitive_prompt(
         },
     },
 )
-print(revise_prompt.system)
+print(
+    append_llm_output_language(
+        system_revise_primitive(failed_primitive["tool"]),
+        "zh",
+    )
+)
 print()
 print(revise_prompt.user)

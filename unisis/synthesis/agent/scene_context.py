@@ -14,6 +14,7 @@ from unisis.synthesis.utils.api.queries.state_queries import (
     get_object_pose,
     get_object_position,
 )
+from unisis.synthesis.utils.engines.grasp.geometry import extract_entity_trimesh
 
 
 def _load_scene_doc(yaml_path: Path) -> dict[str, Any]:
@@ -95,10 +96,33 @@ def _round_quat_wxyz(value: Any, *, digits: int = 4) -> list[float]:
     ]
 
 
+def _round_scalar(value: Any, *, digits: int = 3) -> float:
+    return round(float(value), digits)
+
+
+def _object_obb_lwh_m(env: UnisisBaseEnv, object_name: str) -> dict[str, float] | None:
+    """Oriented bounding box edge lengths sorted as length >= width >= height (meters)."""
+    entity = env.entities_by_name.get(str(object_name or "").strip())
+    if entity is None:
+        return None
+    mesh = extract_entity_trimesh(entity, prefer_visual=False)
+    obb = mesh.bounding_box_oriented
+    extents = np.asarray(obb.primitive.extents, dtype=np.float64).reshape(-1)
+    if extents.shape != (3,):
+        return None
+    length_m, width_m, height_m = sorted((float(x) for x in extents), reverse=True)
+    return {
+        "length_m": _round_scalar(length_m),
+        "width_m": _round_scalar(width_m),
+        "height_m": _round_scalar(height_m),
+    }
+
+
 def build_primitive_scene_snapshot(
     env: UnisisBaseEnv,
     *,
     object_name: str,
+    include_object_obb: bool = False,
 ) -> dict[str, Any]:
     """Live gripper + manipulated object pose snapshot for primitive revise prompts."""
     name = str(object_name or "").strip()
@@ -108,6 +132,13 @@ def build_primitive_scene_snapshot(
             pos, quat = get_object_pose(env, name)
             out["object"]["position"] = _round_xyz(pos)
             out["object"]["quaternion_wxyz"] = _round_quat_wxyz(quat)
+            if include_object_obb:
+                try:
+                    obb = _object_obb_lwh_m(env, name)
+                    if obb is not None:
+                        out["object"]["obb"] = obb
+                except Exception as exc:
+                    out["object"]["obb_error"] = str(exc)
         except Exception as exc:
             out["object"]["error"] = str(exc)
     try:

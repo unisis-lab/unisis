@@ -5,15 +5,13 @@ The agent reads a natural-language task, maps it to scene objects, plans atomic
 skills (grasp / lift / place), executes in simulation, and retries on failure.
 
 Usage (from repo root):
-  uv run python examples/synthesis/agent/franka_agent_basket_demo.py --cpu \\
-    --task "pick up the ketchup and place it in the basket" \\
-    --scene-yaml franka_ketchup_basket.yaml \\
+  uv run python examples/synthesis/agent/run_agent.py \\
+    --task "pick_up_the_bbq_sauce_and_place_it_in_the_basket" \\
+    --scene-yaml examples/synthesis/scene_yaml/libero/libero_object/pick_up_the_bbq_sauce_and_place_it_in_the_basket.yaml \\
+    --interactive-revise \\
+    --llm-output-language zh \\
+    -v \\
     --seed 0
-
-  Longer LIBERO-90 example (spatial disambiguation, twin bowls, tray place):
-  uv run python examples/synthesis/agent/franka_agent_basket_demo.py --cpu -v \\
-    --task "pick up the black bowl on the left and put it in the tray" \\
-    --scene-yaml examples/synthesis/scene_yaml/libero/libero_90/LIVING_ROOM_SCENE4_pick_up_the_black_bowl_on_the_left_and_put_it_in_the_tray.yaml
 
   Requires LLM config: copy unisis/ai.example.yaml -> unisis/ai.yaml or set UNISIS_LLM_*.
 """
@@ -98,6 +96,15 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Prompt for one-line human guidance before each primitive revise.",
     )
+    parser.add_argument(
+        "--llm-output-language",
+        choices=("zh", "en"),
+        default="en",
+        help=(
+            "Language for LLM natural-language fields (e.g. scene_analysis). "
+            "Also overridable via UNISIS_LLM_OUTPUT_LANGUAGE."
+        ),
+    )
     return parser.parse_args()
 
 
@@ -178,6 +185,7 @@ def main() -> None:
             validation_run_count=args.validation_runs,
             min_agent_successes=args.min_agent_successes,
             interactive_revision_guidance=args.interactive_revise,
+            llm_output_language=args.llm_output_language,
             verbose=True,
         )
         result = agent.run(

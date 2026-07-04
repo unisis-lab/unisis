@@ -267,7 +267,7 @@ def _grasp_entity(
         robot_target_quat=hand_pregrasp_quat,
     )
     env.step()
-    robot_adapter.open_gripper()
+    # robot_adapter.open_gripper()
     pregrasp_path = robot_adapter.plan_to_pose(
         target_pos=hand_pregrasp_pos,
         target_quat=hand_pregrasp_quat,

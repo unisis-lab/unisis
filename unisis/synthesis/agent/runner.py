@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import copy
+import os
 from pathlib import Path
 from typing import Any
 
 from unisis.synthesis.agent import agent_log
 from unisis.synthesis.agent.evaluator import evaluate_pick_into_basket
 from unisis.synthesis.agent.layers import PrimitiveLayer, SubtaskLayer, TaskLayer
+from unisis.synthesis.agent.prompts import (
+    DEFAULT_LLM_OUTPUT_LANGUAGE,
+    append_llm_output_language,
+    normalize_llm_output_language,
+)
 from unisis.synthesis.agent.runner_helpers import derive_success_factors_zh
 from unisis.synthesis.agent.runner_types import SubtaskPlan, TaskAgentResult
 from unisis.synthesis.agent.scene_context import build_scene_context
@@ -36,10 +42,17 @@ class TaskAgentRunner:
         validation_run_count: int = 3,
         min_agent_successes: int = 3,
         interactive_revision_guidance: bool = False,
+        llm_output_language: str | None = None,
         # Legacy alias for max_subtask_retries.
         max_subtask_retries: int | None = None,
     ):
         self.llm_config = llm_config
+        if llm_output_language is None:
+            llm_output_language = os.environ.get(
+                "UNISIS_LLM_OUTPUT_LANGUAGE",
+                DEFAULT_LLM_OUTPUT_LANGUAGE,
+            )
+        self.llm_output_language = normalize_llm_output_language(llm_output_language)
         self.min_agent_successes = max(1, int(min_agent_successes))
         if max_subtask_retries is not None:
             self.max_subtask_retries = max(1, int(max_subtask_retries))
@@ -69,10 +82,14 @@ class TaskAgentRunner:
         *,
         history: list[dict[str, str]] | None = None,
     ) -> str:
+        system_with_language = append_llm_output_language(
+            system,
+            self.llm_output_language,
+        )
         if self.verbose:
             agent_log.log_llm_request(
                 phase,
-                system=system,
+                system=system_with_language,
                 user=user,
                 history=history,
             )
@@ -82,7 +99,7 @@ class TaskAgentRunner:
             ui_pump = self._pump_env.pump_interactive_ui
         raw_text = chat_completion_raw(
             config=self.llm_config,
-            system=system,
+            system=system_with_language,
             user=user,
             history=history,
             temperature=0.2,

@@ -21,7 +21,7 @@ _DEFAULT_SEQUENCE = (
 )
 
 _FIRST_TRY = (
-    "pregrasp_offset=0.08,world_top_inset=0.0,"
+    "pregrasp_offset=0.08,world_top_inset=0.1,"
     "grasp_force=(-20,-20),lift_dz=0.2,bottom_clearance=0.12,"
     "preplace_offset=0.1,settle=80"
 )
@@ -29,6 +29,37 @@ _FIRST_TRY = (
 _COORDINATE_FRAME = (
     "Coordinate frame: world +x and +y are horizontal tabletop axes, +z points upward"
 )
+
+DEFAULT_LLM_OUTPUT_LANGUAGE = "en"
+
+
+def normalize_llm_output_language(language: str | None) -> str:
+    """Map aliases to ``en`` or ``zh``."""
+    if not language:
+        return "en"
+    lang = str(language).strip().lower().replace("_", "-")
+    if lang in {"zh", "zh-cn", "chinese", "cn"}:
+        return "zh"
+    return "en"
+
+
+def llm_output_language_instruction(language: str | None) -> str:
+    """Return a system-prompt suffix for the requested output language."""
+    if normalize_llm_output_language(language) != "zh":
+        return ""
+    return (
+        "Output language: write scene_analysis, failure_analysis, and any other "
+        "natural-language string values in Simplified Chinese (简体中文). "
+        "Keep JSON keys, tool names, entity ids, and numeric param values unchanged."
+    )
+
+
+def append_llm_output_language(system: str, language: str | None = None) -> str:
+    instruction = llm_output_language_instruction(language)
+    if not instruction:
+        return system
+    return f"{system.rstrip()}\n\n{instruction}"
+
 
 SYSTEM_RESOLVE = """Map task to scene entity ids. Output ONLY JSON:
 {"source_object":"<id>","target_container":"<id>"}
@@ -58,6 +89,8 @@ def system_revise_primitive(tool: str) -> str:
     """Build a tool-specific system prompt for primitive parameter revision."""
     primitive_prompt = primitive_revision_prompt(tool)
     return (
+        "Context: pre-written operation primitives are invoked in the simulation "
+        "engine to control a Franka robotic arm and complete manipulation tasks.\n"
         "Revise ONE failed primitive. Output ONLY JSON:\n"
         '{"scene_analysis":"...","failure_analysis":"...","tool":"'
         f'{str(tool or "")}","params":{{...}}}}\n'

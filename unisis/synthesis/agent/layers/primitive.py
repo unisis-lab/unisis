@@ -171,7 +171,7 @@ class PrimitiveLayer:
             current_primitive = plan_primitives[primitive_index]
             operated_object = str(resolved.get("source_object", "") or "")
             scene_before = build_primitive_scene_snapshot(
-                env, object_name=operated_object
+                env, object_name=operated_object, include_object_obb=True
             )
             try:
                 result = self._execute_one(

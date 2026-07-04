@@ -163,10 +163,34 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
     PrimitiveSpec(
         name="grasp_object",
         description=(
-            "Move the open gripper to a grasp pose for the target object; the "
-            "gripper is not closed by this primitive. The primitive first moves "
-            "to a pregrasp pose, then advances gradually to the final grasp pose. "
-            "The grasp pose is computed by the selected grasp engine."
+            "# Purpose\n"
+            "The purpose of `grasp_object` is to move the `robot arm` to a position "
+            "suitable for grasping the target object. It handles `pre-grasp pose "
+            "planning` and `approach motion`: first moving the `end effector` to a "
+            "`pre-grasp pose` outside the object, then advancing along the `grasp "
+            "direction` to the `final grasp pose`. It does not close the `gripper` "
+            "itself; it only moves the arm to a position where `close_gripper` "
+            "can be executed. The next primitive will directly call "
+            "`close_gripper`.\n"
+            "# Execution Process\n"
+            "During execution, `grasp_object` first computes a `grasp pose` and "
+            "the corresponding `pre-grasp pose` based on the target object. It "
+            "then executes stage 1: the first path, moving from the `current pose` "
+            "to the `pre-grasp pose`. After reaching the `pre-grasp pose`, it "
+            "executes stage 2: a short `Cartesian approach`, moving from the "
+            "`pre-grasp pose` to the `final grasp pose` along the `grasp "
+            "direction`. After execution, the robot arm stops at the `grasp pose`, "
+            "while the `gripper remains open` and waits for the subsequent "
+            "`close_gripper` action to complete the actual grasp.\n"
+            "# Notes\n"
+            "The motion is split into `two stages` to separate `moving near the "
+            "target` from `precisely approaching the object` and to `avoid "
+            "collisions`. Stage 1 moves from the current pose to the `pregrasp "
+            "pose` outside the object, completing `long-range movement` and "
+            "`end-effector alignment`. Stage 2 then advances in `small steps` "
+            "along the grasp direction to the `final grasp pose`, reducing "
+            "`lateral offset`, `sudden orientation changes`, and `unintended "
+            "collisions`."
         ),
         params=(
             PrimitiveParamSpec(
@@ -178,9 +202,12 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
             PrimitiveParamSpec(
                 "grasp_engine",
                 (
-                    "optional grasp engine selector; default world_center_up. "
+                    "optional grasp engine selector; default world_center_up. \n"
+                    "grasp_engine analyzes the geometry of the target object and computes the grasp point and "
+                    "gripper pose based on the engine parameters you provide. "
+                    "Choose the appropriate engine according to the needs of the specific task. \n"
                     "world_center_up: top-down grasp from object center/top "
-                    "geometry, suitable for simple grasps. local_aabb: "
+                    "geometry, suitable for simple grasps. \n local_aabb: "
                     "sample grasps from local AABB faces, suitable when the "
                     "grasp pose needs further adjustment."
                 ),
@@ -190,7 +217,9 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
             ),
             PrimitiveParamSpec(
                 "pregrasp_offset",
-                "float meters above grasp; larger values avoid pregrasp contact",
+                "float meters above grasp;\nControls the distance between the pre-grasp pose and the final grasp pose: "
+                "the primitive first computes the final grasp point, then moves outward by pregrasp_offset to avoid the"
+                " robot arm colliding with the target object during the first motion stage.",
                 scope="grasp_context",
                 target_path=("grasp_kwargs", "grasp_context", "pregrasp_offset"),
             ),
@@ -260,7 +289,13 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
                     ),
                     PrimitiveParamSpec(
                         "world_top_inset",
-                        "float meters below object top for the grasp point",
+                        "float meters \n "
+                        "world_top_inset controls the downward inset distance of the final grasp point relative to the "
+                        "object’s top surface. The engine first finds a contact point on the object’s top surface in"
+                        " the world coordinate frame, then moves the grasp center downward along the z-axis by "
+                        "world_top_inset, so the gripper target does not stop exactly on the surface but slightly "
+                        "enters below the top of the object. If the value is too small, the gripper may fail to grasp "
+                        "the object; if it is too large, the gripper may collide with the object.",
                         scope="engine_context",
                         target_path=(
                             "grasp_kwargs",
