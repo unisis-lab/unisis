@@ -9,6 +9,7 @@ import os
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Tuple, Type, Union
 
+from unisis.engine.backend_state import pack_backend_snapshot, unpack_backend_snapshot
 from unisis.engine.base_engine import BaseEngine
 from unisis.engine.config import (
     CameraConfig,
@@ -793,7 +794,8 @@ class Unisis:
 
     def get_backend_state(self) -> Any:
         """
-        Capture the current in-memory backend physics state (Genesis: ``SimState``).
+        Capture the current in-memory backend physics state (Genesis: ``SimState``),
+        plus optional per-robot control-force overlay on Genesis.
 
         The returned object is only valid for :meth:`reset_backend_state` on this
         simulator while the scene layout is unchanged. This is whole-scene state, not
@@ -804,13 +806,18 @@ class Unisis:
         if not self._scene_manager.is_open() or not self._scene_manager.is_built():
             raise RuntimeError("Scene must be built before get_backend_state")
         scene = self._scene_manager.get_scene()
-        state = self._backend.get_backend_state(scene)
+        physics = self._backend.get_backend_state(scene)
         step_index = getattr(scene, "t", self._step_count)
         try:
-            setattr(state, "_unisis_captured_step_index", int(step_index))
-        except (AttributeError, TypeError):
-            pass
-        return state
+            step_index = int(step_index)
+        except (TypeError, ValueError):
+            step_index = self._step_count
+        control = self._backend.capture_control_snapshot(scene, self._entity_manager)
+        return pack_backend_snapshot(
+            physics,
+            control=control,
+            step_index=step_index,
+        )
 
     def reset_backend_state(
         self,
@@ -825,7 +832,7 @@ class Unisis:
 
         With ``state=None``, restores the backend's registered initial state; Genesis
         sets ``scene.t`` to zero and :attr:`_step_count` follows when ``sync_step_count``
-        is true. With a ``SimState`` from :meth:`get_backend_state`, restores that
+        is true. With a snapshot from :meth:`get_backend_state`, restores that
         physics snapshot; Genesis still sets ``scene.t`` to zero, but :attr:`_step_count`
         is restored to the step index recorded at capture. Passing *state* also updates
         Genesis's registered initial state (subsequent no-arg resets use that snapshot).
@@ -839,12 +846,9 @@ class Unisis:
         if not self._scene_manager.is_open() or not self._scene_manager.is_built():
             raise RuntimeError("Scene must be built before reset_backend_state")
         scene = self._scene_manager.get_scene()
-        captured_step = (
-            getattr(state, "_unisis_captured_step_index", None)
-            if state is not None
-            else None
-        )
-        self._backend.reset_backend_state(scene, state, envs_idx=envs_idx)
+        physics, control, captured_step = unpack_backend_snapshot(state)
+        self._backend.reset_backend_state(scene, physics, envs_idx=envs_idx)
+        self._backend.restore_control_snapshot(scene, self._entity_manager, control)
         self.sync_entities_from_scene()
         if sync_step_count:
             if captured_step is not None:

@@ -6,26 +6,25 @@ import copy
 from typing import TYPE_CHECKING, Any
 
 from unisis.synthesis.agent import agent_log
-from unisis.synthesis.agent.evaluator import evaluate_pick_into_basket
 from unisis.synthesis.agent.primitive_evaluator import PrimitiveEvalContext
-from unisis.synthesis.agent.prompts import (
-    SYSTEM_PLAN,
-    SYSTEM_RESOLVE,
-    SYSTEM_RESOLVE_AND_PLAN,
-    user_make_plan,
-    user_resolve_and_plan,
-    user_resolve_task,
-)
+from unisis.synthesis.agent.prompts import build_subtask_plan_prompt
 from unisis.synthesis.agent.runner_helpers import (
     collect_failure_reasons,
     summarize_plan_zh,
     validate_plan,
 )
-from unisis.synthesis.agent.runner_types import Subgoal, SubtaskPlan, SubtaskRunOutcome
+from unisis.synthesis.agent.runner_types import (
+    Subgoal,
+    SubtaskPlan,
+    SubtaskRetryOutcome,
+    SubtaskRunOutcome,
+)
 from unisis.synthesis.agent.scene_randomize import (
     prepare_stable_run_start,
     randomize_object_yaw,
+    restore_run_local_state,
 )
+from unisis.synthesis.agent.subtask_evaluator import evaluate_subtask
 from unisis.synthesis.utils import UnisisBaseEnv
 
 if TYPE_CHECKING:
@@ -41,8 +40,12 @@ class SubtaskLayer:
         scene: dict[str, Any],
     ) -> tuple[dict[str, Any], SubtaskPlan]:
         """One LLM call: map task to scene ids and emit the first primitive plan."""
-        user = user_resolve_and_plan(scene)
-        raw = self._runner._llm_json("resolve_and_plan", SYSTEM_RESOLVE_AND_PLAN, user)
+        plan_prompt = build_subtask_plan_prompt(scene)
+        raw = self._runner._llm_json(
+            "resolve_and_plan",
+            plan_prompt.system,
+            plan_prompt.user,
+        )
         for key in ("source_object", "target_container"):
             if key not in raw:
                 raise ValueError(f"LLM resolve_and_plan missing {key!r}: {raw}")
@@ -76,36 +79,6 @@ class SubtaskLayer:
             adjustment_zh=summarize_plan_zh(primitives),
             primitives=primitives,
         )
-
-    def make_plan(
-        self,
-        scene: dict[str, Any],
-        resolved: dict[str, Any],
-    ) -> SubtaskPlan:
-        user = user_make_plan(scene, resolved, attempt=1, prior_failure=None)
-        raw = self._runner._llm_json("plan", SYSTEM_PLAN, user)
-        primitives = validate_plan(raw)
-        plan = SubtaskPlan(
-            plan_summary=summarize_plan_zh(primitives),
-            adjustment_zh=summarize_plan_zh(primitives),
-            primitives=primitives,
-        )
-        if self._runner.verbose:
-            agent_log.log_adjustment_zh(plan.adjustment_zh)
-            agent_log.log_plan_summary(plan.plan_summary, primitives)
-        return plan
-
-    def resolve_task(self, scene: dict[str, Any]) -> dict[str, Any]:
-        user = user_resolve_task(scene)
-        raw = self._runner._llm_json("resolve", SYSTEM_RESOLVE, user)
-        for key in ("source_object", "target_container"):
-            if key not in raw:
-                raise ValueError(f"LLM resolve missing {key!r}: {raw}")
-        return {
-            "source_object": str(raw["source_object"]),
-            "target_container": str(raw["target_container"]),
-            "target_region": str(raw.get("target_region") or "contain_region"),
-        }
 
     def run_pass(
         self,
@@ -212,10 +185,107 @@ class SubtaskLayer:
             primitive_revisions=primitive_revisions,
         )
 
+    def run_with_retries(
+        self,
+        env: UnisisBaseEnv,
+        *,
+        scene: dict[str, Any],
+        subgoal: Subgoal,
+        resolved: dict[str, Any],
+        plan: SubtaskPlan,
+        plan_primitives: list[dict[str, Any]],
+        run_initial_state: Any,
+        history: list[dict[str, Any]],
+        learning_successes: list[dict[str, Any]],
+    ) -> SubtaskRetryOutcome:
+        """Run one subtask with outer retry, primitive execution, and final check."""
+        verified_primitives: list[dict[str, Any]] = []
+        primitive_revisions: list[dict[str, Any]] = []
+        last_eval: dict[str, Any] = {}
+        last_primitive_results: list[dict[str, Any]] = []
+        subtask_retry = 0
+
+        while subtask_retry < self._runner.max_subtask_retries:
+            subtask_retry += 1
+
+            if subtask_retry > 1:
+                restore_run_local_state(env, run_initial_state)
+
+            if self._runner.verbose:
+                learn_n = len(learning_successes)
+                agent_log.log_header(
+                    f"run {subtask_retry}/{self._runner.max_subtask_retries} "
+                    f"(success_records {learn_n}, "
+                    f"verified {len(verified_primitives)}/{len(plan_primitives)} "
+                    f"primitives)"
+                )
+
+            outcome = self.run_pass(
+                env,
+                resolved=resolved,
+                plan_primitives=plan_primitives,
+                enable_agent_revision=True,
+                scene=scene,
+                subtask_retry=subtask_retry,
+                history=history,
+            )
+            self._runner._failure_reasons_for_prompt = self.collect_failure_reasons(
+                history
+            )
+            verified_primitives = outcome.verified_primitives
+            last_primitive_results = outcome.primitive_results
+            primitive_revisions.extend(outcome.primitive_revisions)
+
+            if outcome.failed:
+                continue
+
+            last_eval = evaluate_subtask(
+                env,
+                subgoal=subgoal,
+                resolved=resolved,
+                plan_primitives=plan_primitives,
+                primitive_results=last_primitive_results,
+            )
+            history.append(
+                {
+                    "run": subtask_retry,
+                    "event": "run_complete",
+                    "plan_summary": plan.plan_summary,
+                    "primitives": copy.deepcopy(plan_primitives),
+                    "verified_count": len(verified_primitives),
+                    "primitive_results": last_primitive_results,
+                    "evaluation": last_eval,
+                }
+            )
+            if self._runner.verbose:
+                agent_log.log_evaluation(last_eval)
+
+            if last_eval.get("success"):
+                break
+
+            plan_primitives = self._runner.task_layer.revise_task(
+                scene,
+                resolved,
+                primitives=plan_primitives,
+                verified_primitives=verified_primitives,
+                final_check=last_eval,
+            )
+
+        return SubtaskRetryOutcome(
+            success=bool(last_eval.get("success")),
+            attempts=subtask_retry,
+            verified_primitives=verified_primitives,
+            last_primitive_results=last_primitive_results,
+            primitive_revisions=primitive_revisions,
+            last_eval=last_eval,
+            plan_primitives=plan_primitives,
+        )
+
     def run_validation_replays(
         self,
         env: UnisisBaseEnv,
         *,
+        subgoal: Subgoal,
         resolved: dict[str, Any],
         plan: SubtaskPlan,
         pre_steps: int,
@@ -253,11 +323,12 @@ class SubtaskLayer:
                 last_eval.setdefault("success", False)
                 last_eval.setdefault("reason", "PRIMITIVE_FAIL")
             else:
-                last_eval = evaluate_pick_into_basket(
+                last_eval = evaluate_subtask(
                     env,
-                    object_name=str(resolved["source_object"]),
-                    basket_name=str(resolved["target_container"]),
-                    region=str(resolved.get("target_region") or "contain_region"),
+                    subgoal=subgoal,
+                    resolved=resolved,
+                    plan_primitives=frozen_primitives,
+                    primitive_results=outcome.primitive_results,
                 )
             run_success = (not outcome.failed) and bool(last_eval.get("success"))
             if self._runner.verbose:

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import copy
 import os
+import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
 from unisis.synthesis.agent import agent_log
-from unisis.synthesis.agent.evaluator import evaluate_pick_into_basket
 from unisis.synthesis.agent.layers import PrimitiveLayer, SubtaskLayer, TaskLayer
 from unisis.synthesis.agent.prompts import (
     DEFAULT_LLM_OUTPUT_LANGUAGE,
@@ -20,7 +22,6 @@ from unisis.synthesis.agent.runner_types import SubtaskPlan, TaskAgentResult
 from unisis.synthesis.agent.scene_context import build_scene_context
 from unisis.synthesis.agent.scene_randomize import (
     randomize_object_yaw,
-    restore_run_local_state,
     snapshot_run_state,
     stabilize_before_task_motion,
 )
@@ -39,7 +40,7 @@ class TaskAgentRunner:
         primitive_recheck_delay_s: float = 2.0,
         primitive_recheck_settle_steps: int = 40,
         max_primitive_retries: int = 5,
-        validation_run_count: int = 3,
+        validation_run_count: int = 1,
         min_agent_successes: int = 3,
         interactive_revision_guidance: bool = False,
         llm_output_language: str | None = None,
@@ -85,6 +86,7 @@ class TaskAgentRunner:
         system_with_language = append_llm_output_language(
             system,
             self.llm_output_language,
+            phase=phase,
         )
         if self.verbose:
             agent_log.log_llm_request(
@@ -110,6 +112,50 @@ class TaskAgentRunner:
             agent_log.log_llm_stream_end()
             agent_log.log_llm_response(phase, raw_text)
         return raw_text
+
+    def _read_line(self, prompt: str) -> str | None:
+        """Read one stdin line; pump the viewer on the main thread while waiting."""
+        print(prompt, end="", flush=True)
+        ui_pump = None
+        if self._pump_env is not None:
+            ui_pump = self._pump_env.pump_interactive_ui
+        if ui_pump is None:
+            try:
+                line = sys.stdin.readline()
+            except EOFError:
+                return None
+            if not line:
+                return None
+            return line.rstrip("\n")
+
+        result: list[str | None] = []
+        error: list[BaseException] = []
+        done = threading.Event()
+
+        def _worker() -> None:
+            try:
+                line = sys.stdin.readline()
+                result.append(None if line == "" else line.rstrip("\n"))
+            except EOFError:
+                result.append(None)
+            except BaseException as exc:
+                error.append(exc)
+            finally:
+                done.set()
+
+        worker = threading.Thread(target=_worker, daemon=True)
+        worker.start()
+        interval = 0.016
+        while not done.is_set():
+            try:
+                ui_pump()
+            except Exception:
+                pass
+            time.sleep(interval)
+        worker.join()
+        if error:
+            raise error[0]
+        return result[0] if result else None
 
     def _llm_json(
         self,
@@ -152,14 +198,8 @@ class TaskAgentRunner:
             adjustment_zh=initial_plan.adjustment_zh,
             primitives=copy.deepcopy(initial_plan.primitives),
         )
-        plan_primitives = copy.deepcopy(plan.primitives)
-        verified_primitives: list[dict[str, Any]] = []
         history: list[dict[str, Any]] = []
         learning_successes: list[dict[str, Any]] = []
-        last_eval: dict[str, Any] = {}
-        last_primitive_results: list[dict[str, Any]] = []
-        primitive_revisions: list[dict[str, Any]] = []
-        subtask_retry = 0
         self._learning_successes_for_prompt = learning_successes
         self._failure_reasons_for_prompt = []
 
@@ -173,71 +213,23 @@ class TaskAgentRunner:
         stabilize_before_task_motion(env, pre_steps=pre_steps)
         run_initial_state = snapshot_run_state(env)
 
-        while subtask_retry < self.max_subtask_retries:
-            subtask_retry += 1
-
-            if subtask_retry > 1:
-                restore_run_local_state(env, run_initial_state)
-
-            if self.verbose:
-                learn_n = len(learning_successes)
-                agent_log.log_header(
-                    f"run {subtask_retry}/{self.max_subtask_retries} "
-                    f"(success_records {learn_n}, "
-                    f"verified {len(verified_primitives)}/{len(plan_primitives)} "
-                    f"primitives)"
-                )
-
-            outcome = self.subtask_layer.run_pass(
-                env,
-                resolved=resolved,
-                plan_primitives=plan_primitives,
-                enable_agent_revision=True,
-                scene=scene,
-                subtask_retry=subtask_retry,
-                history=history,
-            )
-            self._failure_reasons_for_prompt = (
-                self.subtask_layer.collect_failure_reasons(history)
-            )
-            verified_primitives = outcome.verified_primitives
-            last_primitive_results = outcome.primitive_results
-            primitive_revisions.extend(outcome.primitive_revisions)
-            failed = outcome.failed
-
-            if failed:
-                continue
-
-            last_eval = evaluate_pick_into_basket(
-                env,
-                object_name=str(resolved["source_object"]),
-                basket_name=str(resolved["target_container"]),
-                region=str(resolved.get("target_region") or "contain_region"),
-            )
-            history.append(
-                {
-                    "run": subtask_retry,
-                    "event": "run_complete",
-                    "plan_summary": plan.plan_summary,
-                    "primitives": copy.deepcopy(plan_primitives),
-                    "verified_count": len(verified_primitives),
-                    "primitive_results": last_primitive_results,
-                    "evaluation": last_eval,
-                }
-            )
-            if self.verbose:
-                agent_log.log_evaluation(last_eval)
-
-            if last_eval.get("success"):
-                break
-
-            plan_primitives = self.task_layer.revise_task(
-                scene,
-                resolved,
-                primitives=plan_primitives,
-                verified_primitives=verified_primitives,
-                final_check=last_eval,
-            )
+        subtask_outcome = self.subtask_layer.run_with_retries(
+            env,
+            scene=scene,
+            subgoal=subgoal,
+            resolved=resolved,
+            plan=plan,
+            plan_primitives=copy.deepcopy(plan.primitives),
+            run_initial_state=run_initial_state,
+            history=history,
+            learning_successes=learning_successes,
+        )
+        plan_primitives = subtask_outcome.plan_primitives
+        verified_primitives = subtask_outcome.verified_primitives
+        last_primitive_results = subtask_outcome.last_primitive_results
+        primitive_revisions = subtask_outcome.primitive_revisions
+        last_eval = subtask_outcome.last_eval
+        subtask_retry = subtask_outcome.attempts
 
         last_plan = {
             "plan_summary": plan.plan_summary,
@@ -269,10 +261,16 @@ class TaskAgentRunner:
             history.append(learning_record)
             if self.verbose:
                 agent_log.log_info(f"Learning success recorded: {factors_zh}")
+            validation_plan = SubtaskPlan(
+                plan_summary=plan.plan_summary,
+                adjustment_zh=plan.adjustment_zh,
+                primitives=copy.deepcopy(plan_primitives),
+            )
             validation_runs = self.subtask_layer.run_validation_replays(
                 env,
+                subgoal=subgoal,
                 resolved=resolved,
-                plan=plan,
+                plan=validation_plan,
                 pre_steps=pre_steps,
                 randomize_target_yaw=randomize_target_yaw,
             )

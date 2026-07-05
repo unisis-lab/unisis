@@ -172,6 +172,11 @@ def _collect_rigid_material_kwargs(entity_config: dict) -> Tuple[Dict[str, Any],
     return material_kw, material_requested
 
 
+def _is_robot_entity(entity: Any) -> bool:
+    cfg = getattr(entity, "config", None) or {}
+    return bool(cfg.get("robot", False))
+
+
 class GenesisEngine(BaseEngine):
     """Genesis Backend"""
 
@@ -1299,3 +1304,57 @@ class GenesisEngine(BaseEngine):
             scene.reset(state, envs_idx)
         else:
             scene.reset(state)
+
+    @staticmethod
+    def _tensor_to_float_list(value: Any) -> list[float]:
+        if hasattr(value, "detach"):
+            value = value.detach().cpu().numpy()
+        return [float(x) for x in np.asarray(value, dtype=np.float64).reshape(-1)]
+
+    def capture_control_snapshot(
+        self,
+        scene: Any,
+        entity_manager: Any,
+    ) -> dict[str, list[float]] | None:
+        """Capture per-robot ``get_dofs_control_force()`` vectors.
+
+        TODO: also snapshot POSITION/VELOCITY control modes via dofs_state ctrl_pos/ctrl_vel.
+        """
+        del scene
+        snapshot: dict[str, list[float]] = {}
+        for entity in entity_manager.get_all_entities():
+            if not _is_robot_entity(entity):
+                continue
+            backend_entity = getattr(entity, "backend_entity", None)
+            if backend_entity is None or not hasattr(
+                backend_entity, "get_dofs_control_force"
+            ):
+                continue
+            forces = backend_entity.get_dofs_control_force()
+            snapshot[str(entity.id)] = self._tensor_to_float_list(forces)
+        return snapshot or None
+
+    def restore_control_snapshot(
+        self,
+        scene: Any,
+        entity_manager: Any,
+        snapshot: dict[str, list[float]] | None,
+    ) -> None:
+        """Re-apply captured control forces with ``control_dofs_force``.
+
+        TODO: restore POSITION/VELOCITY targets when ctrl_mode snapshot is available.
+        """
+        del scene
+        if not snapshot:
+            return
+        for entity_id, forces in snapshot.items():
+            entity = entity_manager.get_entity(entity_id)
+            if entity is None:
+                continue
+            backend_entity = getattr(entity, "backend_entity", None)
+            if backend_entity is None or not hasattr(
+                backend_entity, "control_dofs_force"
+            ):
+                continue
+            force_arr = np.asarray(forces, dtype=np.float32)
+            backend_entity.control_dofs_force(force_arr)

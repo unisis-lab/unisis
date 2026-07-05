@@ -2,21 +2,22 @@ from __future__ import annotations
 
 from typing import Any
 
-from unisis.synthesis.agent.evaluator import evaluate_pick_into_basket
 from unisis.synthesis.utils import UnisisBaseEnv
+
+from .put_into_region import evaluate_put_into_region
 
 
 def evaluate_settle(
     env: UnisisBaseEnv,
     *,
     source: str,
-    basket: str,
+    target_object: str,
     region: str,
 ) -> dict[str, Any]:
-    result = evaluate_pick_into_basket(
+    return evaluate_put_into_region(
         env,
-        object_name=source,
-        basket_name=basket,
-        region=region,
+        source=source,
+        target_object=target_object,
+        params={"region": region},
+        default_region=region,
     )
-    return result

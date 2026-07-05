@@ -218,6 +218,7 @@ __marimo__/
 
 .claude
 .agent/
+.codegraph/
 AGENTS.md
 
 # Local synthesis agent debug artifacts

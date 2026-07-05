@@ -15,6 +15,7 @@ from unisis.synthesis.utils.api.queries.state_queries import (
     get_object_position,
 )
 from unisis.synthesis.utils.engines.grasp.geometry import extract_entity_trimesh
+from unisis.synthesis.utils.engines.placement.site_engine import _load_mjcf_sites
 
 
 def _load_scene_doc(yaml_path: Path) -> dict[str, Any]:
@@ -23,6 +24,25 @@ def _load_scene_doc(yaml_path: Path) -> dict[str, Any]:
     if isinstance(doc.get("scene"), dict):
         return doc["scene"]
     return doc if isinstance(doc, dict) else {}
+
+
+def _container_mjcf_regions(
+    env: UnisisBaseEnv,
+    container_names: list[str],
+) -> dict[str, list[str]]:
+    """MJCF site names on each container entity, for put_into_region region selection."""
+    out: dict[str, list[str]] = {}
+    for name in container_names:
+        entity = env.entities_by_name.get(name)
+        if entity is None:
+            continue
+        try:
+            sites = _load_mjcf_sites(entity)
+        except Exception:
+            continue
+        if sites:
+            out[name] = sorted(sites.keys())
+    return out
 
 
 def build_scene_context(
@@ -67,6 +87,7 @@ def build_scene_context(
         for n in (*manipulable, *fixture_ids)
         if any(k in n.lower() for k in ("basket", "tray", "caddy", "cabinet", "plate"))
     ]
+    container_regions = _container_mjcf_regions(env, containers)
     return {
         "task_text": task_text,
         "scene_yaml": str(scene_yaml_path),
@@ -75,6 +96,7 @@ def build_scene_context(
         "manipulable_objects": manipulable,
         "baskets": baskets,
         "containers": containers,
+        "container_regions": container_regions,
         "default_basket": baskets[0] if baskets else "basket_1",
         "default_region": "contain_region",
         "object_positions": positions,

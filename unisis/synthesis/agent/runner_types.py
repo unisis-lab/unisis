@@ -49,6 +49,19 @@ class SubtaskRunOutcome:
 
 
 @dataclass
+class SubtaskRetryOutcome:
+    """Result of running one subtask with outer retry + final check."""
+
+    success: bool
+    attempts: int
+    verified_primitives: list[dict[str, Any]]
+    last_primitive_results: list[dict[str, Any]]
+    primitive_revisions: list[dict[str, Any]]
+    last_eval: dict[str, Any]
+    plan_primitives: list[dict[str, Any]]
+
+
+@dataclass
 class PrimitiveExecutionOutcome:
     result: dict[str, Any]
     primitive_check: dict[str, Any]

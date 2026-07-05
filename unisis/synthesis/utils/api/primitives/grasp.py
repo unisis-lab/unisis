@@ -12,6 +12,7 @@ from ...engines.grasp import (
     LocalAABBGraspEngine,
     OBBGraspEngine,
     SurfaceSamplingGraspEngine,
+    WorldAABBGraspEngine,
     WorldCenterUpGraspEngine,
 )
 from ...engines.grasp.base import BaseGraspEngine
@@ -32,6 +33,7 @@ _ENGINE_FACTORIES: dict[str, type[BaseGraspEngine]] = {
     "local_aabb": LocalAABBGraspEngine,
     "surface_sampling": SurfaceSamplingGraspEngine,
     "center_up": CenterUpGraspEngine,
+    "world_aabb": WorldAABBGraspEngine,
     "world_center_up": WorldCenterUpGraspEngine,
 }
 _TOP_LEVEL_KEYS = {
@@ -207,7 +209,9 @@ def _grasp_entity(
         )
 
         engine_instance = engine_factory(**engine_init)
-        if isinstance(engine_instance, WorldCenterUpGraspEngine):
+        if isinstance(
+            engine_instance, (WorldCenterUpGraspEngine, WorldAABBGraspEngine)
+        ):
             use_world_frame = True
         engines_with_context.append(
             (engine_name, engine_instance, dict(engine_context))

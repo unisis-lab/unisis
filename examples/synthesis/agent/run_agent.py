@@ -8,6 +8,7 @@ Usage (from repo root):
   uv run python examples/synthesis/agent/run_agent.py \\
     --task "pick_up_the_bbq_sauce_and_place_it_in_the_basket" \\
     --scene-yaml examples/synthesis/scene_yaml/libero/libero_object/pick_up_the_bbq_sauce_and_place_it_in_the_basket.yaml \\
+    --report-output-dir output/agent_reports \\
     --interactive-revise \\
     --llm-output-language zh \\
     -v \\
@@ -65,7 +66,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--validation-runs",
         type=int,
-        default=3,
+        default=1,
         help="After Agent success, replay frozen plan N times (checks on, no LLM). 0=skip.",
     )
     parser.add_argument(
@@ -104,6 +105,12 @@ def parse_args() -> argparse.Namespace:
             "Language for LLM natural-language fields (e.g. scene_analysis). "
             "Also overridable via UNISIS_LLM_OUTPUT_LANGUAGE."
         ),
+    )
+    parser.add_argument(
+        "--report-output-dir",
+        type=Path,
+        default=None,
+        help="Directory for markdown reports. Defaults to output/agent_reports.",
     )
     return parser.parse_args()
 
@@ -199,6 +206,7 @@ def main() -> None:
             task_text=args.task,
             scene_yaml_path=scene_path,
             llm_model=llm_config.model,
+            output_dir=args.report_output_dir,
         )
         print("---")
         print(f"Agent finished: success={result.success} attempts={result.attempts}")

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from unisis.synthesis.agent.prompts import slim_tunable_params
+from unisis.synthesis.agent.prompt.common import slim_tunable_params
 
 _REASON_ZH = {
     "NOT_GRASPED": "未夹住",

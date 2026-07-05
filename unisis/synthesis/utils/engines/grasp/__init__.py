@@ -8,6 +8,7 @@ from .local_aabb_engine import LocalAABBGraspEngine
 from .models import GraspCandidate, GraspContext
 from .obb_engine import OBBGraspEngine
 from .surface_sampling_engine import SurfaceSamplingGraspEngine
+from .world_aabb_engine import WorldAABBGraspEngine
 from .world_center_up_engine import WorldCenterUpGraspEngine
 
 __all__ = [
@@ -20,5 +21,6 @@ __all__ = [
     "LocalAABBGraspEngine",
     "OBBGraspEngine",
     "SurfaceSamplingGraspEngine",
+    "WorldAABBGraspEngine",
     "WorldCenterUpGraspEngine",
 ]

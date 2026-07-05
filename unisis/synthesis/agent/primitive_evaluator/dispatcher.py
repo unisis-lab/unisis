@@ -26,7 +26,7 @@ def evaluate_primitive(
         primitive.get("params") if isinstance(primitive.get("params"), dict) else {}
     )
     source = str(resolved.get("source_object", ""))
-    basket = str(resolved.get("target_container", ""))
+    target_object = str(resolved.get("target_container", ""))
     region = str(resolved.get("target_region") or "contain_region")
 
     if tool == "open_gripper":
@@ -45,12 +45,14 @@ def evaluate_primitive(
         return evaluate_put_into_region(
             env,
             source=source,
-            basket=basket,
+            target_object=target_object,
             params=params,
             default_region=region,
         )
 
     if tool == "settle":
-        return evaluate_settle(env, source=source, basket=basket, region=region)
+        return evaluate_settle(
+            env, source=source, target_object=target_object, region=region
+        )
 
     return {"success": True, "reason": "NO_CHECK"}

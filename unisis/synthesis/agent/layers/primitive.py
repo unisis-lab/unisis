@@ -340,10 +340,10 @@ class PrimitiveLayer:
             f" failed ({reason or 'unknown'}). "
             "人工引导（直接回车跳过）: "
         )
-        try:
-            line = input(prompt).strip()
-        except EOFError:
+        line = self._runner._read_line(prompt)
+        if line is None:
             return None
+        line = line.strip()
         return line or None
 
     def _run_primitive_recheck(

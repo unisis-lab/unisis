@@ -150,16 +150,16 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
             ),
         ),
     ),
-    PrimitiveSpec(
-        name="settle",
-        description="Advance simulation steps to let physics settle.",
-        params=(
-            PrimitiveParamSpec(
-                "steps",
-                "int sim steps; code default is 0, planner should set an explicit value",
-            ),
-        ),
-    ),
+    # PrimitiveSpec(
+    #     name="settle",
+    #     description="Advance simulation steps to let physics settle.",
+    #     params=(
+    #         PrimitiveParamSpec(
+    #             "steps",
+    #             "int sim steps; code default is 0, planner should set an explicit value",
+    #         ),
+    #     ),
+    # ),
     PrimitiveSpec(
         name="grasp_object",
         description=(
@@ -438,9 +438,7 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
     ),
     PrimitiveSpec(
         name="put_into_region",
-        description=(
-            "Move the grasped object into a target container region and release it."
-        ),
+        description=("Move the grasped object into a target container region."),
         params=(
             PrimitiveParamSpec(
                 "grasped_object_name", "string scene entity id being held"
@@ -474,11 +472,6 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
             PrimitiveParamSpec(
                 "final_hold_ms",
                 "optional float final hold after joint paths; omitted uses env default",
-                required=False,
-            ),
-            PrimitiveParamSpec(
-                "open_settle_steps",
-                "optional int sim steps after auto-release, default 80",
                 required=False,
             ),
         ),

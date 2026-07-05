@@ -8,13 +8,7 @@ from typing import Any
 
 from unisis.synthesis.agent.runner_types import TaskAgentResult
 
-_DEFAULT_REPORT_DIR = (
-    Path(__file__).resolve().parents[3]
-    / "examples"
-    / "synthesis"
-    / "demo"
-    / "agent_reports"
-)
+_DEFAULT_REPORT_DIR = Path(__file__).resolve().parents[3] / "output" / "agent_reports"
 
 _REASON_ZH = {
     "OK": "成功",
@@ -271,8 +265,8 @@ def build_report_markdown(
                 lines.append(f"- 相对高度：{zr:.4f} m（相对篮子中心）")
             if ev.get("object_pos"):
                 lines.append(f"- 物体位置：{ev['object_pos']}")
-            if ev.get("basket_pos"):
-                lines.append(f"- 篮子位置：{ev['basket_pos']}")
+            if ev.get("target_object_pos"):
+                lines.append(f"- 目标位置：{ev['target_object_pos']}")
         lines.append("")
         lines.append("### 执行 primitive")
         lines.append("")

@@ -238,17 +238,12 @@ def execute_primitive(env: UnisisBaseEnv, primitive: dict[str, Any]) -> dict[str
             region=region,
             placement_kwargs=deepcopy(placement_kwargs),
         )
-        release = open_gripper(
-            env, settle_steps=int(params.get("open_settle_steps", 80))
-        )
         return {
             "tool": tool,
             "ok": True,
             "detail": {
                 "grasped_object_name": grasped,
                 "target_object_name": target,
-                "auto_released": True,
-                "release": release,
                 **out,
             },
         }

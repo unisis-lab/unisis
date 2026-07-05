@@ -67,6 +67,7 @@ print(
     append_llm_output_language(
         system_revise_primitive(failed_primitive["tool"]),
         "zh",
+        phase="primitive_revise",
     )
 )
 print()
