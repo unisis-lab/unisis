@@ -12,11 +12,21 @@ from unisis.synthesis.agent.prompt.subtask_plan import (
     SubtaskPlanPrompt,
     build_subtask_plan_prompt,
 )
+from unisis.synthesis.agent.prompt.subtask_revise import (
+    SubtaskPrimitiveRevisePrompt,
+    build_subtask_primitive_revise_prompt,
+)
+from unisis.synthesis.agent.prompt.task_decompose import (
+    TaskDecomposePrompt,
+    build_task_decompose_prompt,
+)
 
 DEFAULT_LLM_OUTPUT_LANGUAGE = "en"
 
-_PLANNING_PHASES = frozenset({"resolve_and_plan"})
-_REVISE_PHASES = frozenset({"revise_primitive", "primitive_revise"})
+_PLANNING_PHASES = frozenset({"resolve_and_plan", "decompose_task"})
+_REVISE_PHASES = frozenset(
+    {"revise_primitive", "primitive_revise", "subtask_primitive_revise"}
+)
 
 
 def normalize_llm_output_language(language: str | None) -> str:
@@ -65,9 +75,13 @@ __all__ = [
     "DEFAULT_LLM_OUTPUT_LANGUAGE",
     "RevisePrimitivePrompt",
     "SubtaskPlanPrompt",
+    "SubtaskPrimitiveRevisePrompt",
+    "TaskDecomposePrompt",
     "append_llm_output_language",
     "build_revise_primitive_prompt",
     "build_subtask_plan_prompt",
+    "build_subtask_primitive_revise_prompt",
+    "build_task_decompose_prompt",
     "llm_output_language_instruction",
     "normalize_llm_output_language",
     "slim_tunable_params",

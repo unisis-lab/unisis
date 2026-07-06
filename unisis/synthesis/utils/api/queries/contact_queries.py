@@ -67,23 +67,17 @@ def _contacts_have_any(contacts) -> bool:
         return bool(contacts)
 
 
-def is_gripper_in_contact(
+def _robot_links_in_contact(
     env: UnisisBaseEnv,
     object_name: str,
     *,
-    link_names: list[str] | tuple[str, ...] | None = None,
+    link_names: list[str] | tuple[str, ...],
 ) -> bool:
-    """Return whether any gripper contact link is touching the named object."""
     obj = env.resolve_backend_entity(env.require_entity(object_name))
     robot_adapter = env.require_robot_adapter()
     robot = robot_adapter.get_backend_robot()
     if not hasattr(obj, "get_contacts") or not hasattr(robot, "get_link"):
         return False
-
-    if link_names is None:
-        link_names = tuple(getattr(robot_adapter, "FINGER_TIP_LINK_NAMES", ()))
-    if not link_names:
-        link_names = (robot_adapter.get_ee_link_name(),)
 
     contact_link_indices: set[int] = set()
     for link_name in link_names:
@@ -122,6 +116,33 @@ def is_gripper_in_contact(
     if valid.shape != link_contact.shape:
         valid = np.resize(valid, link_contact.shape)
     return bool(np.any(valid & link_contact))
+
+
+def is_gripper_in_contact(
+    env: UnisisBaseEnv,
+    object_name: str,
+    *,
+    link_names: list[str] | tuple[str, ...] | None = None,
+) -> bool:
+    """Return whether any gripper contact link is touching the named object."""
+    robot_adapter = env.require_robot_adapter()
+
+    if link_names is None:
+        link_names = tuple(getattr(robot_adapter, "FINGER_TIP_LINK_NAMES", ()))
+    if not link_names:
+        link_names = (robot_adapter.get_ee_link_name(),)
+
+    return _robot_links_in_contact(env, object_name, link_names=tuple(link_names))
+
+
+def is_ee_link_in_contact(env: UnisisBaseEnv, object_name: str) -> bool:
+    """Return whether the robot end-effector link is touching the named object."""
+    robot_adapter = env.require_robot_adapter()
+    return _robot_links_in_contact(
+        env,
+        object_name,
+        link_names=(robot_adapter.get_ee_link_name(),),
+    )
 
 
 def check_grasped(

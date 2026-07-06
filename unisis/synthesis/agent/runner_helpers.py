@@ -9,7 +9,7 @@ from unisis.synthesis.agent.prompt.common import slim_tunable_params
 
 _REASON_ZH = {
     "NOT_GRASPED": "未夹住",
-    "GRASP_CONTACT": "抓取位接触",
+    "GRASP_CONTACT": "EE link接触",
     "NOT_LIFTED": "未抬起",
     "XY_OFFSET": "放置水平偏差",
     "Z_OFFSET": "放置高度偏差",

@@ -17,6 +17,10 @@ _FAILURE_SUMMARY_KEYS = (
     "success",
     "reason",
     "message",
+    "subtask_root_cause_reason",
+    "downstream_failed_index",
+    "downstream_failed_tool",
+    "downstream_check",
 )
 
 _GEOMETRY_JUDGMENT_KEYS = (

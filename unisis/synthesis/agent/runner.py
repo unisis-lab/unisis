@@ -190,14 +190,8 @@ class TaskAgentRunner:
             agent_log.log_header(f"task: {task_text}")
             agent_log.log_scene_context(scene)
 
-        subgoals, initial_plan = self.task_layer.decompose(scene)
-        subgoal = subgoals[0]
-        resolved = subgoal.resolved
-        plan = SubtaskPlan(
-            plan_summary=initial_plan.plan_summary,
-            adjustment_zh=initial_plan.adjustment_zh,
-            primitives=copy.deepcopy(initial_plan.primitives),
-        )
+        task_plan = self.task_layer.decompose(scene)
+        subgoals = task_plan.subgoals
         history: list[dict[str, Any]] = []
         learning_successes: list[dict[str, Any]] = []
         self._learning_successes_for_prompt = learning_successes
@@ -205,52 +199,123 @@ class TaskAgentRunner:
 
         env.hard_reset_for_run()
         if randomize_target_yaw:
-            yaw_deg = randomize_object_yaw(env, str(resolved["source_object"]))
-            if self.verbose:
-                agent_log.log_info(
-                    f"Target {resolved['source_object']} random yaw={yaw_deg:.1f}°"
-                )
+            yaw_object = next(
+                (
+                    str(subgoal.resolved["source_object"])
+                    for subgoal in subgoals
+                    if subgoal.action == "pick_place"
+                    and subgoal.resolved.get("source_object")
+                ),
+                "",
+            )
+            if yaw_object:
+                yaw_deg = randomize_object_yaw(env, yaw_object)
+                if self.verbose:
+                    agent_log.log_info(f"Target {yaw_object} random yaw={yaw_deg:.1f}°")
         stabilize_before_task_motion(env, pre_steps=pre_steps)
-        run_initial_state = snapshot_run_state(env)
 
-        subtask_outcome = self.subtask_layer.run_with_retries(
-            env,
-            scene=scene,
-            subgoal=subgoal,
-            resolved=resolved,
-            plan=plan,
-            plan_primitives=copy.deepcopy(plan.primitives),
-            run_initial_state=run_initial_state,
-            history=history,
-            learning_successes=learning_successes,
-        )
-        plan_primitives = subtask_outcome.plan_primitives
-        verified_primitives = subtask_outcome.verified_primitives
-        last_primitive_results = subtask_outcome.last_primitive_results
-        primitive_revisions = subtask_outcome.primitive_revisions
-        last_eval = subtask_outcome.last_eval
-        subtask_retry = subtask_outcome.attempts
+        task_attempts = 0
+        verified_primitives: list[dict[str, Any]] = []
+        verified_subtasks: list[dict[str, Any]] = []
+        all_plan_primitives: list[dict[str, Any]] = []
+        last_primitive_results: list[dict[str, Any]] = []
+        primitive_revisions: list[dict[str, Any]] = []
+        last_eval: dict[str, Any] = {}
+        last_resolved: dict[str, Any] = {}
+        success = True
+
+        for subtask_index, subgoal in enumerate(subgoals, start=1):
+            if self.verbose:
+                agent_log.log_header(
+                    f"subtask {subtask_index}/{len(subgoals)}: "
+                    f"{subgoal.action} {subgoal.instruction}"
+                )
+            plan = self.subtask_layer.plan_primitives(scene, subgoal)
+            resolved = subgoal.resolved
+            subtask_initial_state = snapshot_run_state(env)
+
+            subtask_outcome = self.subtask_layer.run_with_retries(
+                env,
+                scene=scene,
+                subgoal=subgoal,
+                resolved=resolved,
+                plan=plan,
+                plan_primitives=copy.deepcopy(plan.primitives),
+                run_initial_state=subtask_initial_state,
+                history=history,
+                learning_successes=learning_successes,
+            )
+            task_attempts += subtask_outcome.attempts
+            plan_primitives = subtask_outcome.plan_primitives
+            subgoal.primitives = copy.deepcopy(plan_primitives)
+            all_plan_primitives.extend(copy.deepcopy(plan_primitives))
+            verified_primitives.extend(
+                copy.deepcopy(subtask_outcome.verified_primitives)
+            )
+            last_primitive_results = subtask_outcome.last_primitive_results
+            primitive_revisions.extend(subtask_outcome.primitive_revisions)
+            last_eval = subtask_outcome.last_eval
+            last_resolved = resolved
+
+            subtask_record = {
+                "id": subgoal.id,
+                "instruction": subgoal.instruction,
+                "action": subgoal.action,
+                "args": copy.deepcopy(subgoal.args),
+                "resolved": copy.deepcopy(resolved),
+                "depends_on": copy.deepcopy(subgoal.depends_on),
+                "success": subtask_outcome.success,
+                "attempts": subtask_outcome.attempts,
+                "plan_summary": plan.plan_summary,
+                "adjustment_zh": plan.adjustment_zh,
+                "primitives": copy.deepcopy(plan_primitives),
+                "evaluation": copy.deepcopy(last_eval),
+            }
+            history.append(
+                {
+                    "run": subtask_outcome.attempts,
+                    "event": "subtask_complete",
+                    **subtask_record,
+                }
+            )
+            if subtask_outcome.success:
+                verified_subtasks.append(subtask_record)
+                continue
+
+            success = False
+            break
 
         last_plan = {
-            "plan_summary": plan.plan_summary,
-            "adjustment_zh": plan.adjustment_zh,
-            "primitives": copy.deepcopy(plan_primitives),
+            "task_summary": task_plan.task_summary,
+            "subgoals": [
+                {
+                    "id": subgoal.id,
+                    "instruction": subgoal.instruction,
+                    "action": subgoal.action,
+                    "args": copy.deepcopy(subgoal.args),
+                    "resolved": copy.deepcopy(subgoal.resolved),
+                    "depends_on": copy.deepcopy(subgoal.depends_on),
+                    "primitives": copy.deepcopy(subgoal.primitives or []),
+                }
+                for subgoal in subgoals
+            ],
+            "primitives": copy.deepcopy(all_plan_primitives),
         }
 
-        if last_eval.get("success"):
+        if success and last_eval.get("success"):
             factors_zh = derive_success_factors_zh(
-                primitives=plan_primitives,
+                primitives=all_plan_primitives,
                 evaluation=last_eval,
                 history=history,
             )
             learning_record = {
                 "run": len(learning_successes) + 1,
                 "event": "learning_success",
-                "subtask_retry": subtask_retry,
-                "plan_summary": plan.plan_summary,
-                "adjustment_zh": plan.adjustment_zh,
+                "task_attempts": task_attempts,
+                "task_summary": task_plan.task_summary,
                 "success_factors_zh": factors_zh,
-                "primitives": copy.deepcopy(plan_primitives),
+                "subgoals": copy.deepcopy(last_plan["subgoals"]),
+                "primitives": copy.deepcopy(all_plan_primitives),
                 "primitive_results": last_primitive_results,
                 "evaluation": last_eval,
                 "prior_failure_reasons": (
@@ -261,27 +326,38 @@ class TaskAgentRunner:
             history.append(learning_record)
             if self.verbose:
                 agent_log.log_info(f"Learning success recorded: {factors_zh}")
-            validation_plan = SubtaskPlan(
-                plan_summary=plan.plan_summary,
-                adjustment_zh=plan.adjustment_zh,
-                primitives=copy.deepcopy(plan_primitives),
-            )
-            validation_runs = self.subtask_layer.run_validation_replays(
-                env,
-                subgoal=subgoal,
-                resolved=resolved,
-                plan=validation_plan,
-                pre_steps=pre_steps,
-                randomize_target_yaw=randomize_target_yaw,
-            )
+            validation_runs: list[dict[str, Any]] = []
+            if len(subgoals) == 1:
+                subgoal = subgoals[0]
+                validation_plan = SubtaskPlan(
+                    plan_summary=task_plan.task_summary,
+                    adjustment_zh=task_plan.task_summary,
+                    primitives=copy.deepcopy(subgoal.primitives or []),
+                )
+                validation_runs = self.subtask_layer.run_validation_replays(
+                    env,
+                    subgoal=subgoal,
+                    resolved=subgoal.resolved,
+                    plan=validation_plan,
+                    pre_steps=pre_steps,
+                    randomize_target_yaw=randomize_target_yaw,
+                )
+            else:
+                history.append(
+                    {
+                        "event": "validation_skipped",
+                        "reason": "FULL_TASK_REPLAY_NOT_IMPLEMENTED",
+                    }
+                )
             return TaskAgentResult(
                 success=True,
-                attempts=subtask_retry,
-                resolved=resolved,
+                attempts=task_attempts,
+                resolved=last_resolved,
                 last_plan=last_plan,
                 last_evaluation=last_eval,
                 history=history,
                 verified_primitives=verified_primitives,
+                verified_subtasks=verified_subtasks,
                 validation_runs=validation_runs,
                 learning_successes=learning_successes,
                 primitive_revisions=primitive_revisions,
@@ -289,11 +365,12 @@ class TaskAgentRunner:
 
         return TaskAgentResult(
             success=False,
-            attempts=subtask_retry,
-            resolved=resolved,
+            attempts=task_attempts,
+            resolved=last_resolved,
             last_plan=last_plan,
             last_evaluation=last_eval,
             history=history,
             verified_primitives=verified_primitives,
+            verified_subtasks=verified_subtasks,
             primitive_revisions=primitive_revisions,
         )

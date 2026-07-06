@@ -113,16 +113,17 @@
 set -euo pipefail
 
 UNISIS_DISABLE_UNITY="${UNISIS_DISABLE_UNITY:-1}" \
-MUJOCO_GL="${MUJOCO_GL:-egl}" \
 uv run python examples/synthesis/eval/eval_smolvla_libero.py \
-  --policy.path=./output/train/smolvla_unisis_test/last/pretrained_model \
+  --policy.path=./output/train/smolvla_unisis_test3/060000/pretrained_model \
   --policy.device=cpu \
   --policy.empty-cameras=1 \
   --policy.chunk-size=20 \
   --policy.n-action-steps=10 \
-  --task-script examples/synthesis/libero/libero_object/pick_up_the_ketchup_and_place_it_in_the_basket.yaml.py \
-  --eval.n-episodes=1 \
+  --task-script examples/synthesis/libero/libero_object/pick_up_the_alphabet_soup_and_place_it_in_the_basket.yaml.py \
+  --eval.n-episodes=10 \
   --rename-map='{"observation.images.image":"observation.images.camera1","observation.images.image2":"observation.images.camera2"}' \
   --output-dir=./output/eval/smolVLA_last_ketchup_cpu \
   --replay-hz 10 \
-  --vis
+  --max-steps 200 \
+  --vis \
+  --record-cameras

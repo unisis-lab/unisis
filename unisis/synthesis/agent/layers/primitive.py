@@ -126,6 +126,90 @@ class PrimitiveLayer:
             )
         return revised
 
+    def revise_due_to_downstream_failure(
+        self,
+        env: UnisisBaseEnv,
+        *,
+        scene: dict[str, Any],
+        resolved: dict[str, Any],
+        primitive_index: int,
+        downstream_failed_index: int,
+        downstream_check: dict[str, Any],
+        subtask_reason: str,
+        locked_primitives: list[dict[str, Any]],
+        plan_primitives: list[dict[str, Any]],
+        subtask_retry: int,
+    ) -> PrimitiveReviseSession:
+        """Revise one earlier primitive because a later primitive exposed its issue."""
+        failed_primitive = plan_primitives[primitive_index]
+        original_tool = str(failed_primitive.get("tool", ""))
+        downstream_primitive = plan_primitives[downstream_failed_index]
+        downstream_tool = str(downstream_primitive.get("tool", ""))
+        log_scope = "Primitive"
+        if self._runner.verbose:
+            agent_log.log_info(
+                "Subtask root-cause revise: "
+                f"primitive {primitive_index + 1} {original_tool} "
+                f"because primitive {downstream_failed_index + 1} "
+                f"{downstream_tool} failed",
+                scope=log_scope,
+            )
+            agent_log.log_revise_start(
+                primitive_index,
+                original_tool,
+                fail_index=downstream_failed_index,
+                scope=log_scope,
+            )
+
+        session = PrimitiveReviseSession(
+            primitive_index=primitive_index,
+            tool=original_tool,
+            run=subtask_retry,
+            system=system_revise_primitive(original_tool),
+        )
+        primitive_check = {
+            "success": False,
+            "reason": "DOWNSTREAM_ROOT_CAUSE",
+            "message": subtask_reason,
+            "subtask_root_cause_reason": subtask_reason,
+            "downstream_failed_index": downstream_failed_index,
+            "downstream_failed_tool": downstream_tool,
+            "downstream_check": copy.deepcopy(downstream_check),
+        }
+        result = {
+            "tool": original_tool,
+            "ok": False,
+            "primitive_index": primitive_index,
+            "params": failed_primitive.get("params", {}),
+            "downstream_failed_index": downstream_failed_index,
+            "downstream_failed_tool": downstream_tool,
+            "downstream_check": copy.deepcopy(downstream_check),
+        }
+        operated_object = str(resolved.get("source_object", "") or "")
+        scene_after = build_primitive_scene_snapshot(
+            env, object_name=operated_object, include_object_obb=True
+        )
+        revised = self.revise_params(
+            scene,
+            resolved,
+            primitive_index=primitive_index,
+            failed_primitive=failed_primitive,
+            primitive_check=primitive_check,
+            locked_primitives=locked_primitives,
+            plan_primitives=plan_primitives,
+            session=session,
+            attempt=1,
+            result=result,
+            fail_index=downstream_failed_index,
+            fail_tool=downstream_tool,
+            log_scope=log_scope,
+            llm_phase="primitive_revise",
+            scene_after=scene_after,
+        )
+        revised["tool"] = original_tool
+        plan_primitives[primitive_index] = revised
+        return session
+
     def execute(
         self,
         env: UnisisBaseEnv,

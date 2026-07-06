@@ -85,7 +85,19 @@ def build_scene_context(
     containers = [
         n
         for n in (*manipulable, *fixture_ids)
-        if any(k in n.lower() for k in ("basket", "tray", "caddy", "cabinet", "plate"))
+        if any(
+            k in n.lower()
+            for k in (
+                "basket",
+                "tray",
+                "caddy",
+                "cabinet",
+                "plate",
+                "stove",
+                "microwave",
+                "drawer",
+            )
+        )
     ]
     container_regions = _container_mjcf_regions(env, containers)
     return {

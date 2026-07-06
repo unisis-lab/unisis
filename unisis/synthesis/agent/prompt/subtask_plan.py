@@ -5,14 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from unisis.synthesis.agent.primitive_registry import compact_tool_schema
 from unisis.synthesis.agent.prompt.common import (
     COORDINATE_FRAME,
     json_block,
     round_positions,
 )
-
-_COMPACT_TOOLS = compact_tool_schema()
 
 _PICK_PLACE_GUIDANCE = (
     "Typical pick-and-place step sequence (adapt only when the scene clearly requires it):\n"
@@ -32,37 +29,127 @@ _PICK_PLACE_GUIDANCE = (
     "- move_relative_pose without grasp (7): retreat the arm after release.\n"
 )
 
+_SET_TURN_STATE_GUIDANCE = (
+    "Typical set_turn_state step sequence for a stove button:\n"
+    "1. grasp_object_link (object_name target_object, link_name target_link)\n"
+    "2. close_gripper\n"
+    "3. move_joint_relative_pose (joint_name=joint7, joint_delta_deg=-90 "
+    "for desired_state=on, "
+    "+90 for desired_state=off)\n"
+    "4. open_gripper\n"
+    "First-try params:\n"
+    "- close_gripper: grasp_force=(-200,-200)\n"
+    "- move_joint_relative_pose: joint_name=joint7"
+)
+
 _FIRST_TRY = (
-    "pregrasp_offset=0.08,world_top_inset=0.1,"
+    "pregrasp_offset=0.08,world_top_inset=-0.1,"
     "grasp_force=(-20,-20),lift_dz=0.2,bottom_clearance=0.12,"
     "preplace_offset=0.1,settle=80"
 )
 
-SYSTEM_RESOLVE_AND_PLAN = f"""Context: Pre-written operation primitives control a Franka arm in simulation to complete manipulation tasks.
-Subtask: pick-and-place — grasp one source object, place it into a target region on a scene entity, then settle.
+_COMMON_SYSTEM_PREFIX = (
+    "Context: Pre-written operation primitives control a Franka arm in simulation "
+    "to complete manipulation tasks.\n"
+    "Subtask: plan one ordered primitive sequence for the already-classified "
+    "current subgoal.\n"
+    "\n"
+    "Constraints:\n"
+    "- Output ONLY JSON, no prose.\n"
+    "- Do not use bound_object or weld.\n"
+    f"- {COORDINATE_FRAME}\n"
+)
 
-Constraints:
-- Output ONLY JSON, no prose.
-- Do not use bound_object or weld.
+SYSTEM_PICK_PLACE_PLAN = (
+    _COMMON_SYSTEM_PREFIX
+    + f"""\
+Action: pick_place
 
 Output schema:
-{{"source_object":"<id>","target_container":"<id>","steps":[{{"tool":"...","params":{{...}}}}]}}
+{{
+  "source_object": "...",
+  "target_container": "...",
+  "target_region": "...",
+  "steps": [{{"tool": "...", "params": {{...}}}}]
+}}
 
-{COORDINATE_FRAME}
-
-Tools: {_COMPACT_TOOLS}
+Allowed primitives:
+- open_gripper
+- grasp_object
+- close_gripper
+- move_relative_pose
+- put_into_region
 
 Resolve ids:
-- source_object: pick from manipulable.
-- target_container: pick from targets[].id (basket, tray, caddy, cabinet, plate, stove, ...).
-- put_into_region.params.region: must be one of that target's regions.
+- source_object: pick from manipulable, or reuse resolved_hint.source_object.
+- target_container: pick from targets[].id, or reuse resolved_hint.target_container.
+  Examples: basket, tray, caddy, cabinet, plate, stove.
+- target_region: must be one of that target's regions, or reuse resolved_hint.target_region.
+- put_into_region.params.grasped_object_name must equal source_object.
+- put_into_region.params.target_object_name must equal target_container.
+- put_into_region.params.region must equal target_region.
 
-Plan ordered atomic steps. {_PICK_PLACE_GUIDANCE}
+Plan ordered atomic steps.
+{_PICK_PLACE_GUIDANCE}
 
 Params:
 - Omit numeric params → default 0.
 - Set explicit numbers on grasp_object, lift move_relative_pose(dz), put_into_region, settle.
 - First-try: {_FIRST_TRY}"""
+)
+
+SYSTEM_SET_TURN_STATE_PLAN = (
+    _COMMON_SYSTEM_PREFIX
+    + f"""\
+Action: set_turn_state
+
+Output schema:
+{{
+  "target_object": "...",
+  "target_link": "...",
+  "desired_state": "on|off",
+  "steps": [{{"tool": "...", "params": {{...}}}}]
+}}
+
+Allowed primitives:
+- grasp_object_link
+- close_gripper
+- move_joint_relative_pose
+- open_gripper
+
+Resolve ids:
+- target_object: pick from known scene entities, or reuse resolved_hint.target_object.
+- target_link: use the target switch/link, usually button for stove.
+- desired_state: reuse resolved_hint.desired_state; only "on" or "off".
+- grasp_object_link.params.object_name must equal target_object.
+- grasp_object_link.params.link_name must equal target_link.
+- move_joint_relative_pose.params.joint_name should be "joint7" for the stove button.
+- move_joint_relative_pose.params.joint_delta_deg must be -90 for desired_state=on,
+  and +90 for desired_state=off.
+
+Plan ordered atomic steps.
+{_SET_TURN_STATE_GUIDANCE}"""
+)
+
+SYSTEM_UNSUPPORTED_SUBTASK_PLAN = (
+    _COMMON_SYSTEM_PREFIX
+    + """\
+Action: unsupported
+
+Output schema:
+{"steps":[]}
+
+This subtask action is not executable yet. Return an empty step list."""
+)
+
+
+def _system_prompt_for_action(subgoal: Any | None) -> str:
+    action = str(getattr(subgoal, "action", "") or "pick_place")
+    if action == "set_turn_state":
+        return SYSTEM_SET_TURN_STATE_PLAN
+    if action == "pick_place":
+        return SYSTEM_PICK_PLACE_PLAN
+    return SYSTEM_UNSUPPORTED_SUBTASK_PLAN
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,18 +169,41 @@ def _build_targets(scene: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def _build_user_prompt(scene: dict[str, Any]) -> str:
-    return (
-        f"task:{scene['task_text']}\n"
-        f"manipulable:{json_block(scene['manipulable_objects'])}\n"
-        f"targets:{json_block(_build_targets(scene))}\n"
-        f"positions:{json_block(round_positions(scene.get('object_positions', {})))}"
+def _build_user_prompt(
+    scene: dict[str, Any],
+    *,
+    subgoal: Any | None = None,
+) -> str:
+    task_text = scene["task_text"]
+    parts = []
+    if subgoal is not None:
+        task_text = str(getattr(subgoal, "instruction", "") or task_text)
+        parts.append(f"subgoal:{json_block(getattr(subgoal, 'id', '') or '')}")
+        parts.append(
+            f"subgoal_action:{json_block(getattr(subgoal, 'action', '') or '')}"
+        )
+        resolved = getattr(subgoal, "resolved", {}) or {}
+        if resolved:
+            parts.append(f"resolved_hint:{json_block(resolved)}")
+    parts.extend(
+        [
+            f"task:{task_text}",
+            f"manipulable:{json_block(scene['manipulable_objects'])}",
+            f"targets:{json_block(_build_targets(scene))}",
+            f"known_entities:{json_block(scene.get('known_entities', []))}",
+            f"positions:{json_block(round_positions(scene.get('object_positions', {})))}",
+        ]
     )
+    return "\n".join(parts)
 
 
-def build_subtask_plan_prompt(scene: dict[str, Any]) -> SubtaskPlanPrompt:
+def build_subtask_plan_prompt(
+    scene: dict[str, Any],
+    *,
+    subgoal: Any | None = None,
+) -> SubtaskPlanPrompt:
     """Build system/user prompts for the initial subtask resolve + plan LLM call."""
     return SubtaskPlanPrompt(
-        system=SYSTEM_RESOLVE_AND_PLAN,
-        user=_build_user_prompt(scene),
+        system=_system_prompt_for_action(subgoal),
+        user=_build_user_prompt(scene, subgoal=subgoal),
     )

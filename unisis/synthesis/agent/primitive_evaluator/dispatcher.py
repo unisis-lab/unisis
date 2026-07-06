@@ -29,6 +29,11 @@ def evaluate_primitive(
     target_object = str(resolved.get("target_container", ""))
     region = str(resolved.get("target_region") or "contain_region")
 
+    if resolved.get("subtask_action") == "set_turn_state":
+        if result is not None and not result.get("ok", True):
+            return {"success": False, "reason": "EXEC_ERROR"}
+        return {"success": True, "reason": "EXECUTION_ONLY_OK"}
+
     if tool == "open_gripper":
         return evaluate_open_gripper(env, source=source, ctx=ctx)
 

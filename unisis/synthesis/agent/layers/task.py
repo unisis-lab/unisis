@@ -4,10 +4,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from unisis.synthesis.agent.runner_types import Subgoal, SubtaskPlan
+from unisis.synthesis.agent import agent_log
+from unisis.synthesis.agent.prompts import build_task_decompose_prompt
+from unisis.synthesis.agent.runner_types import Subgoal, TaskPlan
 
 if TYPE_CHECKING:
     from unisis.synthesis.agent.runner import TaskAgentRunner
+
+_SUPPORTED_TASK_ACTIONS = {
+    "pick_place",
+    "set_turn_state",
+    "open",
+    "close",
+    "unsupported",
+}
 
 
 class TaskLayer:
@@ -17,20 +27,80 @@ class TaskLayer:
     def decompose(
         self,
         scene: dict[str, Any],
-    ) -> tuple[list[Subgoal], SubtaskPlan]:
-        """NL task → ordered subgoals.
-
-        Current stub: one pick-place subgoal from the combined resolve+plan LLM call.
-        Future: multiple subgoals (e.g. turn_on then place_on).
-        """
-        resolved, plan = self._runner.subtask_layer.resolve_and_plan_combined(scene)
-        subgoal = Subgoal(
-            action="pick_place",
-            args={},
-            resolved=resolved,
-            primitives=plan.primitives,
+    ) -> TaskPlan:
+        """NL task -> ordered subgoals without primitive-level params."""
+        prompt = build_task_decompose_prompt(scene)
+        raw = self._runner._llm_json(
+            "decompose_task",
+            prompt.system,
+            prompt.user,
         )
-        return [subgoal], plan
+        task_summary = str(raw.get("task_summary") or scene.get("task_text") or "")
+        raw_subgoals = raw.get("subgoals")
+        if not isinstance(raw_subgoals, list) or not raw_subgoals:
+            raise ValueError(f"LLM decompose_task missing subgoals: {raw}")
+
+        subgoals = [
+            self._normalize_subgoal(item, index=i)
+            for i, item in enumerate(raw_subgoals, start=1)
+        ]
+        if self._runner.verbose:
+            agent_log.log_info(
+                "Task decomposed: " + ", ".join(f"{s.id}:{s.action}" for s in subgoals)
+            )
+        return TaskPlan(task_summary=task_summary, subgoals=subgoals)
+
+    def _normalize_subgoal(self, raw: Any, *, index: int) -> Subgoal:
+        if not isinstance(raw, dict):
+            raise ValueError(f"subgoals[{index - 1}] must be an object: {raw!r}")
+        action = str(raw.get("action") or "unsupported").strip()
+        if action not in _SUPPORTED_TASK_ACTIONS:
+            action = "unsupported"
+        resolved = raw.get("resolved") if isinstance(raw.get("resolved"), dict) else {}
+        args = raw.get("args") if isinstance(raw.get("args"), dict) else {}
+        depends_on_raw = (
+            raw.get("depends_on") if isinstance(raw.get("depends_on"), list) else []
+        )
+        subgoal_id = str(raw.get("id") or f"subtask_{index}")
+        instruction = str(raw.get("instruction") or subgoal_id)
+
+        if action == "pick_place":
+            for key in ("source_object", "target_container"):
+                if key not in resolved:
+                    raise ValueError(
+                        f"pick_place subgoal {subgoal_id!r} missing {key!r}: {raw}"
+                    )
+            resolved = {
+                "source_object": str(resolved["source_object"]),
+                "target_container": str(resolved["target_container"]),
+                "target_region": str(resolved.get("target_region") or "contain_region"),
+            }
+        elif action == "set_turn_state":
+            if "target_object" not in resolved:
+                raise ValueError(
+                    f"set_turn_state subgoal {subgoal_id!r} missing "
+                    f"'target_object': {raw}"
+                )
+            desired_state = str(resolved.get("desired_state") or "").strip().lower()
+            if desired_state not in {"on", "off"}:
+                raise ValueError(
+                    f"set_turn_state subgoal {subgoal_id!r} must set "
+                    f"desired_state to 'on' or 'off': {raw}"
+                )
+            resolved = {
+                "target_object": str(resolved["target_object"]),
+                "target_link": str(resolved.get("target_link") or "button"),
+                "desired_state": desired_state,
+            }
+        return Subgoal(
+            id=subgoal_id,
+            instruction=instruction,
+            action=action,
+            args={str(k): str(v) for k, v in args.items()},
+            resolved=dict(resolved),
+            primitives=None,
+            depends_on=[str(item) for item in depends_on_raw],
+        )
 
     def revise_task(
         self,

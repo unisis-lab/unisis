@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from typing import Any
 
@@ -13,6 +14,8 @@ from unisis.synthesis.utils import (
     UnisisBaseEnv,
     close_gripper,
     grasp_object,
+    grasp_object_link,
+    move_joint_relative_pose,
     move_relative_pose,
     open_gripper,
     put_into_region,
@@ -189,6 +192,47 @@ def execute_primitive(env: UnisisBaseEnv, primitive: dict[str, Any]) -> dict[str
             },
         }
 
+    if tool == "grasp_object_link":
+        object_name = params.get("object_name")
+        link_name = params.get("link_name")
+        if not object_name or not link_name:
+            raise ValueError("grasp_object_link requires object_name and link_name")
+        grasp_kwargs = _default_grasp_kwargs(
+            grasp_engine=str(params.get("grasp_engine") or "world_center_up"),
+            pregrasp_offset=float(params.get("pregrasp_offset", 0.0)),
+            world_top_inset=float(params.get("world_top_inset", 0.0)),
+            closing_axis=str(params.get("closing_axis") or "object_short_axis"),
+            width_clearance=float(params.get("width_clearance", 0.0)),
+            max_gripper_width=float(params.get("max_gripper_width", 0.0)),
+            num_waypoints=int(params["num_waypoints"])
+            if params.get("num_waypoints") is not None
+            else None,
+            approach_step_size=float(params["approach_step_size"])
+            if params.get("approach_step_size") is not None
+            else None,
+            final_hold_ms=float(params["final_hold_ms"])
+            if params.get("final_hold_ms") is not None
+            else None,
+        )
+        out = grasp_object_link(
+            env,
+            str(object_name),
+            str(link_name),
+            grasp_kwargs=deepcopy(grasp_kwargs),
+        )
+        return {
+            "tool": tool,
+            "ok": True,
+            "detail": {
+                "object_name": object_name,
+                "link_name": link_name,
+                "grasp_engine": out.get("grasp_engine"),
+                "pregrasp_pos": out.get("pregrasp_pos"),
+                "grasp_pos": out.get("grasp_pos"),
+                "gripper_state": out.get("gripper_state"),
+            },
+        }
+
     if tool == "move_relative_pose":
         position = (
             float(params.get("dx", 0.0)),
@@ -209,6 +253,35 @@ def execute_primitive(env: UnisisBaseEnv, primitive: dict[str, Any]) -> dict[str
             else None,
         )
         return {"tool": tool, "ok": True, "detail": {"position": position, **out}}
+
+    if tool == "move_joint_relative_pose":
+        joint_deltas_raw = params.get("joint_deltas")
+        if isinstance(joint_deltas_raw, dict) and joint_deltas_raw:
+            joint_deltas = {
+                str(name): float(delta) for name, delta in joint_deltas_raw.items()
+            }
+        else:
+            joint_name = params.get("joint_name")
+            if not joint_name:
+                raise ValueError(
+                    "move_joint_relative_pose requires joint_deltas or joint_name"
+                )
+            if params.get("joint_delta_rad") is not None:
+                delta = float(params["joint_delta_rad"])
+            else:
+                delta = math.radians(float(params.get("joint_delta_deg", 0.0)))
+            joint_deltas = {str(joint_name): delta}
+        out = move_joint_relative_pose(
+            env,
+            joint_deltas,
+            num_waypoints=int(params.get("num_waypoints", 20)),
+            control_mode=str(params.get("control_mode") or "position"),
+        )
+        return {
+            "tool": tool,
+            "ok": True,
+            "detail": {"joint_deltas": joint_deltas, **out},
+        }
 
     if tool == "put_into_region":
         grasped = params.get("grasped_object_name")

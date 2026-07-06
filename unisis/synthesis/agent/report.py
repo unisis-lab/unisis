@@ -21,6 +21,8 @@ _REASON_ZH = {
     "EE_TOO_FAR": "末端离物体太远",
     "OBJECT_DETACHED": "物体脱离夹爪",
     "EXEC_ERROR": "执行报错",
+    "UNSUPPORTED_SUBTASK_ACTION": "暂不支持的 subtask 类型",
+    "UNKNOWN_SUBTASK_ACTION": "未知 subtask 类型",
 }
 
 
@@ -121,6 +123,20 @@ def build_report_markdown(
         lines.append(f"- 说明：{resolved['rationale']}")
     lines.append("")
 
+    plan_subgoals = (result.last_plan or {}).get("subgoals") or []
+    if plan_subgoals:
+        lines.append("## Task/Subtask 分解")
+        lines.append("")
+        if result.last_plan.get("task_summary"):
+            lines.append(f"- Task 摘要：{result.last_plan['task_summary']}")
+        for j, subgoal in enumerate(plan_subgoals, start=1):
+            status = "完成" if j <= len(result.verified_subtasks) else "未完成"
+            lines.append(
+                f"  - {j}. `{subgoal.get('action', '?')}` "
+                f"{subgoal.get('instruction', '')} — {status}"
+            )
+        lines.append("")
+
     if result.verified_primitives:
         lines.append("## 已锁定 primitive（纠偏后保留）")
         lines.append("")
@@ -174,8 +190,11 @@ def build_report_markdown(
     if plan_primitives and result.success:
         lines.append("## 冻结参数（Agent 调参成功后固定）")
         lines.append("")
-        if result.last_plan.get("plan_summary"):
-            lines.append(f"- 计划摘要：{result.last_plan['plan_summary']}")
+        plan_summary = result.last_plan.get("plan_summary") or result.last_plan.get(
+            "task_summary"
+        )
+        if plan_summary:
+            lines.append(f"- 计划摘要：{plan_summary}")
         lines.append("- 完整 primitive 序列：")
         for j, primitive in enumerate(plan_primitives, start=1):
             tool = primitive.get("tool", "?")
@@ -282,12 +301,15 @@ def build_report_markdown(
     lines.append("## 最终结论")
     lines.append("")
     if result.success:
-        lines.append(
-            f"Agent 在第 {result.attempts} 轮调参周期内累计成功 "
-            f"{len(result.learning_successes) or 1} 次，将 "
-            f"`{resolved.get('source_object')}` 放入 "
-            f"`{resolved.get('target_container')}`。"
-        )
+        if resolved.get("source_object") and resolved.get("target_container"):
+            lines.append(
+                f"Agent 在第 {result.attempts} 轮调参周期内累计成功 "
+                f"{len(result.learning_successes) or 1} 次，将 "
+                f"`{resolved.get('source_object')}` 放入 "
+                f"`{resolved.get('target_container')}`。"
+            )
+        else:
+            lines.append(f"Agent 在第 {result.attempts} 轮调参周期内完成任务。")
         if result.validation_runs:
             passed = sum(1 for r in result.validation_runs if r.get("success"))
             total = len(result.validation_runs)

@@ -27,6 +27,20 @@ def evaluate_subtask(
             primitive_results=primitive_results,
         )
 
+    if action == "set_turn_state":
+        return {
+            "success": True,
+            "reason": "EXECUTION_ONLY_OK",
+            "action": action,
+        }
+
+    if action in {"open", "close"}:
+        return {
+            "success": False,
+            "reason": "UNSUPPORTED_SUBTASK_ACTION",
+            "action": action,
+        }
+
     return {
         "success": False,
         "reason": "UNKNOWN_SUBTASK_ACTION",

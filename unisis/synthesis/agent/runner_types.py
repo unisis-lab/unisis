@@ -18,16 +18,26 @@ class TaskAgentResult:
     validation_runs: list[dict[str, Any]] = field(default_factory=list)
     learning_successes: list[dict[str, Any]] = field(default_factory=list)
     primitive_revisions: list[dict[str, Any]] = field(default_factory=list)
+    verified_subtasks: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
 class Subgoal:
     """One ordered sub-goal from the task layer (e.g. pick_place, turn_on)."""
 
+    id: str = ""
+    instruction: str = ""
     action: str = "pick_place"
     args: dict[str, str] = field(default_factory=dict)
     resolved: dict[str, Any] = field(default_factory=dict)
     primitives: list[dict[str, Any]] | None = None
+    depends_on: list[str] = field(default_factory=list)
+
+
+@dataclass
+class TaskPlan:
+    task_summary: str
+    subgoals: list[Subgoal]
 
 
 @dataclass
@@ -59,6 +69,13 @@ class SubtaskRetryOutcome:
     primitive_revisions: list[dict[str, Any]]
     last_eval: dict[str, Any]
     plan_primitives: list[dict[str, Any]]
+
+
+@dataclass
+class SubtaskPrimitiveRevisionDecision:
+    revise_index: int
+    reason: str
+    confidence: str | None = None
 
 
 @dataclass

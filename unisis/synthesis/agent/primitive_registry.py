@@ -185,12 +185,14 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
             "# Notes\n"
             "The motion is split into `two stages` to separate `moving near the "
             "target` from `precisely approaching the object` and to `avoid "
-            "collisions`. Stage 1 moves from the current pose to the `pregrasp "
-            "pose` outside the object, completing `long-range movement` and "
-            "`end-effector alignment`. Stage 2 then advances in `small steps` "
-            "along the grasp direction to the `final grasp pose`, reducing "
-            "`lateral offset`, `sudden orientation changes`, and `unintended "
-            "collisions`."
+            "end-effector link collisions`. Stage 1 moves from the current pose "
+            "to the `pregrasp pose` outside the object, completing `long-range "
+            "movement` and `end-effector alignment`. Stage 2 then advances in "
+            "`small steps` along the grasp direction to the `final grasp pose`, "
+            "reducing `lateral offset`, `sudden orientation changes`, and "
+            "`unintended end-effector link collisions`. The primitive evaluator "
+            "treats `GRASP_CONTACT` as the robot end-effector link touching the "
+            "target object before `close_gripper`, not fingertip contact."
         ),
         params=(
             PrimitiveParamSpec(
@@ -400,6 +402,97 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
             "Default grasp engine is world_center_up.",
             "world_center_up closing_axis defaults to object_short_axis in execute_primitive.",
             "local_aabb can be selected with params.grasp_engine='local_aabb'.",
+        ),
+    ),
+    PrimitiveSpec(
+        name="grasp_object_link",
+        description=(
+            "Move the robot arm to grasp a named articulated object link, such as "
+            "the button link on a stove. It only approaches the link; use "
+            "close_gripper next to apply force."
+        ),
+        params=(
+            PrimitiveParamSpec("object_name", "string scene entity id"),
+            PrimitiveParamSpec("link_name", "string link id on the object"),
+            PrimitiveParamSpec(
+                "grasp_engine",
+                "optional grasp engine selector; default world_center_up",
+                required=False,
+            ),
+            PrimitiveParamSpec(
+                "pregrasp_offset",
+                "float meters between pregrasp and final link grasp pose",
+            ),
+            PrimitiveParamSpec(
+                "world_top_inset",
+                "float meters downward inset for world_center_up grasp",
+            ),
+            PrimitiveParamSpec(
+                "closing_axis",
+                "closing axis selector, e.g. world_y for stove button",
+                required=False,
+            ),
+            PrimitiveParamSpec(
+                "width_clearance",
+                "optional float meters added to estimated grasp width",
+                required=False,
+            ),
+            PrimitiveParamSpec(
+                "max_gripper_width",
+                "optional float meters upper bound for gripper opening",
+                required=False,
+            ),
+            PrimitiveParamSpec(
+                "num_waypoints",
+                "optional int pregrasp path waypoints, default 100",
+                required=False,
+            ),
+            PrimitiveParamSpec(
+                "approach_step_size",
+                "optional float cartesian grasp approach step, default 0.002",
+                required=False,
+            ),
+            PrimitiveParamSpec(
+                "final_hold_ms",
+                "optional float final hold after joint paths; omitted uses env default",
+                required=False,
+            ),
+        ),
+        default_engine="world_center_up",
+        engine_notes=(
+            "For stove turn-state subtasks, use object_name=flat_stove_1 and "
+            "link_name=button.",
+            "First-try stove button params: pregrasp_offset=0.06, "
+            "world_top_inset=0.01, closing_axis=world_y.",
+        ),
+    ),
+    PrimitiveSpec(
+        name="move_joint_relative_pose",
+        description=(
+            "Move one robot joint by a relative angle. For stove turn-state "
+            "subtasks, rotate joint7 by -90 degrees for on or +90 degrees for off."
+        ),
+        params=(
+            PrimitiveParamSpec("joint_name", "robot joint name, e.g. joint7"),
+            PrimitiveParamSpec(
+                "joint_delta_deg",
+                "relative joint angle in degrees; -90 turns stove on, +90 turns it off",
+            ),
+            PrimitiveParamSpec(
+                "joint_delta_rad",
+                "optional relative joint angle in radians; overrides joint_delta_deg",
+                required=False,
+            ),
+            PrimitiveParamSpec(
+                "num_waypoints",
+                "optional int joint path waypoints, default 20",
+                required=False,
+            ),
+            PrimitiveParamSpec(
+                "control_mode",
+                "optional control mode, default position",
+                required=False,
+            ),
         ),
     ),
     PrimitiveSpec(

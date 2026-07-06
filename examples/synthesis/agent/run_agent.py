@@ -5,16 +5,25 @@ The agent reads a natural-language task, maps it to scene objects, plans atomic
 skills (grasp / lift / place), executes in simulation, and retries on failure.
 
 Usage (from repo root):
-  uv run python examples/synthesis/agent/run_agent.py \\
-    --task "pick_up_the_bbq_sauce_and_place_it_in_the_basket" \\
-    --scene-yaml examples/synthesis/scene_yaml/libero/libero_object/pick_up_the_bbq_sauce_and_place_it_in_the_basket.yaml \\
-    --report-output-dir output/agent_reports \\
-    --interactive-revise \\
-    --llm-output-language zh \\
-    -v \\
+  uv run python examples/synthesis/agent/run_agent.py \
+    --task "pick_up_the_bbq_sauce_and_place_it_in_the_basket" \
+    --scene-yaml examples/synthesis/scene_yaml/libero/libero_object/pick_up_the_bbq_sauce_and_place_it_in_the_basket.yaml \
+    --report-output-dir output/agent_reports \
+    --interactive-revise \
+    --llm-output-language zh \
+    -v \
     --seed 0
 
   Requires LLM config: copy unisis/ai.example.yaml -> unisis/ai.yaml or set UNISIS_LLM_*.
+
+tested task:
+--task "pick_up_the_bbq_sauce_and_place_it_in_the_basket"
+--scene-yaml examples/synthesis/scene_yaml/libero/libero_object/pick_up_the_bbq_sauce_and_place_it_in_the_basket.yaml
+
+
+--task "turn_on_the_stove_and_put_the_moka_pot_on_it"
+--scene-yaml examples/synthesis/scene_yaml/libero/libero_10/KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it.yaml
+
 """
 
 from __future__ import annotations
@@ -23,7 +32,11 @@ import argparse
 from pathlib import Path
 
 from unisis.engine.config import Device, ServiceConfig, load_default
-from unisis.synthesis.agent import TaskAgentRunner, write_experiment_report
+from unisis.synthesis.agent import (
+    TaskAgentRunner,
+    write_experiment_report,
+    write_primitive_script,
+)
 from unisis.synthesis.utils import BaseEnvConfig, UnisisBaseEnv
 from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
 from unisis.utils.llm_config import LLMConfig
@@ -70,10 +83,22 @@ def parse_args() -> argparse.Namespace:
         help="After Agent success, replay frozen plan N times (checks on, no LLM). 0=skip.",
     )
     parser.add_argument(
-        "--max-attempts",
+        "--max-subtask-retries",
         type=int,
         default=3,
-        help="Max step-level retries (failed check -> reset -> revise that step).",
+        help=(
+            "Max retries for one subtask. Each retry reruns the subtask primitive "
+            "plan from the subtask initial state."
+        ),
+    )
+    parser.add_argument(
+        "--max-primitive-retries",
+        type=int,
+        default=5,
+        help=(
+            "Max execute-check-revise attempts for one primitive before returning "
+            "failure to the subtask layer."
+        ),
     )
     parser.add_argument(
         "--seed",
@@ -111,6 +136,12 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=None,
         help="Directory for markdown reports. Defaults to output/agent_reports.",
+    )
+    parser.add_argument(
+        "--script-output-dir",
+        type=Path,
+        default=None,
+        help="Directory for generated primitive scripts. Defaults to output/agent_scripts.",
     )
     return parser.parse_args()
 
@@ -188,7 +219,8 @@ def main() -> None:
 
         agent = TaskAgentRunner(
             llm_config=llm_config,
-            max_attempts=args.max_attempts,
+            max_subtask_retries=args.max_subtask_retries,
+            max_primitive_retries=args.max_primitive_retries,
             validation_run_count=args.validation_runs,
             min_agent_successes=args.min_agent_successes,
             interactive_revision_guidance=args.interactive_revise,
@@ -208,6 +240,13 @@ def main() -> None:
             llm_model=llm_config.model,
             output_dir=args.report_output_dir,
         )
+        script_path = write_primitive_script(
+            result,
+            task_text=args.task,
+            scene_yaml_path=scene_path,
+            pre_steps=100,
+            output_dir=args.script_output_dir,
+        )
         print("---")
         print(f"Agent finished: success={result.success} attempts={result.attempts}")
         if result.learning_successes:
@@ -223,6 +262,8 @@ def main() -> None:
             )
         print(f"中文实验报告: {report_path}")
         print(f"最新报告副本: {report_path.parent / 'latest.md'}")
+        print(f"Primitive script: {script_path}")
+        print(f"Latest script copy: {script_path.parent / 'latest.py'}")
     finally:
         env.close()
 
