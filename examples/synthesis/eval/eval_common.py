@@ -57,6 +57,7 @@ class EpisodeResult:
     success: bool
     steps: int
     error: str | None = None
+    video_path: str | None = None
 
 
 @dataclass
@@ -390,16 +391,49 @@ class CameraPreviewConfig:
     interval: int = 1
     scale: int = 2
     window_name: str = "eval cameras (front | wrist)"
+    record_video: bool = False
+    video_dir: Path | None = None
+    video_fps: float = DEFAULT_REPLAY_HZ
 
 
 class CameraPreview:
-    """Side-by-side OpenCV preview for front and wrist policy cameras."""
+    """Side-by-side OpenCV preview/recording for front and wrist policy cameras."""
 
     def __init__(self, config: CameraPreviewConfig) -> None:
         self.config = config
         self._cv2: Any | None = None
         self._window_open = False
         self._disabled_reason: str | None = None
+        self._video_writer: Any | None = None
+        self._video_path: Path | None = None
+        self._recorded_video_path: Path | None = None
+        self._recorded_frames = 0
+
+    def start_episode(
+        self,
+        *,
+        suite: str,
+        task_name: str,
+        episode_index: int,
+    ) -> None:
+        self.finish_episode()
+        self._recorded_video_path = None
+        self._recorded_frames = 0
+        if not self.config.record_video:
+            self._video_path = None
+            return
+        if self.config.video_dir is None:
+            raise ValueError("Camera video recording requires video_dir.")
+
+        task_dir = (
+            self.config.video_dir
+            / self._safe_path_part(suite)
+            / self._safe_path_part(task_name)
+        )
+        task_dir.mkdir(parents=True, exist_ok=True)
+        self._video_path = task_dir / f"episode_{episode_index:03d}.mp4"
+        self._recorded_video_path = self._video_path
+        print(f"[eval][cameras] recording video to {self._video_path}", flush=True)
 
     def show(
         self,
@@ -411,64 +445,60 @@ class CameraPreview:
         action: np.ndarray | None = None,
         success: bool | None = None,
     ) -> None:
-        if not self.config.enabled or self._disabled_reason is not None:
+        if (
+            not self.config.enabled and not self.config.record_video
+        ) or self._disabled_reason is not None:
             return
         if step_index % self.config.interval != 0:
             return
 
         try:
-            panel = np.concatenate(
-                [np.ascontiguousarray(front_rgb), np.ascontiguousarray(wrist_rgb)],
-                axis=1,
+            cv2 = self._require_cv2()
+            panel = self._build_panel(
+                cv2=cv2,
+                front_rgb=front_rgb,
+                wrist_rgb=wrist_rgb,
+                episode_index=episode_index,
+                step_index=step_index,
+                action=action,
+                success=success,
             )
-            scale = max(1, int(self.config.scale))
-            if scale != 1:
-                import cv2 as cv2_module
-
-                height, width = panel.shape[:2]
-                panel = cv2_module.resize(
-                    panel,
-                    (width * scale, height * scale),
-                    interpolation=cv2_module.INTER_NEAREST,
-                )
-            cv2 = self._require_cv2(panel_shape=panel.shape)
-
-            status = ""
-            if success is not None:
-                status = f" success={success}"
-            action_hint = ""
-            if action is not None:
-                action_hint = f" |action|={float(np.linalg.norm(action[:6])):.4f}"
-            label = (
-                f"ep={episode_index} step={step_index}{status}{action_hint}  "
-                "front | wrist  (press q in window to request stop)"
-            )
-            cv2.putText(
-                panel,
-                label,
-                (8, 24),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.55,
-                (255, 255, 0),
-                1,
-                cv2.LINE_AA,
-            )
-            cv2.imshow(self.config.window_name, cv2.cvtColor(panel, cv2.COLOR_RGB2BGR))
-            key = cv2.waitKey(1) & 0xFF
-            if key == ord("q"):
-                print(
-                    "[eval][cameras] 'q' pressed in preview window; "
-                    "continuing current episode",
-                    flush=True,
-                )
+            bgr_panel = cv2.cvtColor(panel, cv2.COLOR_RGB2BGR)
+            self._record_frame(cv2=cv2, bgr_panel=bgr_panel)
+            if self.config.enabled:
+                self._ensure_window(cv2=cv2, panel_shape=panel.shape)
+                cv2.imshow(self.config.window_name, bgr_panel)
+                key = cv2.waitKey(1) & 0xFF
+                if key == ord("q"):
+                    print(
+                        "[eval][cameras] 'q' pressed in preview window; "
+                        "continuing current episode",
+                        flush=True,
+                    )
         except Exception as exc:
             self._disabled_reason = str(exc)
             print(
-                f"[eval][cameras] preview disabled: {self._disabled_reason}",
+                f"[eval][cameras] preview/recording disabled: {self._disabled_reason}",
                 flush=True,
             )
 
+    def finish_episode(self) -> str | None:
+        if self._video_writer is not None:
+            self._video_writer.release()
+            self._video_writer = None
+        video_path = self._recorded_video_path if self._recorded_frames > 0 else None
+        if video_path is not None:
+            print(
+                f"[eval][cameras] wrote {self._recorded_frames} frames to {video_path}",
+                flush=True,
+            )
+        self._video_path = None
+        self._recorded_video_path = None
+        self._recorded_frames = 0
+        return None if video_path is None else str(video_path)
+
     def close(self) -> None:
+        self.finish_episode()
         if not self._window_open or self._cv2 is None:
             return
         try:
@@ -477,18 +507,91 @@ class CameraPreview:
             pass
         self._window_open = False
 
-    def _require_cv2(self, *, panel_shape: tuple[int, ...] | None = None) -> Any:
+    def _require_cv2(self) -> Any:
         if self._cv2 is None:
             import cv2
 
             self._cv2 = cv2
-        if self.config.enabled and not self._window_open:
-            self._cv2.namedWindow(self.config.window_name, self._cv2.WINDOW_NORMAL)
-            if panel_shape is not None and len(panel_shape) >= 2:
-                height, width = int(panel_shape[0]), int(panel_shape[1])
-                self._cv2.resizeWindow(self.config.window_name, width, height)
-            self._window_open = True
         return self._cv2
+
+    def _ensure_window(self, *, cv2: Any, panel_shape: tuple[int, ...]) -> None:
+        if self._window_open:
+            return
+        cv2.namedWindow(self.config.window_name, cv2.WINDOW_NORMAL)
+        if len(panel_shape) >= 2:
+            height, width = int(panel_shape[0]), int(panel_shape[1])
+            cv2.resizeWindow(self.config.window_name, width, height)
+        self._window_open = True
+
+    def _build_panel(
+        self,
+        *,
+        cv2: Any,
+        front_rgb: np.ndarray,
+        wrist_rgb: np.ndarray,
+        episode_index: int,
+        step_index: int,
+        action: np.ndarray | None,
+        success: bool | None,
+    ) -> np.ndarray:
+        panel = np.concatenate(
+            [np.ascontiguousarray(front_rgb), np.ascontiguousarray(wrist_rgb)],
+            axis=1,
+        )
+        scale = max(1, int(self.config.scale))
+        if scale != 1:
+            height, width = panel.shape[:2]
+            panel = cv2.resize(
+                panel,
+                (width * scale, height * scale),
+                interpolation=cv2.INTER_NEAREST,
+            )
+
+        status = ""
+        if success is not None:
+            status = f" success={success}"
+        action_hint = ""
+        if action is not None:
+            action_hint = f" |action|={float(np.linalg.norm(action[:6])):.4f}"
+        label = (
+            f"ep={episode_index} step={step_index}{status}{action_hint}  front | wrist"
+        )
+        if self.config.enabled:
+            label += "  (press q in window to request stop)"
+        cv2.putText(
+            panel,
+            label,
+            (8, 24),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
+            (255, 255, 0),
+            1,
+            cv2.LINE_AA,
+        )
+        return panel
+
+    def _record_frame(self, *, cv2: Any, bgr_panel: np.ndarray) -> None:
+        if not self.config.record_video or self._video_path is None:
+            return
+        if self._video_writer is None:
+            height, width = bgr_panel.shape[:2]
+            fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+            self._video_writer = cv2.VideoWriter(
+                str(self._video_path),
+                fourcc,
+                float(self.config.video_fps),
+                (int(width), int(height)),
+            )
+            if not self._video_writer.isOpened():
+                raise RuntimeError(f"Failed to open video writer: {self._video_path}")
+        self._video_writer.write(bgr_panel)
+        self._recorded_frames += 1
+
+    @staticmethod
+    def _safe_path_part(value: str) -> str:
+        return "".join(
+            char if char.isalnum() or char in "._-" else "_" for char in value
+        )
 
 
 def _format_action_line(action: np.ndarray) -> str:
@@ -724,20 +827,29 @@ def evaluate_task(
     )
     try:
         for episode_index in range(n_episodes):
-            episode = run_episode(
-                env,
-                policy_bundle,
-                task_text=task.task_text,
-                scene_yaml=task.scene_yaml,
-                max_steps=resolved_max_steps,
-                settle_steps=task.pre_task_settle_steps,
-                num_steps_wait=num_steps_wait,
-                early_stop_on_success=early_stop_on_success,
+            preview.start_episode(
+                suite=task.suite,
+                task_name=result.task_name,
                 episode_index=episode_index,
-                action_debug=action_debug,
-                camera_preview=preview,
-                progress_log_interval=progress_log_interval,
             )
+            try:
+                episode = run_episode(
+                    env,
+                    policy_bundle,
+                    task_text=task.task_text,
+                    scene_yaml=task.scene_yaml,
+                    max_steps=resolved_max_steps,
+                    settle_steps=task.pre_task_settle_steps,
+                    num_steps_wait=num_steps_wait,
+                    early_stop_on_success=early_stop_on_success,
+                    episode_index=episode_index,
+                    action_debug=action_debug,
+                    camera_preview=preview,
+                    progress_log_interval=progress_log_interval,
+                )
+            finally:
+                video_path = preview.finish_episode()
+            episode.video_path = video_path
             episode.episode_index = episode_index
             result.episodes.append(episode)
             if episode.error is not None:
@@ -787,6 +899,7 @@ def aggregate_eval_results(task_results: list[TaskEvalResult]) -> dict[str, Any]
                     "success": episode.success,
                     "steps": episode.steps,
                     "error": episode.error,
+                    "video_path": episode.video_path,
                 }
                 for episode in task.episodes
             ],

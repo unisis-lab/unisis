@@ -265,6 +265,27 @@ def build_parser() -> argparse.ArgumentParser:
         help="Upscale factor for the camera preview window.",
     )
     parser.add_argument(
+        "--record-cameras",
+        action="store_true",
+        help="Record side-by-side front and wrist OpenCV camera output to mp4.",
+    )
+    parser.add_argument(
+        "--record-cameras-dir",
+        type=Path,
+        default=None,
+        help=(
+            "Directory for per-episode camera mp4 files. Defaults to output-dir/videos."
+        ),
+    )
+    parser.add_argument(
+        "--record-cameras-fps",
+        type=float,
+        default=None,
+        help=(
+            "Recorded mp4 fps. Defaults to replay-hz divided by show-cameras-interval."
+        ),
+    )
+    parser.add_argument(
         "--progress-log-interval",
         type=int,
         default=50,
@@ -306,6 +327,8 @@ def validate_args(args: argparse.Namespace) -> None:
         raise ValueError("--show-cameras-interval must be at least 1.")
     if args.show_cameras_scale < 1:
         raise ValueError("--show-cameras-scale must be at least 1.")
+    if args.record_cameras_fps is not None and args.record_cameras_fps <= 0.0:
+        raise ValueError("--record-cameras-fps must be positive when provided.")
     if args.progress_log_interval < 0:
         raise ValueError("--progress-log-interval must be non-negative.")
     if args.show_cameras and args.env_max_parallel_tasks > 1:
@@ -330,10 +353,22 @@ def build_camera_preview_config(args: argparse.Namespace) -> CameraPreviewConfig
     enabled = args.show_cameras
     if enabled is None:
         enabled = args.task_script is not None
+    video_dir = None
+    if args.record_cameras:
+        video_dir = resolve_repo_path(
+            args.record_cameras_dir or args.output_dir / "videos",
+            repo_root=REPO_ROOT,
+        )
+    video_fps = args.record_cameras_fps
+    if video_fps is None:
+        video_fps = args.replay_hz / float(args.show_cameras_interval)
     return CameraPreviewConfig(
         enabled=enabled,
         interval=args.show_cameras_interval,
         scale=args.show_cameras_scale,
+        record_video=args.record_cameras,
+        video_dir=video_dir,
+        video_fps=video_fps,
     )
 
 
@@ -441,6 +476,13 @@ def _worker_evaluate_task(payload: dict[str, Any]) -> dict[str, Any]:
             enabled=bool(payload.get("show_cameras")),
             interval=int(payload.get("show_cameras_interval", 1)),
             scale=int(payload.get("show_cameras_scale", 2)),
+            record_video=bool(payload.get("record_cameras")),
+            video_dir=(
+                Path(payload["record_cameras_dir"])
+                if payload.get("record_cameras_dir") is not None
+                else None
+            ),
+            video_fps=float(payload.get("record_cameras_fps", DEFAULT_REPLAY_HZ)),
         ),
         progress_log_interval=int(payload.get("progress_log_interval", 50)),
     )
@@ -456,6 +498,7 @@ def _worker_evaluate_task(payload: dict[str, Any]) -> dict[str, Any]:
                 "success": episode.success,
                 "steps": episode.steps,
                 "error": episode.error,
+                "video_path": episode.video_path,
             }
             for episode in result.episodes
         ],
@@ -498,6 +541,22 @@ def run_tasks(args: argparse.Namespace, tasks: list[TaskSpec]) -> list[TaskEvalR
         ),
         "show_cameras_interval": args.show_cameras_interval,
         "show_cameras_scale": args.show_cameras_scale,
+        "record_cameras": args.record_cameras,
+        "record_cameras_dir": (
+            str(
+                resolve_repo_path(
+                    args.record_cameras_dir or args.output_dir / "videos",
+                    repo_root=REPO_ROOT,
+                )
+            )
+            if args.record_cameras
+            else None
+        ),
+        "record_cameras_fps": (
+            args.record_cameras_fps
+            if args.record_cameras_fps is not None
+            else args.replay_hz / float(args.show_cameras_interval)
+        ),
         "progress_log_interval": args.progress_log_interval,
     }
 
@@ -567,6 +626,7 @@ def run_tasks(args: argparse.Namespace, tasks: list[TaskSpec]) -> list[TaskEvalR
                     success=episode["success"],
                     steps=episode["steps"],
                     error=episode["error"],
+                    video_path=episode.get("video_path"),
                 )
                 for episode in raw_result["episodes"]
             ]
@@ -653,6 +713,13 @@ def main() -> None:
             "show_cameras": camera_preview_config.enabled,
             "show_cameras_interval": args.show_cameras_interval,
             "show_cameras_scale": args.show_cameras_scale,
+            "record_cameras": args.record_cameras,
+            "record_cameras_dir": (
+                str(camera_preview_config.video_dir)
+                if camera_preview_config.video_dir is not None
+                else None
+            ),
+            "record_cameras_fps": camera_preview_config.video_fps,
             "progress_log_interval": args.progress_log_interval,
         },
         **aggregated,
