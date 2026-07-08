@@ -80,7 +80,7 @@ def main(show_viewer: bool = False, seed: int | None = None) -> None:
             show_viewer=show_viewer,
             enable_unity_sync=False,
             target_update_hz=50.0,
-            joint_path_final_hold_ms=0.0,
+            joint_path_final_hold_ms=100.0,
             reset_settle_steps=280,
             run_start_settle_steps=180,
             post_perturb_settle_steps=80,

@@ -31,18 +31,21 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+import yaml
+
 from unisis.engine.config import Device, ServiceConfig, load_default
 from unisis.synthesis.agent import (
     TaskAgentRunner,
     write_experiment_report,
     write_primitive_script,
 )
+from unisis.synthesis.agent.agent_log import normalize_log_level
 from unisis.synthesis.utils import BaseEnvConfig, UnisisBaseEnv
 from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
 from unisis.utils.llm_config import LLMConfig
 
 DEFAULT_SCENE_YAML = "franka_ketchup_basket.yaml"
-DEFAULT_TASK = "pick up the ketchup and place it in the basket"
+DEFAULT_TASK = None
 
 
 def parse_args() -> argparse.Namespace:
@@ -52,7 +55,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--task",
         default=DEFAULT_TASK,
-        help="Natural-language manipulation goal.",
+        help="Natural-language manipulation goal. Defaults to the scene YAML language/task field.",
     )
     parser.add_argument(
         "--scene-yaml",
@@ -132,6 +135,15 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--log-level",
+        choices=("info", "debug"),
+        default=None,
+        help=(
+            "Agent log detail level. debug includes LLM prompt and streaming output. "
+            "Defaults to info or UNISIS_AGENT_LOG_LEVEL."
+        ),
+    )
+    parser.add_argument(
         "--report-output-dir",
         type=Path,
         default=None,
@@ -169,6 +181,37 @@ def resolve_scene_yaml_path(scene_yaml: str) -> Path:
     )
 
 
+def resolve_task_text(task: str | None, scene_yaml_path: Path) -> str:
+    if task is not None and task.strip():
+        return task
+
+    with open(scene_yaml_path, "r", encoding="utf-8") as f:
+        scene_doc = yaml.safe_load(f) or {}
+
+    candidates = [
+        scene_doc.get("task"),
+        scene_doc.get("task_text"),
+        scene_doc.get("language"),
+    ]
+    metadata = scene_doc.get("metadata")
+    if isinstance(metadata, dict):
+        candidates.extend(
+            [
+                metadata.get("task"),
+                metadata.get("task_text"),
+                metadata.get("language"),
+            ]
+        )
+
+    for candidate in candidates:
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate
+
+    raise ValueError(
+        f"Task is empty and no task/language field was found in scene YAML: {scene_yaml_path}"
+    )
+
+
 def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
     cfg = load_default()
     base = cfg.get("service") or ServiceConfig()
@@ -185,6 +228,8 @@ def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
 def main() -> None:
     args = parse_args()
     scene_path = resolve_scene_yaml_path(args.scene_yaml)
+    task_text = resolve_task_text(args.task, scene_path)
+    log_level = normalize_log_level(args.log_level)
 
     llm_config = LLMConfig.from_env()
 
@@ -196,7 +241,7 @@ def main() -> None:
             show_viewer=args.vis,
             enable_unity_sync=args.unity_sync,
             target_update_hz=50.0,
-            joint_path_final_hold_ms=0.0,
+            joint_path_final_hold_ms=100.0,
             reset_settle_steps=280,
             run_start_settle_steps=180,
             post_perturb_settle_steps=80,
@@ -208,12 +253,21 @@ def main() -> None:
 
     try:
         print(f"Scene: {scene_path}")
-        print(f"Task:  {args.task}")
+        print(f"Task:  {task_text}")
         print(f"LLM:   {llm_config.model}")
+        print(f"Log:   {log_level}")
         print(f"Unity: {'enabled' if args.unity_sync else 'disabled'}")
         print(f"Seed:  {args.seed if args.seed is not None else '(default)'}")
 
         env.load_scene_from_yaml(scene_path)
+
+        # Genesis plan_path retries (defaults: 5 free / 20 with attached object).
+        adapter = env.require_robot_adapter()
+        adapter.plan_path_max_retry = 2
+        adapter.plan_path_max_retry_with_attached = 3
+        # adapter.plan_path_max_nodes = 3000
+        # adapter.plan_path_max_nodes_with_attached = 12000
+
         if args.unity_sync:
             install_unity_robot_telemetry(env, log_prefix="agent_basket")
 
@@ -225,24 +279,25 @@ def main() -> None:
             min_agent_successes=args.min_agent_successes,
             interactive_revision_guidance=args.interactive_revise,
             llm_output_language=args.llm_output_language,
+            log_level=log_level,
             verbose=True,
         )
         result = agent.run(
             env,
             scene_yaml_path=scene_path,
-            task_text=args.task,
+            task_text=task_text,
         )
 
         report_path = write_experiment_report(
             result,
-            task_text=args.task,
+            task_text=task_text,
             scene_yaml_path=scene_path,
             llm_model=llm_config.model,
             output_dir=args.report_output_dir,
         )
         script_path = write_primitive_script(
             result,
-            task_text=args.task,
+            task_text=task_text,
             scene_yaml_path=scene_path,
             pre_steps=100,
             output_dir=args.script_output_dir,

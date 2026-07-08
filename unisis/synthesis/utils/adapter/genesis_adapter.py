@@ -129,6 +129,11 @@ class GenesisAdapter(RobotAdapter):
         self._joint_indices_cache: list[int] | None = None
         self._motion_joint_indices_cache: list[int] | None = None
         self._gripper_weld_bindings: dict[int, tuple[int, int]] = {}
+        # Genesis plan_path tuning; override after env.load_scene_from_yaml() if needed.
+        self.plan_path_max_retry = 5
+        self.plan_path_max_retry_with_attached = 20
+        self.plan_path_max_nodes = 2000
+        self.plan_path_max_nodes_with_attached = 10000
 
     @staticmethod
     def _array_or_default(
@@ -594,8 +599,16 @@ class GenesisAdapter(RobotAdapter):
                 init_qpos=self.get_current_qpos(),
             )
 
-            planner_max_nodes = 10000 if planning_entity is not None else 2000
-            planner_max_retry = 20 if planning_entity is not None else 5
+            planner_max_nodes = (
+                self.plan_path_max_nodes_with_attached
+                if planning_entity is not None
+                else self.plan_path_max_nodes
+            )
+            planner_max_retry = (
+                self.plan_path_max_retry_with_attached
+                if planning_entity is not None
+                else self.plan_path_max_retry
+            )
             try:
                 path, is_valid = self._run_genesis_plan_path(
                     robot,

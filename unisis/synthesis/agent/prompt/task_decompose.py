@@ -44,7 +44,10 @@ Resolved fields:
 Rules:
 - For "put X on/in Y", use action=pick_place.
 - For pick_place, set target_container to Y and target_region to the best matching
-  target region.
+  target region when the task names one; otherwise leave target_region empty.
+- For on/onto/on-top placement, prefer targets such as plate, stove, cabinet top,
+  or tray surface; for in/inside/into placement, prefer basket, drawer, compartment,
+  microwave interior, or similar container regions.
 - For "turn on/off X", use action=set_turn_state.
 - For set_turn_state, set desired_state to "on" or "off".
 - For stove turn-state subtasks, set target_link to "button".

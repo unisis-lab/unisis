@@ -58,9 +58,10 @@ def _resolve_placement_region(
     *,
     object_name: str,
     target_object: str,
-    region: str,
+    region: str | None,
+    relation: str,
 ) -> dict[str, Any] | None:
-    """Use the same region engines as put_into_region to locate the goal volume."""
+    """Use the same region engines as placement primitives to locate the goal volume."""
     grasped_object = env.require_entity(object_name)
     target_entity = env.require_entity(target_object)
     target_mesh_entity = _resolve_target_mesh_entity(
@@ -82,12 +83,12 @@ def _resolve_placement_region(
     )
     placement_kwargs = _normalize_placement_kwargs(None)
     engine = _build_placement_engine(
-        relation="in",
+        relation=relation,
         region=region,
         placement_kwargs=placement_kwargs,
     )
     context = PlacementContext(
-        relation="in",
+        relation=relation,
         budget=1,
         target_object_name=target_object,
         region=region,
@@ -148,12 +149,13 @@ def _legacy_entity_center_check(
     }
 
 
-def evaluate_put_into_region(
+def evaluate_place_region(
     env: UnisisBaseEnv,
     *,
     source: str,
     target_object: str,
     params: dict[str, Any],
+    relation: str,
     default_region: str,
     xy_tolerance: float = 0.06,
     z_min_above_basket: float = -0.05,
@@ -162,10 +164,16 @@ def evaluate_put_into_region(
     """
     Success when the object center lies inside the placement region volume.
 
-    Uses the same MJCF site / container-volume engines as put_into_region,
-    not the target object entity origin.
+    Uses the same MJCF site / placement engines as put_into_region or
+    put_on_region, not the target object entity origin.
     """
-    step_region = str(params.get("region") or default_region)
+    del default_region
+    raw_region = params.get("region")
+    step_region = (
+        str(raw_region).strip()
+        if raw_region is not None and str(raw_region).strip()
+        else None
+    )
     try:
         obj_pos = _as_xyz(get_object_position(env, source))
         target_pos = _as_xyz(get_object_position(env, target_object))
@@ -181,6 +189,7 @@ def evaluate_put_into_region(
         object_name=source,
         target_object=target_object,
         region=step_region,
+        relation=relation,
     )
     if region_info is not None:
         object_mesh = extract_entity_trimesh(
@@ -247,3 +256,67 @@ def evaluate_put_into_region(
         "object_pos": obj_pos.tolist(),
         "target_object_pos": target_pos.tolist(),
     }
+
+
+def evaluate_put_into_region(
+    env: UnisisBaseEnv,
+    *,
+    source: str,
+    target_object: str,
+    params: dict[str, Any],
+    default_region: str,
+    xy_tolerance: float = 0.06,
+    z_min_above_basket: float = -0.05,
+    z_max_above_basket: float = 0.25,
+) -> dict[str, Any]:
+    return evaluate_place_region(
+        env,
+        source=source,
+        target_object=target_object,
+        params=params,
+        relation="in",
+        default_region=default_region,
+        xy_tolerance=xy_tolerance,
+        z_min_above_basket=z_min_above_basket,
+        z_max_above_basket=z_max_above_basket,
+    )
+
+
+def evaluate_put_on_region(
+    env: UnisisBaseEnv,
+    *,
+    source: str,
+    target_object: str,
+    params: dict[str, Any],
+    default_region: str,
+    xy_tolerance: float = 0.06,
+    z_min_above_basket: float = -0.02,
+    z_max_above_basket: float = 0.2,
+) -> dict[str, Any]:
+    return evaluate_place_region(
+        env,
+        source=source,
+        target_object=target_object,
+        params=params,
+        relation="on",
+        default_region=default_region,
+        xy_tolerance=xy_tolerance,
+        z_min_above_basket=z_min_above_basket,
+        z_max_above_basket=z_max_above_basket,
+    )
+
+
+def infer_placement_from_plan(
+    plan_primitives: list[dict[str, Any]],
+) -> tuple[str, dict[str, Any]]:
+    """Return placement relation and params from the first placement primitive."""
+    for primitive in plan_primitives:
+        tool = str(primitive.get("tool", ""))
+        if tool not in {"put_into_region", "put_on_region"}:
+            continue
+        params = (
+            primitive.get("params") if isinstance(primitive.get("params"), dict) else {}
+        )
+        relation = "on" if tool == "put_on_region" else "in"
+        return relation, dict(params)
+    return "in", {}

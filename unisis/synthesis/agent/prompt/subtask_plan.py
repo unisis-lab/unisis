@@ -17,16 +17,20 @@ _PICK_PLACE_GUIDANCE = (
     "2. grasp_object\n"
     "3. close_gripper\n"
     "4. move_relative_pose (grasped_object_name set, dz > 0)\n"
-    "5. put_into_region\n"
+    "5. put_into_region OR put_on_region\n"
     "6. open_gripper\n"
     "7. move_relative_pose (no grasped_object_name, dz > 0)\n"
     "Why:\n"
     "- open_gripper (1): gripper must be open before approaching a new object.\n"
     "- grasp_object + close_gripper (2–3): approach and secure the source object.\n"
     "- move_relative_pose with grasp (4): lift clear of the table before transport.\n"
-    "- put_into_region (5): move the held object into the target container region.\n"
+    "- put_into_region (5a): move the held object into the target container region.\n"
+    "- put_on_region (5b): move the held object onto the target support surface.\n"
     "- open_gripper (6): release the object after placement.\n"
     "- move_relative_pose without grasp (7): retreat the arm after release.\n"
+    "Placement primitive choice:\n"
+    "- Use put_on_region for on/onto/on top of/left or right of a support surface.\n"
+    "- Use put_into_region for in/inside/into a container, drawer, or compartment.\n"
 )
 
 _SET_TURN_STATE_GUIDANCE = (
@@ -51,6 +55,9 @@ _FIRST_TRY = (
 _COMMON_SYSTEM_PREFIX = (
     "Context: Pre-written operation primitives control a Franka arm in simulation "
     "to complete manipulation tasks.\n"
+    "Robot hardware constraints:\n"
+    "- The robot is a Franka Panda with a parallel two-finger gripper on hand.\n"
+    "- Maximum fingertip opening is about 0.078 m.\n"
     "Subtask: plan one ordered primitive sequence for the already-classified "
     "current subgoal.\n"
     "\n"
@@ -79,22 +86,28 @@ Allowed primitives:
 - close_gripper
 - move_relative_pose
 - put_into_region
+- put_on_region
 
 Resolve ids:
 - source_object: pick from manipulable, or reuse resolved_hint.source_object.
 - target_container: pick from targets[].id, or reuse resolved_hint.target_container.
   Examples: basket, tray, caddy, cabinet, plate, stove.
-- target_region: must be one of that target's regions, or reuse resolved_hint.target_region.
+- target_region: use one of that target's provided regions only when the task specifies a region; otherwise leave empty.
 - put_into_region.params.grasped_object_name must equal source_object.
 - put_into_region.params.target_object_name must equal target_container.
-- put_into_region.params.region must equal target_region.
+- put_into_region.params.region is optional. Set it only when target_region is provided by scene context; otherwise omit it. Never invent a region name.
+- put_on_region.params.grasped_object_name must equal source_object.
+- put_on_region.params.target_object_name must equal target_container.
+- put_on_region.params.region is optional. Set it only when target_region is provided by scene context; otherwise omit it. Never invent a region name.
+- Use put_on_region when the subgoal places the object onto a support surface.
+- Use put_into_region when the subgoal places the object inside a container region.
 
 Plan ordered atomic steps.
 {_PICK_PLACE_GUIDANCE}
 
 Params:
 - Omit numeric params → default 0.
-- Set explicit numbers on grasp_object, lift move_relative_pose(dz), put_into_region, settle.
+- Set explicit numbers on grasp_object, lift move_relative_pose(dz), put_into_region or put_on_region, settle.
 - First-try: {_FIRST_TRY}"""
 )
 

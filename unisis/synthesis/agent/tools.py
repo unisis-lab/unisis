@@ -19,6 +19,7 @@ from unisis.synthesis.utils import (
     move_relative_pose,
     open_gripper,
     put_into_region,
+    put_on_region,
 )
 
 TOOL_NAMES: tuple[str, ...] = primitive_names()
@@ -94,6 +95,42 @@ def _default_grasp_kwargs(
     return grasp_kwargs
 
 
+def grasp_kwargs_from_params(params: dict[str, Any]) -> dict[str, Any]:
+    return _default_grasp_kwargs(
+        grasp_engine=str(params.get("grasp_engine") or "world_center_up"),
+        pregrasp_offset=float(params.get("pregrasp_offset", 0.0)),
+        world_top_inset=float(params.get("world_top_inset", 0.0)),
+        closing_axis="object_short_axis",
+        width_clearance=float(params.get("width_clearance", 0.0)),
+        max_gripper_width=float(params.get("max_gripper_width", 0.0)),
+        local_aabb_approach_rotation_deg=float(
+            params["local_aabb_approach_rotation_deg"]
+        )
+        if params.get("local_aabb_approach_rotation_deg") is not None
+        else None,
+        local_aabb_center_offset=params.get("local_aabb_center_offset"),
+        local_aabb_direction=str(params["local_aabb_direction"])
+        if params.get("local_aabb_direction") is not None
+        else None,
+        local_aabb_surface_offset=float(params["local_aabb_surface_offset"])
+        if params.get("local_aabb_surface_offset") is not None
+        else None,
+        approach_axis=params.get("approach_axis"),
+        approach_axis_frame=str(params["approach_axis_frame"])
+        if params.get("approach_axis_frame") is not None
+        else None,
+        num_waypoints=int(params["num_waypoints"])
+        if params.get("num_waypoints") is not None
+        else None,
+        approach_step_size=float(params["approach_step_size"])
+        if params.get("approach_step_size") is not None
+        else None,
+        final_hold_ms=float(params["final_hold_ms"])
+        if params.get("final_hold_ms") is not None
+        else None,
+    )
+
+
 def _default_placement_kwargs(
     *,
     bottom_clearance: float = 0.0,
@@ -116,6 +153,60 @@ def _default_placement_kwargs(
     if final_hold_ms is not None:
         placement_kwargs["final_hold_ms"] = final_hold_ms
     return placement_kwargs
+
+
+def placement_kwargs_from_params(params: dict[str, Any]) -> dict[str, Any]:
+    return _default_placement_kwargs(
+        bottom_clearance=float(params.get("bottom_clearance", 0.0)),
+        preplace_offset=float(params.get("preplace_offset", 0.0)),
+        num_waypoints=int(params["num_waypoints"])
+        if params.get("num_waypoints") is not None
+        else None,
+        approach_step_size=float(params["approach_step_size"])
+        if params.get("approach_step_size") is not None
+        else None,
+        final_hold_ms=float(params["final_hold_ms"])
+        if params.get("final_hold_ms") is not None
+        else None,
+    )
+
+
+def _parse_placement_region(params: dict[str, Any]) -> str | None:
+    raw_region = params.get("region")
+    if raw_region is not None and str(raw_region).strip():
+        return str(raw_region).strip()
+    return None
+
+
+def _execute_placement_primitive(
+    env: UnisisBaseEnv,
+    *,
+    tool: str,
+    params: dict[str, Any],
+    place_fn: Any,
+) -> dict[str, Any]:
+    grasped = params.get("grasped_object_name")
+    target = params.get("target_object_name")
+    if not grasped or not target:
+        raise ValueError(f"{tool} requires grasped_object_name and target_object_name")
+    placement_kwargs = placement_kwargs_from_params(params)
+    region = _parse_placement_region(params)
+    out = place_fn(
+        env,
+        grasped_object_name=str(grasped),
+        target_object_name=str(target),
+        region=region,
+        placement_kwargs=deepcopy(placement_kwargs),
+    )
+    return {
+        "tool": tool,
+        "ok": True,
+        "detail": {
+            "grasped_object_name": grasped,
+            "target_object_name": target,
+            **out,
+        },
+    }
 
 
 def execute_primitive(env: UnisisBaseEnv, primitive: dict[str, Any]) -> dict[str, Any]:
@@ -146,39 +237,7 @@ def execute_primitive(env: UnisisBaseEnv, primitive: dict[str, Any]) -> dict[str
         object_name = params.get("object_name")
         if not object_name:
             raise ValueError("grasp_object requires params.object_name")
-        grasp_kwargs = _default_grasp_kwargs(
-            grasp_engine=str(params.get("grasp_engine") or "world_center_up"),
-            pregrasp_offset=float(params.get("pregrasp_offset", 0.0)),
-            world_top_inset=float(params.get("world_top_inset", 0.0)),
-            closing_axis="object_short_axis",
-            width_clearance=float(params.get("width_clearance", 0.0)),
-            max_gripper_width=float(params.get("max_gripper_width", 0.0)),
-            local_aabb_approach_rotation_deg=float(
-                params["local_aabb_approach_rotation_deg"]
-            )
-            if params.get("local_aabb_approach_rotation_deg") is not None
-            else None,
-            local_aabb_center_offset=params.get("local_aabb_center_offset"),
-            local_aabb_direction=str(params["local_aabb_direction"])
-            if params.get("local_aabb_direction") is not None
-            else None,
-            local_aabb_surface_offset=float(params["local_aabb_surface_offset"])
-            if params.get("local_aabb_surface_offset") is not None
-            else None,
-            approach_axis=params.get("approach_axis"),
-            approach_axis_frame=str(params["approach_axis_frame"])
-            if params.get("approach_axis_frame") is not None
-            else None,
-            num_waypoints=int(params["num_waypoints"])
-            if params.get("num_waypoints") is not None
-            else None,
-            approach_step_size=float(params["approach_step_size"])
-            if params.get("approach_step_size") is not None
-            else None,
-            final_hold_ms=float(params["final_hold_ms"])
-            if params.get("final_hold_ms") is not None
-            else None,
-        )
+        grasp_kwargs = grasp_kwargs_from_params(params)
         out = grasp_object(env, str(object_name), grasp_kwargs=deepcopy(grasp_kwargs))
         return {
             "tool": tool,
@@ -186,6 +245,7 @@ def execute_primitive(env: UnisisBaseEnv, primitive: dict[str, Any]) -> dict[str
             "detail": {
                 "object_name": object_name,
                 "grasp_engine": out.get("grasp_engine"),
+                "candidate_points": _candidate_points(out),
                 "pregrasp_pos": out.get("pregrasp_pos"),
                 "grasp_pos": out.get("grasp_pos"),
                 "gripper_state": out.get("gripper_state"),
@@ -284,42 +344,20 @@ def execute_primitive(env: UnisisBaseEnv, primitive: dict[str, Any]) -> dict[str
         }
 
     if tool == "put_into_region":
-        grasped = params.get("grasped_object_name")
-        target = params.get("target_object_name")
-        if not grasped or not target:
-            raise ValueError(
-                "put_into_region requires grasped_object_name and target_object_name"
-            )
-        placement_kwargs = _default_placement_kwargs(
-            bottom_clearance=float(params.get("bottom_clearance", 0.0)),
-            preplace_offset=float(params.get("preplace_offset", 0.0)),
-            num_waypoints=int(params["num_waypoints"])
-            if params.get("num_waypoints") is not None
-            else None,
-            approach_step_size=float(params["approach_step_size"])
-            if params.get("approach_step_size") is not None
-            else None,
-            final_hold_ms=float(params["final_hold_ms"])
-            if params.get("final_hold_ms") is not None
-            else None,
-        )
-        region = str(params.get("region") or "contain_region")
-        out = put_into_region(
+        return _execute_placement_primitive(
             env,
-            grasped_object_name=str(grasped),
-            target_object_name=str(target),
-            region=region,
-            placement_kwargs=deepcopy(placement_kwargs),
+            tool=tool,
+            params=params,
+            place_fn=put_into_region,
         )
-        return {
-            "tool": tool,
-            "ok": True,
-            "detail": {
-                "grasped_object_name": grasped,
-                "target_object_name": target,
-                **out,
-            },
-        }
+
+    if tool == "put_on_region":
+        return _execute_placement_primitive(
+            env,
+            tool=tool,
+            params=params,
+            place_fn=put_on_region,
+        )
 
     if tool == "settle":
         steps = int(params.get("steps", 0))
@@ -327,3 +365,13 @@ def execute_primitive(env: UnisisBaseEnv, primitive: dict[str, Any]) -> dict[str
         return {"tool": tool, "ok": True, "detail": {"steps": steps}}
 
     raise RuntimeError(f"Tool {tool!r} not implemented")
+
+
+def _candidate_points(grasp_result: dict[str, Any]) -> dict[str, Any] | None:
+    candidate_debug = grasp_result.get("candidate_debug")
+    if not isinstance(candidate_debug, dict):
+        return None
+    return {
+        "grasp_center_pos": candidate_debug.get("pos"),
+        "pregrasp_center_pos": candidate_debug.get("pregrasp_pos"),
+    }

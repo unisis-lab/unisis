@@ -63,6 +63,7 @@ def put_into_region(
     region: str | None = None,
     target_link_name: str | None = None,
     placement_kwargs: dict[str, Any] | None = None,
+    preview: bool = False,
 ) -> dict[str, Any]:
     return _place_entity(
         env,
@@ -72,6 +73,7 @@ def put_into_region(
         region=region,
         target_link_name=target_link_name,
         placement_kwargs=placement_kwargs,
+        preview=preview,
     )
 
 
@@ -83,6 +85,7 @@ def put_on_region(
     region: str | None = None,
     target_link_name: str | None = None,
     placement_kwargs: dict[str, Any] | None = None,
+    preview: bool = False,
 ) -> dict[str, Any]:
     return _place_entity(
         env,
@@ -92,6 +95,7 @@ def put_on_region(
         region=region,
         target_link_name=target_link_name,
         placement_kwargs=placement_kwargs,
+        preview=preview,
     )
 
 
@@ -104,6 +108,7 @@ def _place_entity(
     region: str | None = None,
     target_link_name: str | None = None,
     placement_kwargs: dict[str, Any] | None = None,
+    preview: bool = False,
 ) -> dict[str, Any]:
     relation = relation.strip().lower()
     if relation not in {"in", "on"}:
@@ -171,37 +176,22 @@ def _place_entity(
         )
     candidate = candidates[0]
 
-    object_anchor_local = compute_object_anchor_local(
-        object_mesh,
-        object_anchor=str(placement_kwargs["object_anchor"]),
+    computed = _compute_placement_hand_poses(
+        env,
+        grasped_object=grasped_object,
+        candidate=candidate,
+        placement_kwargs=placement_kwargs,
     )
-    object_goal_quat = _resolve_object_goal_quat(
-        current_object_quat=to_numpy(grasped_object.get_quat()).reshape(-1),
-        orientation_spec=placement_kwargs["object_orientation"],
-        region_quat_wxyz=to_numpy(candidate.quat_wxyz).reshape(-1),
-    )
-    object_goal_rot = make_transform([0.0, 0.0, 0.0], object_goal_quat)[:3, :3]
-    object_goal_pos = candidate.placement_point - object_goal_rot @ object_anchor_local
-    approach_dir = to_numpy(candidate.approach_dir).reshape(-1)
-    approach_dir_norm = float(np.linalg.norm(approach_dir))
-    if approach_dir_norm < 1.0e-8:
-        raise RuntimeError("Placement candidate has a near-zero approach_dir.")
-    approach_dir = approach_dir / approach_dir_norm
-    object_preplace_pos = object_goal_pos - approach_dir * float(
-        placement_kwargs["preplace_offset"]
-    )
+    object_anchor_local = computed["object_anchor_local"]
+    object_goal_quat = computed["object_goal_quat"]
+    object_goal_pos = computed["object_goal_pos"]
+    object_preplace_pos = computed["object_preplace_pos"]
+    preplace_hand_pos = computed["preplace_hand_pos"]
+    preplace_hand_quat = computed["preplace_hand_quat"]
+    goal_hand_pos = computed["goal_hand_pos"]
+    goal_hand_quat = computed["goal_hand_quat"]
+    placement_point = computed["placement_point"]
 
-    current_object_to_hand = invert_transform(
-        make_transform(grasped_object.get_pos(), grasped_object.get_quat())
-    ) @ make_transform(*robot_adapter.get_ee_pose())
-    preplace_hand_pos, preplace_hand_quat = pose_from_transform(
-        make_transform(object_preplace_pos, object_goal_quat) @ current_object_to_hand
-    )
-    goal_hand_pos, goal_hand_quat = pose_from_transform(
-        make_transform(object_goal_pos, object_goal_quat) @ current_object_to_hand
-    )
-
-    placement_point = to_numpy(candidate.placement_point).reshape(-1)
     # Debug frames: yellow=anchor, blue=object_goal, cyan=object_preplace,
     # green=preplace_hand, red=goal_hand (see debug/placement.py).
     update_placement_debug_frames(
@@ -218,6 +208,26 @@ def _place_entity(
         goal_hand_quat=goal_hand_quat,
     )
     env.step()
+
+    if preview:
+        return _build_placement_preview_result(
+            candidate=candidate,
+            relation=relation,
+            grasped_object_name=grasped_object_name,
+            target_object_name=target_object_name,
+            region=region,
+            target_link_name=target_link_name,
+            placement_kwargs=placement_kwargs,
+            object_anchor_local=object_anchor_local,
+            placement_point=placement_point,
+            object_goal_pos=object_goal_pos,
+            object_goal_quat=object_goal_quat,
+            object_preplace_pos=object_preplace_pos,
+            preplace_hand_pos=preplace_hand_pos,
+            preplace_hand_quat=preplace_hand_quat,
+            goal_hand_pos=goal_hand_pos,
+            goal_hand_quat=goal_hand_quat,
+        )
 
     if bool(placement_kwargs["debug_set_object_goal_pose"]):
         grasped_object.set_position(object_goal_pos.tolist())
@@ -317,6 +327,108 @@ def _place_entity(
         "target_quat": goal_hand_quat,
         "gripper_state": "unchanged",
         "settle_steps": settle_steps,
+    }
+
+
+def _compute_placement_hand_poses(
+    env: UnisisBaseEnv,
+    *,
+    grasped_object: Any,
+    candidate: Any,
+    placement_kwargs: dict[str, Any],
+) -> dict[str, Any]:
+    robot_adapter = env.require_robot_adapter()
+    object_mesh = extract_entity_trimesh(grasped_object, prefer_visual=True)
+    object_anchor_local = compute_object_anchor_local(
+        object_mesh,
+        object_anchor=str(placement_kwargs["object_anchor"]),
+    )
+    object_goal_quat = _resolve_object_goal_quat(
+        current_object_quat=to_numpy(grasped_object.get_quat()).reshape(-1),
+        orientation_spec=placement_kwargs["object_orientation"],
+        region_quat_wxyz=to_numpy(candidate.quat_wxyz).reshape(-1),
+    )
+    object_goal_rot = make_transform([0.0, 0.0, 0.0], object_goal_quat)[:3, :3]
+    object_goal_pos = candidate.placement_point - object_goal_rot @ object_anchor_local
+    approach_dir = to_numpy(candidate.approach_dir).reshape(-1)
+    approach_dir_norm = float(np.linalg.norm(approach_dir))
+    if approach_dir_norm < 1.0e-8:
+        raise RuntimeError("Placement candidate has a near-zero approach_dir.")
+    approach_dir = approach_dir / approach_dir_norm
+    object_preplace_pos = object_goal_pos - approach_dir * float(
+        placement_kwargs["preplace_offset"]
+    )
+
+    current_object_to_hand = invert_transform(
+        make_transform(grasped_object.get_pos(), grasped_object.get_quat())
+    ) @ make_transform(*robot_adapter.get_ee_pose())
+    preplace_hand_pos, preplace_hand_quat = pose_from_transform(
+        make_transform(object_preplace_pos, object_goal_quat) @ current_object_to_hand
+    )
+    goal_hand_pos, goal_hand_quat = pose_from_transform(
+        make_transform(object_goal_pos, object_goal_quat) @ current_object_to_hand
+    )
+    placement_point = to_numpy(candidate.placement_point).reshape(-1)
+    return {
+        "object_anchor_local": object_anchor_local,
+        "object_goal_quat": object_goal_quat,
+        "object_goal_pos": object_goal_pos,
+        "object_preplace_pos": object_preplace_pos,
+        "preplace_hand_pos": preplace_hand_pos,
+        "preplace_hand_quat": preplace_hand_quat,
+        "goal_hand_pos": goal_hand_pos,
+        "goal_hand_quat": goal_hand_quat,
+        "placement_point": placement_point,
+    }
+
+
+def _build_placement_preview_result(
+    *,
+    candidate: Any,
+    relation: str,
+    grasped_object_name: str,
+    target_object_name: str,
+    region: str | None,
+    target_link_name: str | None,
+    placement_kwargs: dict[str, Any],
+    object_anchor_local: Any,
+    placement_point: Any,
+    object_goal_pos: Any,
+    object_goal_quat: Any,
+    object_preplace_pos: Any,
+    preplace_hand_pos: Any,
+    preplace_hand_quat: Any,
+    goal_hand_pos: Any,
+    goal_hand_quat: Any,
+) -> dict[str, Any]:
+    return {
+        "candidate": candidate,
+        "relation": relation,
+        "grasped_object_name": grasped_object_name,
+        "target_object_name": target_object_name,
+        "region": region,
+        "target_link_name": target_link_name,
+        "placement_kwargs": placement_kwargs,
+        "object_anchor_local": object_anchor_local,
+        "placement_point": placement_point,
+        "object_goal_pos": object_goal_pos,
+        "object_goal_quat": object_goal_quat,
+        "object_preplace_pos": object_preplace_pos,
+        "preview": True,
+        "preplace_path": None,
+        "preplace_path_length": 0,
+        "preplace_execution": None,
+        "approach_path": None,
+        "approach_path_length": 0,
+        "approach_execution": None,
+        "preplace_hand_pos": preplace_hand_pos,
+        "preplace_hand_quat": preplace_hand_quat,
+        "goal_hand_pos": goal_hand_pos,
+        "goal_hand_quat": goal_hand_quat,
+        "target_pos": goal_hand_pos,
+        "target_quat": goal_hand_quat,
+        "gripper_state": "unchanged",
+        "settle_steps": 0,
     }
 
 

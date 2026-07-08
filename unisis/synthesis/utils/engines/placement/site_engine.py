@@ -129,7 +129,10 @@ def _load_mjcf_sites(target_entity: Any) -> dict[str, dict[str, Any]]:
     if not path.exists():
         return {}
 
-    root = ET.parse(path).getroot()
+    try:
+        root = ET.parse(path).getroot()
+    except ET.ParseError:
+        return {}
     compiler = root.find("compiler")
     compiler_angle = "degree"
     if compiler is not None:

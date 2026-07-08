@@ -21,6 +21,11 @@ _YELLOW = "\033[33m"
 _RED = "\033[31m"
 _WHITE = "\033[37m"
 
+_LOG_LEVELS = {
+    "debug": 10,
+    "info": 20,
+}
+
 
 def color_enabled() -> bool:
     import os
@@ -37,8 +42,38 @@ def _c(text: str, *codes: str) -> str:
     return f"{prefix}{text}{_RESET}"
 
 
-def _prefix(tag: str, color: str) -> str:
-    return _c(f"[TaskAgent:{tag}]", _BOLD, color)
+def normalize_log_level(level: str | None = None) -> str:
+    raw = (level or os.environ.get("UNISIS_AGENT_LOG_LEVEL", "info")).strip().lower()
+    if raw not in _LOG_LEVELS:
+        allowed = ", ".join(sorted(_LOG_LEVELS))
+        raise ValueError(
+            f"Unsupported agent log level {raw!r}; expected one of: {allowed}"
+        )
+    return raw
+
+
+def is_level_enabled(configured_level: str, event_level: str) -> bool:
+    configured = _LOG_LEVELS[normalize_log_level(configured_level)]
+    event = _LOG_LEVELS[normalize_log_level(event_level)]
+    return event >= configured
+
+
+def _layer_name(scope: str = "") -> str:
+    scope = str(scope or "").strip()
+    return scope if scope else "Task"
+
+
+def _prefix(tag: str, color: str, *, scope: str = "") -> str:
+    return _c(f"[{_layer_name(scope)}:{tag}]", _BOLD, color)
+
+
+def _phase_scope(phase: str) -> str:
+    phase = str(phase or "")
+    if phase.startswith("primitive_") or phase in {"revise_primitive"}:
+        return "Primitive"
+    if phase.startswith("subtask_") or phase in {"resolve_and_plan"}:
+        return "Subtask"
+    return "Task"
 
 
 def _log_width() -> int | None:
@@ -95,17 +130,12 @@ def _pretty_json(data: Any, *, max_chars: int = 12000) -> str:
     return text
 
 
-def log_header(msg: str) -> None:
+def log_header(msg: str, *, scope: str = "") -> None:
     line = "═" * min(72, max(40, len(msg) + 4))
     print(_c(line, _DIM), flush=True)
-    print(f"{_prefix('RUN', _CYAN)} {_c(msg, _BOLD, _WHITE)}", flush=True)
+    print(f"{_prefix('RUN', _CYAN, scope=scope)} {_c(msg, _BOLD, _WHITE)}", flush=True)
     print(_c(line, _DIM), flush=True)
     _log_gap()
-
-
-def _scope_text(scope: str = "") -> str:
-    scope = str(scope or "").strip()
-    return f"[{scope}] " if scope else ""
 
 
 def _log_gap() -> None:
@@ -113,14 +143,20 @@ def _log_gap() -> None:
 
 
 def log_info(msg: str, *, scope: str = "") -> None:
-    _print_wrapped(str(msg), prefix=f"{_prefix('INFO', _CYAN)} {_scope_text(scope)}")
+    _print_wrapped(
+        str(msg),
+        prefix=f"{_prefix('INFO', _CYAN, scope=scope)} ",
+    )
     _log_gap()
 
 
 def log_scene_context(scene: dict[str, Any]) -> None:
-    print(f"{_prefix('SCENE', _BLUE)} task={scene.get('task_text')!r}", flush=True)
     print(
-        f"{_prefix('SCENE', _BLUE)} objects={scene.get('manipulable_objects')}",
+        f"{_prefix('SCENE', _BLUE, scope='Task')} task={scene.get('task_text')!r}",
+        flush=True,
+    )
+    print(
+        f"{_prefix('SCENE', _BLUE, scope='Task')} objects={scene.get('manipulable_objects')}",
         flush=True,
     )
     positions = scene.get("object_positions") or {}
@@ -141,7 +177,7 @@ def log_scene_context(scene: dict[str, Any]) -> None:
         )
         _print_wrapped(
             f"positions={positions_text}",
-            prefix=f"{_prefix('SCENE', _BLUE)} ",
+            prefix=f"{_prefix('SCENE', _BLUE, scope='Task')} ",
             color=_DIM,
         )
     _log_gap()
@@ -154,7 +190,8 @@ def log_llm_request(
     user: str,
     history: list[dict[str, str]] | None = None,
 ) -> None:
-    print(f"{_prefix('LLM→IN', _MAGENTA)} phase={phase}", flush=True)
+    scope = _phase_scope(phase)
+    print(f"{_prefix('LLM→IN', _MAGENTA, scope=scope)} phase={phase}", flush=True)
     print(_c("--- system ---", _BOLD, _MAGENTA), flush=True)
     _print_wrapped(system.strip(), color=_DIM)
     if history:
@@ -174,7 +211,11 @@ def log_llm_request(
 
 
 def log_llm_stream_start(phase: str) -> None:
-    print(f"{_prefix('LLM←OUT', _GREEN)} phase={phase} streaming:", flush=True)
+    print(
+        f"{_prefix('LLM←OUT', _GREEN, scope=_phase_scope(phase))} "
+        f"phase={phase} streaming:",
+        flush=True,
+    )
     _log_gap()
 
 
@@ -190,7 +231,10 @@ def log_llm_stream_end() -> None:
 
 def log_llm_response(phase: str, raw_text: str) -> None:
     """Pretty-print full response (non-streaming callers only)."""
-    print(f"{_prefix('LLM←OUT', _GREEN)} phase={phase}", flush=True)
+    print(
+        f"{_prefix('LLM←OUT', _GREEN, scope=_phase_scope(phase))} phase={phase}",
+        flush=True,
+    )
     body = raw_text.strip()
     try:
         parsed = json.loads(body)
@@ -213,7 +257,7 @@ def log_adjustment_zh(text: str, *, scope: str = "") -> None:
     t = str(text or "").strip()
     if not t:
         return
-    print(f"{_prefix('思路', _CYAN)} {_scope_text(scope)}".rstrip(), flush=True)
+    print(f"{_prefix('思路', _CYAN, scope=scope)}", flush=True)
     _print_wrapped(_format_summary_text(t), color=_WHITE)
     _log_gap()
 
@@ -223,15 +267,20 @@ def log_revise_analysis(label: str, text: str, *, scope: str = "") -> None:
     if not t:
         return
     print(
-        f"{_prefix(label, _CYAN)} {_scope_text(scope)}".rstrip(),
+        f"{_prefix(label, _CYAN, scope=scope)}",
         flush=True,
     )
     _print_wrapped(t, color=_WHITE)
     _log_gap()
 
 
-def log_plan_summary(summary: str, primitives: list[dict[str, Any]]) -> None:
-    print(f"{_prefix('PLAN', _CYAN)}", flush=True)
+def log_plan_summary(
+    summary: str,
+    primitives: list[dict[str, Any]],
+    *,
+    scope: str = "",
+) -> None:
+    print(f"{_prefix('PLAN', _CYAN, scope=scope)}", flush=True)
     _print_wrapped(_format_summary_text(str(summary)), color=_WHITE)
     for i, primitive in enumerate(primitives):
         tool = primitive.get("tool", "?")
@@ -240,7 +289,11 @@ def log_plan_summary(summary: str, primitives: list[dict[str, Any]]) -> None:
         line = f"{i + 1}. {tool} params={params}"
         if note:
             line += f"  {note}"
-        _print_wrapped(line, prefix=f"{_prefix('PLAN', _CYAN)}   ", color=_YELLOW)
+        _print_wrapped(
+            line,
+            prefix=f"{_prefix('PLAN', _CYAN, scope=scope)}   ",
+            color=_YELLOW,
+        )
     _log_gap()
 
 
@@ -253,7 +306,7 @@ def log_tool_start(
     scope: str = "",
 ) -> None:
     print(
-        f"{_prefix('EXEC', _YELLOW)} {_scope_text(scope)}primitive {index}/{total}: "
+        f"{_prefix('EXEC', _YELLOW, scope=scope)} primitive {index}/{total}: "
         f"{_c(tool, _BOLD, _YELLOW)} ({note})",
         flush=True,
     )
@@ -262,7 +315,8 @@ def log_tool_start(
 
 def log_tool_ok(elapsed_s: float, *, scope: str = "") -> None:
     print(
-        f"{_prefix('EXEC', _GREEN)} {_scope_text(scope)}  ok ({elapsed_s}s)", flush=True
+        f"{_prefix('EXEC', _GREEN, scope=scope)} ok ({elapsed_s}s)",
+        flush=True,
     )
     _log_gap()
 
@@ -275,11 +329,11 @@ def log_tool_fail(
 ) -> None:
     _print_wrapped(
         f"FAILED: {error}",
-        prefix=f"{_prefix('EXEC', _RED)} {_scope_text(scope)}  ",
+        prefix=f"{_prefix('EXEC', _RED, scope=scope)} ",
         color=_RED,
     )
     if traceback_text:
-        print(f"{_prefix('TRACE', _RED)} {_scope_text(scope)}", flush=True)
+        print(f"{_prefix('TRACE', _RED, scope=scope)}", flush=True)
         _print_wrapped(traceback_text.rstrip("\n"), color=_RED)
     _log_gap()
 
@@ -303,7 +357,7 @@ def log_primitive_pass(
         extra = " (superseded by later primitive)"
     metrics = " ".join(_failure_metrics_lines(evaluation))
     line = (
-        f"{_prefix(tag, _GREEN)} {_scope_text(scope)}primitive {primitive_index + 1} {tool} "
+        f"{_prefix(tag, _GREEN, scope=scope)} primitive {primitive_index + 1} {tool} "
         f"{_c('PASS', _BOLD, _GREEN)} reason={reason}{extra}"
     )
     if metrics:
@@ -365,26 +419,29 @@ def _emit_primitive_failure(
     sep = _c("!" * 64, _BOLD, _RED)
     print(sep, flush=True)
     print(
-        f"{_prefix('判定失败', _RED)} {_scope_text(scope)}{_c(event, _BOLD, _RED)} "
+        f"{_prefix('判定失败', _RED, scope=scope)} {_c(event, _BOLD, _RED)} "
         f"primitive {primitive_index + 1} tool={tool}",
         flush=True,
     )
     print(
-        f"{_prefix('判定失败', _RED)} reason={_c(reason, _BOLD, _RED)}",
+        f"{_prefix('判定失败', _RED, scope=scope)} reason={_c(reason, _BOLD, _RED)}",
         flush=True,
     )
     for line in _failure_metrics_lines(primitive_check):
-        _print_wrapped(line, prefix=f"{_prefix('判定失败', _RED)}   ")
+        _print_wrapped(
+            line,
+            prefix=f"{_prefix('判定失败', _RED, scope=scope)}   ",
+        )
     if primitive_params:
         _print_wrapped(
             f"params={primitive_params}",
-            prefix=f"{_prefix('判定失败', _RED)}   ",
+            prefix=f"{_prefix('判定失败', _RED, scope=scope)}   ",
         )
     geom = primitive_check.get("geometry") or {}
     for hint in geom.get("hints_zh") or geom.get("hints") or []:
         _print_wrapped(
             str(hint),
-            prefix=f"{_prefix('判定失败', _RED)}   ",
+            prefix=f"{_prefix('判定失败', _RED, scope=scope)}   ",
             color=_YELLOW,
         )
     print(sep, flush=True)
@@ -419,7 +476,7 @@ def log_recheck_scheduled(
     scope: str = "",
 ) -> None:
     print(
-        f"{_prefix('RECHECK', _CYAN)} {_scope_text(scope)}"
+        f"{_prefix('RECHECK', _CYAN, scope=scope)} "
         f"primitive {primitive_index + 1} {tool}: "
         f"wait {delay_s}s then re-check (sim keeps running)",
         flush=True,
@@ -438,7 +495,7 @@ def log_revise_start(
     if fail_index is not None and fail_index != primitive_index:
         loc = f"primitive {primitive_index + 1} (failed at {fail_index + 1})"
     print(
-        f"{_prefix('修订', _YELLOW)} {_scope_text(scope)}"
+        f"{_prefix('修订', _YELLOW, scope=scope)} "
         f"{_c(f'LLM revising {loc} ({tool})...', _BOLD, _YELLOW)}",
         flush=True,
     )
@@ -466,14 +523,14 @@ def log_primitive_check(
     )
 
 
-def log_evaluation(evaluation: dict[str, Any]) -> None:
+def log_evaluation(evaluation: dict[str, Any], *, scope: str = "Subtask") -> None:
     if evaluation.get("success"):
         print(_c("─" * 48, _GREEN), flush=True)
         _print_wrapped(
             f"PASS reason={evaluation.get('reason')} "
             f"xy={evaluation.get('xy_distance_m')} "
             f"z_rel={evaluation.get('z_relative_m')}",
-            prefix=f"{_prefix('EVAL', _GREEN)} ",
+            prefix=f"{_prefix('EVAL', _GREEN, scope=scope)} ",
             color=_GREEN,
         )
         print(_c("─" * 48, _GREEN), flush=True)
@@ -484,4 +541,5 @@ def log_evaluation(evaluation: dict[str, Any]) -> None:
         primitive_index=-1,
         tool="settle",
         primitive_check=evaluation,
+        scope=scope,
     )

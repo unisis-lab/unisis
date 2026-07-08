@@ -17,6 +17,7 @@ _FAILURE_SUMMARY_KEYS = (
     "success",
     "reason",
     "message",
+    "candidate_points",
     "subtask_root_cause_reason",
     "downstream_failed_index",
     "downstream_failed_tool",
@@ -30,6 +31,9 @@ _GEOMETRY_JUDGMENT_KEYS = (
     "ee_object_distance_m",
     "ee_target_distance_m",
     "ee_target_tolerance_m",
+    "failed_stage",
+    "preview_reason",
+    "rot_err_deg",
     "lift_delta_m",
     "object_z_m",
     "baseline_z_m",
@@ -73,12 +77,21 @@ def system_revise_primitive(tool: str) -> str:
     return (
         "Context: pre-written operation primitives are invoked in the simulation "
         "engine to control a Franka robotic arm and complete manipulation tasks.\n"
+        "Robot hardware constraints:\n"
+        "- The robot is a Franka Panda with a parallel two-finger gripper on hand.\n"
+        "- Maximum fingertip opening is about 0.078 m.\n"
         "Revise ONE failed primitive. Output ONLY JSON:\n"
-        '{"scene_analysis":"...","failure_analysis":"...","tool":"'
+        '{"analysis":{"scene_analysis":"...","failure_analysis":"...",'
+        '"todo_analysis":"..."},"tool":"'
         f'{str(tool or "")}","params":{{...}}}}\n'
-        "First analyze the current scene/robot/object state from the user context "
-        "into scene_analysis. Then explain why this primitive failed into "
-        "failure_analysis. Finally propose revised params.\n"
+        "First write analysis.scene_analysis: analyze the current scene and what "
+        "changed after the attempted operation. Then write "
+        "analysis.failure_analysis: explain why this primitive failed. Then write "
+        "analysis.todo_analysis: describe the strategy for the next grasp/retry. "
+        "Finally propose revised params.\n"
+        "Return the complete params object for the revised primitive. Params omitted "
+        "from the new object are removed from the primitive; params set to an empty "
+        "string are also removed.\n"
         f"{COORDINATE_FRAME}\n"
         f"{primitive_prompt}\n"
         "Only change this primitive's params. Do not add, remove, reorder, or "

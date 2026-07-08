@@ -52,7 +52,8 @@ def llm_output_language_instruction(
         return ""
     if phase_key in _REVISE_PHASES:
         return (
-            "Output language: write scene_analysis, failure_analysis, and any other "
+            "Output language: write analysis.scene_analysis, "
+            "analysis.failure_analysis, analysis.todo_analysis, and any other "
             "natural-language string values in Simplified Chinese (简体中文). "
             "Keep JSON keys, tool names, entity ids, and numeric param values unchanged."
         )

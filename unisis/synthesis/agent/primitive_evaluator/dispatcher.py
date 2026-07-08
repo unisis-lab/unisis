@@ -9,8 +9,11 @@ from .context import PrimitiveEvalContext
 from .grasp_object import evaluate_grasp_object
 from .move_relative_pose import evaluate_move_relative_pose
 from .open_gripper import evaluate_open_gripper
-from .put_into_region import evaluate_put_into_region
-from .settle import evaluate_settle
+from .put_into_region import (
+    evaluate_put_into_region,
+    evaluate_put_on_region,
+    infer_placement_from_plan,
+)
 
 
 def evaluate_primitive(
@@ -55,9 +58,36 @@ def evaluate_primitive(
             default_region=region,
         )
 
+    if tool == "put_on_region":
+        return evaluate_put_on_region(
+            env,
+            source=source,
+            target_object=target_object,
+            params=params,
+            default_region=region,
+        )
+
     if tool == "settle":
-        return evaluate_settle(
-            env, source=source, target_object=target_object, region=region
+        placement_relation, placement_params = infer_placement_from_plan(
+            ctx.placement_plan_primitives
+        )
+        settle_params = dict(placement_params)
+        if "region" not in settle_params and region:
+            settle_params["region"] = region
+        if placement_relation == "on":
+            return evaluate_put_on_region(
+                env,
+                source=source,
+                target_object=target_object,
+                params=settle_params,
+                default_region=region,
+            )
+        return evaluate_put_into_region(
+            env,
+            source=source,
+            target_object=target_object,
+            params=settle_params,
+            default_region=region,
         )
 
     return {"success": True, "reason": "NO_CHECK"}

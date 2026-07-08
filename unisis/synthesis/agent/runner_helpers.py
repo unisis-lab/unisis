@@ -14,8 +14,19 @@ _REASON_ZH = {
     "XY_OFFSET": "放置水平偏差",
     "Z_OFFSET": "放置高度偏差",
     "NOT_IN_BASKET": "未入容器",
+    "NOT_IN_REGION": "未入区域",
+    "PREPLACE_POSE_UNREACHABLE": "预放置位姿不可达",
+    "GOAL_POSE_UNREACHABLE": "目标放置位姿不可达",
+    "PLACEMENT_PREFLIGHT_FAILED": "放置预检失败",
+    "GRASP_PREFLIGHT_FAILED": "抓取预检失败",
     "EXEC_ERROR": "执行错误",
 }
+
+_REVISION_ANALYSIS_KEYS = (
+    "scene_analysis",
+    "failure_analysis",
+    "todo_analysis",
+)
 
 
 def validate_plan(raw: dict[str, Any]) -> list[dict[str, Any]]:
@@ -53,10 +64,16 @@ def validate_primitive(primitive: dict[str, Any]) -> dict[str, Any]:
 
 def validate_revise_primitive(primitive: dict[str, Any]) -> dict[str, Any]:
     revised = validate_primitive(primitive)
-    for key in ("scene_analysis", "failure_analysis"):
-        value = primitive.get(key)
-        if value is not None and str(value).strip():
-            revised[key] = str(value).strip()
+    raw_analysis = primitive.get("analysis")
+    if not isinstance(raw_analysis, dict):
+        raise ValueError("Revised primitive missing analysis object")
+    analysis: dict[str, str] = {}
+    for key in _REVISION_ANALYSIS_KEYS:
+        value = raw_analysis.get(key)
+        if value is None or not str(value).strip():
+            raise ValueError(f"Revised primitive missing analysis.{key}")
+        analysis[key] = str(value).strip()
+    revised["analysis"] = analysis
     return revised
 
 
@@ -116,7 +133,12 @@ def derive_success_factors_zh(
     parts: list[str] = []
     for primitive in primitives:
         tool = str(primitive.get("tool", ""))
-        if tool not in {"grasp_object", "move_relative_pose", "put_into_region"}:
+        if tool not in {
+            "grasp_object",
+            "move_relative_pose",
+            "put_into_region",
+            "put_on_region",
+        }:
             continue
         params = primitive.get("params") or {}
         if params:
@@ -146,7 +168,7 @@ def cancel_superseded_rechecks(
 
 def needs_primitive_recheck(primitive: dict[str, Any]) -> bool:
     tool = str(primitive.get("tool", ""))
-    if tool in ("close_gripper", "put_into_region"):
+    if tool in ("close_gripper", "put_into_region", "put_on_region"):
         return True
     if tool == "move_relative_pose":
         params = (

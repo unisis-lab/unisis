@@ -44,6 +44,7 @@ class TaskAgentRunner:
         min_agent_successes: int = 3,
         interactive_revision_guidance: bool = False,
         llm_output_language: str | None = None,
+        log_level: str | None = None,
         # Legacy alias for max_subtask_retries.
         max_subtask_retries: int | None = None,
     ):
@@ -61,6 +62,7 @@ class TaskAgentRunner:
             self.max_subtask_retries = max(1, int(max_attempts))
         self.max_primitive_retries = max(1, int(max_primitive_retries))
         self.verbose = verbose
+        self.log_level = agent_log.normalize_log_level(log_level)
         self.primitive_recheck_delay_s = max(0.0, float(primitive_recheck_delay_s))
         self.primitive_recheck_settle_steps = max(
             0, int(primitive_recheck_settle_steps)
@@ -75,6 +77,9 @@ class TaskAgentRunner:
         self.subtask_layer = SubtaskLayer(self)
         self.primitive_layer = PrimitiveLayer(self)
 
+    def _log_enabled(self, level: str = "info") -> bool:
+        return self.verbose and agent_log.is_level_enabled(self.log_level, level)
+
     def _call_llm(
         self,
         phase: str,
@@ -88,7 +93,8 @@ class TaskAgentRunner:
             self.llm_output_language,
             phase=phase,
         )
-        if self.verbose:
+        log_llm_debug = self._log_enabled("debug")
+        if log_llm_debug:
             agent_log.log_llm_request(
                 phase,
                 system=system_with_language,
@@ -105,12 +111,11 @@ class TaskAgentRunner:
             user=user,
             history=history,
             temperature=0.2,
-            on_token=agent_log.log_llm_stream_token if self.verbose else None,
+            on_token=agent_log.log_llm_stream_token if log_llm_debug else None,
             ui_pump=ui_pump,
         )
-        if self.verbose:
+        if log_llm_debug:
             agent_log.log_llm_stream_end()
-            agent_log.log_llm_response(phase, raw_text)
         return raw_text
 
     def _read_line(self, prompt: str) -> str | None:
@@ -187,7 +192,7 @@ class TaskAgentRunner:
             task_text=task_text,
         )
         if self.verbose:
-            agent_log.log_header(f"task: {task_text}")
+            agent_log.log_header(f"task: {task_text}", scope="Task")
             agent_log.log_scene_context(scene)
 
         task_plan = self.task_layer.decompose(scene)
@@ -211,7 +216,10 @@ class TaskAgentRunner:
             if yaw_object:
                 yaw_deg = randomize_object_yaw(env, yaw_object)
                 if self.verbose:
-                    agent_log.log_info(f"Target {yaw_object} random yaw={yaw_deg:.1f}°")
+                    agent_log.log_info(
+                        f"Target {yaw_object} random yaw={yaw_deg:.1f}°",
+                        scope="Task",
+                    )
         stabilize_before_task_motion(env, pre_steps=pre_steps)
 
         task_attempts = 0
@@ -228,7 +236,8 @@ class TaskAgentRunner:
             if self.verbose:
                 agent_log.log_header(
                     f"subtask {subtask_index}/{len(subgoals)}: "
-                    f"{subgoal.action} {subgoal.instruction}"
+                    f"{subgoal.action} {subgoal.instruction}",
+                    scope="Subtask",
                 )
             plan = self.subtask_layer.plan_primitives(scene, subgoal)
             resolved = subgoal.resolved
@@ -325,7 +334,10 @@ class TaskAgentRunner:
             learning_successes.append(learning_record)
             history.append(learning_record)
             if self.verbose:
-                agent_log.log_info(f"Learning success recorded: {factors_zh}")
+                agent_log.log_info(
+                    f"Learning success recorded: {factors_zh}",
+                    scope="Task",
+                )
             validation_runs: list[dict[str, Any]] = []
             if len(subgoals) == 1:
                 subgoal = subgoals[0]

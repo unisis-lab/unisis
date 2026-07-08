@@ -14,14 +14,47 @@ failed_primitive = {
 }
 primitive_check = {
     "success": False,
-    "reason": "GRASP_CONTACT",
-    "message": "After grasp_object motion completed, gripper fingertips are in contact with object 'mug_1'.",
-    "ee_target_distance_m": 0.0206,
-    "ee_target_tolerance_m": 0.02,
-    "geometry": {
-        "xy_offset_m": 0.031,
-        "z_offset_m": -0.018,
-        "ee_yaw_deg": 12.5,
+    "reason": "GRASP_PREFLIGHT_FAILED",
+    "preview_reason": "GRASP_CONTACT",
+    "message": (
+        "grasp_object preview pose failed before executing the full primitive. "
+        "After grasp_object motion completed, end-effector link 'hand' is in contact with object 'mug_1'."
+    ),
+    "candidate_points": {
+        "grasp_center_pos": [0.45, 0.12, 0.062],
+        "pregrasp_center_pos": [0.45, 0.12, 0.142],
+    },
+    "pose_sequence_debug": {
+        "pregrasp": {
+            "target_ee_pose": {
+                "pos": [0.45, 0.12, 0.102],
+                "quat": [0.7071, 0.0, 0.7071, 0.0],
+            },
+            "actual_ee_pose": {
+                "pos": [0.449, 0.119, 0.103],
+                "quat": [0.707, 0.0, 0.7072, 0.0],
+            },
+            "pose_error": {
+                "pos_err": [-0.001, -0.001, 0.001],
+                "pos_err_norm_m": 0.0017,
+                "rot_err_deg": 0.02,
+            },
+        },
+        "grasp": {
+            "target_ee_pose": {
+                "pos": [0.45, 0.12, 0.022],
+                "quat": [0.7071, 0.0, 0.7071, 0.0],
+            },
+            "actual_ee_pose": {
+                "pos": [0.448, 0.119, 0.024],
+                "quat": [0.707, 0.0, 0.7072, 0.0],
+            },
+            "pose_error": {
+                "pos_err": [-0.002, -0.001, 0.002],
+                "pos_err_norm_m": 0.003,
+                "rot_err_deg": 0.03,
+            },
+        },
     },
 }
 

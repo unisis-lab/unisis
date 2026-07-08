@@ -46,7 +46,8 @@ class TaskLayer:
         ]
         if self._runner.verbose:
             agent_log.log_info(
-                "Task decomposed: " + ", ".join(f"{s.id}:{s.action}" for s in subgoals)
+                "Task decomposed: " + ", ".join(f"{s.id}:{s.action}" for s in subgoals),
+                scope="Task",
             )
         return TaskPlan(task_summary=task_summary, subgoals=subgoals)
 

@@ -13,6 +13,9 @@ from unisis.synthesis.agent.primitive_evaluator import (
     PrimitiveEvalContext,
     evaluate_primitive,
 )
+from unisis.synthesis.agent.primitive_evaluator.placement_preflight import (
+    evaluate_placement_preflight,
+)
 from unisis.synthesis.agent.primitive_revise_session import PrimitiveReviseSession
 from unisis.synthesis.agent.prompts import (
     build_revise_primitive_prompt,
@@ -28,16 +31,70 @@ from unisis.synthesis.agent.scene_randomize import (
     restore_run_local_state,
     snapshot_run_state,
 )
-from unisis.synthesis.agent.tools import execute_primitive
+from unisis.synthesis.agent.tools import (
+    execute_primitive,
+    grasp_kwargs_from_params,
+    placement_kwargs_from_params,
+)
 from unisis.synthesis.utils import UnisisBaseEnv
+from unisis.synthesis.utils.debug import (
+    preview_grasp_object_pose_sequence,
+    preview_placement_pose_sequence,
+)
 
 if TYPE_CHECKING:
     from unisis.synthesis.agent.runner import TaskAgentRunner
 
 
+_SUBTASK_ROOT_CAUSE_REASONS_BY_TOOL = {
+    "close_gripper": frozenset(
+        {
+            "NOT_GRASPED",
+        }
+    ),
+    "move_relative_pose": frozenset(
+        {
+            "NOT_LIFTED",
+        }
+    ),
+}
+
+
+def _should_defer_failure_to_subtask(
+    primitive: dict[str, Any],
+    primitive_check: dict[str, Any],
+) -> bool:
+    tool = str(primitive.get("tool", "") or "")
+    reason = str(primitive_check.get("reason", "") or "")
+    return reason in _SUBTASK_ROOT_CAUSE_REASONS_BY_TOOL.get(tool, frozenset())
+
+
 class PrimitiveLayer:
     def __init__(self, runner: TaskAgentRunner) -> None:
         self._runner = runner
+
+    def _continue_revision_session(
+        self,
+        *,
+        primitive_index: int,
+        tool: str,
+        run: int,
+        prior_session: PrimitiveReviseSession | None,
+    ) -> PrimitiveReviseSession:
+        system = system_revise_primitive(tool)
+        if prior_session is not None and prior_session.tool == tool:
+            session = copy.deepcopy(prior_session)
+            session.primitive_index = primitive_index
+            session.tool = tool
+            session.run = run
+            session.system = system
+            return session
+        return PrimitiveReviseSession(
+            primitive_index=primitive_index,
+            tool=tool,
+            run=run,
+            system=system,
+        )
 
     def revise_params(
         self,
@@ -98,6 +155,8 @@ class PrimitiveLayer:
             merge_revised_primitive=self._merge_revised_primitive,
         )
         if self._runner.verbose:
+            from unisis.synthesis.agent.runner_helpers import params_revision_zh
+
             scene_analysis = str(revised.get("scene_analysis", "") or "").strip()
             failure_analysis = str(revised.get("failure_analysis", "") or "").strip()
             # if scene_analysis:
@@ -112,7 +171,12 @@ class PrimitiveLayer:
             #         failure_analysis,
             #         scope=log_scope,
             #     )
-            agent_log.log_adjustment_zh(revised["adjustment_zh"], scope=log_scope)
+            adjustment_zh = params_revision_zh(
+                failed_primitive,
+                revised,
+                reason=str(primitive_check.get("reason", "")),
+            )
+            agent_log.log_adjustment_zh(adjustment_zh, scope=log_scope)
             loc = f"primitive {primitive_index + 1}"
             if fail_index is not None and fail_index != primitive_index:
                 loc = f"primitive {primitive_index + 1} (failure at {fail_index + 1})"
@@ -139,6 +203,7 @@ class PrimitiveLayer:
         locked_primitives: list[dict[str, Any]],
         plan_primitives: list[dict[str, Any]],
         subtask_retry: int,
+        prior_session: PrimitiveReviseSession | None = None,
     ) -> PrimitiveReviseSession:
         """Revise one earlier primitive because a later primitive exposed its issue."""
         failed_primitive = plan_primitives[primitive_index]
@@ -161,11 +226,11 @@ class PrimitiveLayer:
                 scope=log_scope,
             )
 
-        session = PrimitiveReviseSession(
+        session = self._continue_revision_session(
             primitive_index=primitive_index,
             tool=original_tool,
             run=subtask_retry,
-            system=system_revise_primitive(original_tool),
+            prior_session=prior_session,
         )
         primitive_check = {
             "success": False,
@@ -189,6 +254,13 @@ class PrimitiveLayer:
         scene_after = build_primitive_scene_snapshot(
             env, object_name=operated_object, include_object_obb=True
         )
+        attempt = len(session.simulation_attempts) + 1
+        session.record_simulation(
+            attempt=attempt,
+            primitive=failed_primitive,
+            result=result,
+            primitive_check=primitive_check,
+        )
         revised = self.revise_params(
             scene,
             resolved,
@@ -198,7 +270,7 @@ class PrimitiveLayer:
             locked_primitives=locked_primitives,
             plan_primitives=plan_primitives,
             session=session,
-            attempt=1,
+            attempt=attempt,
             result=result,
             fail_index=downstream_failed_index,
             fail_tool=downstream_tool,
@@ -224,6 +296,7 @@ class PrimitiveLayer:
         plan_primitives: list[dict[str, Any]],
         locked_primitives: list[dict[str, Any]],
         subtask_retry: int,
+        prior_session: PrimitiveReviseSession | None = None,
     ) -> PrimitiveExecutionOutcome:
         primitive_initial_state = snapshot_run_state(env)
         original_tool = str(primitive.get("tool", ""))
@@ -234,11 +307,11 @@ class PrimitiveLayer:
         )
         session: PrimitiveReviseSession | None = None
         if enable_agent_revision and scene is not None:
-            session = PrimitiveReviseSession(
+            session = self._continue_revision_session(
                 primitive_index=primitive_index,
                 tool=original_tool,
                 run=subtask_retry,
-                system=system_revise_primitive(original_tool),
+                prior_session=prior_session,
             )
         result: dict[str, Any] = {}
         primitive_check: dict[str, Any] = {}
@@ -258,13 +331,53 @@ class PrimitiveLayer:
                 env, object_name=operated_object, include_object_obb=True
             )
             try:
-                result = self._execute_one(
-                    env,
+                preview_result: dict[str, Any] | None = None
+                preview_check: dict[str, Any] | None = None
+                if self._should_preview(
                     current_primitive,
-                    primitive_index=primitive_index,
-                    total_primitives=total_primitives,
-                )
-                result["ok"] = True
+                    enable_agent_revision=enable_agent_revision,
+                    scene=scene,
+                ):
+                    preview_result, preview_check = self._preview_one(
+                        env,
+                        current_primitive,
+                        resolved=resolved,
+                        eval_ctx=eval_ctx,
+                        primitive_index=primitive_index,
+                    )
+                    if self._runner.verbose:
+                        agent_log.log_primitive_check(
+                            primitive_index,
+                            str(current_primitive["tool"]) + " preview",
+                            preview_check,
+                            scope=log_scope,
+                        )
+
+                if preview_check is not None and not preview_check.get("success"):
+                    result = preview_result or {}
+                    primitive_check = preview_check
+                else:
+                    result = self._execute_one(
+                        env,
+                        current_primitive,
+                        primitive_index=primitive_index,
+                        total_primitives=total_primitives,
+                    )
+                    result["ok"] = True
+                    primitive_check = evaluate_primitive(
+                        env,
+                        primitive=current_primitive,
+                        resolved=resolved,
+                        ctx=eval_ctx,
+                        result=result,
+                    )
+                    if self._runner.verbose:
+                        agent_log.log_primitive_check(
+                            primitive_index,
+                            str(current_primitive["tool"]),
+                            primitive_check,
+                            scope=log_scope,
+                        )
             except Exception as exc:
                 tb_text = traceback.format_exc()
                 result = {
@@ -285,33 +398,31 @@ class PrimitiveLayer:
                     "reason": "EXEC_ERROR",
                     "message": tb_text,
                 }
-            else:
-                primitive_check = evaluate_primitive(
-                    env,
-                    primitive=current_primitive,
-                    resolved=resolved,
-                    ctx=eval_ctx,
-                    result=result,
-                )
-                if self._runner.verbose:
-                    agent_log.log_primitive_check(
-                        primitive_index,
-                        str(current_primitive["tool"]),
-                        primitive_check,
-                        scope=log_scope,
-                    )
 
             result["primitive_check"] = primitive_check
             if session is not None:
+                session_attempt = len(session.simulation_attempts) + 1
                 session.record_simulation(
-                    attempt=attempt,
+                    attempt=session_attempt,
                     primitive=current_primitive,
                     result=result,
                     primitive_check=primitive_check,
                 )
+            else:
+                session_attempt = attempt
 
             if result.get("ok") and primitive_check.get("success"):
                 succeeded = True
+                break
+
+            if _should_defer_failure_to_subtask(current_primitive, primitive_check):
+                primitive_check["defer_to_subtask"] = True
+                if self._runner.verbose:
+                    agent_log.log_info(
+                        "Primitive failure appears to be caused by earlier state; "
+                        "returning to Subtask layer for root-cause revision",
+                        scope=log_scope,
+                    )
                 break
 
             if attempt >= max_attempts:
@@ -344,7 +455,7 @@ class PrimitiveLayer:
                 locked_primitives=locked_primitives,
                 plan_primitives=plan_primitives,
                 session=session,
-                attempt=attempt,
+                attempt=session_attempt,
                 result=result,
                 fail_index=primitive_index,
                 fail_tool=original_tool,
@@ -369,6 +480,243 @@ class PrimitiveLayer:
             revision_session=session,
         )
 
+    def _should_preview(
+        self,
+        primitive: dict[str, Any],
+        *,
+        enable_agent_revision: bool,
+        scene: dict[str, Any] | None,
+    ) -> bool:
+        tool = str(primitive.get("tool", "") or "")
+        return (
+            enable_agent_revision
+            and scene is not None
+            and tool in {"grasp_object", "put_into_region", "put_on_region"}
+        )
+
+    def _preview_one(
+        self,
+        env: UnisisBaseEnv,
+        primitive: dict[str, Any],
+        *,
+        resolved: dict[str, Any],
+        eval_ctx: PrimitiveEvalContext,
+        primitive_index: int,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        tool = str(primitive.get("tool", "") or "")
+        if tool == "grasp_object":
+            return self._preview_grasp(
+                env,
+                primitive,
+                resolved=resolved,
+                eval_ctx=eval_ctx,
+                primitive_index=primitive_index,
+            )
+        if tool in {"put_into_region", "put_on_region"}:
+            return self._preview_placement(
+                env,
+                primitive,
+                resolved=resolved,
+                primitive_index=primitive_index,
+                relation="on" if tool == "put_on_region" else "in",
+            )
+        raise ValueError(f"preview is not supported for tool {tool!r}")
+
+    def _preview_grasp(
+        self,
+        env: UnisisBaseEnv,
+        primitive: dict[str, Any],
+        *,
+        resolved: dict[str, Any],
+        eval_ctx: PrimitiveEvalContext,
+        primitive_index: int,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        params = (
+            primitive.get("params") if isinstance(primitive.get("params"), dict) else {}
+        )
+        object_name = params.get("object_name")
+        if not object_name:
+            raise ValueError("grasp_object preview requires params.object_name")
+
+        preview_state = snapshot_run_state(env)
+        t0 = time.monotonic()
+        try:
+            preview = preview_grasp_object_pose_sequence(
+                env,
+                str(object_name),
+                grasp_kwargs=grasp_kwargs_from_params(params),
+                hold_steps=1,
+                restore=False,
+            )
+            result = {
+                "tool": primitive.get("tool"),
+                "ok": False,
+                "preview": True,
+                "preflight": True,
+                "primitive_index": primitive_index,
+                "elapsed_s": round(time.monotonic() - t0, 2),
+                "params": params,
+                "detail": {
+                    "object_name": object_name,
+                    "grasp_engine": preview.get("grasp_engine"),
+                    "pregrasp_pos": preview.get("pregrasp_pos"),
+                    "grasp_pos": preview.get("grasp_pos"),
+                    "gripper_state": preview.get("gripper_state"),
+                },
+                "candidate_points": self._candidate_points(preview),
+                "pose_sequence_debug": preview.get("pose_sequence_debug"),
+                "preview_pose_sequence": preview.get("preview_pose_sequence"),
+                "pregrasp_pos": preview.get("pregrasp_pos"),
+                "pregrasp_quat": preview.get("pregrasp_quat"),
+                "grasp_pos": preview.get("grasp_pos"),
+                "grasp_quat": preview.get("grasp_quat"),
+                "pregrasp_qpos": preview.get("pregrasp_qpos"),
+                "grasp_qpos": preview.get("grasp_qpos"),
+            }
+            check = evaluate_primitive(
+                env,
+                primitive=primitive,
+                resolved=resolved,
+                ctx=eval_ctx,
+                result=result,
+            )
+            if not check.get("success"):
+                original_reason = str(check.get("reason", "") or "")
+                original_message = str(check.get("message", "") or "")
+                check = {
+                    **check,
+                    "success": False,
+                    "reason": "GRASP_PREFLIGHT_FAILED",
+                    "preview_reason": original_reason,
+                    "message": (
+                        "grasp_object preview pose failed before executing the "
+                        f"full primitive. {original_message}"
+                    ).strip(),
+                    "candidate_points": self._candidate_points(preview),
+                    "pose_sequence_debug": preview.get("pose_sequence_debug"),
+                }
+            return result, check
+        finally:
+            restore_run_local_state(env, preview_state)
+
+    def _preview_placement(
+        self,
+        env: UnisisBaseEnv,
+        primitive: dict[str, Any],
+        *,
+        resolved: dict[str, Any],
+        primitive_index: int,
+        relation: str,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        del resolved
+        params = (
+            primitive.get("params") if isinstance(primitive.get("params"), dict) else {}
+        )
+        grasped = params.get("grasped_object_name")
+        target = params.get("target_object_name")
+        if not grasped or not target:
+            raise ValueError(
+                "placement preview requires grasped_object_name and target_object_name"
+            )
+        raw_region = params.get("region")
+        region = (
+            str(raw_region).strip()
+            if raw_region is not None and str(raw_region).strip()
+            else None
+        )
+
+        preview_state = snapshot_run_state(env)
+        t0 = time.monotonic()
+        try:
+            preview = preview_placement_pose_sequence(
+                env,
+                str(grasped),
+                str(target),
+                relation=relation,
+                region=region,
+                placement_kwargs=placement_kwargs_from_params(params),
+                hold_steps=1,
+                restore=False,
+            )
+            result = {
+                "tool": primitive.get("tool"),
+                "ok": False,
+                "preview": True,
+                "preflight": True,
+                "primitive_index": primitive_index,
+                "elapsed_s": round(time.monotonic() - t0, 2),
+                "params": params,
+                "detail": {
+                    "grasped_object_name": grasped,
+                    "target_object_name": target,
+                    "relation": relation,
+                    "region": region,
+                    "placement_point": preview.get("placement_point"),
+                    "preplace_hand_pos": preview.get("preplace_hand_pos"),
+                    "goal_hand_pos": preview.get("goal_hand_pos"),
+                },
+                "candidate_points": self._placement_candidate_points(preview),
+                "pose_sequence_debug": preview.get("pose_sequence_debug"),
+                "preview_pose_sequence": preview.get("preview_pose_sequence"),
+                "preplace_hand_pos": preview.get("preplace_hand_pos"),
+                "preplace_hand_quat": preview.get("preplace_hand_quat"),
+                "goal_hand_pos": preview.get("goal_hand_pos"),
+                "goal_hand_quat": preview.get("goal_hand_quat"),
+                "preplace_qpos": preview.get("preplace_qpos"),
+                "goal_qpos": preview.get("goal_qpos"),
+                "placement_point": preview.get("placement_point"),
+                "candidate": preview.get("candidate"),
+            }
+            check = evaluate_placement_preflight(
+                env,
+                result=result,
+                relation=relation,
+            )
+            if not check.get("success"):
+                original_reason = str(check.get("reason", "") or "")
+                original_message = str(check.get("message", "") or "")
+                check = {
+                    **check,
+                    "success": False,
+                    "reason": "PLACEMENT_PREFLIGHT_FAILED",
+                    "preview_reason": original_reason,
+                    "message": (
+                        f"{primitive.get('tool')} preview pose failed before executing "
+                        f"the full primitive. {original_message}"
+                    ).strip(),
+                    "candidate_points": self._placement_candidate_points(preview),
+                    "pose_sequence_debug": preview.get("pose_sequence_debug"),
+                }
+            return result, check
+        finally:
+            restore_run_local_state(env, preview_state)
+
+    def _candidate_points(self, preview: dict[str, Any]) -> dict[str, Any] | None:
+        candidate_debug = preview.get("candidate_debug")
+        if not isinstance(candidate_debug, dict):
+            return None
+        return {
+            "grasp_center_pos": candidate_debug.get("pos"),
+            "pregrasp_center_pos": candidate_debug.get("pregrasp_pos"),
+        }
+
+    def _placement_candidate_points(
+        self, preview: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        placement_point = preview.get("placement_point")
+        goal_pos = preview.get("object_goal_pos")
+        if placement_point is None and goal_pos is None:
+            return None
+        out: dict[str, Any] = {}
+        if placement_point is not None:
+            out["placement_anchor_pos"] = placement_point
+        if goal_pos is not None:
+            out["object_goal_pos"] = goal_pos
+        preplace_pos = preview.get("object_preplace_pos")
+        if preplace_pos is not None:
+            out["object_preplace_pos"] = preplace_pos
+        return out or None
+
     def _execute_one(
         self,
         env: UnisisBaseEnv,
@@ -390,23 +738,20 @@ class PrimitiveLayer:
         revised: dict[str, Any],
         primitive_check: dict[str, Any],
     ) -> dict[str, Any]:
-        from unisis.synthesis.agent.runner_helpers import params_revision_zh
-
-        prior_params = (
-            failed_primitive.get("params")
-            if isinstance(failed_primitive.get("params"), dict)
-            else {}
-        )
+        del primitive_check
         revised_params = (
             revised.get("params") if isinstance(revised.get("params"), dict) else {}
         )
-        revised["params"] = {**prior_params, **revised_params}
-        revised["adjustment_zh"] = params_revision_zh(
-            failed_primitive,
-            revised,
-            reason=str(primitive_check.get("reason", "")),
-        )
-        return revised
+        tool = str(failed_primitive.get("tool") or revised.get("tool") or "")
+        cleaned_params = {
+            key: value
+            for key, value in revised_params.items()
+            if not (isinstance(value, str) and not value.strip())
+        }
+        return {
+            "tool": tool,
+            "params": cleaned_params,
+        }
 
     def _read_revision_human_guidance(
         self,
@@ -450,5 +795,6 @@ class PrimitiveLayer:
                 pending.primitive_index,
                 str(pending.primitive["tool"]),
                 check,
+                scope="Primitive",
             )
         return check

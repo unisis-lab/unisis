@@ -65,9 +65,12 @@ class SubtaskLayer:
             primitives=primitives,
         )
         if self._runner.verbose:
-            agent_log.log_info(f"Resolved {action}: {resolved}")
-            agent_log.log_adjustment_zh(plan.adjustment_zh)
-            agent_log.log_plan_summary(plan.plan_summary, plan.primitives)
+            agent_log.log_info(f"Resolved {action}: {resolved}", scope="Subtask")
+            agent_log.log_plan_summary(
+                plan.plan_summary,
+                plan.primitives,
+                scope="Subtask",
+            )
         return resolved, plan
 
     def _resolve_pick_place(self, raw: dict[str, Any]) -> dict[str, Any]:
@@ -238,6 +241,7 @@ class SubtaskLayer:
         eval_ctx = PrimitiveEvalContext(
             source_object=source_object,
             basket_object=target_object,
+            placement_plan_primitives=copy.deepcopy(plan_primitives),
         )
         primitive_results: list[dict[str, Any]] = []
         verified_primitives: list[dict[str, Any]] = []
@@ -289,6 +293,7 @@ class SubtaskLayer:
         i = 0
         revised_once = False
         primitive_start_states: dict[int, Any] = {}
+        primitive_revision_sessions_by_index: dict[int, Any] = {}
         while i < len(plan_primitives):
             primitive_start_states[i] = snapshot_run_state(env)
             primitive = plan_primitives[i]
@@ -304,12 +309,14 @@ class SubtaskLayer:
                 plan_primitives=plan_primitives,
                 locked_primitives=verified_primitives,
                 subtask_retry=subtask_retry,
+                prior_session=primitive_revision_sessions_by_index.get(i),
             )
             result = outcome.result
             primitive_check = outcome.primitive_check
             primitive_results.append(result)
             primitive = plan_primitives[i]
             if outcome.revision_session is not None:
+                primitive_revision_sessions_by_index[i] = outcome.revision_session
                 primitive_revisions.append(outcome.revision_session.to_json_safe())
 
             if outcome.succeeded:
@@ -332,6 +339,9 @@ class SubtaskLayer:
                     )
                     revise_state = primitive_start_states.get(decision.revise_index)
                     if revise_state is not None:
+                        prior_session = primitive_revision_sessions_by_index.get(
+                            decision.revise_index
+                        )
                         revision_session = self._runner.primitive_layer.revise_due_to_downstream_failure(
                             env,
                             scene=scene,
@@ -345,6 +355,15 @@ class SubtaskLayer:
                             ],
                             plan_primitives=plan_primitives,
                             subtask_retry=subtask_retry,
+                            prior_session=prior_session,
+                        )
+                        primitive_revision_sessions_by_index = {
+                            idx: session
+                            for idx, session in primitive_revision_sessions_by_index.items()
+                            if idx < decision.revise_index
+                        }
+                        primitive_revision_sessions_by_index[decision.revise_index] = (
+                            revision_session
                         )
                         primitive_revisions.append(revision_session.to_json_safe())
                         history.append(
@@ -457,7 +476,8 @@ class SubtaskLayer:
                     f"run {subtask_retry}/{self._runner.max_subtask_retries} "
                     f"(success_records {learn_n}, "
                     f"verified {len(verified_primitives)}/{len(plan_primitives)} "
-                    f"primitives)"
+                    f"primitives)",
+                    scope="Subtask",
                 )
 
             outcome = self.run_pass(
@@ -546,14 +566,16 @@ class SubtaskLayer:
             if self._runner.verbose:
                 agent_log.log_header(
                     f"validation {vi}/{self._runner.validation_run_count} "
-                    "(frozen plan, checks on, no Agent)"
+                    "(frozen plan, checks on, no Agent)",
+                    scope="Subtask",
                 )
             env.hard_reset_for_run()
             if randomize_target_yaw:
                 yaw_deg = randomize_object_yaw(env, str(resolved["source_object"]))
                 if self._runner.verbose:
                     agent_log.log_info(
-                        f"Target {resolved['source_object']} random yaw={yaw_deg:.1f}°"
+                        f"Target {resolved['source_object']} random yaw={yaw_deg:.1f}°",
+                        scope="Subtask",
                     )
             prepare_stable_run_start(env, pre_steps=pre_steps)
             outcome = self.run_pass(

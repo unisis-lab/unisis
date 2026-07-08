@@ -5,7 +5,12 @@ from typing import Any
 import numpy as np
 
 from ..base_env import UnisisBaseEnv
-from .grasp import hidden_transform, pose_to_transform
+from .grasp import (
+    _ee_pose_debug,
+    _set_robot_motion_qpos,
+    hidden_transform,
+    pose_to_transform,
+)
 
 # Placement debug frame colors (RGB in [0, 1] for Genesis draw_debug_frame).
 # Shown together by update_placement_debug_frames() during put_on/put_into_region:
@@ -86,6 +91,92 @@ def update_placement_debug_frames(
             "goal_hand",
         ),
     )
+
+
+def preview_placement_pose_sequence(
+    env: UnisisBaseEnv,
+    grasped_object_name: str,
+    target_object_name: str,
+    *,
+    relation: str,
+    region: str | None = None,
+    target_link_name: str | None = None,
+    placement_kwargs: dict[str, Any] | None = None,
+    hold_steps: int = 120,
+    restore_steps: int = 1,
+    restore: bool = True,
+) -> dict[str, Any]:
+    """Temporarily snap the robot to placement preview poses, then restore state."""
+    from ..api.primitives.placement import _place_entity
+
+    snapshot = env.sim.get_backend_state()
+    robot_adapter = env.require_robot_adapter()
+    qpos_sequence: dict[str, np.ndarray] = {}
+    pose_sequence_debug: dict[str, Any] = {}
+    restored = False
+    try:
+        result = _place_entity(
+            env,
+            grasped_object_name,
+            target_object_name,
+            relation=relation,
+            region=region,
+            target_link_name=target_link_name,
+            placement_kwargs=placement_kwargs,
+            preview=True,
+        )
+        current_qpos = robot_adapter.get_current_qpos()
+        preplace_qpos = robot_adapter.solve_ik_to_pose(
+            target_pos=result["preplace_hand_pos"],
+            target_quat=result["preplace_hand_quat"],
+            init_qpos=current_qpos if current_qpos.size else None,
+        )
+        _set_robot_motion_qpos(env, robot_adapter, preplace_qpos)
+        qpos_sequence["preplace_qpos"] = np.asarray(
+            preplace_qpos, dtype=np.float64
+        ).reshape(-1)
+        env.step(max(0, int(hold_steps)))
+        pose_sequence_debug["preplace"] = _ee_pose_debug(
+            robot_adapter,
+            target_pos=result["preplace_hand_pos"],
+            target_quat=result["preplace_hand_quat"],
+        )
+
+        goal_qpos = robot_adapter.solve_ik_to_pose(
+            target_pos=result["goal_hand_pos"],
+            target_quat=result["goal_hand_quat"],
+            init_qpos=preplace_qpos,
+        )
+        _set_robot_motion_qpos(env, robot_adapter, goal_qpos)
+        qpos_sequence["goal_qpos"] = np.asarray(goal_qpos, dtype=np.float64).reshape(-1)
+        env.step(max(0, int(hold_steps)))
+        pose_sequence_debug["goal"] = _ee_pose_debug(
+            robot_adapter,
+            target_pos=result["goal_hand_pos"],
+            target_quat=result["goal_hand_quat"],
+        )
+
+        result.update(qpos_sequence)
+        result["pose_sequence_debug"] = pose_sequence_debug
+        result["preview_pose_sequence"] = {
+            "grasped_object_name": grasped_object_name,
+            "target_object_name": target_object_name,
+            "relation": relation,
+            "hold_steps": int(hold_steps),
+            "restore_steps": int(restore_steps),
+            "visited_preplace": True,
+            "visited_goal": True,
+            "restored": False,
+        }
+        return result
+    finally:
+        if restore:
+            env.sim.reset_backend_state(snapshot)
+            restored = True
+            if restore_steps > 0:
+                env.step(int(restore_steps))
+        if "result" in locals() and "preview_pose_sequence" in result:
+            result["preview_pose_sequence"]["restored"] = restored
 
 
 def hide_placement_debug_frames(env: UnisisBaseEnv) -> None:

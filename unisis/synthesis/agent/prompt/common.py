@@ -30,7 +30,7 @@ def round_positions(positions: dict[str, Any]) -> dict[str, list[float]]:
 
 
 def slim_tunable_params(primitives: list[dict[str, Any]]) -> dict[str, Any]:
-    """Extract grasp/lift/place numbers for revise context."""
+    """Extract compact grasp/place numbers for revise context."""
     out: dict[str, Any] = {}
     for primitive in primitives:
         tool = str(primitive.get("tool", ""))
@@ -48,9 +48,7 @@ def slim_tunable_params(primitives: list[dict[str, Any]]) -> dict[str, Any]:
                 )
                 if k in params
             }
-        elif tool == "move_relative_pose" and params.get("grasped_object_name"):
-            out["lift"] = {k: params[k] for k in ("dx", "dy", "dz") if k in params}
-        elif tool == "put_into_region" and params:
+        elif tool in ("put_into_region", "put_on_region") and params:
             out["place"] = {
                 k: params[k]
                 for k in (

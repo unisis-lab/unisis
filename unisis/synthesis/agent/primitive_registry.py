@@ -68,6 +68,7 @@ class PrimitiveSpec:
     engines: dict[str, PrimitiveEngineSpec] | None = None
     default_engine: str | None = None
     engine_notes: tuple[str, ...] = ()
+    revision_examples: tuple[str, ...] = ()
 
     def prompt_params(self) -> tuple[PrimitiveParamSpec, ...]:
         params = [param for param, _ in self.prompt_param_pairs()]
@@ -110,6 +111,82 @@ class PrimitiveSpec:
         if self.engine_notes:
             entry["engine_notes"] = list(self.engine_notes)
         return entry
+
+
+_PUT_INTO_REGION_REVISION_EXAMPLES = (
+    (
+        "Lower preplace_offset when preflight reports PREPLACE_POSE_UNREACHABLE:\n"
+        '{"grasped_object_name":"alphabet_soup_1","target_object_name":"basket_1",'
+        '"bottom_clearance":0.12,"preplace_offset":0.08}'
+    ),
+    (
+        "Raise preplace_offset when descent collides with the container rim:\n"
+        '{"grasped_object_name":"black_bowl_1","target_object_name":"wooden_cabinet_1",'
+        '"region":"contain_region","bottom_clearance":0.01,"preplace_offset":0.15}'
+    ),
+)
+
+
+_PUT_ON_REGION_REVISION_EXAMPLES = (
+    (
+        "Place a bowl on a plate using the inferred support surface. Omit region "
+        "when the plate has no MJCF site:\n"
+        '{"grasped_object_name":"black_bowl_1","target_object_name":"plate_1",'
+        '"bottom_clearance":0.01,"preplace_offset":0.1}'
+    ),
+    (
+        "Place a moka pot on a stove cook region:\n"
+        '{"grasped_object_name":"moka_pot_1","target_object_name":"flat_stove_1",'
+        '"region":"cook_region","bottom_clearance":0.01,"preplace_offset":0.1}'
+    ),
+    (
+        "Raise preplace_offset when the arm collides during descent onto a tall "
+        "support surface:\n"
+        '{"grasped_object_name":"wine_bottle_1","target_object_name":"wooden_cabinet_1",'
+        '"bottom_clearance":0.01,"preplace_offset":0.15}'
+    ),
+)
+
+
+_GRASP_OBJECT_REVISION_EXAMPLES = (
+    (
+        "Simple top-down grasp for cans/boxes with easy top access. Use "
+        "world_center_up when the object can be grasped from above and only "
+        "needs a small downward top inset:\n"
+        '{"object_name":"alphabet_soup_1","grasp_engine":"world_center_up",'
+        '"pregrasp_offset":0.08,"world_top_inset":0.03}'
+    ),
+    (
+        "Side grasp for tall or rack-inserted objects. Use local_aabb with a "
+        "side face when top-down grasping is unstable or would block later "
+        "placement:\n"
+        '{"object_name":"wine_bottle_1","grasp_engine":"local_aabb",'
+        '"pregrasp_offset":0.08,"local_aabb_direction":"-y",'
+        '"local_aabb_surface_offset":-0.04,'
+        '"local_aabb_approach_rotation_deg":0.0}'
+    ),
+    (
+        "Top local-AABB grasp with lateral offset for bowls, mugs, or objects "
+        "where the geometric center is not the best grasp point. Offset the "
+        "local AABB center toward the usable rim/body region:\n"
+        '{"object_name":"black_bowl_1","grasp_engine":"local_aabb",'
+        '"pregrasp_offset":0.08,"local_aabb_direction":"+z",'
+        '"local_aabb_surface_offset":-0.006,'
+        '"local_aabb_center_offset":[-0.05,0.0,0.0],'
+        '"local_aabb_approach_rotation_deg":90.0}'
+    ),
+    (
+        "Top local-AABB grasp with an offset and an angled object-frame "
+        "approach, useful for moka pots or handled objects where straight "
+        "vertical approach collides or misses the body:\n"
+        '{"object_name":"moka_pot_1","grasp_engine":"local_aabb",'
+        '"pregrasp_offset":0.08,"local_aabb_direction":"+z",'
+        '"local_aabb_surface_offset":-0.035,'
+        '"local_aabb_center_offset":[0.0,0.048,0.0],'
+        '"approach_axis":[0.0,-1.0,-3.5],'
+        '"approach_axis_frame":"object"}'
+    ),
+)
 
 
 PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
@@ -402,7 +479,9 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
             "Default grasp engine is world_center_up.",
             "world_center_up closing_axis defaults to object_short_axis in execute_primitive.",
             "local_aabb can be selected with params.grasp_engine='local_aabb'.",
+            "Return flat params only; do not emit nested grasp_kwargs.",
         ),
+        revision_examples=_GRASP_OBJECT_REVISION_EXAMPLES,
     ),
     PrimitiveSpec(
         name="grasp_object_link",
@@ -542,7 +621,8 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
             ),
             PrimitiveParamSpec(
                 "region",
-                "MJCF site name on target, e.g. contain_region (not wooden_tray_1_contain_region); default contain_region",
+                "optional MJCF site name on target. Fill only when the task specifies a target region and that exact site/region is provided by scene context, e.g. contain_region (not wooden_tray_1_contain_region). Leave omitted when unsure; never invent names such as top.",
+                required=False,
             ),
             PrimitiveParamSpec(
                 "bottom_clearance",
@@ -556,16 +636,19 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
                 "approach_step_size",
                 "optional float cartesian placement approach step, default 0.002",
                 required=False,
+                expose_to_llm=False,
             ),
             PrimitiveParamSpec(
                 "num_waypoints",
                 "optional int preplace path waypoints, default 100",
                 required=False,
+                expose_to_llm=False,
             ),
             PrimitiveParamSpec(
                 "final_hold_ms",
                 "optional float final hold after joint paths; omitted uses env default",
                 required=False,
+                expose_to_llm=False,
             ),
         ),
         engines={
@@ -586,6 +669,66 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
             "Uses placement engine selected by relation='in' and region name.",
             "Approach axis is fixed to -z by execute_primitive.",
         ),
+        revision_examples=_PUT_INTO_REGION_REVISION_EXAMPLES,
+    ),
+    PrimitiveSpec(
+        name="put_on_region",
+        description=("Move the grasped object onto a target support surface region."),
+        params=(
+            PrimitiveParamSpec(
+                "grasped_object_name", "string scene entity id being held"
+            ),
+            PrimitiveParamSpec(
+                "target_object_name",
+                "string target support entity id, e.g. plate_1 or flat_stove_1",
+            ),
+            PrimitiveParamSpec(
+                "region",
+                "optional MJCF site name on target. Fill only when the task specifies a target region and that exact site/region is provided by scene context, e.g. cook_region. Leave omitted when unsure; never invent names such as top.",
+                required=False,
+            ),
+            PrimitiveParamSpec(
+                "bottom_clearance",
+                "float meters above target support surface for placement",
+            ),
+            PrimitiveParamSpec(
+                "preplace_offset",
+                "float meters above placement point before descent",
+            ),
+            PrimitiveParamSpec(
+                "approach_step_size",
+                "optional float cartesian placement approach step, default 0.002",
+                required=False,
+                expose_to_llm=False,
+            ),
+            PrimitiveParamSpec(
+                "num_waypoints",
+                "optional int preplace path waypoints, default 100",
+                required=False,
+                expose_to_llm=False,
+            ),
+            PrimitiveParamSpec(
+                "final_hold_ms",
+                "optional float final hold after joint paths; omitted uses env default",
+                required=False,
+                expose_to_llm=False,
+            ),
+        ),
+        engines={
+            "site": PrimitiveEngineSpec(
+                name="site",
+                description=("Use explicit MJCF sites such as cook_region on a stove."),
+            ),
+            "support_surface": PrimitiveEngineSpec(
+                name="support_surface",
+                description=("Infer the upward support surface from target geometry."),
+            ),
+        },
+        engine_notes=(
+            "Uses placement engine selected by relation='on' and region name.",
+            "Approach axis is fixed to -z by execute_primitive.",
+        ),
+        revision_examples=_PUT_ON_REGION_REVISION_EXAMPLES,
     ),
 )
 
@@ -637,7 +780,15 @@ def compact_tool_schema() -> str:
 
 def primitive_revision_prompt(tool: str) -> str:
     tool = str(tool or "")
+    spec = PRIMITIVE_SPECS_BY_NAME.get(tool)
+    examples = ""
+    if spec is not None and spec.revision_examples:
+        examples = "\nExamples:\n" + "\n".join(
+            f"{i}. {example}"
+            for i, example in enumerate(spec.revision_examples, start=1)
+        )
     return (
         f"Current primitive: {tool} - {primitive_description(tool)}\n"
         f"Allowed params:\n{primitive_param_details(tool)}"
+        f"{examples}"
     )

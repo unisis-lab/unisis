@@ -30,7 +30,7 @@ def _container_mjcf_regions(
     env: UnisisBaseEnv,
     container_names: list[str],
 ) -> dict[str, list[str]]:
-    """MJCF site names on each container entity, for put_into_region region selection."""
+    """MJCF site names on each container entity, for placement region selection."""
     out: dict[str, list[str]] = {}
     for name in container_names:
         entity = env.entities_by_name.get(name)

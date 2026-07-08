@@ -70,6 +70,33 @@ def _normalize_grasp_kwargs(grasp_kwargs: dict[str, Any] | None) -> dict[str, An
     return normalized
 
 
+def _json_safe_debug_value(value: Any) -> Any:
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, dict):
+        return {str(key): _json_safe_debug_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe_debug_value(item) for item in value]
+    return value
+
+
+def _candidate_debug(candidate: GraspCandidate) -> dict[str, Any]:
+    return {
+        "label": candidate.label,
+        "source": candidate.source,
+        "score": float(candidate.score),
+        "width": float(candidate.width),
+        "pos": _json_safe_debug_value(candidate.pos),
+        "rot": _json_safe_debug_value(candidate.rot),
+        "pregrasp_pos": _json_safe_debug_value(candidate.pregrasp_pos),
+        "approach_axis": _json_safe_debug_value(candidate.approach_axis),
+        "closing_axis": _json_safe_debug_value(candidate.closing_axis),
+        "metadata": _json_safe_debug_value(candidate.metadata),
+    }
+
+
 def _flip_grasp_around_approach(candidate: GraspCandidate) -> GraspCandidate:
     flipped_rot = quat_to_rotmat_wxyz(candidate.rot) @ np.diag([-1.0, -1.0, 1.0])
     metadata = dict(candidate.metadata)
@@ -117,6 +144,7 @@ def _grasp_entity(
     *,
     target_name_for_error: str,
     grasp_kwargs: dict[str, Any] | None = None,
+    preview: bool = False,
 ) -> dict[str, Any]:
     robot_adapter = env.require_robot_adapter()
     scene = env.sim.get_scene()
@@ -271,6 +299,23 @@ def _grasp_entity(
         robot_target_quat=hand_pregrasp_quat,
     )
     env.step()
+
+    if preview:
+        return {
+            "candidate": candidate,
+            "candidate_debug": _candidate_debug(candidate),
+            "grasp_engine": [engine_name for engine_name, _, _ in engines_with_context],
+            "grasp_kwargs": grasp_kwargs,
+            "preview": True,
+            "pregrasp_path": None,
+            "grasp_path": None,
+            "pregrasp_pos": hand_pregrasp_pos,
+            "pregrasp_quat": hand_pregrasp_quat,
+            "grasp_pos": hand_grasp_pos,
+            "grasp_quat": hand_grasp_quat,
+            "gripper_state": "open",
+        }
+
     # robot_adapter.open_gripper()
     pregrasp_path = robot_adapter.plan_to_pose(
         target_pos=hand_pregrasp_pos,
@@ -307,8 +352,10 @@ def _grasp_entity(
 
     return {
         "candidate": candidate,
+        "candidate_debug": _candidate_debug(candidate),
         "grasp_engine": [engine_name for engine_name, _, _ in engines_with_context],
         "grasp_kwargs": grasp_kwargs,
+        "preview": False,
         "pregrasp_path": pregrasp_path,
         "grasp_path": grasp_path,
         "pregrasp_pos": hand_pregrasp_pos,
@@ -323,6 +370,8 @@ def grasp_object(
     env: UnisisBaseEnv,
     name: str,
     grasp_kwargs: dict[str, Any] | None = None,
+    *,
+    preview: bool = False,
 ) -> Any:
     # TODO: Until stable grasp is solved, callers should follow with
     # close_gripper(env, bound_object=name); see gripper.py module TODO.
@@ -332,6 +381,7 @@ def grasp_object(
         target_object,
         target_name_for_error=name,
         grasp_kwargs=grasp_kwargs,
+        preview=preview,
     )
     result["grasped_object_name"] = name
     result["grasped_link_name"] = None
@@ -343,6 +393,8 @@ def grasp_object_link(
     object_name: str,
     link_name: str,
     grasp_kwargs: dict[str, Any] | None = None,
+    *,
+    preview: bool = False,
 ) -> Any:
     target_object = env.require_entity(object_name)
     if not hasattr(target_object, "get_link"):
@@ -364,6 +416,7 @@ def grasp_object_link(
         target_link,
         target_name_for_error=f"{object_name}.{link_name}",
         grasp_kwargs=grasp_kwargs,
+        preview=preview,
     )
     result["grasped_object_name"] = object_name
     result["grasped_link_name"] = link_name
