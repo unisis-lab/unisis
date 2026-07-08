@@ -1136,6 +1136,7 @@ class GenesisEngine(BaseEngine):
         near = float(config.get("near", 0.05))
         far = float(config.get("far", 100.0))
         gui = config.get("GUI", False)
+        debug = config.get("debug", False)
         cam = scene.add_camera(
             pos=pos,
             lookat=lookat,
@@ -1145,6 +1146,7 @@ class GenesisEngine(BaseEngine):
             near=near,
             far=far,
             GUI=gui,
+            debug=debug
         )
         return cam
 
