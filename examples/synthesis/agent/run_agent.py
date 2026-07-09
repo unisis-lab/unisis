@@ -29,6 +29,8 @@ tested task:
 from __future__ import annotations
 
 import argparse
+import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
@@ -121,6 +123,14 @@ def parse_args() -> argparse.Namespace:
         help="Use CPU backend (recommended).",
     )
     parser.add_argument(
+        "--add-floor",
+        action="store_true",
+        help=(
+            "Add a default ground plane when the scene YAML has no plane entity. "
+            "LIBERO scenes usually already include a floor fixture."
+        ),
+    )
+    parser.add_argument(
         "--interactive-revise",
         action="store_true",
         help="Prompt for one-line human guidance before each primitive revise.",
@@ -135,6 +145,25 @@ def parse_args() -> argparse.Namespace:
         "--disable-revise-vision-capture",
         action="store_true",
         help="Disable automatic image capture before primitive revise.",
+    )
+    parser.add_argument(
+        "--enable-revise-visual-guidance",
+        action="store_true",
+        help=(
+            "Call the configured vision LLM on revise captures and insert its "
+            "visual_guidance into the revise prompt."
+        ),
+    )
+    parser.add_argument(
+        "--llm-transcript-dir",
+        type=Path,
+        default=None,
+        help="Directory for raw LLM transcripts. Defaults to output/agent_llm.",
+    )
+    parser.add_argument(
+        "--disable-llm-transcript",
+        action="store_true",
+        help="Disable saving raw LLM request/response transcripts.",
     )
     parser.add_argument(
         "--llm-output-language",
@@ -165,6 +194,17 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=None,
         help="Directory for generated primitive scripts. Defaults to output/agent_scripts.",
+    )
+    parser.add_argument(
+        "--run-id",
+        default=None,
+        help="Agent run id used for vision captures and LLM transcripts.",
+    )
+    parser.add_argument(
+        "--run-meta",
+        type=Path,
+        default=None,
+        help="Write run metadata JSON to this path after the agent finishes.",
     )
     return parser.parse_args()
 
@@ -259,8 +299,60 @@ def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
     )
 
 
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _cli_args_dict(args: argparse.Namespace) -> dict[str, object]:
+    out: dict[str, object] = {}
+    for key, value in vars(args).items():
+        if isinstance(value, Path):
+            out[key] = str(value)
+        else:
+            out[key] = value
+    return out
+
+
+def write_run_meta(
+    path: Path,
+    *,
+    run_id: str,
+    scene_yaml_path: Path,
+    task_text: str,
+    result_success: bool,
+    result_attempts: int,
+    llm_transcript_dir: str,
+    report_path: Path,
+    script_path: Path,
+    started_at: str,
+    finished_at: str,
+    cli_args: dict[str, object],
+) -> Path:
+    payload = {
+        "run_id": run_id,
+        "scene_dir": str(scene_yaml_path.parent),
+        "scene_yaml": str(scene_yaml_path),
+        "task_text": task_text,
+        "success": result_success,
+        "attempts": result_attempts,
+        "llm_transcript_dir": llm_transcript_dir,
+        "report_path": str(report_path),
+        "script_path": str(script_path),
+        "started_at": started_at,
+        "finished_at": finished_at,
+        "cli_args": cli_args,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return path
+
+
 def main() -> None:
     args = parse_args()
+    started_at = _utc_now_iso()
     scene_path = resolve_scene_yaml_path(args.scene_yaml)
     task_text = resolve_task_text(args.task, scene_path)
     log_level = normalize_log_level(args.log_level)
@@ -280,6 +372,7 @@ def main() -> None:
             run_start_settle_steps=180,
             post_perturb_settle_steps=80,
             grasp_descent_control_mode="position",
+            auto_add_ground=args.add_floor,
         )
     )
     if args.unity_sync:
@@ -291,14 +384,15 @@ def main() -> None:
         print(f"LLM:   {llm_config.model}")
         print(f"Log:   {log_level}")
         print(f"Unity: {'enabled' if args.unity_sync else 'disabled'}")
+        print(f"Floor: {'auto-add if missing' if args.add_floor else 'disabled'}")
         print(f"Seed:  {args.seed if args.seed is not None else '(default)'}")
 
         env.load_scene_from_yaml(scene_path)
 
         # Genesis plan_path retries (defaults: 5 free / 20 with attached object).
-        adapter = env.require_robot_adapter()
-        adapter.plan_path_max_retry = 2
-        adapter.plan_path_max_retry_with_attached = 3
+        # adapter = env.require_robot_adapter()
+        # adapter.plan_path_max_retry = 2
+        # adapter.plan_path_max_retry_with_attached = 3
         # adapter.plan_path_max_nodes = 3000
         # adapter.plan_path_max_nodes_with_attached = 12000
 
@@ -314,6 +408,9 @@ def main() -> None:
             interactive_revision_guidance=args.interactive_revise,
             vision_output_dir=args.vision_output_dir,
             enable_vision_capture_on_revise=(not args.disable_revise_vision_capture),
+            enable_visual_guidance_on_revise=args.enable_revise_visual_guidance,
+            llm_transcript_dir=args.llm_transcript_dir,
+            enable_llm_transcript=(not args.disable_llm_transcript),
             llm_output_language=args.llm_output_language,
             log_level=log_level,
             verbose=True,
@@ -322,6 +419,7 @@ def main() -> None:
             env,
             scene_yaml_path=scene_path,
             task_text=task_text,
+            run_id=args.run_id,
         )
 
         report_path = write_experiment_report(
@@ -355,6 +453,24 @@ def main() -> None:
         print(f"最新报告副本: {report_path.parent / 'latest.md'}")
         print(f"Primitive script: {script_path}")
         print(f"Latest script copy: {script_path.parent / 'latest.py'}")
+        if result.llm_transcript_dir:
+            print(f"LLM transcript: {result.llm_transcript_dir}")
+        if args.run_meta is not None:
+            meta_path = write_run_meta(
+                args.run_meta,
+                run_id=agent.run_id,
+                scene_yaml_path=scene_path,
+                task_text=task_text,
+                result_success=result.success,
+                result_attempts=result.attempts,
+                llm_transcript_dir=result.llm_transcript_dir,
+                report_path=report_path,
+                script_path=script_path,
+                started_at=started_at,
+                finished_at=_utc_now_iso(),
+                cli_args=_cli_args_dict(args),
+            )
+            print(f"Run meta: {meta_path}")
     finally:
         env.close()
 

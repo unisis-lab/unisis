@@ -47,9 +47,9 @@ _SET_TURN_STATE_GUIDANCE = (
 )
 
 _FIRST_TRY = (
-    "pregrasp_offset=0.08,world_top_inset=-0.1,"
+    "pregrasp_offset=0.15,world_top_inset=-0.1,"
     "grasp_force=(-20,-20),lift_dz=0.2,bottom_clearance=0.12,"
-    "preplace_offset=0.1,settle=80"
+    "preplace_offset=0.15,settle=80"
 )
 
 _COMMON_SYSTEM_PREFIX = (

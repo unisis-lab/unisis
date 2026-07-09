@@ -581,6 +581,11 @@ class UnisisBaseEnv:
             )
         )
         adapter = adapter_cls(robot_entity, **(adapter_kwargs or {}))
+        if hasattr(adapter, "set_backend_state_manager"):
+            adapter.set_backend_state_manager(
+                self.sim.get_backend_state,
+                self.sim.reset_backend_state,
+            )
         self.robots_by_name[name] = robot_entity
         self.robot_adapters_by_name[name] = adapter
 

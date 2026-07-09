@@ -210,7 +210,7 @@ _GRASP_OBJECT_REVISION_EXAMPLES = (
         "world_center_up when the object can be grasped from above and only "
         "needs a small downward top inset:\n"
         '{"object_name":"alphabet_soup_1","grasp_engine":"world_center_up",'
-        '"pregrasp_offset":0.08,"world_top_inset":0.03}'
+        '"pregrasp_offset":0.15,"world_top_inset":0.03}'
     ),
     (
         "Side grasp for tall or rack-inserted objects. Use local_aabb with a "
@@ -402,7 +402,17 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
         engines={
             "world_center_up": PrimitiveEngineSpec(
                 name="world_center_up",
-                description=("Top-down grasp pose from object center/top geometry."),
+                description=(
+                    "World-frame top-down grasp from mesh geometry. Build a world AABB "
+                    "from the object mesh, then cast a vertical ray along -Z through "
+                    "the AABB horizontal center (starting 0.1 m above the AABB top). "
+                    "Use the highest mesh hit as the contact point; if the ray misses, "
+                    "use the nearest mesh-surface point to the AABB top-center. "
+                    "Approach is fixed to world -Z; closing axis comes from closing_axis. "
+                    "Gripper width uses the smaller horizontal AABB extent. For hollow "
+                    "objects (e.g. cups), the center ray may pass through the opening "
+                    "and contact an inner bottom surface instead of the rim."
+                ),
                 context_params=(
                     PrimitiveParamSpec(
                         "closing_axis",
@@ -424,13 +434,14 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
                     ),
                     PrimitiveParamSpec(
                         "world_top_inset",
-                        "float meters \n "
-                        "world_top_inset controls the downward inset distance of the final grasp point relative to the "
-                        "object’s top surface. The engine first finds a contact point on the object’s top surface in"
-                        " the world coordinate frame, then moves the grasp center downward along the z-axis by "
-                        "world_top_inset, so the gripper target does not stop exactly on the surface but slightly "
-                        "enters below the top of the object. If the value is too small, the gripper may fail to grasp "
-                        "the object; if it is too large, the gripper may collide with the object.",
+                        "float meters. Downward offset applied after the mesh contact "
+                        "point is found (vertical ray hit or nearest-surface fallback). "
+                        "grasp_center_z = top_contact_z - world_top_inset along world -Z. "
+                        "Larger values move the grasp target lower (deeper into the object); "
+                        "smaller or negative values move it higher. If the ray contacts "
+                        "an inner surface on a hollow object, reducing inset only nudges "
+                        "the target along that inner surface and may not reach the rim. "
+                        "If omitted, defaults to clamp(height * 0.1, 0.005, 0.02).",
                         scope="engine_context",
                         target_path=(
                             "grasp_kwargs",
@@ -533,7 +544,9 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
         default_engine="world_center_up",
         engine_notes=(
             "Default grasp engine is world_center_up.",
+            "world_center_up uses a vertical mesh ray through the AABB center, not the AABB top plane.",
             "world_center_up closing_axis defaults to object_short_axis in execute_primitive.",
+            "For hollow objects, world_center_up may target an inner bottom; try local_aabb or negative world_top_inset.",
             "local_aabb can be selected with params.grasp_engine='local_aabb'.",
             "Return flat params only; do not emit nested grasp_kwargs.",
         ),

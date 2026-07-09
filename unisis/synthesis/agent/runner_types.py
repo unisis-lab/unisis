@@ -19,6 +19,7 @@ class TaskAgentResult:
     learning_successes: list[dict[str, Any]] = field(default_factory=list)
     primitive_revisions: list[dict[str, Any]] = field(default_factory=list)
     verified_subtasks: list[dict[str, Any]] = field(default_factory=list)
+    llm_transcript_dir: str = ""
 
 
 @dataclass

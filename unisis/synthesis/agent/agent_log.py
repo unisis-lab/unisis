@@ -150,6 +150,15 @@ def log_info(msg: str, *, scope: str = "") -> None:
     _log_gap()
 
 
+def log_debug(msg: str, *, scope: str = "") -> None:
+    _print_wrapped(
+        str(msg),
+        prefix=f"{_prefix('DEBUG', _DIM, scope=scope)} ",
+        color=_DIM,
+    )
+    _log_gap()
+
+
 def log_scene_context(scene: dict[str, Any]) -> None:
     print(
         f"{_prefix('SCENE', _BLUE, scope='Task')} task={scene.get('task_text')!r}",

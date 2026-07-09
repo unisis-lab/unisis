@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -134,6 +135,17 @@ class GenesisAdapter(RobotAdapter):
         self.plan_path_max_retry_with_attached = 20
         self.plan_path_max_nodes = 2000
         self.plan_path_max_nodes_with_attached = 10000
+        self._capture_backend_state: Callable[[], Any] | None = None
+        self._restore_backend_state: Callable[[Any], None] | None = None
+
+    def set_backend_state_manager(
+        self,
+        capture: Callable[[], Any],
+        restore: Callable[[Any], None],
+    ) -> None:
+        """Bind whole-scene state capture/restore for planner failure recovery."""
+        self._capture_backend_state = capture
+        self._restore_backend_state = restore
 
     @staticmethod
     def _array_or_default(
@@ -464,6 +476,29 @@ class GenesisAdapter(RobotAdapter):
         attached_entity.set_pos(pos, zero_velocity=True)
         attached_entity.set_quat(quat, zero_velocity=True)
 
+    def _capture_planning_state(self) -> Any | None:
+        if self._capture_backend_state is None:
+            return None
+        try:
+            return self._capture_backend_state()
+        except Exception as exc:
+            print(
+                "[GenesisAdapter.plan_to_pose] Failed to capture planning state: "
+                f"{type(exc).__name__}: {exc}"
+            )
+            return None
+
+    def _restore_planning_state(self, state: Any | None) -> None:
+        if state is None or self._restore_backend_state is None:
+            return
+        try:
+            self._restore_backend_state(state)
+        except Exception as exc:
+            print(
+                "[GenesisAdapter.plan_to_pose] Failed to restore planning state: "
+                f"{type(exc).__name__}: {exc}"
+            )
+
     def _ik_interpolation_plan(
         self,
         *,
@@ -592,6 +627,7 @@ class GenesisAdapter(RobotAdapter):
             if attached_entity is not None
             else None
         )
+        planning_state = self._capture_planning_state()
         try:
             qpos_goal = self.solve_ik_to_pose(
                 target_pos=target_pos,
@@ -625,6 +661,7 @@ class GenesisAdapter(RobotAdapter):
                     f"{type(exc).__name__}: {exc} with smooth_path=True. "
                     "Retrying with smooth_path=False."
                 )
+                self._restore_planning_state(planning_state)
                 try:
                     path, is_valid = self._run_genesis_plan_path(
                         robot,
@@ -636,6 +673,7 @@ class GenesisAdapter(RobotAdapter):
                         smooth_path=False,
                     )
                 except Exception as retry_exc:
+                    self._restore_planning_state(planning_state)
                     return self._plan_to_pose_ik_fallback(
                         target_pos=target_pos,
                         target_quat=target_quat,
@@ -649,6 +687,7 @@ class GenesisAdapter(RobotAdapter):
 
             valid = bool(to_numpy(is_valid).reshape(-1)[0])
             if not valid:
+                self._restore_planning_state(planning_state)
                 return self._plan_to_pose_invalid_path_fallback(
                     target_pos=target_pos,
                     target_quat=target_quat,

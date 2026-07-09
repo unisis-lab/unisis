@@ -89,6 +89,8 @@ def system_revise_primitive(tool: str) -> str:
         "analysis.failure_analysis: explain why this primitive failed. Then write "
         "analysis.todo_analysis: describe the strategy for the next grasp/retry. "
         "Finally propose revised params.\n"
+        "If visual_guidance is provided, treat it as additional evidence from "
+        "rendered images. Do not assume image content beyond visual_guidance.\n"
         "Return the complete params object for the revised primitive. Params omitted "
         "from the new object are removed from the primitive; params set to an empty "
         "string are also removed.\n"
@@ -131,6 +133,7 @@ def _build_user_prompt(
     prior_learning_successes: list[dict[str, Any]] | None = None,
     prior_failure_reasons: list[str] | None = None,
     human_guidance: str | None = None,
+    visual_guidance: dict[str, Any] | None = None,
     scene: dict[str, Any] | None = None,
     scene_before: dict[str, Any] | None = None,
     scene_after: dict[str, Any] | None = None,
@@ -148,6 +151,8 @@ def _build_user_prompt(
         parts.append(f"scene_before:{json_block(scene_before)}")
     if scene_after is not None:
         parts.append(f"scene_after:{json_block(scene_after)}")
+    if visual_guidance:
+        parts.append(f"visual_guidance:{json_block(visual_guidance)}")
     if scene is not None:
         positions = _scene_positions_block(scene, resolved)
         if positions:
@@ -183,6 +188,7 @@ def build_revise_primitive_prompt(
     prior_learning_successes: list[dict[str, Any]] | None = None,
     prior_failure_reasons: list[str] | None = None,
     human_guidance: str | None = None,
+    visual_guidance: dict[str, Any] | None = None,
     scene_before: dict[str, Any] | None = None,
     scene_after: dict[str, Any] | None = None,
 ) -> RevisePrimitivePrompt:
@@ -199,6 +205,7 @@ def build_revise_primitive_prompt(
         prior_learning_successes=prior_learning_successes,
         prior_failure_reasons=prior_failure_reasons,
         human_guidance=human_guidance,
+        visual_guidance=visual_guidance,
         scene=scene,
         scene_before=scene_before,
         scene_after=scene_after,

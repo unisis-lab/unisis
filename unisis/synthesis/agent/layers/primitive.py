@@ -41,6 +41,7 @@ from unisis.synthesis.agent.vision import (
     VisionCaptureRequest,
     build_hybrid_view_specs,
     capture_views,
+    observe_revise_vision,
     write_manifest_json,
 )
 from unisis.synthesis.utils import UnisisBaseEnv
@@ -94,9 +95,9 @@ class PrimitiveLayer:
         log_scope: str,
         fail_index: int | None = None,
         fail_tool: str = "",
-    ) -> None:
+    ) -> dict[str, Any] | None:
         if not self._runner.enable_vision_capture_on_revise:
-            return
+            return None
         try:
             source_object = str(
                 resolved.get("source_object") or resolved.get("target_object") or ""
@@ -118,6 +119,7 @@ class PrimitiveLayer:
             output_dir = (
                 self._runner.vision_output_dir
                 / run_id
+                / "vision"
                 / (
                     f"subtask_{subtask_retry:02d}_"
                     f"primitive_{primitive_index + 1:02d}_"
@@ -156,12 +158,50 @@ class PrimitiveLayer:
                     f"manifest={manifest_path}",
                     scope=log_scope,
                 )
+            if (
+                self._runner.enable_visual_guidance_on_revise
+                and str(primitive_check.get("reason") or "") != "EXEC_ERROR"
+            ):
+                try:
+                    if self._runner._log_enabled("debug"):
+                        ok_count = sum(1 for item in manifest.captures if item.ok)
+                        agent_log.log_debug(
+                            "Revise visual guidance request: "
+                            f"captures={ok_count}/{len(manifest.captures)} ok, "
+                            f"manifest={manifest_path}",
+                            scope=log_scope,
+                        )
+                    guidance = observe_revise_vision(
+                        manifest,
+                        output_language=self._runner.llm_output_language,
+                        ui_pump=(
+                            self._runner._pump_env.pump_interactive_ui
+                            if self._runner._pump_env is not None
+                            else None
+                        ),
+                        transcript_recorder=self._runner._llm_transcript_recorder,
+                    )
+                except Exception as exc:
+                    if self._runner.verbose:
+                        agent_log.log_info(
+                            f"Revise visual guidance skipped: {exc}",
+                            scope=log_scope,
+                        )
+                    return None
+                if guidance and self._runner.verbose:
+                    agent_log.log_info(
+                        "Revise visual guidance generated.",
+                        scope=log_scope,
+                    )
+                return guidance
+            return None
         except Exception as exc:
             if self._runner.verbose:
                 agent_log.log_info(
                     f"Revise vision capture skipped: {exc}",
                     scope=log_scope,
                 )
+        return None
 
     def _continue_revision_session(
         self,
@@ -205,6 +245,7 @@ class PrimitiveLayer:
         llm_phase: str = "revise_primitive",
         scene_before: dict[str, Any] | None = None,
         scene_after: dict[str, Any] | None = None,
+        visual_guidance: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         remaining = plan_primitives[primitive_index + 1 :]
         human_guidance = self._read_revision_human_guidance(
@@ -230,6 +271,7 @@ class PrimitiveLayer:
             prior_learning_successes=self._runner._learning_successes_for_prompt,
             prior_failure_reasons=self._runner._failure_reasons_for_prompt,
             human_guidance=human_guidance,
+            visual_guidance=visual_guidance,
             scene_before=scene_before,
             scene_after=scene_after,
         )
@@ -351,7 +393,7 @@ class PrimitiveLayer:
             result=result,
             primitive_check=primitive_check,
         )
-        self._capture_revise_vision(
+        visual_guidance = self._capture_revise_vision(
             env,
             scene=scene,
             resolved=resolved,
@@ -380,6 +422,7 @@ class PrimitiveLayer:
             log_scope=log_scope,
             llm_phase="primitive_revise",
             scene_after=scene_after,
+            visual_guidance=visual_guidance,
         )
         revised["tool"] = original_tool
         plan_primitives[primitive_index] = revised
@@ -434,12 +477,13 @@ class PrimitiveLayer:
                 env, object_name=operated_object, include_object_obb=True
             )
             revise_vision_captured = False
+            visual_guidance: dict[str, Any] | None = None
 
             def _capture_preview_failure_vision(
                 _result: dict[str, Any],
                 check: dict[str, Any],
             ) -> None:
-                nonlocal revise_vision_captured
+                nonlocal revise_vision_captured, visual_guidance
                 if scene is None:
                     return
                 session_attempt_for_capture = (
@@ -447,7 +491,7 @@ class PrimitiveLayer:
                     if session is not None
                     else attempt
                 )
-                self._capture_revise_vision(
+                visual_guidance = self._capture_revise_vision(
                     env,
                     scene=scene,
                     resolved=resolved,
@@ -580,7 +624,7 @@ class PrimitiveLayer:
                     scope=log_scope,
                 )
             if not revise_vision_captured:
-                self._capture_revise_vision(
+                visual_guidance = self._capture_revise_vision(
                     env,
                     scene=scene,
                     resolved=resolved,
@@ -610,6 +654,7 @@ class PrimitiveLayer:
                 llm_phase="primitive_revise",
                 scene_before=scene_before,
                 scene_after=scene_after,
+                visual_guidance=visual_guidance,
             )
             revised["tool"] = original_tool
             plan_primitives[primitive_index] = revised

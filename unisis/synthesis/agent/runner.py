@@ -12,6 +12,10 @@ from typing import Any
 
 from unisis.synthesis.agent import agent_log
 from unisis.synthesis.agent.layers import PrimitiveLayer, SubtaskLayer, TaskLayer
+from unisis.synthesis.agent.llm_transcript import (
+    LLMTranscriptRecorder,
+    default_llm_transcript_dir,
+)
 from unisis.synthesis.agent.prompts import (
     DEFAULT_LLM_OUTPUT_LANGUAGE,
     append_llm_output_language,
@@ -45,6 +49,9 @@ class TaskAgentRunner:
         interactive_revision_guidance: bool = False,
         vision_output_dir: Path | str | None = None,
         enable_vision_capture_on_revise: bool = True,
+        enable_visual_guidance_on_revise: bool = False,
+        llm_transcript_dir: Path | str | None = None,
+        enable_llm_transcript: bool = True,
         llm_output_language: str | None = None,
         log_level: str | None = None,
         # Legacy alias for max_subtask_retries.
@@ -73,7 +80,13 @@ class TaskAgentRunner:
         self.interactive_revision_guidance = bool(interactive_revision_guidance)
         self.vision_output_dir = Path(vision_output_dir or "output/agent_vision")
         self.enable_vision_capture_on_revise = bool(enable_vision_capture_on_revise)
+        self.enable_visual_guidance_on_revise = bool(enable_visual_guidance_on_revise)
+        self.llm_transcript_dir = Path(
+            llm_transcript_dir or default_llm_transcript_dir()
+        )
+        self.enable_llm_transcript = bool(enable_llm_transcript)
         self.run_id = ""
+        self._llm_transcript_recorder: LLMTranscriptRecorder | None = None
         self._pump_env: UnisisBaseEnv | None = None
         self._learning_successes_for_prompt: list[dict[str, Any]] = []
         self._failure_reasons_for_prompt: list[str] = []
@@ -121,6 +134,20 @@ class TaskAgentRunner:
         )
         if log_llm_debug:
             agent_log.log_llm_stream_end()
+        recorder = self._llm_transcript_recorder
+        if recorder is not None:
+            messages: list[dict[str, Any]] = [
+                {"role": "system", "content": system_with_language},
+            ]
+            if history:
+                messages.extend(copy.deepcopy(history))
+            messages.append({"role": "user", "content": user})
+            recorder.record_turn(
+                phase,
+                messages,
+                raw_text,
+                temperature=0.2,
+            )
         return raw_text
 
     def _read_line(self, prompt: str) -> str | None:
@@ -189,9 +216,18 @@ class TaskAgentRunner:
         task_text: str,
         pre_steps: int = 100,
         randomize_target_yaw: bool = False,
+        run_id: str | None = None,
     ) -> TaskAgentResult:
         self._pump_env = env
-        self.run_id = time.strftime("%Y%m%d_%H%M%S")
+        self.run_id = run_id or time.strftime("%Y%m%d_%H%M%S")
+        if self.enable_llm_transcript:
+            self._llm_transcript_recorder = LLMTranscriptRecorder(
+                run_id=self.run_id,
+                output_dir=self.llm_transcript_dir,
+                model_name=self.llm_config.model,
+            )
+        else:
+            self._llm_transcript_recorder = None
         scene = build_scene_context(
             env,
             scene_yaml_path=scene_yaml_path,
@@ -367,8 +403,25 @@ class TaskAgentRunner:
                         "reason": "FULL_TASK_REPLAY_NOT_IMPLEMENTED",
                     }
                 )
-            return TaskAgentResult(
-                success=True,
+            return self._finalize_run_result(
+                TaskAgentResult(
+                    success=True,
+                    attempts=task_attempts,
+                    resolved=last_resolved,
+                    last_plan=last_plan,
+                    last_evaluation=last_eval,
+                    history=history,
+                    verified_primitives=verified_primitives,
+                    verified_subtasks=verified_subtasks,
+                    validation_runs=validation_runs,
+                    learning_successes=learning_successes,
+                    primitive_revisions=primitive_revisions,
+                )
+            )
+
+        return self._finalize_run_result(
+            TaskAgentResult(
+                success=False,
                 attempts=task_attempts,
                 resolved=last_resolved,
                 last_plan=last_plan,
@@ -376,19 +429,12 @@ class TaskAgentRunner:
                 history=history,
                 verified_primitives=verified_primitives,
                 verified_subtasks=verified_subtasks,
-                validation_runs=validation_runs,
-                learning_successes=learning_successes,
                 primitive_revisions=primitive_revisions,
             )
-
-        return TaskAgentResult(
-            success=False,
-            attempts=task_attempts,
-            resolved=last_resolved,
-            last_plan=last_plan,
-            last_evaluation=last_eval,
-            history=history,
-            verified_primitives=verified_primitives,
-            verified_subtasks=verified_subtasks,
-            primitive_revisions=primitive_revisions,
         )
+
+    def _finalize_run_result(self, result: TaskAgentResult) -> TaskAgentResult:
+        recorder = self._llm_transcript_recorder
+        if recorder is not None:
+            result.llm_transcript_dir = str(recorder.finalize())
+        return result
