@@ -43,6 +43,8 @@ class TaskAgentRunner:
         validation_run_count: int = 1,
         min_agent_successes: int = 3,
         interactive_revision_guidance: bool = False,
+        vision_output_dir: Path | str | None = None,
+        enable_vision_capture_on_revise: bool = True,
         llm_output_language: str | None = None,
         log_level: str | None = None,
         # Legacy alias for max_subtask_retries.
@@ -69,6 +71,9 @@ class TaskAgentRunner:
         )
         self.validation_run_count = max(0, int(validation_run_count))
         self.interactive_revision_guidance = bool(interactive_revision_guidance)
+        self.vision_output_dir = Path(vision_output_dir or "output/agent_vision")
+        self.enable_vision_capture_on_revise = bool(enable_vision_capture_on_revise)
+        self.run_id = ""
         self._pump_env: UnisisBaseEnv | None = None
         self._learning_successes_for_prompt: list[dict[str, Any]] = []
         self._failure_reasons_for_prompt: list[str] = []
@@ -186,6 +191,7 @@ class TaskAgentRunner:
         randomize_target_yaw: bool = False,
     ) -> TaskAgentResult:
         self._pump_env = env
+        self.run_id = time.strftime("%Y%m%d_%H%M%S")
         scene = build_scene_context(
             env,
             scene_yaml_path=scene_yaml_path,

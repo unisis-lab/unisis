@@ -56,6 +56,7 @@ def slim_tunable_params(primitives: list[dict[str, Any]]) -> dict[str, Any]:
                     "region",
                     "bottom_clearance",
                     "preplace_offset",
+                    "xy_offset",
                 )
                 if k in params
             }

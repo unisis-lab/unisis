@@ -19,6 +19,7 @@ from ...engines.placement import (
     ContainerVolumeRegionEngine,
     PlacementContext,
     PlacementRegionEngine,
+    PointGoalRegionEngine,
     SitePlacementRegionEngine,
     SupportSurfaceRegionEngine,
 )
@@ -50,6 +51,7 @@ _ENGINE_FACTORIES = {
     "site": SitePlacementRegionEngine,
     "support_surface": SupportSurfaceRegionEngine,
     "container_volume": ContainerVolumeRegionEngine,
+    "point_goal": PointGoalRegionEngine,
 }
 
 __all__ = ["put_into_region", "put_on_region"]
@@ -142,7 +144,7 @@ def _place_entity(
         else target_object.get_quat()
     )
 
-    engine = _build_placement_engine(
+    engine, engine_contexts = _build_placement_engine(
         relation=relation,
         region=region,
         placement_kwargs=placement_kwargs,
@@ -163,10 +165,19 @@ def _place_entity(
             "target_entity": target_object,
             "target_mesh_entity": target_mesh_entity,
             "placement_kwargs": placement_kwargs,
+            "placement_engine_contexts": engine_contexts,
         },
     )
     candidates = engine.run(object_mesh, target_mesh, context)
     if not candidates:
+        engine_specs = placement_kwargs.get("placement_engine")
+        if isinstance(engine_specs, dict) and "point_goal" in engine_specs:
+            raise RuntimeError(
+                "No placement region candidates from point_goal for "
+                f"{grasped_object_name!r} -> {target_object_name!r}. "
+                "Check placement_engine.point_goal.context.goal_point and that "
+                f"target_object_name {target_object_name!r} has a valid support mesh."
+            )
         region_hint = f" region={region!r}" if region else ""
         raise RuntimeError(
             "No placement region candidates generated for "
@@ -466,12 +477,24 @@ def _resolve_target_mesh_entity(
     return target_link
 
 
+def _raise_unknown_placement_engine_keys(
+    scope: str,
+    payload: dict[str, Any],
+    allowed: frozenset[str],
+) -> None:
+    unknown = sorted(set(payload) - allowed)
+    if unknown:
+        raise ValueError(
+            f"Unknown keys under {scope}: {unknown}. Allowed keys: {sorted(allowed)}."
+        )
+
+
 def _build_placement_engine(
     *,
     relation: str,
     region: str | None,
     placement_kwargs: dict[str, Any],
-) -> PlacementRegionEngine:
+) -> tuple[PlacementRegionEngine, dict[str, dict[str, Any]]]:
     engine_specs = placement_kwargs.get("placement_engine")
     if engine_specs is None:
         if region is not None:
@@ -487,6 +510,7 @@ def _build_placement_engine(
         )
 
     engines = []
+    engine_contexts: dict[str, dict[str, Any]] = {}
     for engine_name_raw, engine_config_raw in engine_specs.items():
         engine_name = str(engine_name_raw)
         engine_factory = _ENGINE_FACTORIES.get(engine_name)
@@ -499,12 +523,32 @@ def _build_placement_engine(
                 f"Unknown keys under placement_kwargs.placement_engine.{engine_name}: {unknown}."
             )
         engine_init = engine_config.get("init", {}) or {}
+        engine_context = engine_config.get("context", {}) or {}
         if not isinstance(engine_init, dict):
             raise ValueError(
                 f"placement_kwargs['placement_engine'][{engine_name!r}]['init'] must be a mapping."
             )
+        if not isinstance(engine_context, dict):
+            raise ValueError(
+                f"placement_kwargs['placement_engine'][{engine_name!r}]['context'] must be a mapping."
+            )
+        allowed_init = getattr(engine_factory, "allowed_init_keys", None)
+        if callable(allowed_init):
+            _raise_unknown_placement_engine_keys(
+                f"placement_kwargs.placement_engine.{engine_name}.init",
+                engine_init,
+                allowed_init(),
+            )
+        allowed_context = getattr(engine_factory, "allowed_context_keys", None)
+        if callable(allowed_context):
+            _raise_unknown_placement_engine_keys(
+                f"placement_kwargs.placement_engine.{engine_name}.context",
+                engine_context,
+                allowed_context(),
+            )
+        engine_contexts[engine_name] = dict(engine_context)
         engines.append(engine_factory(**engine_init))
-    return PlacementRegionEngine(engines)
+    return PlacementRegionEngine(engines), engine_contexts
 
 
 def _resolve_object_goal_quat(

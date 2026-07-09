@@ -99,6 +99,16 @@ Resolve ids:
 - put_on_region.params.grasped_object_name must equal source_object.
 - put_on_region.params.target_object_name must equal target_container.
 - put_on_region.params.region is optional. Set it only when target_region is provided by scene context; otherwise omit it. Never invent a region name.
+- Placement engine choice for put_on_region / put_into_region.params.placement_engine:
+  - When resolved_hint includes goal_point: use put_on_region, omit region, and set
+    placement_engine.point_goal with goal_point copied verbatim from resolved_hint
+    into placement_engine.point_goal.context.goal_point. Also copy
+    resolved_hint.goal_half_size into context when present. Example:
+    "placement_engine":{{"point_goal":{{"init":{{"snap_goal_to_mesh":true}},
+    "context":{{"goal_point":[-0.06,0.08,0.5413]}}}}}}
+  - When target_region is provided (MJCF site from targets[].regions): set params.region
+    to that exact site name and omit placement_engine.
+  - Otherwise omit both region and placement_engine to use the default geometry engine.
 - Use put_on_region when the subgoal places the object onto a support surface.
 - Use put_into_region when the subgoal places the object inside a container region.
 

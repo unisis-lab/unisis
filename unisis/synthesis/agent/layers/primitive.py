@@ -6,6 +6,7 @@ import copy
 import json
 import time
 import traceback
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from unisis.synthesis.agent import agent_log
@@ -35,6 +36,12 @@ from unisis.synthesis.agent.tools import (
     execute_primitive,
     grasp_kwargs_from_params,
     placement_kwargs_from_params,
+)
+from unisis.synthesis.agent.vision import (
+    VisionCaptureRequest,
+    build_hybrid_view_specs,
+    capture_views,
+    write_manifest_json,
 )
 from unisis.synthesis.utils import UnisisBaseEnv
 from unisis.synthesis.utils.debug import (
@@ -72,6 +79,89 @@ def _should_defer_failure_to_subtask(
 class PrimitiveLayer:
     def __init__(self, runner: TaskAgentRunner) -> None:
         self._runner = runner
+
+    def _capture_revise_vision(
+        self,
+        env: UnisisBaseEnv,
+        *,
+        scene: dict[str, Any],
+        resolved: dict[str, Any],
+        primitive_index: int,
+        tool: str,
+        subtask_retry: int,
+        attempt: int,
+        primitive_check: dict[str, Any],
+        log_scope: str,
+        fail_index: int | None = None,
+        fail_tool: str = "",
+    ) -> None:
+        if not self._runner.enable_vision_capture_on_revise:
+            return
+        try:
+            source_object = str(
+                resolved.get("source_object") or resolved.get("target_object") or ""
+            )
+            target_object = str(
+                resolved.get("target_container") or resolved.get("target_object") or ""
+            )
+            target_region = str(resolved.get("target_region") or "").strip()
+            include_relative = bool(source_object or target_object)
+            views = build_hybrid_view_specs(
+                env,
+                fixed_view_ids=["front", "top", "left", "right"],
+                include_relative=include_relative,
+                source_object=source_object,
+                target_object=target_object,
+                res=(640, 480),
+            )
+            run_id = self._runner.run_id or "agent_run"
+            output_dir = (
+                self._runner.vision_output_dir
+                / run_id
+                / (
+                    f"subtask_{subtask_retry:02d}_"
+                    f"primitive_{primitive_index + 1:02d}_"
+                    f"attempt_{attempt:02d}"
+                )
+            )
+            req = VisionCaptureRequest(
+                run_id=run_id,
+                phase="primitive_revise",
+                output_dir=output_dir,
+                task_text=str(scene.get("task_text") or ""),
+                scene_yaml=str(scene.get("scene_yaml") or ""),
+                primitive_index=primitive_index,
+                tool=tool,
+                source_object=source_object,
+                target_object=target_object,
+                target_region=target_region,
+                views=views,
+                metadata={
+                    "subtask_retry": subtask_retry,
+                    "attempt": attempt,
+                    "primitive_index": primitive_index,
+                    "tool": tool,
+                    "failure_reason": str(primitive_check.get("reason") or ""),
+                    "fail_index": fail_index,
+                    "fail_tool": fail_tool,
+                },
+            )
+            manifest = capture_views(env, req)
+            manifest_path = write_manifest_json(manifest, output_dir / "manifest.json")
+            if self._runner.verbose:
+                ok_count = sum(1 for item in manifest.captures if item.ok)
+                agent_log.log_info(
+                    "Revise vision captured: "
+                    f"{ok_count}/{len(manifest.captures)} ok, "
+                    f"manifest={manifest_path}",
+                    scope=log_scope,
+                )
+        except Exception as exc:
+            if self._runner.verbose:
+                agent_log.log_info(
+                    f"Revise vision capture skipped: {exc}",
+                    scope=log_scope,
+                )
 
     def _continue_revision_session(
         self,
@@ -261,6 +351,19 @@ class PrimitiveLayer:
             result=result,
             primitive_check=primitive_check,
         )
+        self._capture_revise_vision(
+            env,
+            scene=scene,
+            resolved=resolved,
+            primitive_index=primitive_index,
+            tool=original_tool,
+            subtask_retry=subtask_retry,
+            attempt=attempt,
+            primitive_check=primitive_check,
+            log_scope=log_scope,
+            fail_index=downstream_failed_index,
+            fail_tool=downstream_tool,
+        )
         revised = self.revise_params(
             scene,
             resolved,
@@ -330,6 +433,35 @@ class PrimitiveLayer:
             scene_before = build_primitive_scene_snapshot(
                 env, object_name=operated_object, include_object_obb=True
             )
+            revise_vision_captured = False
+
+            def _capture_preview_failure_vision(
+                _result: dict[str, Any],
+                check: dict[str, Any],
+            ) -> None:
+                nonlocal revise_vision_captured
+                if scene is None:
+                    return
+                session_attempt_for_capture = (
+                    len(session.simulation_attempts) + 1
+                    if session is not None
+                    else attempt
+                )
+                self._capture_revise_vision(
+                    env,
+                    scene=scene,
+                    resolved=resolved,
+                    primitive_index=primitive_index,
+                    tool=original_tool,
+                    subtask_retry=subtask_retry,
+                    attempt=session_attempt_for_capture,
+                    primitive_check=check,
+                    log_scope=log_scope,
+                    fail_index=primitive_index,
+                    fail_tool=original_tool,
+                )
+                revise_vision_captured = True
+
             try:
                 preview_result: dict[str, Any] | None = None
                 preview_check: dict[str, Any] | None = None
@@ -344,6 +476,7 @@ class PrimitiveLayer:
                         resolved=resolved,
                         eval_ctx=eval_ctx,
                         primitive_index=primitive_index,
+                        on_preview_failure=_capture_preview_failure_vision,
                     )
                     if self._runner.verbose:
                         agent_log.log_primitive_check(
@@ -446,6 +579,20 @@ class PrimitiveLayer:
                     fail_index=primitive_index,
                     scope=log_scope,
                 )
+            if not revise_vision_captured:
+                self._capture_revise_vision(
+                    env,
+                    scene=scene,
+                    resolved=resolved,
+                    primitive_index=primitive_index,
+                    tool=original_tool,
+                    subtask_retry=subtask_retry,
+                    attempt=session_attempt,
+                    primitive_check=primitive_check,
+                    log_scope=log_scope,
+                    fail_index=primitive_index,
+                    fail_tool=original_tool,
+                )
             revised = self.revise_params(
                 scene,
                 resolved,
@@ -502,6 +649,8 @@ class PrimitiveLayer:
         resolved: dict[str, Any],
         eval_ctx: PrimitiveEvalContext,
         primitive_index: int,
+        on_preview_failure: Callable[[dict[str, Any], dict[str, Any]], None]
+        | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         tool = str(primitive.get("tool", "") or "")
         if tool == "grasp_object":
@@ -511,6 +660,7 @@ class PrimitiveLayer:
                 resolved=resolved,
                 eval_ctx=eval_ctx,
                 primitive_index=primitive_index,
+                on_preview_failure=on_preview_failure,
             )
         if tool in {"put_into_region", "put_on_region"}:
             return self._preview_placement(
@@ -519,6 +669,7 @@ class PrimitiveLayer:
                 resolved=resolved,
                 primitive_index=primitive_index,
                 relation="on" if tool == "put_on_region" else "in",
+                on_preview_failure=on_preview_failure,
             )
         raise ValueError(f"preview is not supported for tool {tool!r}")
 
@@ -530,6 +681,8 @@ class PrimitiveLayer:
         resolved: dict[str, Any],
         eval_ctx: PrimitiveEvalContext,
         primitive_index: int,
+        on_preview_failure: Callable[[dict[str, Any], dict[str, Any]], None]
+        | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         params = (
             primitive.get("params") if isinstance(primitive.get("params"), dict) else {}
@@ -595,6 +748,8 @@ class PrimitiveLayer:
                     "candidate_points": self._candidate_points(preview),
                     "pose_sequence_debug": preview.get("pose_sequence_debug"),
                 }
+                if on_preview_failure is not None:
+                    on_preview_failure(result, check)
             return result, check
         finally:
             restore_run_local_state(env, preview_state)
@@ -607,6 +762,8 @@ class PrimitiveLayer:
         resolved: dict[str, Any],
         primitive_index: int,
         relation: str,
+        on_preview_failure: Callable[[dict[str, Any], dict[str, Any]], None]
+        | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         del resolved
         params = (
@@ -687,6 +844,8 @@ class PrimitiveLayer:
                     "candidate_points": self._placement_candidate_points(preview),
                     "pose_sequence_debug": preview.get("pose_sequence_debug"),
                 }
+                if on_preview_failure is not None:
+                    on_preview_failure(result, check)
             return result, check
         finally:
             restore_run_local_state(env, preview_state)
@@ -771,9 +930,23 @@ class PrimitiveLayer:
         )
         line = self._runner._read_line(prompt)
         if line is None:
+            agent_log.log_info(
+                "未收到人工引导输入，继续使用 Agent 自动修订。",
+                scope="Primitive",
+            )
             return None
         line = line.strip()
-        return line or None
+        if not line:
+            agent_log.log_info(
+                "人工引导已跳过，继续使用 Agent 自动修订。",
+                scope="Primitive",
+            )
+            return None
+        agent_log.log_info(
+            f"已收到人工引导：{line}",
+            scope="Primitive",
+        )
+        return line
 
     def _run_primitive_recheck(
         self,

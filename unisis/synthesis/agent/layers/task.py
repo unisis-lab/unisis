@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
 from unisis.synthesis.agent import agent_log
 from unisis.synthesis.agent.prompts import build_task_decompose_prompt
 from unisis.synthesis.agent.runner_types import Subgoal, TaskPlan
@@ -18,6 +20,18 @@ _SUPPORTED_TASK_ACTIONS = {
     "close",
     "unsupported",
 }
+
+
+def _parse_xyz(raw: Any) -> list[float] | None:
+    if raw is None:
+        return None
+    try:
+        values = np.asarray(raw, dtype=np.float64).reshape(-1)[:3]
+    except (TypeError, ValueError):
+        return None
+    if values.shape != (3,):
+        return None
+    return [float(x) for x in values]
 
 
 class TaskLayer:
@@ -71,11 +85,19 @@ class TaskLayer:
                     raise ValueError(
                         f"pick_place subgoal {subgoal_id!r} missing {key!r}: {raw}"
                     )
-            resolved = {
+            normalized = {
                 "source_object": str(resolved["source_object"]),
                 "target_container": str(resolved["target_container"]),
-                "target_region": str(resolved.get("target_region") or "contain_region"),
+                "target_region": str(resolved.get("target_region") or "").strip(),
             }
+            goal_point = _parse_xyz(resolved.get("goal_point"))
+            if goal_point is not None:
+                normalized["goal_point"] = goal_point
+                normalized["target_region"] = ""
+                goal_half_size = _parse_xyz(resolved.get("goal_half_size"))
+                if goal_half_size is not None:
+                    normalized["goal_half_size"] = goal_half_size
+            resolved = normalized
         elif action == "set_turn_state":
             if "target_object" not in resolved:
                 raise ValueError(

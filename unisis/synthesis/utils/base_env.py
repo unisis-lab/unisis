@@ -568,6 +568,7 @@ class UnisisBaseEnv:
     ) -> Any:
         """Register a robot entity, create its adapter, and optionally mark it as default."""
         robot_config = dict(config)
+        robot_config["robot"] = True
         tags = list(robot_config.get("tags") or [])
         if not any(str(t).lower() == "robot" for t in tags):
             tags.insert(0, "robot")

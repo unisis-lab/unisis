@@ -17,13 +17,63 @@ from unisis.synthesis.utils.api.queries.state_queries import (
 from unisis.synthesis.utils.engines.grasp.geometry import extract_entity_trimesh
 from unisis.synthesis.utils.engines.placement.site_engine import _load_mjcf_sites
 
+_SUPPORT_SURFACE_SUFFIXES = ("_top", "_surface")
 
-def _load_scene_doc(yaml_path: Path) -> dict[str, Any]:
+
+def _load_yaml_doc(yaml_path: Path) -> dict[str, Any]:
     with open(yaml_path, "r", encoding="utf-8") as f:
         doc = yaml.safe_load(f) or {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def _load_scene_doc(yaml_path: Path) -> dict[str, Any]:
+    doc = _load_yaml_doc(yaml_path)
     if isinstance(doc.get("scene"), dict):
         return doc["scene"]
-    return doc if isinstance(doc, dict) else {}
+    return doc
+
+
+def _parse_xyz(raw: Any) -> list[float] | None:
+    if raw is None:
+        return None
+    try:
+        values = np.asarray(raw, dtype=np.float64).reshape(-1)[:3]
+    except (TypeError, ValueError):
+        return None
+    if values.shape != (3,):
+        return None
+    return [float(x) for x in values]
+
+
+def _resolve_support_entity(shared_support_surface: str) -> str:
+    name = str(shared_support_surface or "").strip()
+    for suffix in _SUPPORT_SURFACE_SUFFIXES:
+        if name.endswith(suffix):
+            return name[: -len(suffix)]
+    return name
+
+
+def _parse_task_goal(yaml_doc: dict[str, Any]) -> dict[str, Any] | None:
+    task = yaml_doc.get("task")
+    if not isinstance(task, dict):
+        return None
+    goal_point = _parse_xyz(task.get("goal_point"))
+    if goal_point is None:
+        return None
+    source_object = str(task.get("target_id") or "").strip()
+    support_raw = str(task.get("shared_support_surface") or "").strip()
+    target_container = _resolve_support_entity(support_raw) if support_raw else ""
+    if not source_object or not target_container:
+        return None
+    out: dict[str, Any] = {
+        "source_object": source_object,
+        "target_container": target_container,
+        "goal_point": goal_point,
+    }
+    goal_half_size = _parse_xyz(task.get("goal_half_size"))
+    if goal_half_size is not None:
+        out["goal_half_size"] = goal_half_size
+    return out
 
 
 def _container_mjcf_regions(
@@ -52,6 +102,7 @@ def build_scene_context(
     task_text: str,
 ) -> dict[str, Any]:
     """Return a JSON-serializable scene snapshot for prompts."""
+    yaml_doc = _load_yaml_doc(scene_yaml_path)
     scene_doc = _load_scene_doc(scene_yaml_path)
     metadata = (
         scene_doc.get("metadata") if isinstance(scene_doc.get("metadata"), dict) else {}
@@ -96,11 +147,17 @@ def build_scene_context(
                 "stove",
                 "microwave",
                 "drawer",
+                "table",
+                "desk",
+                "shelf",
+                "counter",
+                "stand",
             )
         )
     ]
     container_regions = _container_mjcf_regions(env, containers)
-    return {
+    task_goal = _parse_task_goal(yaml_doc)
+    out: dict[str, Any] = {
         "task_text": task_text,
         "scene_yaml": str(scene_yaml_path),
         "metadata_language": language,
@@ -114,6 +171,9 @@ def build_scene_context(
         "object_positions": positions,
         "known_entities": known_entities,
     }
+    if task_goal is not None:
+        out["task_goal"] = task_goal
+    return out
 
 
 def _round_xyz(value: Any, *, digits: int = 3) -> list[float]:

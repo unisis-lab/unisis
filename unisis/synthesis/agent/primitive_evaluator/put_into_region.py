@@ -60,6 +60,7 @@ def _resolve_placement_region(
     target_object: str,
     region: str | None,
     relation: str,
+    placement_kwargs: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Use the same region engines as placement primitives to locate the goal volume."""
     grasped_object = env.require_entity(object_name)
@@ -81,8 +82,8 @@ def _resolve_placement_region(
         if hasattr(target_mesh_entity, "get_quat")
         else target_entity.get_quat()
     )
-    placement_kwargs = _normalize_placement_kwargs(None)
-    engine = _build_placement_engine(
+    placement_kwargs = _normalize_placement_kwargs(placement_kwargs)
+    engine, engine_contexts = _build_placement_engine(
         relation=relation,
         region=region,
         placement_kwargs=placement_kwargs,
@@ -102,6 +103,7 @@ def _resolve_placement_region(
             "target_entity": target_entity,
             "target_mesh_entity": target_mesh_entity,
             "placement_kwargs": placement_kwargs,
+            "placement_engine_contexts": engine_contexts,
         },
     )
     candidates = engine.run(object_mesh, target_mesh, context)
@@ -149,6 +151,15 @@ def _legacy_entity_center_check(
     }
 
 
+def _placement_kwargs_from_primitive_params(
+    params: dict[str, Any],
+) -> dict[str, Any] | None:
+    placement_engine = params.get("placement_engine")
+    if isinstance(placement_engine, dict) and placement_engine:
+        return {"placement_engine": placement_engine}
+    return None
+
+
 def evaluate_place_region(
     env: UnisisBaseEnv,
     *,
@@ -190,6 +201,7 @@ def evaluate_place_region(
         target_object=target_object,
         region=step_region,
         relation=relation,
+        placement_kwargs=_placement_kwargs_from_primitive_params(params),
     )
     if region_info is not None:
         object_mesh = extract_entity_trimesh(

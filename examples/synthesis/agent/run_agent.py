@@ -126,6 +126,17 @@ def parse_args() -> argparse.Namespace:
         help="Prompt for one-line human guidance before each primitive revise.",
     )
     parser.add_argument(
+        "--vision-output-dir",
+        type=Path,
+        default=Path("output/agent_vision"),
+        help="Directory for revise-time vision captures.",
+    )
+    parser.add_argument(
+        "--disable-revise-vision-capture",
+        action="store_true",
+        help="Disable automatic image capture before primitive revise.",
+    )
+    parser.add_argument(
         "--llm-output-language",
         choices=("zh", "en"),
         default="en",
@@ -188,20 +199,43 @@ def resolve_task_text(task: str | None, scene_yaml_path: Path) -> str:
     with open(scene_yaml_path, "r", encoding="utf-8") as f:
         scene_doc = yaml.safe_load(f) or {}
 
-    candidates = [
-        scene_doc.get("task"),
-        scene_doc.get("task_text"),
-        scene_doc.get("language"),
-    ]
+    def extract_task_text_from_maybe_dict(task_value: object) -> list[str]:
+        """Support multiple YAML task representations.
+
+        Examples:
+        - task: "some text"
+        - task: {name: "...", description: "..."}
+        - task: {language: "..."}
+        """
+
+        if isinstance(task_value, str):
+            return [task_value]
+        if not isinstance(task_value, dict):
+            return []
+
+        # Prefer task.name; fall back to longer prose fields if name is absent.
+        for key in ("name", "description", "task_text", "language"):
+            val = task_value.get(key)
+            if isinstance(val, str) and val.strip():
+                return [val]
+        return []
+
+    candidates: list[str] = []
+    candidates.extend(extract_task_text_from_maybe_dict(scene_doc.get("task")))
+    # Keep legacy top-level fields.
+    for key in ("task_text", "language"):
+        val = scene_doc.get(key)
+        if isinstance(val, str) and val.strip():
+            candidates.append(val)
+
+    # Some scene YAMLs store task info under metadata.
     metadata = scene_doc.get("metadata")
     if isinstance(metadata, dict):
-        candidates.extend(
-            [
-                metadata.get("task"),
-                metadata.get("task_text"),
-                metadata.get("language"),
-            ]
-        )
+        candidates.extend(extract_task_text_from_maybe_dict(metadata.get("task")))
+        for key in ("task_text", "language"):
+            val = metadata.get(key)
+            if isinstance(val, str) and val.strip():
+                candidates.append(val)
 
     for candidate in candidates:
         if isinstance(candidate, str) and candidate.strip():
@@ -278,6 +312,8 @@ def main() -> None:
             validation_run_count=args.validation_runs,
             min_agent_successes=args.min_agent_successes,
             interactive_revision_guidance=args.interactive_revise,
+            vision_output_dir=args.vision_output_dir,
+            enable_vision_capture_on_revise=(not args.disable_revise_vision_capture),
             llm_output_language=args.llm_output_language,
             log_level=log_level,
             verbose=True,

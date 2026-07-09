@@ -80,7 +80,7 @@ class SubtaskLayer:
         return {
             "source_object": str(raw["source_object"]),
             "target_container": str(raw["target_container"]),
-            "target_region": str(raw.get("target_region") or "contain_region"),
+            "target_region": str(raw.get("target_region") or "").strip(),
         }
 
     def _resolve_set_turn_state(
@@ -127,7 +127,9 @@ class SubtaskLayer:
             )
         if subgoal.primitives is None:
             resolved, plan = self.resolve_and_plan_combined(scene, subgoal=subgoal)
-            subgoal.resolved = resolved
+            merged_resolved = dict(subgoal.resolved)
+            merged_resolved.update(resolved)
+            subgoal.resolved = merged_resolved
             subgoal.primitives = copy.deepcopy(plan.primitives)
             return plan
         primitives = copy.deepcopy(subgoal.primitives)

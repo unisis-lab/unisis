@@ -122,12 +122,28 @@ _PUT_INTO_REGION_REVISION_EXAMPLES = (
     (
         "Raise preplace_offset when descent collides with the container rim:\n"
         '{"grasped_object_name":"black_bowl_1","target_object_name":"wooden_cabinet_1",'
-        '"region":"contain_region","bottom_clearance":0.01,"preplace_offset":0.15}'
+        '"region":"example_region","bottom_clearance":0.01,"preplace_offset":0.15}'
+    ),
+    (
+        "When failure reason is XY_OFFSET, nudge placement in the target region "
+        "horizontal plane with xy_offset [dx, dy]. Use when the default center is "
+        "too far to reach (shift toward the robot) or a small region must fit "
+        "multiple objects (shift to a free corner/slot):\n"
+        '{"grasped_object_name":"tomato_sauce_1","target_object_name":"basket_1",'
+        '"bottom_clearance":0.12,"preplace_offset":0.1,"xy_offset":[-0.03,0.02]}'
     ),
 )
 
 
 _PUT_ON_REGION_REVISION_EXAMPLES = (
+    (
+        "Place at an explicit world goal point on a support surface. Copy goal_point "
+        "verbatim from resolved_hint; omit region:\n"
+        '{"grasped_object_name":"remote_control","target_object_name":"coffee_table",'
+        '"bottom_clearance":0.004,"preplace_offset":0.12,'
+        '"placement_engine":{"point_goal":{"init":{"snap_goal_to_mesh":true},'
+        '"context":{"goal_point":[-0.06,0.08,0.5413]}}}}'
+    ),
     (
         "Place a bowl on a plate using the inferred support surface. Omit region "
         "when the plate has no MJCF site:\n"
@@ -144,6 +160,46 @@ _PUT_ON_REGION_REVISION_EXAMPLES = (
         "support surface:\n"
         '{"grasped_object_name":"wine_bottle_1","target_object_name":"wooden_cabinet_1",'
         '"bottom_clearance":0.01,"preplace_offset":0.15}'
+    ),
+    (
+        "When failure reason is XY_OFFSET, nudge placement in the target region "
+        "horizontal plane with xy_offset [dx, dy]. Use when the default center is "
+        "too far to reach (shift toward the robot) or a small support area must "
+        "fit multiple objects (shift to a free spot on the plate/tray):\n"
+        '{"grasped_object_name":"black_bowl_1","target_object_name":"plate_1",'
+        '"bottom_clearance":0.01,"preplace_offset":0.1,"xy_offset":[0.04,-0.02]}'
+    ),
+)
+
+
+_PLACEMENT_EXTENDED_PARAMS: tuple[PrimitiveParamSpec, ...] = (
+    PrimitiveParamSpec(
+        "xy_offset",
+        (
+            "optional [dx, dy] meters in the target region horizontal plane; "
+            "default [0, 0]. Nudge when XY_OFFSET: shift toward the robot if the "
+            "default center is too far to reach, or shift to a free corner when a "
+            "small region must fit multiple objects."
+        ),
+        required=False,
+    ),
+    PrimitiveParamSpec(
+        "approach_axis",
+        "optional placement approach axis such as -z; execute default is -z when omitted",
+        required=False,
+        expose_to_llm=False,
+    ),
+    PrimitiveParamSpec(
+        "object_anchor",
+        "optional object anchor on mesh, e.g. bottom_center; default bottom_center",
+        required=False,
+        expose_to_llm=False,
+    ),
+    PrimitiveParamSpec(
+        "object_orientation",
+        "optional orientation mapping for the placed object; usually omitted",
+        required=False,
+        expose_to_llm=False,
     ),
 )
 
@@ -632,6 +688,7 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
                 "preplace_offset",
                 "float meters above placement point before descent",
             ),
+            *_PLACEMENT_EXTENDED_PARAMS,
             PrimitiveParamSpec(
                 "approach_step_size",
                 "optional float cartesian placement approach step, default 0.002",
@@ -688,6 +745,15 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
                 required=False,
             ),
             PrimitiveParamSpec(
+                "placement_engine",
+                (
+                    "optional placement engine config: mapping from engine name to "
+                    "{init, context}. Use point_goal when resolved_hint provides "
+                    "goal_point; use region param instead when an MJCF site is known."
+                ),
+                required=False,
+            ),
+            PrimitiveParamSpec(
                 "bottom_clearance",
                 "float meters above target support surface for placement",
             ),
@@ -695,6 +761,7 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
                 "preplace_offset",
                 "float meters above placement point before descent",
             ),
+            *_PLACEMENT_EXTENDED_PARAMS,
             PrimitiveParamSpec(
                 "approach_step_size",
                 "optional float cartesian placement approach step, default 0.002",
@@ -723,9 +790,38 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
                 name="support_surface",
                 description=("Infer the upward support surface from target geometry."),
             ),
+            "point_goal": PrimitiveEngineSpec(
+                name="point_goal",
+                description=(
+                    "Place at an explicit world-space goal point on the support mesh."
+                ),
+                init_params=(
+                    PrimitiveParamSpec(
+                        "snap_goal_to_mesh",
+                        "bool snap goal Z onto target support mesh, default true",
+                        required=False,
+                    ),
+                ),
+                context_params=(
+                    PrimitiveParamSpec(
+                        "goal_point",
+                        "required [x,y,z] world goal copied from resolved_hint",
+                    ),
+                    PrimitiveParamSpec(
+                        "goal_half_size",
+                        "optional [hx,hy,hz] acceptance box half sizes",
+                        required=False,
+                    ),
+                ),
+            ),
         },
         engine_notes=(
-            "Uses placement engine selected by relation='on' and region name.",
+            "Uses placement engine selected by params.placement_engine, else by "
+            "relation='on' and region name.",
+            "When resolved_hint.goal_point is present, set "
+            "placement_engine.point_goal.context.goal_point verbatim; omit region.",
+            "When target_region is present, set params.region; omit placement_engine.",
+            "When neither, omit both to use support_surface.",
             "Approach axis is fixed to -z by execute_primitive.",
         ),
         revision_examples=_PUT_ON_REGION_REVISION_EXAMPLES,

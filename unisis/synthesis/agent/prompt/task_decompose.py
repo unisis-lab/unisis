@@ -28,7 +28,7 @@ Output schema:
       "id": "subtask_1",
       "instruction": "...",
       "action": "...",
-      "resolved": {},
+      "resolved": {"goal_point": [x, y, z] optional},
       "args": {},
       "depends_on": []
     }
@@ -36,7 +36,7 @@ Output schema:
 }
 
 Resolved fields:
-- pick_place: source_object, target_container, target_region.
+- pick_place: source_object, target_container, target_region, optional goal_point.
 - set_turn_state: target_object, target_link, desired_state ("on" or "off").
 - open/close: target_object, optional target_link.
 - unsupported: include reason in args.reason.
@@ -45,6 +45,12 @@ Rules:
 - For "put X on/in Y", use action=pick_place.
 - For pick_place, set target_container to Y and target_region to the best matching
   target region when the task names one; otherwise leave target_region empty.
+- When the user prompt provides task_goal, and a pick_place subgoal moves
+  task_goal.source_object, copy task_goal.source_object into resolved.source_object,
+  task_goal.target_container into resolved.target_container, copy
+  task_goal.goal_point verbatim (a 3-number [x, y, z] list) into resolved.goal_point,
+  and leave resolved.target_region empty. Also copy task_goal.goal_half_size into
+  resolved.goal_half_size when present. Never invent or round goal_point numbers.
 - For on/onto/on-top placement, prefer targets such as plate, stove, cabinet top,
   or tray surface; for in/inside/into placement, prefer basket, drawer, compartment,
   microwave interior, or similar container regions.
@@ -75,14 +81,18 @@ def _build_targets(scene: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _build_user_prompt(scene: dict[str, Any]) -> str:
-    return (
-        f"task:{scene['task_text']}\n"
-        f"metadata_language:{json_block(scene.get('metadata_language', ''))}\n"
-        f"manipulable:{json_block(scene['manipulable_objects'])}\n"
-        f"targets:{json_block(_build_targets(scene))}\n"
-        f"known_entities:{json_block(scene.get('known_entities', []))}\n"
-        f"positions:{json_block(round_positions(scene.get('object_positions', {})))}"
-    )
+    parts = [
+        f"task:{scene['task_text']}",
+        f"metadata_language:{json_block(scene.get('metadata_language', ''))}",
+        f"manipulable:{json_block(scene['manipulable_objects'])}",
+        f"targets:{json_block(_build_targets(scene))}",
+        f"known_entities:{json_block(scene.get('known_entities', []))}",
+        f"positions:{json_block(round_positions(scene.get('object_positions', {})))}",
+    ]
+    task_goal = scene.get("task_goal")
+    if isinstance(task_goal, dict):
+        parts.insert(1, f"task_goal:{json_block(task_goal)}")
+    return "\n".join(parts)
 
 
 def build_task_decompose_prompt(scene: dict[str, Any]) -> TaskDecomposePrompt:

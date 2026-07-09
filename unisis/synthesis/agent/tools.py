@@ -25,6 +25,13 @@ from unisis.synthesis.utils import (
 TOOL_NAMES: tuple[str, ...] = primitive_names()
 TOOL_CATALOG: list[dict[str, Any]] = primitive_catalog()
 
+AGENT_DEFAULT_NUM_WAYPOINTS = {
+    "grasp_object": 150,
+    "grasp_object_link": 150,
+    "put_into_region": 180,
+    "put_on_region": 180,
+}
+
 
 def _default_grasp_kwargs(
     *,
@@ -40,7 +47,7 @@ def _default_grasp_kwargs(
     local_aabb_surface_offset: float | None = None,
     approach_axis: Any | None = None,
     approach_axis_frame: str | None = None,
-    num_waypoints: int | None = None,
+    num_waypoints: int | None = AGENT_DEFAULT_NUM_WAYPOINTS["grasp_object"],
     approach_step_size: float | None = None,
     final_hold_ms: float | None = None,
 ) -> dict[str, Any]:
@@ -86,8 +93,7 @@ def _default_grasp_kwargs(
             }
         },
     }
-    if num_waypoints is not None:
-        grasp_kwargs["num_waypoints"] = num_waypoints
+    grasp_kwargs["num_waypoints"] = int(num_waypoints)
     if approach_step_size is not None:
         grasp_kwargs["approach_step_size"] = approach_step_size
     if final_hold_ms is not None:
@@ -119,9 +125,12 @@ def grasp_kwargs_from_params(params: dict[str, Any]) -> dict[str, Any]:
         approach_axis_frame=str(params["approach_axis_frame"])
         if params.get("approach_axis_frame") is not None
         else None,
-        num_waypoints=int(params["num_waypoints"])
-        if params.get("num_waypoints") is not None
-        else None,
+        num_waypoints=int(
+            params.get(
+                "num_waypoints",
+                AGENT_DEFAULT_NUM_WAYPOINTS["grasp_object"],
+            )
+        ),
         approach_step_size=float(params["approach_step_size"])
         if params.get("approach_step_size") is not None
         else None,
@@ -135,7 +144,7 @@ def _default_placement_kwargs(
     *,
     bottom_clearance: float = 0.0,
     preplace_offset: float = 0.0,
-    num_waypoints: int | None = None,
+    num_waypoints: int | None = AGENT_DEFAULT_NUM_WAYPOINTS["put_into_region"],
     approach_step_size: float | None = None,
     final_hold_ms: float | None = None,
 ) -> dict[str, Any]:
@@ -146,8 +155,7 @@ def _default_placement_kwargs(
         "bottom_clearance": bottom_clearance,
         "settle_steps": 0,
     }
-    if num_waypoints is not None:
-        placement_kwargs["num_waypoints"] = num_waypoints
+    placement_kwargs["num_waypoints"] = int(num_waypoints)
     if approach_step_size is not None:
         placement_kwargs["approach_step_size"] = approach_step_size
     if final_hold_ms is not None:
@@ -155,13 +163,24 @@ def _default_placement_kwargs(
     return placement_kwargs
 
 
+def _parse_xy_offset(value: Any) -> tuple[float, float] | None:
+    if value is None:
+        return None
+    if isinstance(value, (list, tuple)) and len(value) >= 2:
+        return (float(value[0]), float(value[1]))
+    raise ValueError("xy_offset must be a length-2 list or tuple, e.g. [0.0, 0.0].")
+
+
 def placement_kwargs_from_params(params: dict[str, Any]) -> dict[str, Any]:
-    return _default_placement_kwargs(
+    placement_kwargs = _default_placement_kwargs(
         bottom_clearance=float(params.get("bottom_clearance", 0.0)),
         preplace_offset=float(params.get("preplace_offset", 0.0)),
-        num_waypoints=int(params["num_waypoints"])
-        if params.get("num_waypoints") is not None
-        else None,
+        num_waypoints=int(
+            params.get(
+                "num_waypoints",
+                AGENT_DEFAULT_NUM_WAYPOINTS["put_into_region"],
+            )
+        ),
         approach_step_size=float(params["approach_step_size"])
         if params.get("approach_step_size") is not None
         else None,
@@ -169,6 +188,20 @@ def placement_kwargs_from_params(params: dict[str, Any]) -> dict[str, Any]:
         if params.get("final_hold_ms") is not None
         else None,
     )
+    if "xy_offset" in params:
+        xy_offset = _parse_xy_offset(params.get("xy_offset"))
+        if xy_offset is not None:
+            placement_kwargs["xy_offset"] = xy_offset
+    if params.get("approach_axis") is not None:
+        placement_kwargs["approach_axis"] = params["approach_axis"]
+    if params.get("object_anchor") is not None:
+        placement_kwargs["object_anchor"] = str(params["object_anchor"])
+    if params.get("object_orientation") is not None:
+        placement_kwargs["object_orientation"] = params["object_orientation"]
+    placement_engine = params.get("placement_engine")
+    if isinstance(placement_engine, dict) and placement_engine:
+        placement_kwargs["placement_engine"] = deepcopy(placement_engine)
+    return placement_kwargs
 
 
 def _parse_placement_region(params: dict[str, Any]) -> str | None:
@@ -264,9 +297,12 @@ def execute_primitive(env: UnisisBaseEnv, primitive: dict[str, Any]) -> dict[str
             closing_axis=str(params.get("closing_axis") or "object_short_axis"),
             width_clearance=float(params.get("width_clearance", 0.0)),
             max_gripper_width=float(params.get("max_gripper_width", 0.0)),
-            num_waypoints=int(params["num_waypoints"])
-            if params.get("num_waypoints") is not None
-            else None,
+            num_waypoints=int(
+                params.get(
+                    "num_waypoints",
+                    AGENT_DEFAULT_NUM_WAYPOINTS["grasp_object_link"],
+                )
+            ),
             approach_step_size=float(params["approach_step_size"])
             if params.get("approach_step_size") is not None
             else None,

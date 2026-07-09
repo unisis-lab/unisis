@@ -524,6 +524,7 @@ def log_primitive_check(
 
 
 def log_evaluation(evaluation: dict[str, Any], *, scope: str = "Subtask") -> None:
+    metrics = " ".join(_failure_metrics_lines(evaluation))
     if evaluation.get("success"):
         print(_c("─" * 48, _GREEN), flush=True)
         _print_wrapped(
@@ -536,10 +537,14 @@ def log_evaluation(evaluation: dict[str, Any], *, scope: str = "Subtask") -> Non
         print(_c("─" * 48, _GREEN), flush=True)
         _log_gap()
         return
-    _emit_primitive_failure(
-        event="final",
-        primitive_index=-1,
-        tool="settle",
-        primitive_check=evaluation,
-        scope=scope,
+    line = f"FAIL reason={evaluation.get('reason')}"
+    if metrics:
+        line += f" {metrics}"
+    print(_c("─" * 48, _RED), flush=True)
+    _print_wrapped(
+        line,
+        prefix=f"{_prefix('EVAL', _RED, scope=scope)} ",
+        color=_RED,
     )
+    print(_c("─" * 48, _RED), flush=True)
+    _log_gap()

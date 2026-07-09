@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 
+from unisis.engine.backend_state import CONTROL_KEY
 from unisis.engine.config import Device, RigidOptionsConfig, SimOptionsConfig
 from unisis.synthesis.agent.primitive_evaluator.placement_preflight import (
     evaluate_placement_preflight,
@@ -29,6 +30,7 @@ PLATE_SIZE = [0.18, 0.18, 0.01]
 TRAY_SIZE = [0.22, 0.16, 0.08]
 TABLE_SIZE = [0.5, 0.8, 0.2]
 TABLE_POSITION = [0.5, 0.0, TABLE_SIZE[2] * 0.5]
+DEBUG_GRASP_FORCE = [-13.0, -13.0]
 BLOCK_POSITION = [
     0.45,
     0.0,
@@ -108,6 +110,7 @@ class PlacementPreviewBlockEnv(UnisisBaseEnv):
             {
                 "type": "mjcf",
                 "name": "franka",
+                "robot": True,
                 "file": "xml/franka_emika_panda/panda.xml",
                 "position": [0.0, 0.0, 0.0],
             },
@@ -185,11 +188,22 @@ def _placement_kwargs(*, preplace_offset: float) -> dict[str, Any]:
     }
 
 
+def _print_control_snapshot(env: PlacementPreviewBlockEnv, label: str) -> None:
+    state = env.sim.get_backend_state()
+    control = state.get(CONTROL_KEY) if isinstance(state, dict) else None
+    print(f"[{label}] control_snapshot={json.dumps(control, ensure_ascii=False)}")
+
+
 def _grasp_block(env: PlacementPreviewBlockEnv) -> None:
     open_gripper(env, settle_steps=40)
+    adapter = env.require_robot_adapter()
+    adapter.apply_grasp_force(DEBUG_GRASP_FORCE)
+    env.step(1)
+    _print_control_snapshot(env, "before_grasp_force_set")
     grasp_object(env, BLOCK_NAME, grasp_kwargs=_block_grasp_kwargs())
-    close_gripper(env)
+    close_gripper(env, grasp_force=DEBUG_GRASP_FORCE)
     env.step(120)
+    _print_control_snapshot(env, "after_grasp")
 
 
 def _print_preview_result(
@@ -263,6 +277,7 @@ def main() -> None:
             restore_steps=1,
         )
         _print_preview_result(env, "put_on_region", on_result, relation="on")
+        _print_control_snapshot(env, "after_put_on_preview")
 
         in_result = preview_placement_pose_sequence(
             env,
@@ -274,6 +289,7 @@ def main() -> None:
             restore_steps=1,
         )
         _print_preview_result(env, "put_into_region", in_result, relation="in")
+        _print_control_snapshot(env, "after_put_into_preview")
 
         print("[summary]")
         print(json.dumps(on_result.get("pose_sequence_debug", {}), indent=2))
