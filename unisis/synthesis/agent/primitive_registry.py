@@ -212,36 +212,36 @@ _GRASP_OBJECT_REVISION_EXAMPLES = (
         '{"object_name":"alphabet_soup_1","grasp_engine":"world_center_up",'
         '"pregrasp_offset":0.15,"world_top_inset":0.03}'
     ),
-    (
-        "Side grasp for tall or rack-inserted objects. Use local_aabb with a "
-        "side face when top-down grasping is unstable or would block later "
-        "placement:\n"
-        '{"object_name":"wine_bottle_1","grasp_engine":"local_aabb",'
-        '"pregrasp_offset":0.08,"local_aabb_direction":"-y",'
-        '"local_aabb_surface_offset":-0.04,'
-        '"local_aabb_approach_rotation_deg":0.0}'
-    ),
-    (
-        "Top local-AABB grasp with lateral offset for bowls, mugs, or objects "
-        "where the geometric center is not the best grasp point. Offset the "
-        "local AABB center toward the usable rim/body region:\n"
-        '{"object_name":"black_bowl_1","grasp_engine":"local_aabb",'
-        '"pregrasp_offset":0.08,"local_aabb_direction":"+z",'
-        '"local_aabb_surface_offset":-0.006,'
-        '"local_aabb_center_offset":[-0.05,0.0,0.0],'
-        '"local_aabb_approach_rotation_deg":90.0}'
-    ),
-    (
-        "Top local-AABB grasp with an offset and an angled object-frame "
-        "approach, useful for moka pots or handled objects where straight "
-        "vertical approach collides or misses the body:\n"
-        '{"object_name":"moka_pot_1","grasp_engine":"local_aabb",'
-        '"pregrasp_offset":0.08,"local_aabb_direction":"+z",'
-        '"local_aabb_surface_offset":-0.035,'
-        '"local_aabb_center_offset":[0.0,0.048,0.0],'
-        '"approach_axis":[0.0,-1.0,-3.5],'
-        '"approach_axis_frame":"object"}'
-    ),
+    # (
+    #     "Side grasp for tall or rack-inserted objects. Use local_aabb with a "
+    #     "side face when top-down grasping is unstable or would block later "
+    #     "placement:\n"
+    #     '{"object_name":"wine_bottle_1","grasp_engine":"local_aabb",'
+    #     '"pregrasp_offset":0.08,"local_aabb_direction":"-y",'
+    #     '"local_aabb_surface_offset":-0.04,'
+    #     '"local_aabb_approach_rotation_deg":0.0}'
+    # ),
+    # (
+    #     "Top local-AABB grasp with lateral offset for bowls, mugs, or objects "
+    #     "where the geometric center is not the best grasp point. Offset the "
+    #     "local AABB center toward the usable rim/body region:\n"
+    #     '{"object_name":"black_bowl_1","grasp_engine":"local_aabb",'
+    #     '"pregrasp_offset":0.08,"local_aabb_direction":"+z",'
+    #     '"local_aabb_surface_offset":-0.006,'
+    #     '"local_aabb_center_offset":[-0.05,0.0,0.0],'
+    #     '"local_aabb_approach_rotation_deg":90.0}'
+    # ),
+    # (
+    #     "Top local-AABB grasp with an offset and an angled object-frame "
+    #     "approach, useful for moka pots or handled objects where straight "
+    #     "vertical approach collides or misses the body:\n"
+    #     '{"object_name":"moka_pot_1","grasp_engine":"local_aabb",'
+    #     '"pregrasp_offset":0.08,"local_aabb_direction":"+z",'
+    #     '"local_aabb_surface_offset":-0.035,'
+    #     '"local_aabb_center_offset":[0.0,0.048,0.0],'
+    #     '"approach_axis":[0.0,-1.0,-3.5],'
+    #     '"approach_axis_frame":"object"}'
+    # ),
 )
 
 
@@ -342,9 +342,9 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
                     "gripper pose based on the engine parameters you provide. "
                     "Choose the appropriate engine according to the needs of the specific task. \n"
                     "world_center_up: top-down grasp from object center/top "
-                    "geometry, suitable for simple grasps. \n local_aabb: "
-                    "sample grasps from local AABB faces, suitable when the "
-                    "grasp pose needs further adjustment."
+                    "geometry, suitable for simple grasps. \n rim: detect the "
+                    "open rim of cup/bowl-like meshes and generate candidates "
+                    "that pinch or approach the edge."
                 ),
                 required=False,
                 scope="direct",
@@ -453,90 +453,184 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
                     ),
                 ),
             ),
-            "local_aabb": PrimitiveEngineSpec(
-                name="local_aabb",
+            # "local_aabb": PrimitiveEngineSpec(
+            #     name="local_aabb",
+            #     description=(
+            #         "Generate grasp candidates from the object's local axis-aligned "
+            #         "bounding box."
+            #     ),
+            #     context_params=(
+            #         PrimitiveParamSpec(
+            #             "approach_axis",
+            #             "optional approach axis override as '+x', '-x', '+y', '-y', '+z', '-z', or a 3-vector",
+            #             required=False,
+            #             scope="engine_context",
+            #             target_path=(
+            #                 "grasp_kwargs",
+            #                 "grasp_engine",
+            #                 "local_aabb",
+            #                 "context",
+            #                 "approach_axis",
+            #             ),
+            #         ),
+            #         PrimitiveParamSpec(
+            #             "approach_axis_frame",
+            #             "frame for approach_axis, either 'object' or 'world'; default object",
+            #             required=False,
+            #             scope="engine_context",
+            #             target_path=(
+            #                 "grasp_kwargs",
+            #                 "grasp_engine",
+            #                 "local_aabb",
+            #                 "context",
+            #                 "approach_axis_frame",
+            #             ),
+            #         ),
+            #         PrimitiveParamSpec(
+            #             "local_aabb_approach_rotation_deg",
+            #             "degrees to rotate the local closing axis about the approach axis; default 0",
+            #             required=False,
+            #             scope="engine_context",
+            #             target_path=(
+            #                 "grasp_kwargs",
+            #                 "grasp_engine",
+            #                 "local_aabb",
+            #                 "context",
+            #                 "local_aabb_approach_rotation_deg",
+            #             ),
+            #         ),
+            #         PrimitiveParamSpec(
+            #             "local_aabb_center_offset",
+            #             "optional local xyz offset applied to the AABB center before candidate generation",
+            #             required=False,
+            #             scope="engine_context",
+            #             target_path=(
+            #                 "grasp_kwargs",
+            #                 "grasp_engine",
+            #                 "local_aabb",
+            #                 "context",
+            #                 "local_aabb_center_offset",
+            #             ),
+            #         ),
+            #         PrimitiveParamSpec(
+            #             "local_aabb_direction",
+            #             "optional face selector: '+x', '-x', '+y', '-y', '+z', or '-z'",
+            #             required=False,
+            #             scope="engine_context",
+            #             target_path=(
+            #                 "grasp_kwargs",
+            #                 "grasp_engine",
+            #                 "local_aabb",
+            #                 "context",
+            #                 "local_aabb_direction",
+            #             ),
+            #         ),
+            #         PrimitiveParamSpec(
+            #             "local_aabb_surface_offset",
+            #             "meters outside the selected AABB face for the grasp center; default 0.012",
+            #             required=False,
+            #             scope="engine_context",
+            #             target_path=(
+            #                 "grasp_kwargs",
+            #                 "grasp_engine",
+            #                 "local_aabb",
+            #                 "context",
+            #                 "local_aabb_surface_offset",
+            #             ),
+            #         ),
+            #     ),
+            # ),
+            "rim": PrimitiveEngineSpec(
+                name="rim",
                 description=(
-                    "Generate grasp candidates from the object's local axis-aligned "
-                    "bounding box."
+                    "Detect the open rim of a cup, bowl, or similar container by "
+                    "estimating the container axis, slicing the mesh near the top, "
+                    "selecting the highest large-radius outer contour, fitting a rim "
+                    "circle, and generating edge grasp candidates around that ring."
                 ),
                 context_params=(
                     PrimitiveParamSpec(
-                        "approach_axis",
-                        "optional approach axis override as '+x', '-x', '+y', '-y', '+z', '-z', or a 3-vector",
+                        "rim_approach_mode",
+                        "rim grasp approach mode: top_down, side, or angled; default top_down",
                         required=False,
                         scope="engine_context",
                         target_path=(
                             "grasp_kwargs",
                             "grasp_engine",
-                            "local_aabb",
+                            "rim",
                             "context",
-                            "approach_axis",
+                            "rim_approach_mode",
+                        ),
+                        expose_to_llm=False,
+                    ),
+                    PrimitiveParamSpec(
+                        "rim_axis",
+                        "container main axis: auto, '+x', '-x', '+y', '-y', '+z', '-z', or a 3-vector; default auto",
+                        required=False,
+                        scope="engine_context",
+                        target_path=(
+                            "grasp_kwargs",
+                            "grasp_engine",
+                            "rim",
+                            "context",
+                            "rim_axis",
+                        ),
+                        expose_to_llm=False,
+                    ),
+                    PrimitiveParamSpec(
+                        "rim_candidate_count",
+                        "number of grasp candidates sampled around the detected rim; default 16",
+                        required=False,
+                        scope="engine_context",
+                        target_path=(
+                            "grasp_kwargs",
+                            "grasp_engine",
+                            "rim",
+                            "context",
+                            "rim_candidate_count",
+                        ),
+                        expose_to_llm=False,
+                    ),
+                    PrimitiveParamSpec(
+                        "rim_depth",
+                        "meters to move the final grasp point below the rim plane along the container axis; default 0.01",
+                        required=False,
+                        scope="engine_context",
+                        target_path=(
+                            "grasp_kwargs",
+                            "grasp_engine",
+                            "rim",
+                            "context",
+                            "rim_depth",
                         ),
                     ),
                     PrimitiveParamSpec(
-                        "approach_axis_frame",
-                        "frame for approach_axis, either 'object' or 'world'; default object",
+                        "rim_outset",
+                        "meters to move the final grasp point outward from the fitted rim radius; default 0.006",
                         required=False,
                         scope="engine_context",
                         target_path=(
                             "grasp_kwargs",
                             "grasp_engine",
-                            "local_aabb",
+                            "rim",
                             "context",
-                            "approach_axis_frame",
+                            "rim_outset",
                         ),
+                        expose_to_llm=False,
                     ),
                     PrimitiveParamSpec(
-                        "local_aabb_approach_rotation_deg",
-                        "degrees to rotate the local closing axis about the approach axis; default 0",
+                        "rim_top_fraction",
+                        "top fraction of the object searched for the rim; default 0.45",
                         required=False,
                         scope="engine_context",
                         target_path=(
                             "grasp_kwargs",
                             "grasp_engine",
-                            "local_aabb",
+                            "rim",
                             "context",
-                            "local_aabb_approach_rotation_deg",
+                            "rim_top_fraction",
                         ),
-                    ),
-                    PrimitiveParamSpec(
-                        "local_aabb_center_offset",
-                        "optional local xyz offset applied to the AABB center before candidate generation",
-                        required=False,
-                        scope="engine_context",
-                        target_path=(
-                            "grasp_kwargs",
-                            "grasp_engine",
-                            "local_aabb",
-                            "context",
-                            "local_aabb_center_offset",
-                        ),
-                    ),
-                    PrimitiveParamSpec(
-                        "local_aabb_direction",
-                        "optional face selector: '+x', '-x', '+y', '-y', '+z', or '-z'",
-                        required=False,
-                        scope="engine_context",
-                        target_path=(
-                            "grasp_kwargs",
-                            "grasp_engine",
-                            "local_aabb",
-                            "context",
-                            "local_aabb_direction",
-                        ),
-                    ),
-                    PrimitiveParamSpec(
-                        "local_aabb_surface_offset",
-                        "meters outside the selected AABB face for the grasp center; default 0.012",
-                        required=False,
-                        scope="engine_context",
-                        target_path=(
-                            "grasp_kwargs",
-                            "grasp_engine",
-                            "local_aabb",
-                            "context",
-                            "local_aabb_surface_offset",
-                        ),
+                        expose_to_llm=False,
                     ),
                 ),
             ),
@@ -546,8 +640,8 @@ PRIMITIVE_SPECS: tuple[PrimitiveSpec, ...] = (
             "Default grasp engine is world_center_up.",
             "world_center_up uses a vertical mesh ray through the AABB center, not the AABB top plane.",
             "world_center_up closing_axis defaults to object_short_axis in execute_primitive.",
-            "For hollow objects, world_center_up may target an inner bottom; try local_aabb or negative world_top_inset.",
-            "local_aabb can be selected with params.grasp_engine='local_aabb'.",
+            "For hollow objects, world_center_up may target an inner bottom; try rim for cup/bowl edges.",
+            "rim can be selected with params.grasp_engine='rim'.",
             "Return flat params only; do not emit nested grasp_kwargs.",
         ),
         revision_examples=_GRASP_OBJECT_REVISION_EXAMPLES,
@@ -881,6 +975,28 @@ def primitive_description(tool: str) -> str:
     if spec is None:
         return "Unknown primitive."
     return spec.description
+
+
+def primitive_engine_details(tool: str) -> str:
+    """Format Agent-visible engine choices for a primitive-planning prompt."""
+    spec = PRIMITIVE_SPECS_BY_NAME.get(str(tool or ""))
+    if spec is None or not spec.engines:
+        return f"{tool}: no selectable engines."
+
+    default_note = (
+        f"; default={spec.default_engine}" if spec.default_engine is not None else ""
+    )
+    lines = [f"{tool} engines{default_note}:"]
+    for engine in spec.engines.values():
+        lines.append(f"- {engine.name}: {engine.description}")
+        params = engine.prompt_params()
+        if params:
+            lines.extend(
+                f"  - {param.name} ({'required' if param.required else 'optional'}): "
+                f"{param.description}"
+                for param in params
+            )
+    return "\n".join(lines)
 
 
 def compact_tool_schema() -> str:

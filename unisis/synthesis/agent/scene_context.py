@@ -45,15 +45,65 @@ def _parse_xyz(raw: Any) -> list[float] | None:
     return [float(x) for x in values]
 
 
-def _resolve_support_entity(shared_support_surface: str) -> str:
+def _normalize_support_label(raw: str) -> str:
+    parts = str(raw or "").strip().lower().replace("-", " ").replace("_", " ").split()
+    return "_".join(parts)
+
+
+def _resolve_support_entity(
+    shared_support_surface: str,
+    known_entities: list[str] | None = None,
+) -> str:
+    """Map a task support-surface label to a scene entity id when possible."""
     name = str(shared_support_surface or "").strip()
+    if not name:
+        return ""
+
+    known = sorted(
+        {str(entity_id).strip() for entity_id in (known_entities or []) if entity_id},
+        key=len,
+        reverse=True,
+    )
+    known_set = set(known)
+    normalized = _normalize_support_label(name)
+
+    if name in known_set:
+        return name
+    for entity_id in known:
+        if entity_id.lower() == normalized:
+            return entity_id
+
+    for suffix in _SUPPORT_SURFACE_SUFFIXES:
+        if name.endswith(suffix):
+            stripped = name[: -len(suffix)]
+            if stripped in known_set:
+                return stripped
+            stripped_norm = _normalize_support_label(stripped)
+            for entity_id in known:
+                if entity_id.lower() == stripped_norm:
+                    return entity_id
+
+    prefix_matches = [
+        entity_id
+        for entity_id in known
+        if normalized == entity_id.lower()
+        or normalized.startswith(f"{entity_id.lower()}_")
+        or name.startswith(f"{entity_id}_")
+    ]
+    if prefix_matches:
+        return prefix_matches[0]
+
     for suffix in _SUPPORT_SURFACE_SUFFIXES:
         if name.endswith(suffix):
             return name[: -len(suffix)]
     return name
 
 
-def _parse_task_goal(yaml_doc: dict[str, Any]) -> dict[str, Any] | None:
+def _parse_task_goal(
+    yaml_doc: dict[str, Any],
+    *,
+    known_entities: list[str] | None = None,
+) -> dict[str, Any] | None:
     task = yaml_doc.get("task")
     if not isinstance(task, dict):
         return None
@@ -61,8 +111,14 @@ def _parse_task_goal(yaml_doc: dict[str, Any]) -> dict[str, Any] | None:
     if goal_point is None:
         return None
     source_object = str(task.get("target_id") or "").strip()
-    support_raw = str(task.get("shared_support_surface") or "").strip()
-    target_container = _resolve_support_entity(support_raw) if support_raw else ""
+    support_raw = str(
+        task.get("shared_support_surface") or task.get("surface") or ""
+    ).strip()
+    target_container = (
+        _resolve_support_entity(support_raw, known_entities=known_entities)
+        if support_raw
+        else ""
+    )
     if not source_object or not target_container:
         return None
     out: dict[str, Any] = {
@@ -156,7 +212,7 @@ def build_scene_context(
         )
     ]
     container_regions = _container_mjcf_regions(env, containers)
-    task_goal = _parse_task_goal(yaml_doc)
+    task_goal = _parse_task_goal(yaml_doc, known_entities=known_entities)
     out: dict[str, Any] = {
         "task_text": task_text,
         "scene_yaml": str(scene_yaml_path),

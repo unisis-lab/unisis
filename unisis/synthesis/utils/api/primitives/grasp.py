@@ -11,6 +11,7 @@ from ...engines.grasp import (
     CenterUpGraspEngine,
     LocalAABBGraspEngine,
     OBBGraspEngine,
+    RimGraspEngine,
     SurfaceSamplingGraspEngine,
     WorldAABBGraspEngine,
     WorldCenterUpGraspEngine,
@@ -31,6 +32,7 @@ __all__ = ["grasp_object", "grasp_object_link"]
 _ENGINE_FACTORIES: dict[str, type[BaseGraspEngine]] = {
     "obb": OBBGraspEngine,
     "local_aabb": LocalAABBGraspEngine,
+    "rim": RimGraspEngine,
     "surface_sampling": SurfaceSamplingGraspEngine,
     "center_up": CenterUpGraspEngine,
     "world_aabb": WorldAABBGraspEngine,

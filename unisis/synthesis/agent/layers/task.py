@@ -72,7 +72,6 @@ class TaskLayer:
         if action not in _SUPPORTED_TASK_ACTIONS:
             action = "unsupported"
         resolved = raw.get("resolved") if isinstance(raw.get("resolved"), dict) else {}
-        args = raw.get("args") if isinstance(raw.get("args"), dict) else {}
         depends_on_raw = (
             raw.get("depends_on") if isinstance(raw.get("depends_on"), list) else []
         )
@@ -119,7 +118,6 @@ class TaskLayer:
             id=subgoal_id,
             instruction=instruction,
             action=action,
-            args={str(k): str(v) for k, v in args.items()},
             resolved=dict(resolved),
             primitives=None,
             depends_on=[str(item) for item in depends_on_raw],

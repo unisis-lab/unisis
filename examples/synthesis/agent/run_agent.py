@@ -90,7 +90,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--max-subtask-retries",
         type=int,
-        default=3,
+        default=10,
         help=(
             "Max retries for one subtask. Each retry reruns the subtask primitive "
             "plan from the subtask initial state."
@@ -99,7 +99,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--max-primitive-retries",
         type=int,
-        default=5,
+        default=20,
         help=(
             "Max execute-check-revise attempts for one primitive before returning "
             "failure to the subtask layer."

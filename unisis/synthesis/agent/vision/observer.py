@@ -225,7 +225,7 @@ def _request_vision_json(
             temperature=0.0,
             model=cfg.model,
             metadata={
-                "manifest_path": str(manifest.output_dir / "manifest.json"),
+                "manifest_path": str(Path(manifest.output_dir) / "manifest.json"),
                 "image_paths": image_paths,
                 "used_views": [item.view_id for item in captures],
             },

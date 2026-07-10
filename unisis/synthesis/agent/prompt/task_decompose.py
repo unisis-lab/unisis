@@ -18,7 +18,7 @@ Constraints:
 - Output ONLY JSON, no prose.
 - Do not output operation primitives, tool names, or primitive params.
 - Each subgoal must be independently meaningful and ordered by execution dependency.
-- Use action only from: pick_place, set_turn_state, open, close, unsupported.
+- Use action only from: pick_place, set_turn_state, open, close.
 
 Output schema:
 {
@@ -29,7 +29,6 @@ Output schema:
       "instruction": "...",
       "action": "...",
       "resolved": {"goal_point": [x, y, z] optional},
-      "args": {},
       "depends_on": []
     }
   ]
@@ -39,7 +38,6 @@ Resolved fields:
 - pick_place: source_object, target_container, target_region, optional goal_point.
 - set_turn_state: target_object, target_link, desired_state ("on" or "off").
 - open/close: target_object, optional target_link.
-- unsupported: include reason in args.reason.
 
 Rules:
 - For "put X on/in Y", use action=pick_place.

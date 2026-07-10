@@ -47,15 +47,16 @@ def _default_grasp_kwargs(
     local_aabb_surface_offset: float | None = None,
     approach_axis: Any | None = None,
     approach_axis_frame: str | None = None,
+    rim_depth: float | None = None,
     num_waypoints: int | None = AGENT_DEFAULT_NUM_WAYPOINTS["grasp_object"],
     approach_step_size: float | None = None,
     final_hold_ms: float | None = None,
 ) -> dict[str, Any]:
     grasp_engine = str(grasp_engine or "world_center_up")
-    if grasp_engine not in {"world_center_up", "local_aabb"}:
+    if grasp_engine not in {"world_center_up", "local_aabb", "rim"}:
         raise ValueError(
-            "grasp_object params.grasp_engine must be 'world_center_up' or "
-            f"'local_aabb', got {grasp_engine!r}."
+            "grasp_object params.grasp_engine must be 'world_center_up', "
+            f"'local_aabb', or 'rim', got {grasp_engine!r}."
         )
     engine_context: dict[str, Any]
     if grasp_engine == "world_center_up":
@@ -63,7 +64,7 @@ def _default_grasp_kwargs(
             "world_top_inset": world_top_inset,
             "closing_axis": closing_axis,
         }
-    else:
+    elif grasp_engine == "local_aabb":
         engine_context = {}
         if local_aabb_approach_rotation_deg is not None:
             engine_context["local_aabb_approach_rotation_deg"] = (
@@ -79,6 +80,13 @@ def _default_grasp_kwargs(
             engine_context["approach_axis"] = approach_axis
         if approach_axis_frame is not None:
             engine_context["approach_axis_frame"] = approach_axis_frame
+    else:
+        engine_context = {
+            "rim_axis": "+z",
+            "rim_approach_mode": "top_down",
+        }
+        if rim_depth is not None:
+            engine_context["rim_depth"] = rim_depth
 
     grasp_kwargs = {
         "grasp_context": {
@@ -124,6 +132,9 @@ def grasp_kwargs_from_params(params: dict[str, Any]) -> dict[str, Any]:
         approach_axis=params.get("approach_axis"),
         approach_axis_frame=str(params["approach_axis_frame"])
         if params.get("approach_axis_frame") is not None
+        else None,
+        rim_depth=float(params["rim_depth"])
+        if params.get("rim_depth") is not None
         else None,
         num_waypoints=int(
             params.get(

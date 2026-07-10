@@ -182,12 +182,8 @@ class PrimitiveLayer:
                         transcript_recorder=self._runner._llm_transcript_recorder,
                     )
                 except Exception as exc:
-                    if self._runner.verbose:
-                        agent_log.log_info(
-                            f"Revise visual guidance skipped: {exc}",
-                            scope=log_scope,
-                        )
-                    return None
+                    print(exc)
+                    raise
                 if guidance and self._runner.verbose:
                     agent_log.log_info(
                         "Revise visual guidance generated.",

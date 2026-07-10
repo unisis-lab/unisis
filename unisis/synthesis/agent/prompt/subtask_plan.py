@@ -5,51 +5,41 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from unisis.synthesis.agent.primitive_registry import primitive_schema
 from unisis.synthesis.agent.prompt.common import (
     COORDINATE_FRAME,
     json_block,
     round_positions,
 )
 
-_PICK_PLACE_GUIDANCE = (
-    "Typical pick-and-place step sequence (adapt only when the scene clearly requires it):\n"
-    "1. open_gripper\n"
-    "2. grasp_object\n"
-    "3. close_gripper\n"
-    "4. move_relative_pose (grasped_object_name set, dz > 0)\n"
-    "5. put_into_region OR put_on_region\n"
-    "6. open_gripper\n"
-    "7. move_relative_pose (no grasped_object_name, dz > 0)\n"
-    "Why:\n"
-    "- open_gripper (1): gripper must be open before approaching a new object.\n"
-    "- grasp_object + close_gripper (2–3): approach and secure the source object.\n"
-    "- move_relative_pose with grasp (4): lift clear of the table before transport.\n"
-    "- put_into_region (5a): move the held object into the target container region.\n"
-    "- put_on_region (5b): move the held object onto the target support surface.\n"
-    "- open_gripper (6): release the object after placement.\n"
-    "- move_relative_pose without grasp (7): retreat the arm after release.\n"
-    "Placement primitive choice:\n"
-    "- Use put_on_region for on/onto/on top of/left or right of a support surface.\n"
-    "- Use put_into_region for in/inside/into a container, drawer, or compartment.\n"
+_PICK_PLACE_TOOLS = (
+    "open_gripper",
+    "grasp_object",
+    "close_gripper",
+    "move_relative_pose",
+    "put_into_region",
+    "put_on_region",
 )
 
-_SET_TURN_STATE_GUIDANCE = (
-    "Typical set_turn_state step sequence for a stove button:\n"
-    "1. grasp_object_link (object_name target_object, link_name target_link)\n"
-    "2. close_gripper\n"
-    "3. move_joint_relative_pose (joint_name=joint7, joint_delta_deg=-90 "
-    "for desired_state=on, "
-    "+90 for desired_state=off)\n"
-    "4. open_gripper\n"
-    "First-try params:\n"
-    "- close_gripper: grasp_force=(-200,-200)\n"
-    "- move_joint_relative_pose: joint_name=joint7"
+_SET_TURN_STATE_TOOLS = (
+    "grasp_object_link",
+    "close_gripper",
+    "move_joint_relative_pose",
+    "open_gripper",
 )
+
+
+def _tool_contract(tools: tuple[str, ...]) -> str:
+    return "\n".join(f"- {primitive_schema(tool)}" for tool in tools)
+
+
+_PICK_PLACE_TOOL_CONTRACT = _tool_contract(_PICK_PLACE_TOOLS)
+_SET_TURN_STATE_TOOL_CONTRACT = _tool_contract(_SET_TURN_STATE_TOOLS)
 
 _FIRST_TRY = (
-    "pregrasp_offset=0.15,world_top_inset=-0.1,"
-    "grasp_force=(-20,-20),lift_dz=0.2,bottom_clearance=0.12,"
-    "preplace_offset=0.15,settle=80"
+    "pregrasp_offset=0.15,world_top_inset/rim_depth=0.02,"
+    "grasp_force=(-20,-20),dz=0.2,bottom_clearance=0.12,"
+    "preplace_offset=0.15"
 )
 
 _COMMON_SYSTEM_PREFIX = (
@@ -72,53 +62,38 @@ SYSTEM_PICK_PLACE_PLAN = (
     + f"""\
 Action: pick_place
 
-Output schema:
+Output contract:
 {{
   "source_object": "...",
   "target_container": "...",
   "target_region": "...",
   "steps": [{{"tool": "...", "params": {{...}}}}]
 }}
+Use only the tools in the tool contract. Do not add prose or redundant steps.
 
-Allowed primitives:
-- open_gripper
-- grasp_object
-- close_gripper
-- move_relative_pose
-- put_into_region
-- put_on_region
+Resolved bindings:
+- If resolved_hint provides source_object, target_container, or target_region, copy each present value verbatim.
+- Otherwise, select source_object from manipulable and target_container from targets[].id.
+- target_region must be empty or an exact region listed for target_container; never invent a name.
+- grasp_object.params.object_name, carrying move_relative_pose.params.grasped_object_name,
+  and put_*.params.grasped_object_name must equal source_object.
+- put_*.params.target_object_name must equal target_container.
+- The retreat move_relative_pose must omit grasped_object_name.
 
-Resolve ids:
-- source_object: pick from manipulable, or reuse resolved_hint.source_object.
-- target_container: pick from targets[].id, or reuse resolved_hint.target_container.
-  Examples: basket, tray, caddy, cabinet, plate, stove.
-- target_region: use one of that target's provided regions only when the task specifies a region; otherwise leave empty.
-- put_into_region.params.grasped_object_name must equal source_object.
-- put_into_region.params.target_object_name must equal target_container.
-- put_into_region.params.region is optional. Set it only when target_region is provided by scene context; otherwise omit it. Never invent a region name.
-- put_on_region.params.grasped_object_name must equal source_object.
-- put_on_region.params.target_object_name must equal target_container.
-- put_on_region.params.region is optional. Set it only when target_region is provided by scene context; otherwise omit it. Never invent a region name.
-- Placement engine choice for put_on_region / put_into_region.params.placement_engine:
-  - When resolved_hint includes goal_point: use put_on_region, omit region, and set
-    placement_engine.point_goal with goal_point copied verbatim from resolved_hint
-    into placement_engine.point_goal.context.goal_point. Also copy
-    resolved_hint.goal_half_size into context when present. Example:
-    "placement_engine":{{"point_goal":{{"init":{{"snap_goal_to_mesh":true}},
-    "context":{{"goal_point":[-0.06,0.08,0.5413]}}}}}}
-  - When target_region is provided (MJCF site from targets[].regions): set params.region
-    to that exact site name and omit placement_engine.
-  - Otherwise omit both region and placement_engine to use the default geometry engine.
-- Use put_on_region when the subgoal places the object onto a support surface.
-- Use put_into_region when the subgoal places the object inside a container region.
+Tool contract:
+{_PICK_PLACE_TOOL_CONTRACT}
 
-Plan ordered atomic steps.
-{_PICK_PLACE_GUIDANCE}
-
-Params:
-- Omit numeric params → default 0.
-- Set explicit numbers on grasp_object, lift move_relative_pose(dz), put_into_region or put_on_region, settle.
-- First-try: {_FIRST_TRY}"""
+Planning policy:
+- Use this ordered sequence unless the scene clearly requires a variation:
+  open_gripper, grasp_object, close_gripper, lift with move_relative_pose(dz > 0),
+  exactly one put_into_region or put_on_region, open_gripper, retreat with move_relative_pose(dz > 0).
+- Use put_on_region for placement onto a support surface. Use put_into_region for placement inside a container.
+- Placement priority: goal_point in resolved_hint -> put_on_region with point_goal and no region;
+  otherwise target_region -> exact params.region and no placement_engine;
+  otherwise omit both region and placement_engine for default geometry placement.
+- For point_goal, copy resolved_hint.goal_point verbatim to
+  placement_engine.point_goal.context.goal_point. Also copy goal_half_size when present.
+- Specify only needed parameters. First-try values: {_FIRST_TRY}"""
 )
 
 SYSTEM_SET_TURN_STATE_PLAN = (
@@ -126,32 +101,30 @@ SYSTEM_SET_TURN_STATE_PLAN = (
     + f"""\
 Action: set_turn_state
 
-Output schema:
+Output contract:
 {{
   "target_object": "...",
   "target_link": "...",
   "desired_state": "on|off",
   "steps": [{{"tool": "...", "params": {{...}}}}]
 }}
+Use only the tools in the tool contract. Do not add prose or redundant steps.
 
-Allowed primitives:
-- grasp_object_link
-- close_gripper
-- move_joint_relative_pose
-- open_gripper
-
-Resolve ids:
-- target_object: pick from known scene entities, or reuse resolved_hint.target_object.
-- target_link: use the target switch/link, usually button for stove.
-- desired_state: reuse resolved_hint.desired_state; only "on" or "off".
+Resolved bindings:
+- If resolved_hint provides target_object, target_link, or desired_state, copy each present value verbatim.
+- Otherwise select target_object from known_entities and target_link from its switch/link, usually button;
+  desired_state must be on or off.
 - grasp_object_link.params.object_name must equal target_object.
 - grasp_object_link.params.link_name must equal target_link.
-- move_joint_relative_pose.params.joint_name should be "joint7" for the stove button.
-- move_joint_relative_pose.params.joint_delta_deg must be -90 for desired_state=on,
-  and +90 for desired_state=off.
+- move_joint_relative_pose.params.joint_name is joint7 for the stove button.
+- move_joint_relative_pose.params.joint_delta_deg is -90 for on and +90 for off.
 
-Plan ordered atomic steps.
-{_SET_TURN_STATE_GUIDANCE}"""
+Tool contract:
+{_SET_TURN_STATE_TOOL_CONTRACT}
+
+Planning policy:
+- Use this ordered sequence: grasp_object_link, close_gripper, move_joint_relative_pose, open_gripper.
+- First-try values: close_gripper.grasp_force=(-200,-200), move_joint_relative_pose.joint_name=joint7."""
 )
 
 SYSTEM_UNSUPPORTED_SUBTASK_PLAN = (

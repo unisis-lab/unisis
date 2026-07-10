@@ -29,7 +29,6 @@ class Subgoal:
     id: str = ""
     instruction: str = ""
     action: str = "pick_place"
-    args: dict[str, str] = field(default_factory=dict)
     resolved: dict[str, Any] = field(default_factory=dict)
     primitives: list[dict[str, Any]] | None = None
     depends_on: list[str] = field(default_factory=list)
