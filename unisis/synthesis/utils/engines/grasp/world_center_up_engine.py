@@ -49,19 +49,41 @@ class WorldCenterUpGraspEngine(BaseGraspEngine):
         )
 
     @classmethod
-    def _pick_local_xy_axis(
+    def _pick_horizontal_local_axis(
         cls,
         local_extents: np.ndarray,
         *,
+        object_quat_wxyz: np.ndarray,
         pick: str,
     ) -> np.ndarray:
-        horizontal_extents = np.asarray(local_extents[:2], dtype=np.float64)
+        local_extents = np.asarray(local_extents, dtype=np.float64)
+        horizontal_scores = []
+        for axis_index in range(3):
+            local_axis = np.zeros(3, dtype=np.float64)
+            local_axis[axis_index] = 1.0
+            world_axis = transform_dir(object_quat_wxyz, local_axis)
+            horizontal_scores.append(float(np.linalg.norm(world_axis[:2])))
+
+        # The mesh's local Z axis is not necessarily its vertical axis. Select
+        # the two axes currently closest to the world horizontal plane before
+        # comparing their extents, so a near-vertical thickness axis cannot be
+        # projected and normalized into an unrelated horizontal direction.
+        horizontal_indices = sorted(
+            range(3),
+            key=lambda axis_index: (-horizontal_scores[axis_index], axis_index),
+        )[:2]
         if pick == "short":
-            axis_index = int(np.argmin(horizontal_extents))
+            axis_index = min(
+                horizontal_indices,
+                key=lambda index: (local_extents[index], index),
+            )
         elif pick == "long":
-            axis_index = int(np.argmax(horizontal_extents))
+            axis_index = max(
+                horizontal_indices,
+                key=lambda index: (local_extents[index], -index),
+            )
         else:
-            raise ValueError(f"Unsupported local XY axis pick {pick!r}.")
+            raise ValueError(f"Unsupported horizontal local axis pick {pick!r}.")
         local_axis = np.zeros(3, dtype=np.float64)
         local_axis[axis_index] = 1.0
         return local_axis
@@ -102,8 +124,9 @@ class WorldCenterUpGraspEngine(BaseGraspEngine):
             )
 
         if strategy_name in self._OBJECT_EXTENT_CLOSING_AXES:
-            local_axis = self._pick_local_xy_axis(
+            local_axis = self._pick_horizontal_local_axis(
                 local_extents,
+                object_quat_wxyz=object_quat_wxyz,
                 pick=self._OBJECT_EXTENT_CLOSING_AXES[strategy_name],
             )
             return self._project_local_axis_to_horizontal(
