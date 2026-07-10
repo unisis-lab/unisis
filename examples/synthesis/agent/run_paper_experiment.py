@@ -2,11 +2,12 @@
 Paper experiment wrapper around run_agent.py.
 
 Resolves --scene, maps outputs to {scene_dir}/agent/{run_id}/, then launches
-run_agent.py with the derived paths. All other flags are forwarded as-is.
+run_agent.py with the derived paths. Revise-time vision capture and vision LLM
+guidance are always enabled. All other flags are forwarded as-is.
 
 Usage (from repo root):
-  uv run python examples/synthesis/agent/run_paper_experiment.py \\
-    --scene output/new_generate_scene/004_living_room \\
+  uv run python examples/synthesis/agent/run_paper_experiment.py \
+    --scene output/new_generate_scene/004_living_room \
     -v
 """
 
@@ -94,6 +95,7 @@ def build_run_agent_argv(
         str(run_dir),
         "--vision-output-dir",
         str(vision_parent),
+        "--enable-revise-visual-guidance",
         "--run-id",
         run_id,
         "--run-meta",
