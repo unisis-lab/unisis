@@ -56,6 +56,11 @@ def main() -> None:
         default=0.5,
         help="Seconds between camera prints when --print-camera is enabled.",
     )
+    parser.add_argument(
+        "--add-ground",
+        action="store_true",
+        help="Add a default ground plane when the scene YAML has none.",
+    )
     args = parser.parse_args()
 
     scene_yaml_path = Path(args.scene_yaml).expanduser().resolve()
@@ -69,7 +74,7 @@ def main() -> None:
             device=Device.CPU,
             genesis_precision="32",
             show_viewer=True,
-            auto_add_ground=False,
+            auto_add_ground=args.add_ground,
         )
     )
 

@@ -1,7 +1,29 @@
+# 生成场景 + 物体高亮
+uv run python examples/synthesis/scene_yaml/load_scene_yaml.py \
+  --scene-yaml output/new_generate_scene/004_living_room/scene.yaml \
+  --add-ground \
+  --print-camera
+
+uv run python examples/paper_tools/render_scene_highlight.py \
+  --scene-yaml output/new_generate_scene/004_living_room/scene.yaml \
+  --output output/Paper/004_living_room_remote_highlight.png \
+  --entities coffee_table remote_control \
+  --modes highlight box \
+  --colors 135 206 235 255 80 80 \
+  --box-thickness 3 \
+  --glow-radius 18 \
+  --camera-pos 2.5569 1.9767 1.6836 \
+  --camera-lookat 1.8140 1.4024 1.3397 \
+  --camera-fov 40.00
+
+# 生成动作图
 # 录制视频前 可以预览选一个好的视角
 uv run python examples/synthesis/scene_yaml/load_scene_yaml.py \
   --scene-yaml examples/lab/franka_0_alphabet_soup_basket.yaml \
+  --add-ground  \
   --print-camera
+
+
 
 # 然后录制一个带有mask的视频
 uv run python examples/paper_tools/record_franka_segment_video.py \
