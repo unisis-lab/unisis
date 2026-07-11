@@ -4,6 +4,7 @@ uv run python examples/synthesis/scene_yaml/load_scene_yaml.py \
   --add-ground \
   --print-camera
 
+## 渲染物体高亮
 uv run python examples/paper_tools/render_scene_highlight.py \
   --scene-yaml output/new_generate_scene/004_living_room/scene.yaml \
   --output output/Paper/004_living_room_remote_highlight.png \
@@ -17,7 +18,8 @@ uv run python examples/paper_tools/render_scene_highlight.py \
   --camera-fov 40.00
 
 # 生成动作图
-# 录制视频前 可以预览选一个好的视角
+
+## 录制视频前 可以预览选一个好的视角
 uv run python examples/synthesis/scene_yaml/load_scene_yaml.py \
   --scene-yaml examples/lab/franka_0_alphabet_soup_basket.yaml \
   --add-ground  \
@@ -25,14 +27,14 @@ uv run python examples/synthesis/scene_yaml/load_scene_yaml.py \
 
 
 
-# 然后录制一个带有mask的视频
+## 然后录制一个带有mask的视频
 uv run python examples/paper_tools/record_franka_segment_video.py \
   --foreground-entities franka alphabet_soup_1 \
   --output-dir output/Paper/record_video \
   --camera-pos -0.7249 -0.9894 1.4632 --camera-lookat -0.2102 -0.2505 1.0283 --camera-fov 40.00
 
 
-# 然后抽帧 渲染
+## 然后抽帧 渲染
 uv run python examples/paper_tools/render_segmented_frames.py \
     output/Paper/record_video/rgb.mp4 \
     output/Paper/record_video/mask.mp4 \
@@ -40,3 +42,27 @@ uv run python examples/paper_tools/render_segmented_frames.py \
     --background-frame 360 \
     --frames 360 450 540\
     --opacities 0.05 0.05 1.0
+
+# 数据集渲染
+# 依旧先找一个视角 同上
+uv run python examples/synthesis/scene_yaml/load_scene_yaml.py \
+  --scene-yaml output/new_generate_scene/011_living_room/scene.yaml \
+  --add-ground  \
+  --print-camera
+
+## 录制视频
+#### libero
+uv run python examples/synthesis/libero/record_task_run.py
+
+#### generated
+uv run python examples/paper_tools/record_agent_script.py \
+  output/agent_scripts/scene.yaml_20260710_025758.py \
+  --output output/Paper/record_video/agent_task.mp4 \
+  --camera-pos 0.2587 -1.9197 1.7651 --camera-lookat 0.0127 -1.0827 1.2764 --camera-fov 40.00
+## 切片
+uv run python examples/paper_tools/extract_video_frames.py \
+  output/Paper/record_video/agent_task.mp4 \
+  output/Paper/record_video/agent_data \
+  --times 3 11 14
+
+
