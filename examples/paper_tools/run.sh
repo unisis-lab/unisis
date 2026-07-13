@@ -52,17 +52,23 @@ uv run python examples/synthesis/scene_yaml/load_scene_yaml.py \
 
 ## 录制视频
 #### libero
-uv run python examples/synthesis/libero/record_task_run.py
+uv run python examples/synthesis/libero/record_task_run.py \
+        examples/synthesis/libero/libero_object/pick_up_the_bbq_sauce_and_place_it_in_the_basket.yaml.py \
+        --camera-pos 2.0 0.0 2.5 \
+        --camera-lookat 0.0 0.0 0.8 \
+        --camera-res 1280 720 \
+        --record-fps 60 --seed 0
 
 #### generated
-uv run python examples/paper_tools/record_agent_script.py \
-  output/agent_scripts/scene.yaml_20260710_025758.py \
+  uv run python examples/paper_tools/record_agent_script.py \
+  output/agent_scripts/KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it.yaml_20260707_011012.py \
   --output output/Paper/record_video/agent_task.mp4 \
-  --camera-pos 0.2587 -1.9197 1.7651 --camera-lookat 0.0127 -1.0827 1.2764 --camera-fov 40.00
+  --camera-pos 2.0000 0.0000 2.5000 --camera-lookat 1.2381 0.0000 1.8524 --camera-fov 40.00
 ## 切片
 uv run python examples/paper_tools/extract_video_frames.py \
-  output/Paper/record_video/agent_task.mp4 \
+  output/libero_task_recordings/open_the_top_drawer_and_put_the_bowl_inside_yaml_20260711_232010.mp4 \
   output/Paper/record_video/agent_data \
-  --times 3 11 14
+  --times 2 8 19
+
 
 
