@@ -244,7 +244,7 @@ class TaskAgentRunner:
         self._learning_successes_for_prompt = learning_successes
         self._failure_reasons_for_prompt = []
 
-        env.hard_reset_for_run()
+        # env.hard_reset_for_run()
         if randomize_target_yaw:
             yaw_object = next(
                 (

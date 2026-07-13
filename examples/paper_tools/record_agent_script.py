@@ -49,6 +49,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--shadows", action="store_true", help="Enable shadows (disabled by default)."
     )
+    parser.add_argument(
+        "--add-ground",
+        action="store_true",
+        help="Add a default ground plane when the scene YAML has no plane entity.",
+    )
     parser.add_argument("--seed", type=int, default=None, help="Genesis random seed.")
     parser.add_argument("-v", "--vis", action="store_true", help="Show the viewer.")
     args = parser.parse_args()
@@ -84,6 +89,7 @@ class AgentVideoEnv(UnisisBaseEnv):
 
     def __init__(self, config: BaseEnvConfig) -> None:
         args = self.recording_args
+        config.auto_add_ground = bool(args.add_ground)
         config.recording_camera_res = tuple(args.resolution)
         config.recording_fps = float(args.fps)
         if args.camera_pos is not None:
