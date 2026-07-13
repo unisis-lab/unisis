@@ -141,6 +141,14 @@ def resolve_repo_path(path: str | Path) -> Path:
     return resolved_path.resolve()
 
 
+def resolve_scene_path(scene_reference: str | Path, script_path: Path) -> Path:
+    """Resolve a scene path relative to the generated Agent script."""
+    resolved_path = Path(scene_reference).expanduser()
+    if not resolved_path.is_absolute():
+        resolved_path = script_path.parent / resolved_path
+    return resolved_path.resolve()
+
+
 def resolve_dataset_path(output_dir: str | Path, repo_id: str) -> Path:
     return (resolve_repo_path(output_dir) / repo_id).resolve()
 
@@ -396,7 +404,10 @@ def main() -> None:
         raise FileNotFoundError(f"Agent script not found: {script_path}")
 
     module = _load_agent_script(script_path)
-    scene_yaml_path = resolve_repo_path(getattr(module, "SCENE_YAML"))
+    scene_yaml_path = resolve_scene_path(
+        getattr(module, "SCENE_YAML"),
+        script_path,
+    )
     document, scene = load_scene_document(scene_yaml_path)
     task_text = resolve_task_text(
         module=module,
@@ -425,6 +436,9 @@ def main() -> None:
     # already-imported module global.  The package-level replacement covers
     # scripts that import UnisisBaseEnv lazily inside main().
     module.UnisisBaseEnv = AgentDatasetEnv
+    # Use the same resolved path for the generated script's second scene load.
+    # This prevents its own relative-path handling from resolving differently.
+    module.SCENE_YAML = str(scene_yaml_path)
     try:
         print(f"[record_agent_dataset] script={script_path}")
         print(f"[record_agent_dataset] scene={scene_yaml_path}")
