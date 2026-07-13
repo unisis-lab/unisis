@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -35,16 +36,29 @@ def _multiline_string_literal(value: str) -> str:
     return repr(value)
 
 
+def _scene_yaml_reference(scene_yaml_path: Path, script_dir: Path) -> str:
+    """Return a portable scene path relative to the generated script directory."""
+    scene_path = scene_yaml_path.expanduser().resolve()
+    output_path = script_dir.expanduser().resolve()
+    return Path(os.path.relpath(scene_path, output_path)).as_posix()
+
+
 def build_primitive_script(
     result: TaskAgentResult,
     *,
     task_text: str,
     scene_yaml_path: Path,
     pre_steps: int,
+    script_dir: Path | None = None,
 ) -> str:
     """Build a runnable Python script from the agent's final primitive plan."""
     primitives = (result.last_plan or {}).get("primitives") or []
     primitives_json = _json_literal_utf8(primitives)
+    scene_yaml_reference = (
+        _scene_yaml_reference(scene_yaml_path, script_dir)
+        if script_dir is not None
+        else str(scene_yaml_path)
+    )
     body = f"""from __future__ import annotations
 
 import argparse
@@ -56,7 +70,7 @@ from unisis.synthesis.agent.tools import execute_primitive
 from unisis.synthesis.utils import BaseEnvConfig, UnisisBaseEnv
 from unisis.synthesis.utils.libero_goal_checker import print_libero_goal_evaluation
 
-SCENE_YAML = {_json_literal(str(scene_yaml_path))}
+SCENE_YAML = {_json_literal(scene_yaml_reference)}
 TASK_TEXT = {_json_literal(task_text)}
 PRE_STEPS = {int(pre_steps)}
 PRIMITIVES_JSON = {_multiline_string_literal(primitives_json)}
@@ -71,7 +85,10 @@ def run_task(env: UnisisBaseEnv) -> None:
 
 
 def main(show_viewer: bool = False, seed: int | None = None) -> None:
-    scene_yaml_path = Path(SCENE_YAML).expanduser().resolve()
+    scene_yaml_path = Path(SCENE_YAML).expanduser()
+    if not scene_yaml_path.is_absolute():
+        scene_yaml_path = Path(__file__).resolve().parent / scene_yaml_path
+    scene_yaml_path = scene_yaml_path.resolve()
     env = UnisisBaseEnv(
         BaseEnvConfig(
             device=Device.CPU,
@@ -131,6 +148,7 @@ def write_primitive_script(
         task_text=task_text,
         scene_yaml_path=scene_yaml_path,
         pre_steps=pre_steps,
+        script_dir=out_dir,
     )
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     stem = _safe_stem(scene_yaml_path.name)
