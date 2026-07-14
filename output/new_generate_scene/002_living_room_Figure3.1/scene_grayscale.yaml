@@ -1,0 +1,186 @@
+# Full-mesh variant of scene.yaml with a unique grayscale color per entity.
+scene:
+  entities:
+    - id: area_rug
+      type: mesh
+      file: generated_assets/recentered/area_rug/e64b21833bb64c2fa495b74f3d039048.glb
+      fixed: true
+      material:
+        type: Rigid
+        parameters:
+          rho: 250
+          friction: 0.85
+      scale: 0.647
+      position: [0.0, -0.15, 0.0]
+      rotation: [1, 0, 0, 0]
+      surface_color: [0.12, 0.12, 0.12]
+    - id: coffee_table
+      type: mesh
+      file: generated_assets/recentered/coffee_table/b874f4ffbafd4152b3f28868e2fa79f4.glb
+      fixed: true
+      material:
+        type: Rigid
+        parameters:
+          rho: 750
+          friction: 0.65
+      scale: 0.0045
+      position: [0.0, -0.15, 0.2925]
+      rotation: [0.70710678, 0, 0, 0.70710678]
+      surface_color: [0.18, 0.18, 0.18]
+    - id: sofa
+      type: mesh
+      file: generated_assets/recentered/sofa/sample_0.glb
+      fixed: true
+      material:
+        type: Rigid
+        parameters:
+          rho: 260
+          friction: 0.8
+      scale: 2.2
+      position: [0.0, -1.25, 0.4874]
+      rotation: [0, 0, 0, 1]
+      surface_color: [0.24, 0.24, 0.24]
+    - id: tv_stand
+      type: mesh
+      file: generated_assets/recentered/tv_stand/6280e2d2a3a1458b8f6a238c59ee2801.glb
+      fixed: true
+      material:
+        type: Rigid
+        parameters:
+          rho: 750
+          friction: 0.65
+      scale: 0.75
+      position: [0.0, 1.45, 0.1433]
+      rotation: [1, 0, 0, 0]
+      surface_color: [0.30, 0.30, 0.30]
+    - id: television
+      type: mesh
+      file: generated_assets/recentered/television/106ee3d1b7a040f1a0db2db8af1d0407.glb
+      fixed: false
+      material:
+        type: Rigid
+        parameters:
+          rho: 900
+          friction: 0.55
+      scale: 0.145
+      position: [0.0, 1.45, 0.6508]
+      rotation: [0.70710678, 0, 0, -0.70710678]
+      surface_color: [0.36, 0.36, 0.36]
+    - id: side_table
+      type: mesh
+      file: generated_assets/recentered/side_table/2cdb30045bf84c3a82c4defe2bbcc516.glb
+      fixed: true
+      material:
+        type: Rigid
+        parameters:
+          rho: 700
+          friction: 0.65
+      scale: 0.1343
+      position: [-1.55, -1.05, 0.275]
+      rotation: [1, 0, 0, 0]
+      surface_color: [0.42, 0.42, 0.42]
+    - id: table_lamp
+      type: mesh
+      file: generated_assets/recentered/table_lamp/8c2a1e6f3da1443f99c4e3778393ee34.glb
+      fixed: true
+      material:
+        type: Rigid
+        parameters:
+          rho: 800
+          friction: 0.5
+      scale: 0.000869
+      position: [-1.55, -1.05, 0.8]
+      rotation: [1, 0, 0, 0]
+      surface_color: [0.48, 0.48, 0.48]
+    - id: bookshelf
+      type: mesh
+      file: generated_assets/recentered/bookshelf/96a804790eff41b3b2376f3608fde7df.glb
+      fixed: true
+      material:
+        type: Rigid
+        parameters:
+          rho: 700
+          friction: 0.65
+      scale: 0.75
+      position: [1.95, 0.2, 0.1403]
+      rotation: [0.70710678, 0, 0, 0.70710678]
+      surface_color: [0.54, 0.54, 0.54]
+    - id: plant_pot
+      type: mesh
+      file: generated_assets/recentered/plant_pot/01692007a83b483dac9b30732a09d621.glb
+      fixed: true
+      material:
+        type: Rigid
+        parameters:
+          rho: 500
+          friction: 0.7
+      scale: 0.5
+      position: [-1.75, 1.2, 0.3459]
+      rotation: [1, 0, 0, 0]
+      surface_color: [0.60, 0.60, 0.60]
+    - id: serving_tray
+      type: mesh
+      file: generated_assets/recentered/serving_tray/e9bf2f5a230f41b58dc57cd49a50074e.glb
+      fixed: false
+      material:
+        type: Rigid
+        parameters:
+          rho: 650
+          friction: 0.6
+      scale: 0.00065
+      position: [0.43, 0.03, 0.6028]
+      rotation: [1, 0, 0, 0]
+      surface_color: [0.66, 0.66, 0.66]
+    - id: book_stack
+      type: mesh
+      file: generated_assets/recentered/book_stack/2cc905713cf3471cb685a751c3e95774.glb
+      fixed: false
+      material:
+        type: Rigid
+        parameters:
+          rho: 500
+          friction: 0.7
+      scale: 0.0126
+      position: [-0.32, 0.08, 0.6582]
+      rotation: [1, 0, 0, 0]
+      surface_color: [0.72, 0.72, 0.72]
+    - id: mug
+      type: mesh
+      file: generated_assets/recentered/mug/a1bab8a312534ea3a4401b8f70ec1034.glb
+      fixed: false
+      material:
+        type: Rigid
+        parameters:
+          rho: 1000
+          friction: 0.5
+      scale: 0.055
+      position: [0.03, 0.08, 0.6418]
+      rotation: [1, 0, 0, 0]
+      surface_color: [0.78, 0.78, 0.78]
+    - id: tv_remote
+      type: mesh
+      file: generated_assets/recentered/tv_remote/d838fc2535c64927a817da5a84d83a2a.glb
+      fixed: false
+      material:
+        type: Rigid
+        parameters:
+          rho: 600
+          friction: 0.55
+      scale: 0.257
+      position: [-0.08, -0.25, 0.6048]
+      rotation: [0.70710678, 0, 0, -0.70710678]
+      surface_color: [0.84, 0.84, 0.84]
+    - id: franka
+      robot: true
+      type: mjcf
+      file: robot/franka_emika_panda/panda.xml
+      scale: 1.0
+      position: [-0.45, -0.25, 0.59]
+      rotation: [1, 0, 0, 0]
+      surface_color: [0.90, 0.90, 0.90]
+task:
+  name: move_remote_on_coffee_table
+  description: The robot moves the TV remote from its starting point to a clear goal point on the same coffee table.
+  target_id: tv_remote
+  surface: coffee_table
+  goal_point: [0.10, -0.25, 0.6048]
