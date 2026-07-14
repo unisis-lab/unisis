@@ -39,9 +39,9 @@ uv run python examples/paper_tools/render_segmented_frames.py \
     output/Paper/record_video/rgb.mp4 \
     output/Paper/record_video/mask.mp4 \
     output/Paper/record_video/figure.png \
-    --background-frame 360 \
-    --frames 360 450 540\
-    --opacities 0.05 0.05 1.0
+    --background-frame 390 \
+    --frames  390 460 570\
+    --opacities 0.9 0.15 0.9
 
 # 数据集渲染
 # 依旧先找一个视角 同上
@@ -72,3 +72,32 @@ uv run python examples/paper_tools/extract_video_frames.py \
 
 
 
+# Figure3.1
+## 录制静态场景
+uv run python examples/paper_tools/record_static_scene.py \
+  output/new_generate_scene/002_living_room_Figure3.1/scene_blocks.yaml \
+  --output output/Paper/Figure3.1/block_rgb.mp4 \
+  --steps 120 --resolution 1280 720 --add-ground \
+  --camera-pos 3.2552 3.2071 2.3801 \
+  --camera-lookat 2.6237 2.5765 1.9288 \
+  --camera-fov 40.00
+
+uv run python examples/paper_tools/record_static_scene.py \
+  output/new_generate_scene/002_living_room_Figure3.1/scene.yaml \
+  --output output/Paper/Figure3.1/full_rgb.mp4 \
+  --steps 170 --resolution 1280 720 --add-ground  \
+  --camera-pos 3.2552 3.2071 2.3801 \
+  --camera-lookat 2.6237 2.5765 1.9288 \
+  --camera-fov 40.00
+## 抽帧
+uv run python examples/paper_tools/extract_video_frames.py \
+  output/Paper/Figure3.1/block_rgb.mp4 \
+  output/Paper/Figure3.1/block \
+  --mask-video output/Paper/Figure3.1/mask_block.mp4 \
+  --times 0.1
+
+uv run python examples/paper_tools/extract_video_frames.py \
+  output/Paper/Figure3.1/full_rgb.mp4 \
+  output/Paper/Figure3.1/full \
+  --mask-video output/Paper/Figure3.1/mask_rgb.mp4 \
+  --times 0.1
