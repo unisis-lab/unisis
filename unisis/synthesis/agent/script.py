@@ -53,7 +53,9 @@ def build_primitive_script(
 ) -> str:
     """Build a runnable Python script from the agent's final primitive plan."""
     primitives = (result.last_plan or {}).get("primitives") or []
+    subtasks = (result.last_plan or {}).get("subgoals") or []
     primitives_json = _json_literal_utf8(primitives)
+    subtasks_json = _json_literal_utf8(subtasks)
     scene_yaml_reference = (
         _scene_yaml_reference(scene_yaml_path, script_dir)
         if script_dir is not None
@@ -74,14 +76,17 @@ SCENE_YAML = {_json_literal(scene_yaml_reference)}
 TASK_TEXT = {_json_literal(task_text)}
 PRE_STEPS = {int(pre_steps)}
 PRIMITIVES_JSON = {_multiline_string_literal(primitives_json)}
+SUBTASKS_JSON = {_multiline_string_literal(subtasks_json)}
 
 
-def run_task(env: UnisisBaseEnv) -> None:
+def run_task(env: UnisisBaseEnv) -> list[dict]:
     primitives = json.loads(PRIMITIVES_JSON)
+    primitive_results = []
     for index, primitive in enumerate(primitives, start=1):
         tool = primitive.get("tool", "?")
         print(f"[{{index}}/{{len(primitives)}}] {{tool}}")
-        execute_primitive(env, primitive)
+        primitive_results.append(execute_primitive(env, primitive))
+    return primitive_results
 
 
 def main(show_viewer: bool = False, seed: int | None = None) -> None:
