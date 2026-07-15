@@ -162,12 +162,12 @@ class PolicyEvalEnv(ReplayEnv):
             self.step(settle_steps)
         # The seventh action uses LIBERO gripper semantics: positive opens and
         # non-positive closes. Keep the arm still while holding the gripper open.
-        zero_action = np.array(
+        wait_action = np.array(
             [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
             dtype=np.float64,
         )
         for _ in range(num_steps_wait):
-            self.step_action(zero_action)
+            self.step_action(wait_action)
 
     def get_raw_observation(self) -> dict[str, Any]:
         front_rgb = self._read_camera_rgb("front")

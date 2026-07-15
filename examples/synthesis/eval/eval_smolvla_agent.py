@@ -196,7 +196,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--num-steps-wait",
         type=int,
         default=DEFAULT_NUM_STEPS_WAIT,
-        help="Zero-action steps after reset/settle. Defaults to 10.",
+        help=(
+            "Arm-still, gripper-open action steps after reset/settle. Defaults to 10."
+        ),
     )
     parser.add_argument(
         "--replay-hz",

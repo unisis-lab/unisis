@@ -1,0 +1,470 @@
+# Agent 使用手册
+
+本文档汇总 Agent 的常用工作流：启动 Agent、运行论文实验、预览视角、修复生成
+脚本、检查最终状态、录制与预览数据集、replay，以及 SmolVLA eval。
+
+所有命令都应在仓库根目录执行：
+
+```bash
+cd <EXAMPLE_REPO_ROOT>
+```
+
+本文使用以下占位符，运行时替换为实际值：
+
+| 占位符 | 含义 |
+| --- | --- |
+| `<EXAMPLE_SCENE_YAML>` | 场景的 `scene.yaml` |
+| `<EXAMPLE_SCENE_DIR>` | 包含 `scene.yaml` 的场景目录 |
+| `<EXAMPLE_SCENES_DIR>` | 包含多个场景目录的根目录 |
+| `<EXAMPLE_TASK>` | 自然语言任务描述 |
+| `<EXAMPLE_AGENT_SCRIPT>` | Agent 生成的 `latest.py` 或修复脚本 |
+| `<EXAMPLE_DATASET_ROOT>` | 一个本地 LeRobot 数据集目录 |
+| `<EXAMPLE_REPO_ID>` | LeRobot repo id，例如 `namespace/task_name` |
+| `<EXAMPLE_POLICY_PATH>` | checkpoint 或其 `pretrained_model` 目录 |
+| `<EXAMPLE_OUTPUT_DIR>` | 输出目录 |
+
+推荐工作流：
+
+1. 用 `run_agent.py` 或 `run_paper_experiment.py` 生成并验证 Agent script。
+2. 老脚本缺少 `SUBTASKS_JSON` 时先运行修复脚本。
+3. 用 `check_agent_script.py` 验证脚本执行和最终态检查。
+4. 先确认相机，再用 batch recorder 录制多个 episode。
+5. 用 dataset viewer 检查图像，用 replay 检查 action。
+6. 训练 policy 后用 `eval_smolvla_agent.py` 评估。
+
+## 启动普通 Agent
+
+```bash
+uv run python examples/synthesis/agent/run_agent.py \
+  --scene-yaml <EXAMPLE_SCENE_YAML> \
+  --task "<EXAMPLE_TASK>" \
+  --cpu \
+  --vis
+```
+
+常用参数：
+
+| 参数 | 作用 | 默认值 |
+| --- | --- | --- |
+| `--scene-yaml` | 指定场景 YAML | `franka_ketchup_basket.yaml`，实际使用时建议显式传入 |
+| `--task` | 覆盖场景中的任务文本 | 读取 scene YAML 的 language/task 字段 |
+| `--cpu` | 使用 CPU backend | 关闭，即默认使用 GPU |
+| `--vis` | 显示 Genesis viewer | 关闭 |
+| `--seed` | Genesis 随机种子 | `None` |
+| `--add-floor` | 场景没有地面时添加默认地面 | 关闭 |
+| `--min-agent-successes` | 冻结 plan 前要求 Agent 成功的次数 | `3` |
+| `--validation-runs` | 冻结 plan 后、不调用 LLM 的验证次数；`0` 表示跳过 | `1` |
+| `--max-subtask-retries` | 单个 subtask 的最大重试次数 | `10` |
+| `--max-primitive-retries` | 单个 primitive 的 execute-check-revise 最大次数 | `20` |
+| `--interactive-revise` | revise 前请求人工输入一行指导 | 关闭 |
+| `--enable-revise-visual-guidance` | revise 时调用视觉 LLM | 关闭 |
+| `--disable-revise-vision-capture` | 禁止 revise 前自动截图 | 关闭，即默认截图 |
+| `--llm-output-language` | LLM 自然语言字段使用 `zh` 或 `en` | `en` |
+| `--log-level` | `info` 或 `debug`；`debug` 打印 prompt 和流式输出 | `info` 或环境变量配置 |
+
+常用输出参数：
+
+| 参数 | 作用 | 默认值 |
+| --- | --- | --- |
+| `--script-output-dir` | Agent 最终 Python script 输出目录 | `output/agent_scripts` |
+| `--report-output-dir` | Markdown report 输出目录 | `output/agent_reports` |
+| `--vision-output-dir` | revise 图片输出目录 | `output/agent_vision` |
+| `--llm-transcript-dir` | LLM 原始请求和响应目录 | `output/agent_llm` |
+| `--disable-llm-transcript` | 禁止保存 LLM transcript | 关闭，即默认保存 |
+| `--run-id` | 本次运行 id | 自动生成 |
+| `--run-meta` | 将运行元数据写到指定 JSON | 默认不单独写入 |
+
+## 启动论文实验 Agent
+
+### 单场景实验
+
+```bash
+uv run python examples/synthesis/agent/run_paper_experiment.py \
+  --scene <EXAMPLE_SCENE_DIR> \
+  --run-id <EXAMPLE_RUN_ID> \
+  --cpu \
+  --vis
+```
+
+该 wrapper 会自动：
+
+- 找到场景目录中的 `scene.yaml`；
+- 将 report、script 和 `run_meta.json` 写入
+  `<EXAMPLE_SCENE_DIR>/agent/<EXAMPLE_RUN_ID>/`；
+- 启用 revise-time vision capture 和视觉 LLM guidance；
+- 将未识别参数继续传给 `run_agent.py`。
+
+常用参数：
+
+| 参数 | 作用 | 默认值 |
+| --- | --- | --- |
+| `--scene` | 场景 id、目录名、场景目录或 `scene.yaml` | 必填 |
+| `--scenes-root` | 使用短 scene id 搜索时的根目录 | `output/` |
+| `--run-id` | `scene/agent/` 下的运行目录名 | 当前时间戳 |
+| `--add-floor` / `--no-add-floor` | 是否给 `run_agent.py` 添加地面 | 开启 |
+| `--cpu`、`--vis`、`--seed` | 原样转发给普通 Agent | 继承普通 Agent 默认值 |
+
+### 多场景批量实验
+
+```bash
+uv run python examples/synthesis/agent/run_paper_experiment_batch.py \
+  --scenes-dir <EXAMPLE_SCENES_DIR> \
+  --batch-id <EXAMPLE_BATCH_ID> \
+  -- --cpu --seed 0
+```
+
+`--` 后的参数会传给每个场景的 `run_paper_experiment.py`，再传给
+`run_agent.py`。
+
+| 参数 | 作用 | 默认值 |
+| --- | --- | --- |
+| `--scenes-dir` | 包含多个 `scene.yaml` 场景目录的根目录 | 必填 |
+| `--recursive` | 递归查找 `scene.yaml` | 关闭，只检查直接子目录 |
+| `--batch-id` | 所有场景共用的 run id | 当前时间戳 |
+| `--output-json` | 批量结果汇总 JSON | `<scenes-dir>/agent_batch_<batch-id>/summary.json` |
+| `--max-scenes` | 最多运行多少个排序后的场景 | 不限制 |
+| `--stop-on-error` | 某个场景进程失败后立即停止 | 关闭 |
+| `--dry-run` | 只打印命令，不执行也不写 summary | 关闭 |
+
+## 预览场景并获取主相机参数
+
+录制数据集或 eval 前，先加载 scene YAML，在 Genesis viewer 中调整到
+需要的主相机视角：
+
+```bash
+uv run python examples/synthesis/scene_yaml/load_scene_yaml.py \
+  --scene-yaml <EXAMPLE_SCENE_YAML> \
+  --print-camera \
+  --camera-print-interval 0.5
+```
+
+脚本会始终打开 Genesis viewer。在 viewer 中移动相机时，终端会持续打印
+可直接复制给 recorder 和 eval 的参数：
+
+```text
+[camera] --camera-pos <EXAMPLE_X> <EXAMPLE_Y> <EXAMPLE_Z> --camera-lookat <EXAMPLE_X> <EXAMPLE_Y> <EXAMPLE_Z> --camera-fov <EXAMPLE_FOV>
+```
+
+| 参数 | 作用 | 默认值 |
+| --- | --- | --- |
+| `--scene-yaml` | 要加载的场景 YAML | 必填 |
+| `--print-camera` | 持续打印 viewer 当前的 position、look-at 和 FOV | 关闭 |
+| `--camera-print-interval` | 两次相机参数打印的时间间隔 | `0.5` 秒 |
+| `--steps` | 运行指定仿真步数后退出；不传则持续预览 | 不限制 |
+| `--add-ground` | scene YAML 没有地面时添加默认地面 | 关闭 |
+
+得到的 `--camera-pos`、`--camera-lookat` 和 `--camera-fov` 应同时用于数据
+集录制和 eval。
+
+### 调试 Agent revise 多视角
+
+如果需要检查 Agent revise 阶段提供给视觉 LLM 的图片，可以不运行
+Agent loop，只捕获 `front/top/left/right` 多视角：
+
+```bash
+uv run python examples/synthesis/agent/debug/debug_vision_capture.py \
+  --scene-yaml <EXAMPLE_SCENE_YAML> \
+  --task "<EXAMPLE_TASK>" \
+  --source-object <EXAMPLE_SOURCE_OBJECT> \
+  --target-object <EXAMPLE_TARGET_OBJECT> \
+  --output-dir <EXAMPLE_OUTPUT_DIR> \
+  --cpu \
+  --vis
+```
+
+固定视角分辨率为 `640x480`。提供 `--source-object` 或 `--target-object` 后，
+还会生成与物体相关的相对视角。输出位于：
+
+```text
+<EXAMPLE_OUTPUT_DIR>/<timestamp>/debug/
+```
+
+其中 `manifest.json` 保存所有图片路径和相机信息。
+
+| 参数 | 作用 | 默认值 |
+| --- | --- | --- |
+| `--scene-yaml` | 要捕获的场景 | 必填 |
+| `--task` | 写入 manifest 的任务文本 | 从 scene YAML 推断，找不到则为空 |
+| `--source-object` | source object id，用于相对视角 | 空 |
+| `--target-object` | target/container id，用于相对视角 | 空 |
+| `--output-dir` | 图片和 manifest 输出根目录 | `output/agent_vision_debug` |
+| `--cpu` | 使用 CPU | 关闭 |
+| `--vis` | 同时显示 Genesis viewer | 关闭 |
+| `--seed` | Genesis 随机种子 | `None` |
+
+使用已有 manifest 单独测试视觉 observer：
+
+```bash
+uv run python examples/synthesis/agent/debug/debug_vision_observer.py \
+  --manifest <EXAMPLE_MANIFEST_JSON> \
+  --mode revise \
+  --llm-output-language en
+```
+
+`--mode` 默认为 `revise`，也可以使用 `check`。`check` 模式可通过
+`--primitive-json '<EXAMPLE_PRIMITIVE_JSON>'` 提供 primitive。
+
+## 修复旧 Agent script
+
+旧 script 没有保存 `SUBTASKS_JSON` 时，先尝试自动修复：
+
+```bash
+uv run python examples/synthesis/agent/repair_agent_script_subtasks.py \
+  <EXAMPLE_AGENT_SCRIPT>
+```
+
+默认在原文件旁生成：
+
+```text
+<original-name>_repaired.py
+```
+
+自动模式只可靠支持纯 pick/place primitive 序列。混合任务需要显式提供 subtask
+JSON：
+
+```bash
+uv run python examples/synthesis/agent/repair_agent_script_subtasks.py \
+  <EXAMPLE_AGENT_SCRIPT> \
+  --subtasks-json <EXAMPLE_SUBTASKS_JSON> \
+  --output <EXAMPLE_REPAIRED_SCRIPT>
+```
+
+| 参数 | 作用 | 默认值 |
+| --- | --- | --- |
+| `--output` | 修复后的输出路径 | 原文件旁的 `_repaired.py` |
+| `--subtasks-json` | 无法自动推断时提供 subtask 列表 | 不提供，尝试自动推断 |
+| `--force` | 允许覆盖已存在的输出文件 | 关闭 |
+
+修复会补充 `SUBTASKS_JSON`、让 `run_task()` 返回 primitive results，并把
+`SCENE_YAML` 改写为相对于 script 的路径。
+
+## 执行 script 并检查最终状态
+
+```bash
+uv run python examples/synthesis/agent/check_agent_script.py \
+  <EXAMPLE_AGENT_SCRIPT> \
+  --settle-steps 10 \
+  --vis
+```
+
+该脚本会先执行完整 Agent script，再只运行 Agent subtask 最终态检查，不使用
+LIBERO task-level goal checker。
+
+| 参数 | 作用 | 默认值 |
+| --- | --- | --- |
+| `--settle-steps` | 最终态检查前额外等待的仿真步数 | `10` |
+| `--viewer-steps` | 开启 `--vis` 后，检查结束继续显示的步数 | `1000` |
+| `--seed` | Genesis 随机种子 | `None` |
+| `--vis` | 显示 Genesis viewer | 关闭 |
+
+## 录制 Agent 数据集
+
+### 录制一个 episode
+
+```bash
+uv run python examples/synthesis/agent/record_agent_dataset.py \
+  <EXAMPLE_AGENT_SCRIPT> \
+  --repo-id <EXAMPLE_REPO_ID> \
+  --output-dir <EXAMPLE_DATASET_OUTPUT_DIR> \
+  --camera-pos <EXAMPLE_X> <EXAMPLE_Y> <EXAMPLE_Z> \
+  --camera-lookat <EXAMPLE_X> <EXAMPLE_Y> <EXAMPLE_Z> \
+  --camera-fov 40 \
+  --camera-res 256 256
+```
+
+最终数据集目录为：
+
+```text
+<EXAMPLE_DATASET_OUTPUT_DIR>/<EXAMPLE_REPO_ID>
+```
+
+### 批量录制多个 episode
+
+推荐使用 batch recorder，每个 episode 启动一个独立进程：
+
+```bash
+uv run python examples/synthesis/agent/record_agent_dataset_batch.py \
+  <EXAMPLE_AGENT_SCRIPT> \
+  --episodes 10 \
+  --repo-id <EXAMPLE_REPO_ID> \
+  --output-dir <EXAMPLE_DATASET_OUTPUT_DIR> \
+  --camera-pos <EXAMPLE_X> <EXAMPLE_Y> <EXAMPLE_Z> \
+  --camera-lookat <EXAMPLE_X> <EXAMPLE_Y> <EXAMPLE_Z> \
+  --camera-fov 40 \
+  --camera-res 256 256
+```
+
+| 参数 | 作用 | 默认值 |
+| --- | --- | --- |
+| `--episodes` | batch 独立录制的 episode 数 | `1` |
+| `--repo-id` | LeRobot repo id | `record_data/agent__<script-name>` |
+| `--repo-namespace` | 没传 `--repo-id` 时使用的 namespace | `record_data` |
+| `--output-dir` | 本地数据集输出根目录 | `output/agent_datasets` |
+| `--record-hz` | 采样频率和 LeRobot FPS，必须为正整数 | `10` Hz |
+| `--camera-res` | 数据集图像的 `WIDTH HEIGHT` | `256 256` |
+| `--cameras` | 逗号分隔的相机：`front,wrist,top,none` | `front,wrist` |
+| `--camera-pos` | front camera 世界坐标；录制 front 时必填 | 无 |
+| `--camera-lookat` | front camera look-at 点；录制 front 时必填 | 无 |
+| `--camera-fov` | front camera 视场角 | `40` 度 |
+| `--resume` | 追加到已有数据集；batch 后续 episode 会自动追加 | 关闭 |
+| `--seed` | 传给每次 Agent script 的 Genesis seed | `None` |
+| `--vis` | 录制时显示 Genesis viewer | 关闭 |
+| `--load-yaml-sensors` | 加载 scene YAML 自带 sensor | 关闭 |
+
+录制与 eval 必须使用相同的 front camera position、look-at、FOV、分辨率和控制
+频率。`--vis` 显示的是 Genesis viewer，不等于 front/wrist 数据集画面。
+
+## 预览已录制数据集
+
+使用 LeRobot 自带 viewer 查看一个 episode 的 front/wrist 视频和 action：
+
+```bash
+.venv/bin/lerobot-dataset-viz \
+  --repo-id <EXAMPLE_REPO_ID> \
+  --root <EXAMPLE_DATASET_ROOT> \
+  --mode local \
+  --episode-index 0 \
+  --num-workers 0
+```
+
+`--episode-index` 控制预览哪个全局 episode，默认建议从 `0` 开始检查。
+
+## Replay Agent 数据集
+
+```bash
+uv run python examples/synthesis/agent/replay_agent_dataset.py \
+  <EXAMPLE_AGENT_SCRIPT> \
+  --root <EXAMPLE_DATASET_ROOT> \
+  --episode-index 0 \
+  --replay-hz 10 \
+  --vis \
+  --check-agent \
+  --agent-check-settle-steps 10
+```
+
+Replay 只使用数据集中的 7D action；数据集相机图像不参与控制。
+
+| 参数 | 作用 | 默认值 |
+| --- | --- | --- |
+| `--root` | 本地 LeRobot 数据集目录 | 必填 |
+| `--repo-id` | repo id | 从 `root` 最后两级目录推断 |
+| `--episode-index` | 要 replay 的全局 episode index | 与下一参数二选一 |
+| `--task-episode-index` | `TASK_TEXT` 匹配结果中的第 N 个 episode | 与上一参数二选一 |
+| `--replay-hz` | action replay 频率 | `10` Hz |
+| `--max-frames` | 最多考虑多少个 episode frame | 不限制 |
+| `--include-initial-action` | 执行 frame 0 的历史 action | 关闭，默认跳过 frame 0 |
+| `--check-agent` | replay 后执行 Agent 最终态 subtask check | 关闭 |
+| `--agent-check-settle-steps` | 最终态检查前等待步数 | `10` |
+| `--gripper-force-threshold` | replay 闭爪 force 阈值 | `0.012` |
+| `--disable-grasp-force` | replay 闭爪时不持续施加 grasp force | 关闭 |
+| `--vis` | 显示 Genesis viewer | 关闭 |
+| `--seed` | Genesis seed | `None` |
+| `--add-floor` | 添加 BaseEnv 默认地面 | 关闭 |
+| `--libero-y-flip` | 使用旧 LIBERO Y 轴 action 翻转 | 关闭；Agent 场景通常不要开启 |
+
+旧 script 没有 `SUBTASKS_JSON` 时仍可 replay，但开启 `--check-agent` 前必须先
+修复 script。
+
+## Eval SmolVLA Agent
+
+```bash
+uv run python examples/synthesis/eval/eval_smolvla_agent.py \
+  --policy.path=<EXAMPLE_POLICY_PATH> \
+  --policy.device=cpu \
+  --policy.empty-cameras=1 \
+  --task-script=<EXAMPLE_AGENT_SCRIPT> \
+  --eval.n-episodes=10 \
+  --max-steps=200 \
+  --num-steps-wait=10 \
+  --replay-hz=10 \
+  --camera-pos <EXAMPLE_X> <EXAMPLE_Y> <EXAMPLE_Z> \
+  --camera-lookat <EXAMPLE_X> <EXAMPLE_Y> <EXAMPLE_Z> \
+  --camera-fov=40 \
+  --camera-res 256 256 \
+  --rename-map='{"observation.images.image":"observation.images.camera1","observation.images.image2":"observation.images.camera2"}' \
+  --check-agent \
+  --agent-check-settle-steps=10 \
+  --output-dir=<EXAMPLE_OUTPUT_DIR> \
+  --show-cameras \
+  --debug-actions
+```
+
+`--policy.path` 可以指向 checkpoint 目录，也可以直接指向其中包含
+`config.json` 的 `pretrained_model` 目录。
+
+| 参数 | 作用 | 默认值 |
+| --- | --- | --- |
+| `--policy.device` | policy device | `cuda` |
+| `--policy.empty-cameras` | 覆盖 SmolVLA empty camera 数 | 使用 checkpoint 配置 |
+| `--policy.chunk-size` | 覆盖生成 action chunk 长度 | 使用 checkpoint 配置 |
+| `--policy.n-action-steps` | 每次推理后实际执行多少个 queued action | 使用 checkpoint 配置 |
+| `--task-script` | Agent `latest.py` 或 repaired script | 必填 |
+| `--task-text` | 覆盖 script 中的 `TASK_TEXT` | 不覆盖 |
+| `--eval.n-episodes` | eval episode 数 | `10` |
+| `--eval.batch-size` | 兼容参数；Genesis 只支持 `1` | `1` |
+| `--max-steps` | 每个 episode 最大 policy step | `500` |
+| `--num-steps-wait` | reset/settle 后的等待 action 数 | `10` |
+| `--replay-hz` | policy 控制频率 | `20` Hz；通常改成录制时的 `10` Hz |
+| `--camera-pos` / `--camera-lookat` | front policy camera 位姿 | 必填，必须与录制一致 |
+| `--camera-fov` | front camera FOV | `40` 度 |
+| `--camera-res` | policy 图像分辨率 | `256 256` |
+| `--rename-map` | eval observation key 到训练 key 的 JSON 映射 | 使用内置默认映射 |
+| `--check-agent` / `--no-check-agent` | 每个 rollout 后运行最终态检查 | 开启 |
+| `--agent-check-settle-steps` | 最终态检查前的等待步数 | `10` |
+| `--output-dir` | `eval_info.json` 和可选视频输出目录 | 必填 |
+| `--seed` | Genesis seed | `None` |
+| `--vis` | 显示 Genesis viewer | 关闭 |
+| `--add-floor` | 添加默认地面 | 关闭 |
+| `--local-files-only` | 禁止从 Hugging Face 下载文件 | 关闭 |
+
+`--num-steps-wait` 当前执行的等待 action 是：
+
+```text
+[0, 0, 0, 0, 0, 0, 1]
+```
+
+也就是机械臂保持不动、夹爪保持张开，不会在模型第一次推理前闭爪。
+
+### 实时预览和录像
+
+| 参数 | 作用 | 默认值 |
+| --- | --- | --- |
+| `--show-cameras` | 实时显示 front/wrist OpenCV panel | 关闭 |
+| `--show-cameras-interval` | 每 N 个 policy step 刷新预览 | `1` |
+| `--show-cameras-scale` | 预览窗口放大倍数 | `2` |
+| `--record-cameras` | 将 front/wrist panel 录制为 MP4 | 关闭 |
+| `--record-cameras-dir` | MP4 输出根目录 | `<output-dir>/videos` |
+| `--record-cameras-fps` | MP4 FPS | `replay-hz / show-cameras-interval` |
+
+### 调试日志
+
+| 参数 | 作用 | 默认值 |
+| --- | --- | --- |
+| `--debug-actions` | 打印反归一化后的 policy action | 关闭 |
+| `--debug-actions-interval` | 每 N 个 step 打印一次 action | `1` |
+| `--debug-actions-limit` | 每个 episode 最多打印到第几个 step | `500` |
+| `--progress-log-interval` | 每 N 步打印 rollout 进度；`0` 禁止 | `50` |
+
+首次排查建议不要覆盖 `--policy.chunk-size` 和
+`--policy.n-action-steps`，先严格使用 checkpoint 的训练配置。确认正常后，可以只
+减小 `n-action-steps` 来提高重新推理频率。`max-steps` 应覆盖完整示范长度。
+
+## 离线检查 checkpoint 的夹爪输出
+
+该脚本不启动 Genesis，而是把数据集中的真实 frame 直接送入 checkpoint：
+
+```bash
+uv run python examples/synthesis/agent/debug/debug_smolvla_gripper.py \
+  --policy-path <EXAMPLE_POLICY_PATH> \
+  --dataset-root <EXAMPLE_DATASET_ROOT> \
+  --episode-index 0 \
+  --frame-index 0 \
+  --chunk-size 20 \
+  --n-action-steps 10 \
+  --actions-per-sample 10 \
+  --samples 3 \
+  --device cpu
+```
+
+它会同时打印真实 action chunk 和多次模型预测。若模型对真实第 0 帧输出 `+1`，
+但在线 eval 输出 `-1`，应检查在线相机、proprio 和 reset 后状态，而不是夹爪符号。
