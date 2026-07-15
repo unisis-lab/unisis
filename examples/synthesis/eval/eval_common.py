@@ -299,7 +299,22 @@ class PolicyBundle:
             ):
                 observation[key] = torch.flip(observation[key], dims=[2, 3])
         observation["task"] = task_text
-        return self.preprocess(observation)
+        batch = self.preprocess(observation)
+        return self._move_tensors_to_device(batch)
+
+    def _move_tensors_to_device(self, value: Any) -> Any:
+        """Recursively align policy inputs with the policy device."""
+        if isinstance(value, torch.Tensor):
+            return value.to(self.device)
+        if isinstance(value, dict):
+            return {
+                key: self._move_tensors_to_device(item) for key, item in value.items()
+            }
+        if isinstance(value, list):
+            return [self._move_tensors_to_device(item) for item in value]
+        if isinstance(value, tuple):
+            return tuple(self._move_tensors_to_device(item) for item in value)
+        return value
 
     @staticmethod
     def _policy_action_queue_size(policy: Any) -> int | None:
