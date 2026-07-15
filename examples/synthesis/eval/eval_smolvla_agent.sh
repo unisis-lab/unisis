@@ -3,7 +3,7 @@
 set -euo pipefail
 
 uv run python examples/synthesis/eval/eval_smolvla_agent.py \
-  --policy.path=/Users/shiinarikka/PycharmProjects/unisis/output/train/smolvla_agent_002_living_room/100000 \
+  --policy.path=/Users/shiinarikka/PycharmProjects/unisis/output/train/smolvla_agent_002_living_room/040000 \
   --policy.device=cpu \
   --policy.empty-cameras=1 \
   --policy.chunk-size=20 \
@@ -25,4 +25,4 @@ uv run python examples/synthesis/eval/eval_smolvla_agent.py \
   --show-cameras-scale=2 \
   --record-cameras \
   --debug-actions \
-  --debug-actions-interval=1 \
+  --debug-actions-interval=1

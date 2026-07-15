@@ -160,7 +160,12 @@ class PolicyEvalEnv(ReplayEnv):
         self.sync_action_state()
         if settle_steps > 0:
             self.step(settle_steps)
-        zero_action = np.zeros(7, dtype=np.float64)
+        # The seventh action uses LIBERO gripper semantics: positive opens and
+        # non-positive closes. Keep the arm still while holding the gripper open.
+        zero_action = np.array(
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+            dtype=np.float64,
+        )
         for _ in range(num_steps_wait):
             self.step_action(zero_action)
 
