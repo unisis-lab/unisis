@@ -22,9 +22,10 @@ Typical command (run from the repository root):
         --camera-fov 40 \
         --output-dir=./output/eval/002_living_room
 
-Final-state completion checking is enabled by default. It calls
-``evaluate_final_subtasks`` after the policy rollout and performs only Agent
-subtask checks (no primitive checks and no LIBERO goal check). Disable it with:
+Agent completion checking is enabled by default. During rollout it calls
+``evaluate_final_subtasks`` every 10 policy action steps and stops early on
+success. It checks once more after rollout and performs only Agent subtask
+checks (no primitive checks and no LIBERO goal check). Disable it with:
 
     --no-check-agent
 
@@ -251,13 +252,27 @@ def build_parser() -> argparse.ArgumentParser:
         "--check-agent",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="Run Agent final-state subtask checks after each rollout.",
+        help=(
+            "Run periodic early-stop checks during rollout and a final Agent "
+            "subtask check afterward."
+        ),
     )
     parser.add_argument(
         "--agent-check-settle-steps",
         type=int,
+        default=0,
+        help=(
+            "Simulation settle steps before the final Agent check only. Defaults to 0."
+        ),
+    )
+    parser.add_argument(
+        "--early-stop-check-interval",
+        type=int,
         default=10,
-        help="Simulation settle steps immediately before Agent checking.",
+        help=(
+            "Check Agent success every N executed policy action steps and stop "
+            "early on success. Defaults to 10."
+        ),
     )
     parser.add_argument(
         "--seed",
@@ -364,6 +379,8 @@ def validate_args(args: argparse.Namespace) -> None:
         raise ValueError("--camera-fov must be between 0 and 180 degrees.")
     if args.agent_check_settle_steps < 0:
         raise ValueError("--agent-check-settle-steps must be non-negative.")
+    if args.early_stop_check_interval < 1:
+        raise ValueError("--early-stop-check-interval must be at least 1.")
     if args.policy_chunk_size is not None and args.policy_chunk_size < 1:
         raise ValueError("--policy.chunk-size must be at least 1.")
     if args.policy_n_action_steps is not None and args.policy_n_action_steps < 1:
@@ -601,6 +618,7 @@ def run_episode(
     num_steps_wait: int,
     check_agent: bool,
     agent_check_settle_steps: int,
+    early_stop_check_interval: int,
     action_debug: ActionDebugConfig,
     preview: CameraPreview,
     progress_log_interval: int,
@@ -651,6 +669,22 @@ def run_episode(
                     f"step={steps}/{max_steps}",
                     flush=True,
                 )
+            if check_agent and steps % early_stop_check_interval == 0:
+                early_evaluation = evaluate_final_subtasks(
+                    env,
+                    subtasks=task.subtasks,
+                    settle_steps=0,
+                )
+                early_success = bool(early_evaluation["success"])
+                print(
+                    f"[eval][agent-check][early] episode={episode_index} "
+                    f"step={steps} "
+                    f"passed={early_evaluation['passed']}/"
+                    f"{early_evaluation['total']} success={early_success}",
+                    flush=True,
+                )
+                if early_success:
+                    break
 
         final_evaluation = None
         success = None
@@ -748,6 +782,7 @@ def evaluate_task(
                     num_steps_wait=args.num_steps_wait,
                     check_agent=args.check_agent,
                     agent_check_settle_steps=args.agent_check_settle_steps,
+                    early_stop_check_interval=args.early_stop_check_interval,
                     action_debug=action_debug,
                     preview=preview,
                     progress_log_interval=args.progress_log_interval,
@@ -799,6 +834,7 @@ def build_output_payload(
             "rename_map": rename_map,
             "check_agent": args.check_agent,
             "agent_check_settle_steps": args.agent_check_settle_steps,
+            "early_stop_check_interval": args.early_stop_check_interval,
             "libero_y_flip": args.libero_y_flip,
             "add_floor": args.add_floor,
             "seed": args.seed,

@@ -383,7 +383,8 @@ uv run python examples/synthesis/eval/eval_smolvla_agent.py \
   --camera-res 256 256 \
   --rename-map='{"observation.images.image":"observation.images.camera1","observation.images.image2":"observation.images.camera2"}' \
   --check-agent \
-  --agent-check-settle-steps=10 \
+  --agent-check-settle-steps=0 \
+  --early-stop-check-interval=10 \
   --output-dir=<EXAMPLE_OUTPUT_DIR> \
   --show-cameras \
   --debug-actions
@@ -409,8 +410,9 @@ uv run python examples/synthesis/eval/eval_smolvla_agent.py \
 | `--camera-fov` | front camera FOV | `40` 度 |
 | `--camera-res` | policy 图像分辨率 | `256 256` |
 | `--rename-map` | eval observation key 到训练 key 的 JSON 映射 | 使用内置默认映射 |
-| `--check-agent` / `--no-check-agent` | 每个 rollout 后运行最终态检查 | 开启 |
-| `--agent-check-settle-steps` | 最终态检查前的等待步数 | `10` |
+| `--check-agent` / `--no-check-agent` | 开启 rollout 中的提前停止检查和最终检查 | 开启 |
+| `--early-stop-check-interval` | 每执行 N 个 policy action step 检查一次，成功后提前停止 | `10` |
+| `--agent-check-settle-steps` | rollout 结束后、最终检查前的仿真等待步数；不影响中途检查 | `0` |
 | `--output-dir` | `eval_info.json` 和可选视频输出目录 | 必填 |
 | `--seed` | Genesis seed | `None` |
 | `--vis` | 显示 Genesis viewer | 关闭 |

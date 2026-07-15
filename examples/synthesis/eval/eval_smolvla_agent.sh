@@ -19,7 +19,8 @@ uv run python examples/synthesis/eval/eval_smolvla_agent.py \
   --camera-res 256 256 \
   --rename-map='{"observation.images.image":"observation.images.camera1","observation.images.image2":"observation.images.camera2"}' \
   --check-agent \
-  --agent-check-settle-steps=10 \
+  --agent-check-settle-steps=0 \
+  --early-stop-check-interval=10 \
   --output-dir=./output/eval/002_living_room \
   --show-cameras \
   --show-cameras-scale=2 \
