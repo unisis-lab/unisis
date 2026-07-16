@@ -18,6 +18,7 @@ class RecorderController:
         camera_configs: Optional[Dict[str, Dict[str, Any]]] = None,
         record_hz: Optional[float] = None,
         action_provider: Optional[Callable[[Any, int], Any]] = None,
+        align_action_with_previous_observation: bool = False,
     ):
         if record_timing not in {"before", "after"}:
             raise ValueError("record_timing must be 'before' or 'after'")
@@ -31,6 +32,9 @@ class RecorderController:
         self.camera_configs = camera_configs or {}
         self.record_hz = None if record_hz is None else float(record_hz)
         self.action_provider = action_provider
+        self.align_action_with_previous_observation = (
+            align_action_with_previous_observation
+        )
 
         self._is_recording = False
         self._current_episode: Optional[int] = None
@@ -41,6 +45,8 @@ class RecorderController:
         self._pending_language_instruction: Optional[str] = None
         self._episode_step_counter = 0
         self._record_interval_steps = 1
+        self._previous_observation = None
+        self._previous_language_instruction: Optional[str] = None
 
     @property
     def is_recording(self) -> bool:
@@ -59,6 +65,8 @@ class RecorderController:
         self._pending_language_instruction = task
         self._episode_step_counter = 0
         self._record_interval_steps = self._resolve_record_interval_steps()
+        self._previous_observation = None
+        self._previous_language_instruction = None
         self._is_recording = True
 
     def stop_episode(self) -> int:
@@ -74,6 +82,8 @@ class RecorderController:
         self._is_recording = False
         self._pending_action = None
         self._pending_language_instruction = None
+        self._previous_observation = None
+        self._previous_language_instruction = None
         return num_frames
 
     def finalize(self) -> str:
@@ -132,8 +142,20 @@ class RecorderController:
             else self._pending_action
         )
 
+        if self.align_action_with_previous_observation:
+            previous_observation = self._previous_observation
+            previous_language_instruction = self._previous_language_instruction
+            self._previous_observation = observation
+            self._previous_language_instruction = self._pending_language_instruction
+            if previous_observation is None:
+                return
+            observation = previous_observation
+            language_instruction = previous_language_instruction
+        else:
+            language_instruction = self._pending_language_instruction
+
         self.backend.record_step(
             observation=observation,
             action=action,
-            language_instruction=self._pending_language_instruction,
+            language_instruction=language_instruction,
         )

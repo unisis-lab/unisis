@@ -1,3 +1,48 @@
+# quick check
+uv run python examples/synthesis/agent/record_agent_dataset.py \
+  output/new_generate_scene/002_living_room_Figure3.1/agent/20260711_180450/latest_repaired.py \
+  --repo-id record_data/002_living_room \
+  --output-dir output/agent_datasets \
+  --record-hz 10 \
+  --cameras front,wrist \
+  --camera-pos 1.4413 -0.3218 1.5130 \
+  --camera-lookat 0.6007 -0.3237 0.9714 \
+  --camera-fov 40.00 \
+  --camera-res 256 256 \
+  --seed 0
+
+lerobot-dataset-viz \
+  --repo-id=local/002_living_room \
+  --root=output/agent_datasets/record_data/002_living_room \
+  --episode-index=0 \
+  --num-workers=0
+
+
+uv run python examples/synthesis/agent/record_agent_dataset_batch.py \
+  /mnt/archive/temp_zhy/Scenes/Codex-restriction/living_room/002_living_room/agent/20260711_180450/latest.py \
+  --episodes 10 \
+  --repo-id record_data/002_living_room \
+  --camera-pos 1.4413 -0.3218 1.5130 \
+  --camera-lookat 0.6007 -0.3237 0.9714 \
+  --camera-fov 40.00
+
+CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=2 lerobot-train \
+  --dataset.repo_id=local/002_living_room \
+  --dataset.root=/home/lky/unisis/output/agent_datasets/record_data/002_living_room \
+  --dataset.use_imagenet_stats=false \
+  --policy.path=lerobot/smolvla_base \
+  --policy.repo_id=local/smolvla_unisis_libero \
+  --policy.device=cuda \
+  --policy.empty_cameras=1 \
+  --policy.push_to_hub=false \
+  --rename_map='{"observation.images.front":"observation.images.camera1","observation.images.wrist":"observation.images.camera2"}' \
+  --output_dir=./outputs/train/smolvla_agent_002_living_room \
+  --job_name=smolvla_agent_002_living_room \
+  --steps=100000 \
+  --batch_size=64 \
+  --num_workers=4 \
+  --save_freq=10000 \
+  --log_freq=200
 # Agent 使用手册
 
 本文档汇总 Agent 的常用工作流：启动 Agent、运行论文实验、预览视角、修复生成

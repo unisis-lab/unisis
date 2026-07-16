@@ -525,7 +525,7 @@ def test_base_env_dataset_recording_libero_eef_delta_action(monkeypatch) -> None
 
     [register_call] = env.sim.register_recorder_calls
     action_provider = register_call["action_provider"]
-    assert action_provider(env.sim, 1) == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0]
+    assert action_provider(env.sim, 1) == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
     assert action_provider(env.sim, 2) == pytest.approx(
         [
             0.1,
@@ -534,7 +534,7 @@ def test_base_env_dataset_recording_libero_eef_delta_action(monkeypatch) -> None
             0.0,
             0.0,
             0.0,
-            1.0,
+            -1.0,
         ]
     )
 
@@ -551,8 +551,8 @@ def test_base_env_dataset_recording_gripper_action_uses_control_force(
 
     [register_call] = env.sim.register_recorder_calls
     action_provider = register_call["action_provider"]
-    assert action_provider(env.sim, 1)[-1] == 1.0
-    assert action_provider(env.sim, 2)[-1] == 1.0
+    assert action_provider(env.sim, 1)[-1] == -1.0
+    assert action_provider(env.sim, 2)[-1] == -1.0
 
 
 def test_base_env_dataset_recording_multiple_episodes(monkeypatch) -> None:

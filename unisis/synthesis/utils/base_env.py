@@ -955,7 +955,7 @@ class UnisisBaseEnv:
         adapter = self.require_robot_adapter()
         fingers_dof = getattr(adapter, "fingers_dof", None)
         if fingers_dof is None:
-            return 1.0 if previous_action is None else float(previous_action)
+            return -1.0 if previous_action is None else float(previous_action)
 
         backend_robot = (
             adapter.get_backend_robot()
@@ -965,7 +965,7 @@ class UnisisBaseEnv:
         if backend_robot is None or not hasattr(
             backend_robot, "get_dofs_control_force"
         ):
-            return 1.0 if previous_action is None else float(previous_action)
+            return -1.0 if previous_action is None else float(previous_action)
 
         control_force = backend_robot.get_dofs_control_force(list(fingers_dof))
         if hasattr(control_force, "detach"):
@@ -976,13 +976,13 @@ class UnisisBaseEnv:
             control_force = control_force.numpy()
         force = np.asarray(control_force, dtype=np.float64).reshape(-1)
         if force.size == 0:
-            return 1.0 if previous_action is None else float(previous_action)
+            return -1.0 if previous_action is None else float(previous_action)
 
         mean_force = float(np.mean(force))
         if abs(mean_force) <= 1e-6:
-            return 1.0 if previous_action is None else float(previous_action)
-        # print(control_force, mean_force)
-        return 1.0 if mean_force > -0.5 else -1.0
+            return -1.0 if previous_action is None else float(previous_action)
+        # Official LIBERO convention: +1 closes and -1 opens the gripper.
+        return -1.0 if mean_force > -0.5 else 1.0
 
     def _compute_libero_eef_delta_action(self) -> list[float]:
         adapter = self.require_robot_adapter()
@@ -992,7 +992,7 @@ class UnisisBaseEnv:
         previous_gripper_action = (
             None
             if previous_state is None
-            else float(previous_state.get("gripper_action", 1.0))
+            else float(previous_state.get("gripper_action", -1.0))
         )
         gripper_action = self._get_libero_gripper_action(previous_gripper_action)
         current_state = {
@@ -1101,6 +1101,10 @@ class UnisisBaseEnv:
             backend_config=backend_config,
             action_provider=self._get_dataset_action_provider(action_mode),
             observation_state_provider=observation_state_provider,
+            align_action_with_previous_observation=(
+                (action_mode or self.config.dataset_action_mode).strip().lower()
+                == "libero_eef_delta"
+            ),
         )
         self._dataset_recorder_registered = True
         self._dataset_recorder_finalized = False
@@ -1431,7 +1435,7 @@ class ReplayEnv(UnisisBaseEnv):
         if action_np.size >= 7:
             max_opening = _get_default_open_width(adapter)
             gripper_action = float(action_np[6])
-            target_opening = max_opening if gripper_action > 0.0 else 0.0
+            target_opening = 0.0 if gripper_action > 0.0 else max_opening
             self._control_gripper(
                 adapter,
                 target_opening,
@@ -1461,9 +1465,9 @@ class ReplayEnv(UnisisBaseEnv):
         adapter: Any,
         target_opening: float,
         *,
-        gripper_action: float = 1.0,
+        gripper_action: float = -1.0,
     ) -> None:
-        if gripper_action < 0.0 or target_opening <= self.gripper_force_threshold:
+        if gripper_action > 0.0 or target_opening <= self.gripper_force_threshold:
             adapter.close_gripper()
             if self.hold_grasp_force and hasattr(adapter, "apply_grasp_force"):
                 adapter.apply_grasp_force()

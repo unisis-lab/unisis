@@ -902,6 +902,7 @@ class Unisis:
         collector: Optional[Any] = None,
         action_provider: Optional[Callable[["Unisis", int], Any]] = None,
         observation_state_provider: Optional[Callable[[], Any]] = None,
+        align_action_with_previous_observation: bool = False,
     ) -> RecorderController:
         """
         Register a recorder on this simulator instance.
@@ -921,6 +922,8 @@ class Unisis:
             collector: Optional custom collector instance.
             action_provider: Optional callable returning an action at sampled steps.
             observation_state_provider: Optional callable returning observation.state.
+            align_action_with_previous_observation: Pair each provider action with the
+                preceding sampled observation instead of the current observation.
         """
         if repo_id is None:
             raise ValueError("register_recorder requires repo_id")
@@ -987,6 +990,9 @@ class Unisis:
             camera_configs=camera_config_map,
             record_hz=record_hz,
             action_provider=action_provider,
+            align_action_with_previous_observation=(
+                align_action_with_previous_observation
+            ),
         )
         self.register_step_callback(record_timing, controller.on_step)
         self._recorder_controller = controller
