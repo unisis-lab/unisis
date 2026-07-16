@@ -278,7 +278,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--seed",
         type=int,
         default=None,
-        help="Genesis random seed.",
+        help="Shared random seed for Genesis and policy/model inference.",
     )
     parser.add_argument(
         "--vis",
@@ -863,6 +863,11 @@ def build_output_payload(
 def main() -> None:
     args = build_parser().parse_args()
     validate_args(args)
+    if args.seed is not None:
+        from lerobot.utils.random_utils import set_seed
+
+        set_seed(args.seed)
+        print(f"[eval] random seed={args.seed} (Genesis and policy/model)")
     script_path = resolve_repo_path(args.task_script, repo_root=REPO_ROOT)
     if not script_path.is_file():
         raise FileNotFoundError(f"Agent task script not found: {script_path}")
