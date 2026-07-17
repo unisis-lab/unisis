@@ -8,6 +8,7 @@ Usage:
       --policy.empty-cameras=1 \
       --env.task=libero_spatial,libero_object,libero_goal,libero_10 \
       --eval.n-episodes=10 \
+      --seed=42 \
       --rename-map='{"observation.images.image":"observation.images.camera1","observation.images.image2":"observation.images.camera2"}' \
       --output-dir=./outputs/eval/smolvla_libero_batch64_10k_1
 """
@@ -154,6 +155,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=1,
         help="Reserved for lerobot-eval compatibility; must remain 1 for Genesis.",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Shared random seed for Genesis and policy/model inference.",
     )
     parser.add_argument(
         "--rename-map",
@@ -446,6 +453,13 @@ def discover_tasks(
 def _worker_evaluate_task(payload: dict[str, Any]) -> dict[str, Any]:
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
+    if payload["seed"] is not None:
+        from lerobot.utils.random_utils import set_seed
+
+        set_seed(payload["seed"])
+        print(
+            f"[eval] random seed={payload['seed']} (Genesis and policy/model; worker)"
+        )
     task = TaskSpec(**payload["task"])
     policy_bundle = PolicyBundle.load(
         policy_path=payload["policy_path"],
@@ -485,6 +499,7 @@ def _worker_evaluate_task(payload: dict[str, Any]) -> dict[str, Any]:
             video_fps=float(payload.get("record_cameras_fps", DEFAULT_REPLAY_HZ)),
         ),
         progress_log_interval=int(payload.get("progress_log_interval", 50)),
+        seed=payload["seed"],
     )
     return {
         "suite": result.suite,
@@ -519,6 +534,7 @@ def run_tasks(args: argparse.Namespace, tasks: list[TaskSpec]) -> list[TaskEvalR
         "policy_chunk_size": args.policy_chunk_size,
         "policy_n_action_steps": args.policy_n_action_steps,
         "local_files_only": args.local_files_only,
+        "seed": args.seed,
         "eval_n_episodes": args.eval_n_episodes,
         "max_steps": args.max_steps,
         "num_steps_wait": args.num_steps_wait,
@@ -564,6 +580,11 @@ def run_tasks(args: argparse.Namespace, tasks: list[TaskSpec]) -> list[TaskEvalR
     camera_preview_config = build_camera_preview_config(args)
 
     if args.env_max_parallel_tasks == 1:
+        if args.seed is not None:
+            from lerobot.utils.random_utils import set_seed
+
+            set_seed(args.seed)
+            print(f"[eval] random seed={args.seed} (Genesis and policy/model)")
         policy_bundle = PolicyBundle.load(
             policy_path=worker_payload["policy_path"],
             device=worker_payload["policy_device"],
@@ -593,6 +614,7 @@ def run_tasks(args: argparse.Namespace, tasks: list[TaskSpec]) -> list[TaskEvalR
                 action_debug=action_debug,
                 camera_preview_config=camera_preview_config,
                 progress_log_interval=args.progress_log_interval,
+                seed=args.seed,
             )
             print(
                 f"[eval] finished {task.suite}/{task.task_script.name}: "
@@ -703,6 +725,7 @@ def main() -> None:
             "env_task": suites,
             "env_task_ids": args.env_task_ids,
             "eval_n_episodes": args.eval_n_episodes,
+            "seed": args.seed,
             "rename_map": rename_map,
             "max_steps": args.max_steps,
             "num_steps_wait": args.num_steps_wait,

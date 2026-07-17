@@ -359,6 +359,7 @@ def build_policy_eval_env(
     camera_res: tuple[int, int],
     libero_y_flip: bool,
     replay_hz: float,
+    seed: int | None = None,
 ) -> PolicyEvalEnv:
     scene_spec = load_libero_scene_spec(scene_yaml)
     libero_camera = libero_agentview_camera_for_fixtures(scene_spec.fixture_ids)
@@ -373,6 +374,7 @@ def build_policy_eval_env(
             backend=BACKEND,
             device=Device.CPU,
             genesis_precision="32",
+            genesis_init_kwargs={"seed": seed} if seed is not None else {},
             genesis_vis_options_kwargs={"shadow": False},
             show_viewer=show_viewer,
             enable_unity_sync=False,
@@ -828,6 +830,7 @@ def evaluate_task(
     action_debug: ActionDebugConfig | None = None,
     camera_preview_config: CameraPreviewConfig | None = None,
     progress_log_interval: int = 50,
+    seed: int | None = None,
 ) -> TaskEvalResult:
     resolved_max_steps = max_steps or TASK_SUITE_MAX_STEPS.get(task.suite, 500)
     env = build_policy_eval_env(
@@ -836,6 +839,7 @@ def evaluate_task(
         camera_res=camera_res,
         libero_y_flip=libero_y_flip,
         replay_hz=replay_hz,
+        seed=seed,
     )
     preview = CameraPreview(camera_preview_config or CameraPreviewConfig())
     result = TaskEvalResult(

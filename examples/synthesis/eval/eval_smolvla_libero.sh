@@ -57,6 +57,9 @@
 #   --eval.batch-size=<int>
 #       兼容 lerobot-eval；Genesis 必须为 1。
 #
+#   --seed=<int>
+#       Genesis 与模型推理共用的随机种子；Python 默认不设置。
+#
 #   --max-steps=<int>
 #       单 episode 最大步数；默认按 suite 自动（如 libero_object=280）。
 #
@@ -112,6 +115,8 @@
 
 set -euo pipefail
 
+seed=0  # 在这里配置随机种子
+
 UNISIS_DISABLE_UNITY="${UNISIS_DISABLE_UNITY:-1}" \
 uv run python examples/synthesis/eval/eval_smolvla_libero.py \
   --policy.path=./output/train/smolvla_unisis_test3/060000/pretrained_model \
@@ -121,6 +126,7 @@ uv run python examples/synthesis/eval/eval_smolvla_libero.py \
   --policy.n-action-steps=10 \
   --task-script examples/synthesis/libero/libero_object/pick_up_the_alphabet_soup_and_place_it_in_the_basket.yaml.py \
   --eval.n-episodes=10 \
+  --seed="${seed}" \
   --rename-map='{"observation.images.image":"observation.images.camera1","observation.images.image2":"observation.images.camera2"}' \
   --output-dir=./output/eval/smolVLA_last_ketchup_cpu \
   --replay-hz 10 \
