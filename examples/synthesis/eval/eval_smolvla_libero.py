@@ -460,7 +460,14 @@ def _worker_evaluate_task(payload: dict[str, Any]) -> dict[str, Any]:
         print(
             f"[eval] random seed={payload['seed']} (Genesis and policy/model; worker)"
         )
-    task = TaskSpec(**payload["task"])
+    task_payload = payload["task"]
+    task = TaskSpec(
+        suite=task_payload["suite"],
+        task_script=Path(task_payload["task_script"]),
+        scene_yaml=Path(task_payload["scene_yaml"]),
+        task_text=task_payload["task_text"],
+        pre_task_settle_steps=task_payload["pre_task_settle_steps"],
+    )
     policy_bundle = PolicyBundle.load(
         policy_path=payload["policy_path"],
         device=payload["policy_device"],
