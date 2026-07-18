@@ -57,6 +57,28 @@ def main() -> None:
         help="Seconds between camera prints when --print-camera is enabled.",
     )
     parser.add_argument(
+        "--camera-pos",
+        type=float,
+        nargs=3,
+        metavar=("X", "Y", "Z"),
+        default=(3.5, 0.0, 2.5),
+        help="Initial Genesis viewer camera position.",
+    )
+    parser.add_argument(
+        "--camera-lookat",
+        type=float,
+        nargs=3,
+        metavar=("X", "Y", "Z"),
+        default=(0.0, 0.0, 0.5),
+        help="Initial Genesis viewer camera look-at point.",
+    )
+    parser.add_argument(
+        "--camera-fov",
+        type=float,
+        default=40.0,
+        help="Initial Genesis viewer vertical field of view in degrees.",
+    )
+    parser.add_argument(
         "--add-ground",
         action="store_true",
         help="Add a default ground plane when the scene YAML has none.",
@@ -68,6 +90,8 @@ def main() -> None:
         raise ValueError("--steps must be positive.")
     if args.camera_print_interval <= 0:
         raise ValueError("--camera-print-interval must be positive.")
+    if args.camera_fov <= 0:
+        raise ValueError("--camera-fov must be positive.")
 
     env = UnisisBaseEnv(
         BaseEnvConfig(
@@ -75,6 +99,9 @@ def main() -> None:
             genesis_precision="32",
             show_viewer=True,
             auto_add_ground=args.add_ground,
+            camera_pos=tuple(args.camera_pos),
+            camera_lookat=tuple(args.camera_lookat),
+            camera_fov=args.camera_fov,
         )
     )
 
