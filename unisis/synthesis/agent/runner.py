@@ -29,6 +29,7 @@ from unisis.synthesis.agent.scene_randomize import (
     snapshot_run_state,
     stabilize_before_task_motion,
 )
+from unisis.synthesis.agent.serialize import to_json_safe
 from unisis.synthesis.utils import UnisisBaseEnv
 from unisis.utils.llm_client import chat_completion_raw, parse_json_object
 from unisis.utils.llm_config import LLMConfig
@@ -90,10 +91,42 @@ class TaskAgentRunner:
         self._pump_env: UnisisBaseEnv | None = None
         self._learning_successes_for_prompt: list[dict[str, Any]] = []
         self._failure_reasons_for_prompt: list[str] = []
+        self._revise_events: list[dict[str, Any]] = []
+        self._current_subtask_context: dict[str, Any] = {}
 
         self.task_layer = TaskLayer(self)
         self.subtask_layer = SubtaskLayer(self)
         self.primitive_layer = PrimitiveLayer(self)
+
+    def _record_revise_event(
+        self,
+        *,
+        subtask_retry: int,
+        primitive_index: int,
+        tool: str,
+        attempt: int,
+        primitive_check: dict[str, Any],
+        revised_primitive: dict[str, Any],
+    ) -> None:
+        """Record one actual primitive-revise LLM turn for experiment metrics."""
+        context = self._current_subtask_context
+        self._revise_events.append(
+            to_json_safe(
+                {
+                    "sequence": len(self._revise_events) + 1,
+                    "subtask_index": context.get("subtask_index"),
+                    "subtask_id": context.get("subtask_id", ""),
+                    "subtask_instruction": context.get("subtask_instruction", ""),
+                    "subtask_retry": subtask_retry,
+                    "primitive_index": primitive_index,
+                    "tool": tool,
+                    "attempt": attempt,
+                    "reason": str(primitive_check.get("reason") or ""),
+                    "message": str(primitive_check.get("message") or ""),
+                    "revised_primitive": copy.deepcopy(revised_primitive),
+                }
+            )
+        )
 
     def _log_enabled(self, level: str = "info") -> bool:
         return self.verbose and agent_log.is_level_enabled(self.log_level, level)
@@ -243,6 +276,8 @@ class TaskAgentRunner:
         learning_successes: list[dict[str, Any]] = []
         self._learning_successes_for_prompt = learning_successes
         self._failure_reasons_for_prompt = []
+        self._revise_events = []
+        self._current_subtask_context = {}
 
         if randomize_target_yaw:
             yaw_object = next(
@@ -274,6 +309,11 @@ class TaskAgentRunner:
         success = True
 
         for subtask_index, subgoal in enumerate(subgoals, start=1):
+            self._current_subtask_context = {
+                "subtask_index": subtask_index,
+                "subtask_id": subgoal.id,
+                "subtask_instruction": subgoal.instruction,
+            }
             if self.verbose:
                 agent_log.log_header(
                     f"subtask {subtask_index}/{len(subgoals)}: "
@@ -413,6 +453,7 @@ class TaskAgentRunner:
                     validation_runs=validation_runs,
                     learning_successes=learning_successes,
                     primitive_revisions=primitive_revisions,
+                    revise_events=copy.deepcopy(self._revise_events),
                 )
             )
 
@@ -427,6 +468,7 @@ class TaskAgentRunner:
                 verified_primitives=verified_primitives,
                 verified_subtasks=verified_subtasks,
                 primitive_revisions=primitive_revisions,
+                revise_events=copy.deepcopy(self._revise_events),
             )
         )
 

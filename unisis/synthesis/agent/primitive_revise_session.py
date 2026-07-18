@@ -96,6 +96,14 @@ class PrimitiveReviseSession:
             revised_primitive=copy.deepcopy(revised),
         )
         self.turns.append(turn)
+        runner._record_revise_event(
+            subtask_retry=self.run,
+            primitive_index=self.primitive_index,
+            tool=self.tool,
+            attempt=attempt,
+            primitive_check=primitive_check,
+            revised_primitive=revised,
+        )
         return revised
 
     def to_json_safe(self) -> dict[str, Any]:

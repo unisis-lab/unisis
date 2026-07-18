@@ -119,6 +119,11 @@ uv run python examples/synthesis/agent/run_agent.py \
 | `--run-id` | 本次运行 id | 自动生成 |
 | `--run-meta` | 将运行元数据写到指定 JSON | 默认不单独写入 |
 
+每次运行还会在 report 输出目录写入独立的 `revise_stats.json`。其中
+`revise_count` 表示实际发生的 primitive revise LLM 调用次数，并包含按 tool、
+失败原因分类的计数和逐次 revise 事件。论文实验目录下的 `run_meta.json` 与
+batch `summary.json` 也会记录该统计文件路径和 revise 次数。
+
 ## 启动论文实验 Agent
 
 ### 单场景实验

@@ -40,6 +40,7 @@ from unisis.synthesis.agent import (
     TaskAgentRunner,
     write_experiment_report,
     write_primitive_script,
+    write_revise_stats_json,
 )
 from unisis.synthesis.agent.agent_log import normalize_log_level
 from unisis.synthesis.utils import BaseEnvConfig, UnisisBaseEnv
@@ -324,6 +325,8 @@ def write_run_meta(
     llm_transcript_dir: str,
     report_path: Path,
     script_path: Path,
+    revise_stats_path: Path,
+    revise_count: int,
     started_at: str,
     finished_at: str,
     cli_args: dict[str, object],
@@ -338,6 +341,8 @@ def write_run_meta(
         "llm_transcript_dir": llm_transcript_dir,
         "report_path": str(report_path),
         "script_path": str(script_path),
+        "revise_stats_path": str(revise_stats_path),
+        "revise_count": revise_count,
         "started_at": started_at,
         "finished_at": finished_at,
         "cli_args": cli_args,
@@ -436,6 +441,13 @@ def main() -> None:
             pre_steps=100,
             output_dir=args.script_output_dir,
         )
+        revise_stats_path = write_revise_stats_json(
+            result,
+            run_id=agent.run_id,
+            task_text=task_text,
+            scene_yaml_path=scene_path,
+            output_path=report_path.parent / "revise_stats.json",
+        )
         print("---")
         print(f"Agent finished: success={result.success} attempts={result.attempts}")
         if result.learning_successes:
@@ -453,6 +465,7 @@ def main() -> None:
         print(f"最新报告副本: {report_path.parent / 'latest.md'}")
         print(f"Primitive script: {script_path}")
         print(f"Latest script copy: {script_path.parent / 'latest.py'}")
+        print(f"Revise stats: {revise_stats_path} (count={len(result.revise_events)})")
         if result.llm_transcript_dir:
             print(f"LLM transcript: {result.llm_transcript_dir}")
         if args.run_meta is not None:
@@ -466,6 +479,8 @@ def main() -> None:
                 llm_transcript_dir=result.llm_transcript_dir,
                 report_path=report_path,
                 script_path=script_path,
+                revise_stats_path=revise_stats_path,
+                revise_count=len(result.revise_events),
                 started_at=started_at,
                 finished_at=_utc_now_iso(),
                 cli_args=_cli_args_dict(args),

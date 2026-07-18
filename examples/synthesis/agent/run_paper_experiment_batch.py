@@ -200,6 +200,8 @@ def main() -> None:
                 "exit_code": exit_code,
                 "task_text": meta.get("task_text") if meta else None,
                 "report_path": meta.get("report_path") if meta else None,
+                "revise_stats_path": meta.get("revise_stats_path") if meta else None,
+                "revise_count": meta.get("revise_count") if meta else None,
                 "error": proc_error,
             }
         )
@@ -214,6 +216,11 @@ def main() -> None:
     executed = [run for run in runs if run.get("error") != "dry_run"]
     succeeded = sum(1 for run in executed if run.get("success") is True)
     failed = len(executed) - succeeded
+    total_revises = sum(
+        int(run.get("revise_count") or 0)
+        for run in executed
+        if run.get("revise_count") is not None
+    )
 
     payload = {
         "batch_id": batch_id,
@@ -226,6 +233,7 @@ def main() -> None:
             "executed": len(executed),
             "succeeded": succeeded,
             "failed": failed,
+            "revise_count": total_revises,
         },
         "runs": runs,
         "extra_argv": extra_argv,
