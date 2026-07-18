@@ -15,7 +15,9 @@ data, and video indices into a new dataset that can be passed directly to
 from __future__ import annotations
 
 import argparse
+import inspect
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATASET_ROOT = Path("output") / "agent_datasets"
@@ -89,6 +91,17 @@ def load_aggregate_api():
     return aggregate_datasets, LeRobotDatasetMetadata
 
 
+def supported_parameters(func: Any) -> set[str] | None:
+    """Return accepted keyword names, or None when **kwargs accepts everything."""
+    signature = inspect.signature(func)
+    if any(
+        parameter.kind == inspect.Parameter.VAR_KEYWORD
+        for parameter in signature.parameters.values()
+    ):
+        return None
+    return set(signature.parameters)
+
+
 def main() -> None:
     args = parse_args()
     dataset_root = resolve_repo_path(args.dataset_root)
@@ -130,14 +143,41 @@ def main() -> None:
         flush=True,
     )
 
-    aggregate_datasets(
-        repo_ids=source_repo_ids,
-        roots=source_roots,
-        aggr_repo_id=output_repo_id,
-        aggr_root=output_root,
-        concatenate_videos=not args.no_concatenate_videos,
-        concatenate_data=not args.no_concatenate_data,
-    )
+    aggregate_kwargs = {
+        "repo_ids": source_repo_ids,
+        "roots": source_roots,
+        "aggr_repo_id": output_repo_id,
+        "aggr_root": output_root,
+    }
+    optional_kwargs = {
+        "concatenate_videos": not args.no_concatenate_videos,
+        "concatenate_data": not args.no_concatenate_data,
+    }
+    parameters = supported_parameters(aggregate_datasets)
+    if parameters is None:
+        aggregate_kwargs.update(optional_kwargs)
+    else:
+        unsupported_requested = [
+            name
+            for name, enabled in (
+                ("concatenate_videos", args.no_concatenate_videos),
+                ("concatenate_data", args.no_concatenate_data),
+            )
+            if enabled and name not in parameters
+        ]
+        if unsupported_requested:
+            names = ", ".join(
+                f"--no-{name.replace('_', '-')}" for name in unsupported_requested
+            )
+            raise ValueError(
+                "The installed LeRobot version does not support: "
+                f"{names}. Omit these options or upgrade LeRobot."
+            )
+        aggregate_kwargs.update(
+            {key: value for key, value in optional_kwargs.items() if key in parameters}
+        )
+
+    aggregate_datasets(**aggregate_kwargs)
 
     metadata = metadata_cls(output_repo_id, root=output_root)
     print(
