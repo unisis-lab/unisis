@@ -453,6 +453,8 @@ def discover_tasks(
 def _worker_evaluate_task(payload: dict[str, Any]) -> dict[str, Any]:
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
+    # Parallel mode reseeds each task worker before loading its policy. This differs
+    # from single-process mode, where one RNG stream is shared across all tasks.
     if payload["seed"] is not None:
         from lerobot.utils.random_utils import set_seed
 
@@ -587,6 +589,8 @@ def run_tasks(args: argparse.Namespace, tasks: list[TaskSpec]) -> list[TaskEvalR
     camera_preview_config = build_camera_preview_config(args)
 
     if args.env_max_parallel_tasks == 1:
+        # Seed once for the whole run. Tasks reuse this policy and advance the same
+        # RNG stream, so a task's random state depends on earlier task rollouts.
         if args.seed is not None:
             from lerobot.utils.random_utils import set_seed
 

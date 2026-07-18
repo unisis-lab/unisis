@@ -59,6 +59,12 @@
 #
 #   --seed=<int>
 #       Genesis 与模型推理共用的随机种子；Python 默认不设置。
+#       默认单进程模式只在整次评测开始时设置一次模型随机种子；所有 task 复用同一个
+#       policy 和连续推进的 RNG 状态，因此后续 task 的模型随机序列会受到前面 task
+#       推理步数、提前结束或报错的影响。单独运行某个 task 时，其结果可能与完整 suite
+#       中的同一 task 不同。
+#       --env.max-parallel-tasks>1 时，每个 task worker 会在加载 policy 前重新设置该 seed，
+#       所以并行模式与默认单进程模式的随机序列语义并不完全相同。
 #
 #   --max-steps=<int>
 #       单 episode 最大步数；默认按 suite 自动（如 libero_object=280）。

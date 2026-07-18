@@ -359,6 +359,35 @@ uv run python examples/synthesis/agent/record_agent_dataset_batch.py \
 录制与 eval 必须使用相同的 front camera position、look-at、FOV、分辨率和控制
 频率。`--vis` 显示的是 Genesis viewer，不等于 front/wrist 数据集画面。
 
+### 聚合多个任务的数据集
+
+建议先为每个任务分别录制数据集，再用 LeRobot 官方聚合实现生成一个多任务数据集：
+
+```bash
+uv run python examples/synthesis/agent/aggregate_agent_datasets.py \
+  record_data/task_01 \
+  record_data/task_02 \
+  record_data/task_03 \
+  --output-repo-id record_data/agent_multi_task \
+  --dataset-root output/agent_datasets
+```
+
+源数据集不会被修改。聚合过程会重新生成 episode、frame、task、parquet 和视频
+索引，并保留每个任务各自的语言指令。所有源数据集必须使用兼容的 FPS、robot type
+和 feature schema。目标目录已存在时命令会拒绝覆盖。
+
+聚合结果可以直接交给标准 `lerobot-train`：
+
+```bash
+lerobot-train \
+  --dataset.repo_id=record_data/agent_multi_task \
+  --dataset.root=output/agent_datasets/record_data/agent_multi_task \
+  ...
+```
+
+默认会拼接兼容的视频和 parquet 文件；如需保留独立源文件，可分别传入
+`--no-concatenate-videos` 和 `--no-concatenate-data`。
+
 ## 预览已录制数据集
 
 使用 LeRobot 自带 viewer 查看一个 episode 的 front/wrist 视频和 action：
