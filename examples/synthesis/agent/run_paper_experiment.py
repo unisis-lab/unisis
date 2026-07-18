@@ -140,6 +140,8 @@ def build_run_agent_argv(
         str(run_dir),
         "--vision-output-dir",
         str(vision_parent),
+        "--llm-transcript-run-dir",
+        str(run_dir / "llm_transcript"),
         "--enable-revise-visual-guidance",
         "--run-id",
         run_id,

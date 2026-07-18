@@ -52,6 +52,7 @@ class TaskAgentRunner:
         enable_vision_capture_on_revise: bool = True,
         enable_visual_guidance_on_revise: bool = False,
         llm_transcript_dir: Path | str | None = None,
+        llm_transcript_run_dir: Path | str | None = None,
         enable_llm_transcript: bool = True,
         llm_output_language: str | None = None,
         log_level: str | None = None,
@@ -84,6 +85,9 @@ class TaskAgentRunner:
         self.enable_visual_guidance_on_revise = bool(enable_visual_guidance_on_revise)
         self.llm_transcript_dir = Path(
             llm_transcript_dir or default_llm_transcript_dir()
+        )
+        self.llm_transcript_run_dir = (
+            Path(llm_transcript_run_dir) if llm_transcript_run_dir is not None else None
         )
         self.enable_llm_transcript = bool(enable_llm_transcript)
         self.run_id = ""
@@ -156,6 +160,7 @@ class TaskAgentRunner:
         ui_pump = None
         if self._pump_env is not None:
             ui_pump = self._pump_env.pump_interactive_ui
+        usage: dict[str, Any] = {}
         raw_text = chat_completion_raw(
             config=self.llm_config,
             system=system_with_language,
@@ -163,6 +168,7 @@ class TaskAgentRunner:
             history=history,
             temperature=0.2,
             on_token=agent_log.log_llm_stream_token if log_llm_debug else None,
+            on_usage=usage.update,
             ui_pump=ui_pump,
         )
         if log_llm_debug:
@@ -180,6 +186,7 @@ class TaskAgentRunner:
                 messages,
                 raw_text,
                 temperature=0.2,
+                usage=usage or None,
             )
         return raw_text
 
@@ -258,6 +265,7 @@ class TaskAgentRunner:
                 run_id=self.run_id,
                 output_dir=self.llm_transcript_dir,
                 model_name=self.llm_config.model,
+                run_dir_override=self.llm_transcript_run_dir,
             )
         else:
             self._llm_transcript_recorder = None

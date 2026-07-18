@@ -35,11 +35,14 @@ class LLMTranscriptRecorder:
     run_id: str
     output_dir: Path
     model_name: str
+    run_dir_override: Path | None = None
     _turn: int = 0
     _entries: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def run_dir(self) -> Path:
+        if self.run_dir_override is not None:
+            return self.run_dir_override
         return self.output_dir / self.run_id
 
     def record_turn(
@@ -51,6 +54,7 @@ class LLMTranscriptRecorder:
         temperature: float | None = None,
         metadata: dict[str, Any] | None = None,
         model: str | None = None,
+        usage: dict[str, Any] | None = None,
     ) -> Path:
         self._turn += 1
         phase_safe = _sanitize_phase(phase)
@@ -71,6 +75,8 @@ class LLMTranscriptRecorder:
         }
         if temperature is not None:
             payload["temperature"] = float(temperature)
+        if usage:
+            payload["usage"] = deepcopy(usage)
 
         with turn_path.open("w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
@@ -82,16 +88,25 @@ class LLMTranscriptRecorder:
             "model": model_name,
             "timestamp": payload["timestamp"],
         }
+        if usage:
+            entry["usage"] = deepcopy(usage)
         self._entries.append(entry)
         return turn_path
 
     def finalize(self) -> Path:
         index_path = self.run_dir / "index.json"
         index_path.parent.mkdir(parents=True, exist_ok=True)
+        usage_totals = {
+            key: sum(
+                int(entry.get("usage", {}).get(key, 0) or 0) for entry in self._entries
+            )
+            for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+        }
         body = {
             "run_id": self.run_id,
             "model": self.model_name,
             "turn_count": len(self._entries),
+            "usage": usage_totals,
             "turns": list(self._entries),
         }
         with index_path.open("w", encoding="utf-8") as f:

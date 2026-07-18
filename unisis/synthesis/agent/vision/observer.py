@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from openai import OpenAI
 
 from unisis.synthesis.agent.vision.types import VisionCaptureManifest
-from unisis.utils.llm_client import parse_json_object
+from unisis.utils.llm_client import completion_usage_dict, parse_json_object
 
 if TYPE_CHECKING:
     from unisis.synthesis.agent.llm_transcript import LLMTranscriptRecorder
@@ -214,6 +214,7 @@ def _request_vision_json(
         ui_pump_interval_s=ui_pump_interval_s,
     )
     raw = (resp.choices[0].message.content or "").strip()
+    usage = completion_usage_dict(getattr(resp, "usage", None))
     if transcript_recorder is not None:
         image_paths = [
             str(Path(item.image_path)) for item in captures if item.image_path
@@ -224,6 +225,7 @@ def _request_vision_json(
             raw,
             temperature=0.0,
             model=cfg.model,
+            usage=usage or None,
             metadata={
                 "manifest_path": str(Path(manifest.output_dir) / "manifest.json"),
                 "image_paths": image_paths,

@@ -162,6 +162,12 @@ def parse_args() -> argparse.Namespace:
         help="Directory for raw LLM transcripts. Defaults to output/agent_llm.",
     )
     parser.add_argument(
+        "--llm-transcript-run-dir",
+        type=Path,
+        default=None,
+        help="Exact directory for this run's raw LLM transcripts.",
+    )
+    parser.add_argument(
         "--disable-llm-transcript",
         action="store_true",
         help="Disable saving raw LLM request/response transcripts.",
@@ -415,6 +421,7 @@ def main() -> None:
             enable_vision_capture_on_revise=(not args.disable_revise_vision_capture),
             enable_visual_guidance_on_revise=args.enable_revise_visual_guidance,
             llm_transcript_dir=args.llm_transcript_dir,
+            llm_transcript_run_dir=args.llm_transcript_run_dir,
             enable_llm_transcript=(not args.disable_llm_transcript),
             llm_output_language=args.llm_output_language,
             log_level=log_level,

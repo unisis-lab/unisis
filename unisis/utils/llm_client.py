@@ -15,6 +15,22 @@ from openai import OpenAI
 from unisis.utils.llm_config import LLMConfig
 
 
+def completion_usage_dict(usage: Any) -> dict[str, Any]:
+    """Return the provider's token-usage payload as a JSON-safe dictionary."""
+    if usage is None:
+        return {}
+    if isinstance(usage, dict):
+        return dict(usage)
+    model_dump = getattr(usage, "model_dump", None)
+    if callable(model_dump):
+        return dict(model_dump(mode="json", exclude_none=True))
+    return {
+        key: value
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+        if (value := getattr(usage, key, None)) is not None
+    }
+
+
 def _strip_markdown_json_fence(text: str) -> str:
     t = text.strip()
     if t.startswith("```"):
@@ -50,6 +66,7 @@ def _chat_completion_raw_blocking(
     history: Sequence[dict[str, str]] | None = None,
     temperature: float = 0.2,
     on_token: Callable[[str], None] | None = None,
+    on_usage: Callable[[dict[str, Any]], None] | None = None,
 ) -> str:
     client = OpenAI(
         api_key=config.api_key, base_url=config.base_url, timeout=config.timeout_s
@@ -69,9 +86,13 @@ def _chat_completion_raw_blocking(
             temperature=temperature,
             messages=messages,
             stream=True,
+            stream_options={"include_usage": True},
         )
         parts: list[str] = []
         for chunk in stream:
+            usage = completion_usage_dict(getattr(chunk, "usage", None))
+            if usage and on_usage is not None:
+                on_usage(usage)
             if not chunk.choices:
                 continue
             delta = chunk.choices[0].delta.content or ""
@@ -86,6 +107,9 @@ def _chat_completion_raw_blocking(
         temperature=temperature,
         messages=messages,
     )
+    usage = completion_usage_dict(getattr(resp, "usage", None))
+    if usage and on_usage is not None:
+        on_usage(usage)
     return (resp.choices[0].message.content or "").strip()
 
 
@@ -97,6 +121,7 @@ def chat_completion_raw(
     history: Sequence[dict[str, str]] | None = None,
     temperature: float = 0.2,
     on_token: Callable[[str], None] | None = None,
+    on_usage: Callable[[dict[str, Any]], None] | None = None,
     ui_pump: Callable[[], None] | None = None,
     ui_pump_interval_s: float = 0.016,
 ) -> str:
@@ -113,6 +138,7 @@ def chat_completion_raw(
             history=history,
             temperature=temperature,
             on_token=on_token,
+            on_usage=on_usage,
         )
 
     result: list[str] = []
@@ -134,6 +160,7 @@ def chat_completion_raw(
                     history=history,
                     temperature=temperature,
                     on_token=_worker_on_token if on_token is not None else None,
+                    on_usage=on_usage,
                 )
             )
         except BaseException as exc:
