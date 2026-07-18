@@ -6,7 +6,8 @@ Writes a JSON summary with per-scene success stats after all runs finish.
 Usage (from repo root):
   uv run python examples/synthesis/agent/run_paper_experiment_batch.py \\
     --scenes-dir output/new_generate_scene \\
-    --batch-id paper_run_001
+    --batch-id paper_run_001 \\
+    --variant full
 
   # Forward extra flags to each run (e.g. headless, fixed seed):
   uv run python examples/synthesis/agent/run_paper_experiment_batch.py \\
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -77,7 +79,15 @@ def parse_args() -> tuple[argparse.Namespace, list[str]]:
     parser.add_argument(
         "--batch-id",
         default=None,
-        help="Run id used for every scene under scene/agent/{batch_id}/.",
+        help="Batch summary id. It is not forwarded as the per-scene run id.",
+    )
+    parser.add_argument(
+        "--variant",
+        default="full",
+        help=(
+            "Ablation label forwarded to run_paper_experiment.py. Each scene "
+            "generates its own parameter-derived run id."
+        ),
     )
     parser.add_argument(
         "--output-json",
@@ -104,7 +114,10 @@ def parse_args() -> tuple[argparse.Namespace, list[str]]:
         default=None,
         help="Optional cap on number of scenes to run (sorted by name).",
     )
-    return parser.parse_known_args()
+    args, extra_argv = parser.parse_known_args()
+    if extra_argv[:1] == ["--"]:
+        extra_argv = extra_argv[1:]
+    return args, extra_argv
 
 
 def main() -> None:
@@ -134,20 +147,19 @@ def main() -> None:
 
     print(f"Scenes dir:   {scenes_dir}")
     print(f"Batch id:     {batch_id}")
+    print(f"Variant:      {args.variant}")
     print(f"Scene count:  {len(scene_dirs)}")
     print(f"Summary JSON: {summary_path}")
     print("---")
 
     for index, scene_dir in enumerate(scene_dirs, start=1):
-        run_dir = scene_dir / "agent" / batch_id
-        meta_path = run_dir / "run_meta.json"
         cmd = [
             sys.executable,
             str(_PAPER_SCRIPT),
             "--scene",
             str(scene_dir),
-            "--run-id",
-            batch_id,
+            "--variant",
+            args.variant,
             *extra_argv,
         ]
 
@@ -160,9 +172,9 @@ def main() -> None:
                 {
                     "scene": scene_dir.name,
                     "scene_dir": str(scene_dir),
-                    "run_id": batch_id,
-                    "run_dir": str(run_dir),
-                    "run_meta_path": str(meta_path),
+                    "run_id": None,
+                    "run_dir": None,
+                    "run_meta_path": None,
                     "success": None,
                     "attempts": None,
                     "exit_code": None,
@@ -173,16 +185,32 @@ def main() -> None:
 
         proc_error: str | None = None
         exit_code = 0
+        run_dir: Path | None = None
         try:
-            completed = subprocess.run(cmd, check=False)
-            exit_code = int(completed.returncode)
+            child_env = os.environ.copy()
+            child_env["PYTHONUNBUFFERED"] = "1"
+            process = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                env=child_env,
+            )
+            if process.stdout is not None:
+                for line in process.stdout:
+                    print(line, end="")
+                    if line.startswith("Run dir:"):
+                        run_dir = Path(line.split(":", 1)[1].strip()).resolve()
+            exit_code = int(process.wait())
             if exit_code != 0:
                 proc_error = f"process exited with code {exit_code}"
         except Exception as exc:
             exit_code = 1
             proc_error = str(exc)
 
-        meta = _read_run_meta(meta_path)
+        meta_path = run_dir / "run_meta.json" if run_dir is not None else None
+        meta = _read_run_meta(meta_path) if meta_path is not None else None
         success = bool(meta.get("success")) if meta is not None else False
         attempts = meta.get("attempts") if meta is not None else None
         if proc_error and meta is None:
@@ -192,9 +220,9 @@ def main() -> None:
             {
                 "scene": scene_dir.name,
                 "scene_dir": str(scene_dir),
-                "run_id": batch_id,
-                "run_dir": str(run_dir),
-                "run_meta_path": str(meta_path),
+                "run_id": meta.get("run_id") if meta else None,
+                "run_dir": str(run_dir) if run_dir is not None else None,
+                "run_meta_path": str(meta_path) if meta_path is not None else None,
                 "success": success,
                 "attempts": attempts,
                 "exit_code": exit_code,
@@ -207,7 +235,8 @@ def main() -> None:
         )
 
         status = "OK" if success else "FAIL"
-        print(f"  Result: {status} (exit={exit_code}, meta={meta_path.is_file()})")
+        meta_exists = meta_path.is_file() if meta_path is not None else False
+        print(f"  Result: {status} (exit={exit_code}, meta={meta_exists})")
         if args.stop_on_error and exit_code != 0:
             print("Stopping batch due to --stop-on-error.")
             break
@@ -224,6 +253,7 @@ def main() -> None:
 
     payload = {
         "batch_id": batch_id,
+        "variant": args.variant,
         "scenes_dir": str(scenes_dir),
         "recursive": bool(args.recursive),
         "started_at": started_at,

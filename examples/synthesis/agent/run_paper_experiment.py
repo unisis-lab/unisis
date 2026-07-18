@@ -14,6 +14,8 @@ Usage (from repo root):
 from __future__ import annotations
 
 import argparse
+import os
+import re
 import shlex
 import subprocess
 import sys
@@ -22,11 +24,54 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from unisis.utils.llm_config import LLMConfig
+
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 load_dotenv(_REPO_ROOT / ".env")
 
 _DEFAULT_SCENES_ROOT = _REPO_ROOT / "output"
 _RUN_AGENT = Path(__file__).resolve().parent / "run_agent.py"
+
+
+def _run_id_token(value: object, *, fallback: str) -> str:
+    token = re.sub(r"[^A-Za-z0-9_.-]+", "-", str(value or "").strip())
+    return token.strip("-_.").lower() or fallback
+
+
+def _forwarded_value(extra_argv: list[str], option: str, default: str) -> str:
+    value = default
+    for index, token in enumerate(extra_argv):
+        if token == option and index + 1 < len(extra_argv):
+            value = extra_argv[index + 1]
+        elif token.startswith(f"{option}="):
+            value = token.split("=", 1)[1]
+    return value
+
+
+def build_experiment_run_id(extra_argv: list[str], *, variant: str = "full") -> str:
+    variant_token = _run_id_token(variant, fallback="full")
+    main_model = _run_id_token(LLMConfig.from_env().model, fallback="llm")
+    vision_model = _run_id_token(
+        os.environ.get("UNISIS_VISION_LLM_MODEL", ""),
+        fallback="none",
+    )
+    subtask_retries = _run_id_token(
+        _forwarded_value(extra_argv, "--max-subtask-retries", "10"),
+        fallback="10",
+    )
+    primitive_retries = _run_id_token(
+        _forwarded_value(extra_argv, "--max-primitive-retries", "20"),
+        fallback="20",
+    )
+    seed = _run_id_token(
+        _forwarded_value(extra_argv, "--seed", "default"),
+        fallback="default",
+    )
+    timestamp = time.strftime("%Y%m%d_%H%M%S")
+    return (
+        f"{variant_token}-{main_model}-{vision_model}-sr{subtask_retries}-"
+        f"pr{primitive_retries}-s{seed}-t{timestamp}"
+    )
 
 
 def discover_scenes(scenes_root: Path) -> list[Path]:
@@ -134,7 +179,12 @@ def parse_args() -> tuple[argparse.Namespace, list[str]]:
     parser.add_argument(
         "--run-id",
         default=None,
-        help="Run directory name under scene/agent/. Defaults to a timestamp.",
+        help="Run directory name under scene/agent/. Defaults to experiment parameters.",
+    )
+    parser.add_argument(
+        "--variant",
+        default="full",
+        help="Ablation label placed at the start of the generated run id.",
     )
     parser.add_argument(
         "--add-floor",
@@ -151,7 +201,10 @@ def main() -> None:
 
     scene_dir = resolve_scene_dir(scenes_root, args.scene)
     scene_yaml_path = scene_dir / "scene.yaml"
-    run_id = args.run_id or time.strftime("%Y%m%d_%H%M%S")
+    run_id = args.run_id or build_experiment_run_id(
+        extra_argv,
+        variant=args.variant,
+    )
     run_dir = scene_dir / "agent" / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     vision_parent = scene_dir / "agent"

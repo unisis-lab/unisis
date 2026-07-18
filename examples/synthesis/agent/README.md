@@ -160,6 +160,7 @@ uv run python examples/synthesis/agent/run_paper_experiment.py \
 uv run python examples/synthesis/agent/run_paper_experiment_batch.py \
   --scenes-dir <EXAMPLE_SCENES_DIR> \
   --batch-id <EXAMPLE_BATCH_ID> \
+  --variant <EXAMPLE_VARIANT> \
   -- --cpu --seed 0
 ```
 
@@ -170,7 +171,8 @@ uv run python examples/synthesis/agent/run_paper_experiment_batch.py \
 | --- | --- | --- |
 | `--scenes-dir` | 包含多个 `scene.yaml` 场景目录的根目录 | 必填 |
 | `--recursive` | 递归查找 `scene.yaml` | 关闭，只检查直接子目录 |
-| `--batch-id` | 所有场景共用的 run id | 当前时间戳 |
+| `--batch-id` | 批次汇总标识，不再作为每个场景的 run id | 当前时间戳 |
+| `--variant` | 传给单场景实验、用于生成参数化 run id 的消融标签 | `full` |
 | `--output-json` | 批量结果汇总 JSON | `<scenes-dir>/agent_batch_<batch-id>/summary.json` |
 | `--max-scenes` | 最多运行多少个排序后的场景 | 不限制 |
 | `--stop-on-error` | 某个场景进程失败后立即停止 | 关闭 |
