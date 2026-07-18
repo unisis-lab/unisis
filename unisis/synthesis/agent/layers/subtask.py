@@ -24,7 +24,6 @@ from unisis.synthesis.agent.runner_types import (
     SubtaskRunOutcome,
 )
 from unisis.synthesis.agent.scene_randomize import (
-    prepare_stable_run_start,
     randomize_object_yaw,
     restore_run_local_state,
     snapshot_run_state,
@@ -557,7 +556,7 @@ class SubtaskLayer:
         subgoal: Subgoal,
         resolved: dict[str, Any],
         plan: SubtaskPlan,
-        pre_steps: int,
+        run_initial_state: Any,
         randomize_target_yaw: bool,
     ) -> list[dict[str, Any]]:
         if self._runner.validation_run_count <= 0:
@@ -571,7 +570,7 @@ class SubtaskLayer:
                     "(frozen plan, checks on, no Agent)",
                     scope="Subtask",
                 )
-            env.hard_reset_for_run()
+            restore_run_local_state(env, run_initial_state)
             if randomize_target_yaw:
                 yaw_deg = randomize_object_yaw(env, str(resolved["source_object"]))
                 if self._runner.verbose:
@@ -579,7 +578,6 @@ class SubtaskLayer:
                         f"Target {resolved['source_object']} random yaw={yaw_deg:.1f}°",
                         scope="Subtask",
                     )
-            prepare_stable_run_start(env, pre_steps=pre_steps)
             outcome = self.run_pass(
                 env,
                 subgoal=subgoal,

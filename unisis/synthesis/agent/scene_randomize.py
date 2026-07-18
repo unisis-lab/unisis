@@ -31,16 +31,6 @@ def stabilize_before_task_motion(
     # env.settle_robot_at_default_pose(settle, gripper_open=True)
 
 
-def prepare_stable_run_start(
-    env: UnisisBaseEnv,
-    *,
-    pre_steps: int | None = None,
-) -> None:
-    """Hard reset then stabilize_before_task_motion (validation / cold start)."""
-    env.hard_reset_for_run()
-    stabilize_before_task_motion(env, pre_steps=pre_steps)
-
-
 def restore_run_local_state(
     env: UnisisBaseEnv,
     run_state: Any | None,
