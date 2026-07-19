@@ -308,14 +308,73 @@ uv run python examples/synthesis/agent/check_agent_script.py \
 ```
 
 该脚本会先执行完整 Agent script，再只运行 Agent subtask 最终态检查，不使用
-LIBERO task-level goal checker。
+LIBERO task-level goal checker。执行过程默认录制为 MP4；默认路径是
+`output/agent_script_check_recordings/<script>_<timestamp>.mp4`。
 
 | 参数 | 作用 | 默认值 |
 | --- | --- | --- |
 | `--settle-steps` | 最终态检查前额外等待的仿真步数 | `10` |
 | `--viewer-steps` | 开启 `--vis` 后，检查结束继续显示的步数 | `1000` |
+| `--output` | 指定 MP4 输出路径 | 自动生成带时间戳的路径 |
+| `--output-dir` | 未传 `--output` 时使用的视频目录 | `output/agent_script_check_recordings` |
+| `--camera-pos` | 录像相机世界坐标 | BaseEnv 默认相机位置 |
+| `--camera-lookat` | 录像相机 look-at 点 | BaseEnv 默认 look-at |
+| `--camera-fov` | 录像相机视场角 | BaseEnv 默认 FOV |
+| `--camera-res` | 录像分辨率 `WIDTH HEIGHT` | `1280 720` |
+| `--record-fps` | 录像采样和 MP4 帧率 | `60` |
+| `--result-json` | 可选的机器可读最终检查结果 | 不写入 |
 | `--seed` | Genesis 随机种子 | `None` |
 | `--vis` | 显示 Genesis viewer | 关闭 |
+
+### 批量执行已生成的 Agent scripts
+
+batch runner 使用与 paper experiment 相同的 `scene.yaml` 递归发现逻辑，然后在每个
+scene 的 `agent` 目录下按 `--agent-run` 查找 `latest.py`。该参数既可以是完整目录名，
+也可以是公共前缀；存在多个匹配项时选择名称排序最新的目录：
+
+```bash
+uv run python examples/synthesis/agent/check_agent_script_batch.py \
+  --scenes-dir <SCENES_DIR> \
+  --agent-run <AGENT_RUN_DIR_NAME> \
+  --batch-dir <BATCH_OUTPUT_DIR> \
+  --seed 0
+```
+
+输出结构：
+
+```text
+<BATCH_OUTPUT_DIR>/
+├── videos/<scene-name>.mp4
+├── results/<scene-name>.json
+├── logs/<scene-name>.log
+└── agent_check_results.json
+```
+
+`agent_check_results.json` 不会覆盖 paper experiment batch 已有的 `summary.json`。它会在
+每个 scene 完成后持续更新，包含成功/失败数量、缺失的
+`latest.py`、失败 subtask 的 action/instruction/reason/evaluation，以及进程异常时的
+日志末尾。额外的单任务检查参数可以放在 `--` 后，例如：
+
+```bash
+uv run python examples/synthesis/agent/check_agent_script_batch.py \
+  --scenes-dir <SCENES_DIR> \
+  --agent-run <AGENT_RUN_DIR_NAME> \
+  --batch-dir <BATCH_OUTPUT_DIR> \
+  --seed 0 \
+  -- --camera-res 1920 1080 --record-fps 30
+```
+
+| 参数 | 作用 | 默认值 |
+| --- | --- | --- |
+| `--scenes-dir` | 递归寻找 `scene.yaml` 的根目录 | 必填 |
+| `--agent-run` | `agent` 下的完整目录名或公共前缀；多项匹配时选择名称最新项 | 必填 |
+| `--batch-dir` | 已有实验 batch 目录；检查产物写入其中且不覆盖 `summary.json` | 必填 |
+| `--seed` | 所有场景使用的 Genesis seed | `0` |
+| `--max-scenes` | 只运行排序后的前 N 个场景 | 不限制 |
+| `--scene-range` | 运行排序后 1-based 的 `X-Y` 范围 | 不限制 |
+| `--stop-on-error` | 第一次失败或缺文件时停止 | 关闭 |
+| `--dry-run` | 只打印发现结果和命令 | 关闭 |
+| `--overwrite` | 允许覆盖该目录中已有的检查产物 | 关闭 |
 
 ## 录制 Agent 数据集
 
