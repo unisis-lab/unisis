@@ -72,6 +72,15 @@ def parse_args() -> argparse.Namespace:
         help="Extra viewer steps after checking when --vis is set. Defaults to 1000.",
     )
     parser.add_argument(
+        "--add-ground",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help=(
+            "Add a default ground plane when the scene YAML has no plane entity. "
+            "Defaults to enabled."
+        ),
+    )
+    parser.add_argument(
         "--output",
         type=Path,
         default=None,
@@ -274,6 +283,7 @@ def main() -> int:
             run_start_settle_steps=180,
             post_perturb_settle_steps=80,
             grasp_descent_control_mode="position",
+            auto_add_ground=args.add_ground,
             recording_camera_pos=(
                 tuple(args.camera_pos) if args.camera_pos is not None else None
             ),

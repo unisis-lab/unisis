@@ -315,6 +315,7 @@ LIBERO task-level goal checker。执行过程默认录制为 MP4；默认路径�
 | --- | --- | --- |
 | `--settle-steps` | 最终态检查前额外等待的仿真步数 | `10` |
 | `--viewer-steps` | 开启 `--vis` 后，检查结束继续显示的步数 | `1000` |
+| `--add-ground` / `--no-add-ground` | YAML 没有 plane 时是否补默认地面 | 开启 |
 | `--output` | 指定 MP4 输出路径 | 自动生成带时间戳的路径 |
 | `--output-dir` | 未传 `--output` 时使用的视频目录 | `output/agent_script_check_recordings` |
 | `--camera-pos` | 录像相机世界坐标 | BaseEnv 默认相机位置 |
@@ -353,7 +354,8 @@ uv run python examples/synthesis/agent/check_agent_script_batch.py \
 `agent_check_results.json` 不会覆盖 paper experiment batch 已有的 `summary.json`。它会在
 每个 scene 完成后持续更新，包含成功/失败数量、缺失的
 `latest.py`、失败 subtask 的 action/instruction/reason/evaluation，以及进程异常时的
-日志末尾。额外的单任务检查参数可以放在 `--` 后，例如：
+日志末尾。batch 默认同样会在 YAML 缺少 plane 时补 ground；如需关闭可在末尾传
+`-- --no-add-ground`。其他单任务检查参数也可以放在 `--` 后，例如：
 
 ```bash
 uv run python examples/synthesis/agent/check_agent_script_batch.py \
