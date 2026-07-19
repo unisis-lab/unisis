@@ -4,6 +4,7 @@ from typing import Any
 
 import numpy as np
 
+from unisis.synthesis.agent.tools import placement_kwargs_from_params
 from unisis.synthesis.utils import UnisisBaseEnv
 from unisis.synthesis.utils.api.primitives.placement import (
     _build_placement_engine,
@@ -153,11 +154,8 @@ def _legacy_entity_center_check(
 
 def _placement_kwargs_from_primitive_params(
     params: dict[str, Any],
-) -> dict[str, Any] | None:
-    placement_engine = params.get("placement_engine")
-    if isinstance(placement_engine, dict) and placement_engine:
-        return {"placement_engine": placement_engine}
-    return None
+) -> dict[str, Any]:
+    return placement_kwargs_from_params(params)
 
 
 def evaluate_place_region(

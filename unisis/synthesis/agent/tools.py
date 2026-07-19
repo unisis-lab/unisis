@@ -182,6 +182,36 @@ def _parse_xy_offset(value: Any) -> tuple[float, float] | None:
     raise ValueError("xy_offset must be a length-2 list or tuple, e.g. [0.0, 0.0].")
 
 
+def _point_goal_engine_from_params(
+    params: dict[str, Any],
+) -> dict[str, Any] | None:
+    goal_point = params.get("goal_point")
+    has_point_goal_options = any(
+        params.get(key) is not None for key in ("goal_half_size", "snap_goal_to_mesh")
+    )
+    if goal_point is None:
+        if has_point_goal_options:
+            raise ValueError(
+                "goal_half_size and snap_goal_to_mesh require params.goal_point"
+            )
+        return None
+
+    engine_init: dict[str, Any] = {}
+    if params.get("snap_goal_to_mesh") is not None:
+        engine_init["snap_goal_to_mesh"] = bool(params["snap_goal_to_mesh"])
+
+    engine_context: dict[str, Any] = {"goal_point": deepcopy(goal_point)}
+    if params.get("goal_half_size") is not None:
+        engine_context["goal_half_size"] = deepcopy(params["goal_half_size"])
+
+    return {
+        "point_goal": {
+            "init": engine_init,
+            "context": engine_context,
+        }
+    }
+
+
 def placement_kwargs_from_params(params: dict[str, Any]) -> dict[str, Any]:
     placement_kwargs = _default_placement_kwargs(
         bottom_clearance=float(params.get("bottom_clearance", 0.0)),
@@ -210,8 +240,18 @@ def placement_kwargs_from_params(params: dict[str, Any]) -> dict[str, Any]:
     if params.get("object_orientation") is not None:
         placement_kwargs["object_orientation"] = params["object_orientation"]
     placement_engine = params.get("placement_engine")
-    if isinstance(placement_engine, dict) and placement_engine:
+    point_goal_engine = _point_goal_engine_from_params(params)
+    if placement_engine is not None:
+        if not isinstance(placement_engine, dict) or not placement_engine:
+            raise ValueError("placement_engine must be a non-empty mapping")
+        if point_goal_engine is not None:
+            raise ValueError(
+                "Do not mix params.placement_engine with flat point-goal params; "
+                "use one format only"
+            )
         placement_kwargs["placement_engine"] = deepcopy(placement_engine)
+    elif point_goal_engine is not None:
+        placement_kwargs["placement_engine"] = point_goal_engine
     return placement_kwargs
 
 
