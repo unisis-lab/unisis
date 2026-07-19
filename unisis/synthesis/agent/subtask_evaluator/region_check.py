@@ -11,6 +11,8 @@ from unisis.synthesis.utils.engines.grasp.geometry import (
     quat_to_rotmat_wxyz,
 )
 
+from .debug import draw_subtask_region_check
+
 _REGION_MARGIN_RATIO = 0.35
 _REGION_MIN_MARGIN_M = np.array([0.015, 0.015, 0.02], dtype=np.float64)
 _REGION_EXTRA_UPPER_MARGIN_M = np.array([0.0, 0.0, 0.2], dtype=np.float64)
@@ -100,6 +102,17 @@ def check_object_in_region(
             reason = "XY_OFFSET"
         elif float(lower_overshoot[2]) > 0 or float(upper_overshoot[2]) > 0:
             reason = "Z_OFFSET"
+
+    draw_subtask_region_check(
+        env,
+        object_pos=obj_pos,
+        center=center,
+        quat_wxyz=quat_wxyz,
+        half_size=half_size,
+        lower_margin=lower_margin,
+        upper_margin=upper_margin,
+        success=success,
+    )
 
     check_method = str(region_info.get("check_method") or "subtask_region")
     out: dict[str, Any] = {
