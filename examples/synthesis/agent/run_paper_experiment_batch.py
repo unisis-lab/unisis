@@ -58,6 +58,21 @@ def _read_run_meta(path: Path) -> dict[str, object] | None:
     return payload if isinstance(payload, dict) else None
 
 
+def _parse_scene_range(value: str) -> tuple[int, int]:
+    raw = value.strip()
+    try:
+        start_text, end_text = raw.split("-", 1)
+        start = int(start_text)
+        end = int(end_text)
+    except (TypeError, ValueError) as exc:
+        raise argparse.ArgumentTypeError(
+            "scene range must use X-Y format, for example 21-30"
+        ) from exc
+    if start < 1 or end < start:
+        raise argparse.ArgumentTypeError("scene range must be 1-based with X <= Y")
+    return start, end
+
+
 def parse_args() -> tuple[argparse.Namespace, list[str]]:
     parser = argparse.ArgumentParser(
         description=(
@@ -108,11 +123,19 @@ def parse_args() -> tuple[argparse.Namespace, list[str]]:
         action="store_true",
         help="Print commands only; do not execute runs or write summary.",
     )
-    parser.add_argument(
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument(
         "--max-scenes",
         type=int,
         default=None,
         help="Optional cap on number of scenes to run (sorted by name).",
+    )
+    selection.add_argument(
+        "--scene-range",
+        type=_parse_scene_range,
+        default=None,
+        metavar="X-Y",
+        help="Run sorted scenes X through Y (1-based, inclusive).",
     )
     args, extra_argv = parser.parse_known_args()
     if extra_argv[:1] == ["--"]:
@@ -129,7 +152,16 @@ def main() -> None:
 
     batch_id = args.batch_id or time.strftime("%Y%m%d_%H%M%S")
     scene_dirs = _discover_scene_dirs(scenes_dir, recursive=args.recursive)
-    if args.max_scenes is not None and args.max_scenes > 0:
+    discovered_scene_count = len(scene_dirs)
+    if args.scene_range is not None:
+        start, end = args.scene_range
+        if end > discovered_scene_count:
+            raise SystemExit(
+                f"error: --scene-range {start}-{end} exceeds the "
+                f"{discovered_scene_count} discovered scenes"
+            )
+        scene_dirs = scene_dirs[start - 1 : end]
+    elif args.max_scenes is not None and args.max_scenes > 0:
         scene_dirs = scene_dirs[: args.max_scenes]
     if not scene_dirs:
         raise SystemExit(f"error: no scene.yaml found under {scenes_dir}")
@@ -148,6 +180,8 @@ def main() -> None:
     print(f"Scenes dir:   {scenes_dir}")
     print(f"Batch id:     {batch_id}")
     print(f"Variant:      {args.variant}")
+    if args.scene_range is not None:
+        print(f"Scene range:  {args.scene_range[0]}-{args.scene_range[1]}")
     print(f"Scene count:  {len(scene_dirs)}")
     print(f"Summary JSON: {summary_path}")
     print("---")
@@ -256,6 +290,8 @@ def main() -> None:
         "variant": args.variant,
         "scenes_dir": str(scenes_dir),
         "recursive": bool(args.recursive),
+        "discovered_scene_count": discovered_scene_count,
+        "scene_range": list(args.scene_range) if args.scene_range else None,
         "started_at": started_at,
         "finished_at": finished_at,
         "summary": {

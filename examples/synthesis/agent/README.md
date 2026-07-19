@@ -1,4 +1,10 @@
 # quick check
+uv run python examples/synthesis/agent/run_paper_experiment_batch.py \
+  --scenes-dir /mnt/archive/temp_zhy/Scenes/Codex-restriction/living_room \
+  --batch-id full_seed0_20260719 \
+  --variant full \
+  -- --cpu --seed 0
+
 uv run python examples/synthesis/agent/record_agent_dataset.py \
   output/new_generate_scene/002_living_room_Figure3.1/agent/20260711_180450/latest_repaired.py \
   --repo-id record_data/002_living_room \
@@ -161,6 +167,7 @@ uv run python examples/synthesis/agent/run_paper_experiment_batch.py \
   --scenes-dir <EXAMPLE_SCENES_DIR> \
   --batch-id <EXAMPLE_BATCH_ID> \
   --variant <EXAMPLE_VARIANT> \
+  --scene-range 21-30 \
   -- --cpu --seed 0
 ```
 
@@ -175,6 +182,7 @@ uv run python examples/synthesis/agent/run_paper_experiment_batch.py \
 | `--variant` | 传给单场景实验、用于生成参数化 run id 的消融标签 | `full` |
 | `--output-json` | 批量结果汇总 JSON | `<scenes-dir>/agent_batch_<batch-id>/summary.json` |
 | `--max-scenes` | 最多运行多少个排序后的场景 | 不限制 |
+| `--scene-range X-Y` | 只运行排序后第 X 到第 Y 个场景（从 1 开始，包含两端） | 不限制 |
 | `--stop-on-error` | 某个场景进程失败后立即停止 | 关闭 |
 | `--dry-run` | 只打印命令，不执行也不写 summary | 关闭 |
 
