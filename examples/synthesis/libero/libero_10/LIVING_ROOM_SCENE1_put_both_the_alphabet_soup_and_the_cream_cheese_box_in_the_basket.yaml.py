@@ -93,7 +93,7 @@ def put_object_in_basket(
         region=BASKET_CONTAIN_REGION,
         placement_kwargs=placement_kwargs,
     )
-    open_gripper(env, bound_object=object_name)
+    open_gripper(env)
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 

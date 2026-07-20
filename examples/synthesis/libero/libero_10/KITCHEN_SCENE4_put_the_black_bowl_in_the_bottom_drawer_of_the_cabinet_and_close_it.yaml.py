@@ -90,7 +90,7 @@ def put_bowl_in_bottom_drawer(env: UnisisBaseEnv) -> None:
         target_object_name=CABINET_NAME,
         target_link_name=BOTTOM_DRAWER_LINK_NAME,
     )
-    open_gripper(env, bound_object=BOWL_NAME)
+    open_gripper(env)
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 

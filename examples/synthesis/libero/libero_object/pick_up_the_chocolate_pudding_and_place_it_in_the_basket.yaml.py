@@ -55,7 +55,7 @@ def put_chocolate_pudding_in_basket(env: UnisisBaseEnv) -> None:
     grasp_object(
         env, CHOCOLATE_PUDDING_NAME, grasp_kwargs=CHOCOLATE_PUDDING_GRASP_KWARGS
     )
-    close_gripper(env, bound_object=CHOCOLATE_PUDDING_NAME)
+    close_gripper(env)
     move_relative_pose(env, position=(0.0, 0.0, 0.2))
     put_into_region(
         env,
@@ -64,7 +64,7 @@ def put_chocolate_pudding_in_basket(env: UnisisBaseEnv) -> None:
         region=BASKET_CONTAIN_REGION,
         placement_kwargs=BASKET_PLACEMENT_KWARGS,
     )
-    open_gripper(env, bound_object=CHOCOLATE_PUDDING_NAME)
+    open_gripper(env)
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 

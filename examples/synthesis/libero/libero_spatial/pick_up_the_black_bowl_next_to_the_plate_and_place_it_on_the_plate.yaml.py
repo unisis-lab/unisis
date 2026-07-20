@@ -132,13 +132,13 @@ def place_object_on_region(
         region=region,
         placement_kwargs=placement_kwargs_for("On", target_object_name, region),
     )
-    open_gripper(env, bound_object=object_name)
+    open_gripper(env)
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 
 def pick_object(env: UnisisBaseEnv, object_name: str) -> None:
     grasp_object(env, object_name, grasp_kwargs=grasp_kwargs_for(object_name))
-    close_gripper(env, bound_object=object_name)
+    close_gripper(env)
     move_relative_pose(env, position=(0.0, 0.0, 0.05), planner="cartesian_push")
 
 

@@ -53,7 +53,7 @@ BASKET_PLACEMENT_KWARGS = {
 
 def put_alphabet_soup_in_basket(env: UnisisBaseEnv) -> None:
     grasp_object(env, ALPHABET_SOUP_NAME, grasp_kwargs=ALPHABET_SOUP_GRASP_KWARGS)
-    close_gripper(env, bound_object=ALPHABET_SOUP_NAME)
+    close_gripper(env)
     move_relative_pose(env, position=(0.0, 0.0, 0.2))
     put_into_region(
         env,
@@ -62,7 +62,7 @@ def put_alphabet_soup_in_basket(env: UnisisBaseEnv) -> None:
         region=BASKET_CONTAIN_REGION,
         placement_kwargs=BASKET_PLACEMENT_KWARGS,
     )
-    open_gripper(env, bound_object=ALPHABET_SOUP_NAME)
+    open_gripper(env)
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 
