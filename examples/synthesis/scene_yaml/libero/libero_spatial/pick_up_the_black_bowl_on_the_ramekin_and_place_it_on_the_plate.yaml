@@ -14,7 +14,7 @@ metadata:
   object_ids: [akita_black_bowl_1, akita_black_bowl_2, cookies_1, glazed_rim_porcelain_ramekin_1, plate_1]
   assets_root: assets/libero/assets
   direct_stack_ids: [akita_black_bowl_1, akita_black_bowl_2]
-  pre_task_settle_steps: 0
+  pre_task_settle_steps: 200
 
 camera:
   camera_pos: [2.0, 0.0, 2.5]
@@ -62,7 +62,7 @@ entities:
   - id: akita_black_bowl_1
     type: mjcf
     file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl_unisis_visual.xml
-    position: [-0.2, -0.1, 0.87553]
+    position: [-0.2, -0.1, 0.85]
 
   - id: akita_black_bowl_2
     type: mjcf
