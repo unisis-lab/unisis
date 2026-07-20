@@ -31,7 +31,7 @@ TOMATO_SAUCE_GRASP_KWARGS = {
         "world_center_up": {
             "init": {},
             "context": {
-                "world_top_inset": 0.015,
+                "world_top_inset": 0.02,
                 "closing_axis": "world_x",
             },
         }
@@ -67,6 +67,7 @@ def put_tomato_sauce_in_basket(env: UnisisBaseEnv) -> None:
 
 
 def run_task(env: UnisisBaseEnv) -> None:
+    env.step(200)
     put_tomato_sauce_in_basket(env)
 
 
