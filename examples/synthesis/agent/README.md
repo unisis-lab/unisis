@@ -480,6 +480,11 @@ output/agent_datasets/record_data/
 内部的 episode 仍然顺序执行。建议先从 `JOBS=3` 开始，避免多个 Genesis
 进程过度争抢 CPU 和内存。
 
+录制期间会持续更新
+`<OUTPUT_DIR>/<AGENT_RUN_PREFIX>/recording_results.json`，其中简要记录每个
+scene 的 `pending`、`running`、`success` 或 `failed` 状态、脚本路径、数据集路径
+和子进程退出码。
+
 默认要求每个 room 找到 30 个匹配场景，否则在开始录制前退出。需要允许不完整
 集合时，可追加 `--allow-incomplete`。Python 入口还可以直接配置 room 和场景数量：
 

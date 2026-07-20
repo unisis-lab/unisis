@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
+import threading
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +28,55 @@ class SceneRecording:
     @property
     def script_path(self) -> Path:
         return self.run_dir / "latest.py"
+
+
+class RecordingStatus:
+    def __init__(
+        self,
+        path: Path,
+        recordings: list[SceneRecording],
+        output_dir: Path,
+        agent_run_prefix: str,
+    ) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._entries = {
+            (recording.room, recording.scene_dir.name): {
+                "scene": f"{recording.room}/{recording.scene_dir.name}",
+                "script": str(recording.script_path),
+                "dataset": str(
+                    output_dir / agent_run_prefix / recording.scene_dir.name
+                ),
+                "status": "pending",
+            }
+            for recording in recordings
+        }
+        self._write()
+
+    def update(
+        self,
+        recording: SceneRecording,
+        status: str,
+        *,
+        returncode: int | None = None,
+    ) -> None:
+        with self._lock:
+            entry = self._entries[(recording.room, recording.scene_dir.name)]
+            entry["status"] = status
+            entry["updated_at"] = datetime.now(timezone.utc).isoformat()
+            if returncode is not None:
+                entry["returncode"] = returncode
+            self._write()
+
+    def _write(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary_path = self.path.with_suffix(".json.tmp")
+        payload = {"scenes": list(self._entries.values())}
+        temporary_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        temporary_path.replace(self.path)
 
 
 def parse_args() -> argparse.Namespace:
@@ -211,9 +263,19 @@ def build_command(args: argparse.Namespace, recording: SceneRecording) -> list[s
 def run_recording(
     recording: SceneRecording,
     command: list[str],
+    status_file: RecordingStatus,
 ) -> tuple[SceneRecording, int]:
-    result = subprocess.run(command, check=False)
-    return recording, result.returncode
+    status_file.update(recording, "running")
+    try:
+        returncode = subprocess.run(command, check=False).returncode
+    except OSError:
+        returncode = 127
+    status_file.update(
+        recording,
+        "success" if returncode == 0 else "failed",
+        returncode=returncode,
+    )
+    return recording, returncode
 
 
 def main() -> int:
@@ -257,12 +319,20 @@ def main() -> int:
     if args.dry_run:
         return 0
 
+    status_path = args.output_dir / args.agent_run_prefix / "recording_results.json"
+    status_file = RecordingStatus(
+        status_path,
+        recordings,
+        args.output_dir,
+        args.agent_run_prefix,
+    )
+    print(f"[record_generated_scenes_dataset] status={status_path}")
     print(f"[record_generated_scenes_dataset] starting with jobs={args.jobs}")
     failures = 0
     first_failure_code = 1
     with ThreadPoolExecutor(max_workers=args.jobs) as executor:
         futures: dict[Future[tuple[SceneRecording, int]], SceneRecording] = {
-            executor.submit(run_recording, recording, command): recording
+            executor.submit(run_recording, recording, command, status_file): recording
             for recording, command in commands
         }
         for future in as_completed(futures):
