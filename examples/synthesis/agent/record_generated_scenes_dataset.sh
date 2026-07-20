@@ -16,4 +16,5 @@ uv run python examples/synthesis/agent/record_generated_scenes_dataset.py \
   --episodes "${episodes}" \
   --jobs "${jobs}" \
   --output-dir "${output_dir}" \
+  --add-ground \
   "$@"

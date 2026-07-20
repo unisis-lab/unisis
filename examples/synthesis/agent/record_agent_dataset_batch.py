@@ -133,6 +133,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Load sensors declared by the scene YAML.",
     )
+    parser.add_argument(
+        "--add-ground",
+        action="store_true",
+        help="Add the default Genesis ground plane for every episode.",
+    )
     return parser.parse_args()
 
 
@@ -184,6 +189,8 @@ def build_recorder_command(
         command.extend(["--seed", str(args.seed)])
     if args.load_yaml_sensors:
         command.append("--load-yaml-sensors")
+    if args.add_ground:
+        command.append("--add-ground")
     if args.resume or episode_index > 0:
         command.append("--resume")
     return command

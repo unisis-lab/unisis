@@ -287,8 +287,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--add-floor",
-        action="store_true",
-        help="Add a ground plane when the scene YAML does not contain one.",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Add a ground plane when the scene YAML does not contain one (default: on).",
     )
     parser.add_argument(
         "--libero-y-flip",

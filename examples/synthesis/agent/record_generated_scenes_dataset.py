@@ -147,6 +147,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--vis", action="store_true")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--load-yaml-sensors", action="store_true")
+    parser.add_argument(
+        "--add-ground",
+        action="store_true",
+        help="Add the default Genesis ground plane to every recorded scene.",
+    )
     parser.add_argument("--stop-on-error", action="store_true")
     parser.add_argument(
         "--allow-incomplete",
@@ -257,6 +262,8 @@ def build_command(args: argparse.Namespace, recording: SceneRecording) -> list[s
         command.append("--resume")
     if args.load_yaml_sensors:
         command.append("--load-yaml-sensors")
+    if args.add_ground:
+        command.append("--add-ground")
     return command
 
 

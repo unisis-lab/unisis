@@ -131,6 +131,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Load sensors declared by the scene YAML.",
     )
+    parser.add_argument(
+        "--add-ground",
+        action="store_true",
+        help="Add the default Genesis ground plane when loading the scene.",
+    )
     return parser.parse_args()
 
 
@@ -330,6 +335,7 @@ class AgentDatasetEnv(UnisisBaseEnv):
         config.dataset_fps = int(args.record_hz)
         config.dataset_record_hz = float(args.record_hz)
         config.dataset_action_mode = "libero_eef_delta"
+        config.auto_add_ground = bool(args.add_ground)
         super().__init__(config)
         AgentDatasetEnv.last_instance = self
         self._agent_dataset_closed = False

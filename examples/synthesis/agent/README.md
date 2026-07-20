@@ -431,6 +431,7 @@ uv run python examples/synthesis/agent/record_agent_dataset_batch.py \
 | `--seed` | 传给每次 Agent script 的 Genesis seed | `None` |
 | `--vis` | 录制时显示 Genesis viewer | 关闭 |
 | `--load-yaml-sensors` | 加载 scene YAML 自带 sensor | 关闭 |
+| `--add-ground` | 加载场景时添加默认 Genesis ground plane | 关闭 |
 
 录制与 eval 必须使用相同的 front camera position、look-at、FOV、分辨率和控制
 频率。`--vis` 显示的是 Genesis viewer，不等于 front/wrist 数据集画面。
@@ -443,7 +444,8 @@ uv run python examples/synthesis/agent/record_agent_dataset_batch.py \
 如果同一场景有多个匹配项，选择目录名字典序最新的一项。
 
 仓库内的 Shell 入口默认处理 `living_room`、`meeting_room` 和 `office`，每类
-30 个场景、每场景 10 个 episode，并同时录制 3 个场景：
+30 个场景、每场景 10 个 episode，并同时录制 3 个场景。该 Shell 入口默认传入
+`--add-ground`，为每个场景添加 Genesis ground plane：
 
 ```bash
 # 先确认是否发现了预期的 90 个场景及对应 Agent 脚本
@@ -630,7 +632,7 @@ uv run python examples/synthesis/eval/eval_smolvla_agent.py \
 | `--output-dir` | `eval_info.json` 和可选视频输出目录 | 必填 |
 | `--seed` | Genesis seed | `None` |
 | `--vis` | 显示 Genesis viewer | 关闭 |
-| `--add-floor` | 添加默认地面 | 关闭 |
+| `--add-floor` / `--no-add-floor` | 是否在场景缺少地面时添加默认地面 | 开启 |
 | `--local-files-only` | 禁止从 Hugging Face 下载文件 | 关闭 |
 
 `--num-steps-wait` 当前执行的等待 action 是：
