@@ -435,6 +435,65 @@ uv run python examples/synthesis/agent/record_agent_dataset_batch.py \
 录制与 eval 必须使用相同的 front camera position、look-at、FOV、分辨率和控制
 频率。`--vis` 显示的是 Genesis viewer，不等于 front/wrist 数据集画面。
 
+### 自动发现并批量录制生成场景
+
+`record_generated_scenes_dataset.py` 用于按 Agent run 前缀自动发现多个生成场景，
+并为每个场景调用 `record_agent_dataset_batch.py`。它会在每个
+`<room>/<scene>/agent/` 目录下寻找以指定前缀开头且包含 `latest.py` 的目录；
+如果同一场景有多个匹配项，选择目录名字典序最新的一项。
+
+仓库内的 Shell 入口默认处理 `living_room`、`meeting_room` 和 `office`，每类
+30 个场景、每场景 10 个 episode，并同时录制 3 个场景：
+
+```bash
+# 先确认是否发现了预期的 90 个场景及对应 Agent 脚本
+bash examples/synthesis/agent/record_generated_scenes_dataset.sh --dry-run
+
+# 开始录制
+bash examples/synthesis/agent/record_generated_scenes_dataset.sh
+```
+
+可通过环境变量覆盖常用配置：
+
+```bash
+SCENES_ROOT="output/111生成的场景/Codex-restriction" \
+AGENT_RUN_PREFIX="full-deepseek-v4-pro-qwen3.7-plus-sr10-pr20-s0-t20260720" \
+EPISODES=10 \
+JOBS=3 \
+OUTPUT_DIR="output/agent_datasets/record_data" \
+bash examples/synthesis/agent/record_generated_scenes_dataset.sh
+```
+
+默认数据集布局为：
+
+```text
+output/agent_datasets/record_data/
+└── <AGENT_RUN_PREFIX>/
+    ├── 001_living_room/
+    ├── 001_meeting_room/
+    └── 001_office/
+```
+
+场景 YAML 未配置 `camera` 时，front camera 回退为
+`pos=(3.5, 0.0, 2.5)`、`lookat=(0.0, 0.0, 0.5)`、`fov=40`；默认仍录制
+`front,wrist`，分辨率为 `256 256`。`JOBS` 控制同时运行的场景数，每个场景
+内部的 episode 仍然顺序执行。建议先从 `JOBS=3` 开始，避免多个 Genesis
+进程过度争抢 CPU 和内存。
+
+默认要求每个 room 找到 30 个匹配场景，否则在开始录制前退出。需要允许不完整
+集合时，可追加 `--allow-incomplete`。Python 入口还可以直接配置 room 和场景数量：
+
+```bash
+uv run python examples/synthesis/agent/record_generated_scenes_dataset.py \
+  <EXAMPLE_SCENES_ROOT> \
+  <EXAMPLE_AGENT_RUN_PREFIX> \
+  --rooms living_room meeting_room office \
+  --scenes-per-room 30 \
+  --episodes 10 \
+  --jobs 3 \
+  --output-dir output/agent_datasets/record_data
+```
+
 ### 聚合多个任务的数据集
 
 建议先为每个任务分别录制数据集，再用 LeRobot 官方聚合实现生成一个多任务数据集：
