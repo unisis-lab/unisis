@@ -3,8 +3,13 @@ from __future__ import annotations
 """
 Usage guide:
 
-Run the default LIBERO task 10 times:
+Run every task in the default LIBERO suites 10 times:
     uv run python examples/synthesis/libero/run_task_trials.py -n 10
+
+Write the JSON summary to a specific directory:
+    uv run python examples/synthesis/libero/run_task_trials.py \
+        -n 10 \
+        --output-dir outputs/libero_task_trials/my_run
 
 Run a specific task script 10 times:
     uv run python examples/synthesis/libero/run_task_trials.py \
@@ -33,6 +38,8 @@ Runtime behavior:
   process.
 - The runner captures print_libero_goal_evaluation() to collect the LIBERO goal
   result; it does not build the environment or call run_task(env) itself.
+- At completion it writes trial_summary.json with overall, per-task, and
+  per-trial results. The default output directory includes a UTC timestamp.
 
 Random seed behavior:
 - --seed is forwarded to task_module.main(show_viewer=..., seed=...).
@@ -47,11 +54,13 @@ import argparse
 import contextlib
 import importlib.util
 import io
+import json
 import multiprocessing as mp
 import queue
 import sys
 import traceback
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -60,10 +69,11 @@ from unisis.synthesis.utils.libero_goal_checker import LiberoGoalChecker
 from unisis.synthesis.utils.libero_goal_checker.checker import LiberoGoalCheckResult
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_TASK_SCRIPT = (
-    Path(__file__).resolve().parent
-    / "libero_goal"
-    / "open_the_top_drawer_and_put_the_bowl_inside.yaml.py"
+DEFAULT_TASK_SUITES = (
+    "libero_10",
+    "libero_spatial",
+    "libero_object",
+    "libero_goal",
 )
 
 
@@ -107,8 +117,10 @@ def parse_args() -> argparse.Namespace:
         "task_scripts",
         nargs="*",
         type=Path,
-        help="Paths to LIBERO task scripts, for example "
-        "examples/synthesis/libero/libero_goal/open_the_top_drawer_and_put_the_bowl_inside.yaml.py.",
+        help=(
+            "Paths to LIBERO task scripts. When omitted, runs every task in "
+            "libero_10, libero_spatial, libero_object, and libero_goal."
+        ),
     )
     parser.add_argument(
         "-n",
@@ -133,6 +145,15 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=1,
         help="Number of independent worker processes for task-level parallelism.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help=(
+            "Directory for trial_summary.json. Defaults to a timestamped "
+            "directory under outputs/libero_task_trials."
+        ),
     )
     return parser.parse_args()
 
@@ -167,6 +188,15 @@ def display_task_name(task_script: Path) -> str:
         return str(task_script.relative_to(REPO_ROOT))
     except ValueError:
         return str(task_script)
+
+
+def default_task_scripts() -> list[Path]:
+    task_root = Path(__file__).resolve().parent
+    return [
+        task_script
+        for suite in DEFAULT_TASK_SUITES
+        for task_script in sorted((task_root / suite).glob("*.yaml.py"))
+    ]
 
 
 def run_trial(
@@ -335,6 +365,79 @@ def print_overall_summary(
     print("[libero trials] ===========================")
 
 
+def write_trial_summary(
+    summaries: list[TaskRunSummary],
+    *,
+    total_task_count: int,
+    args: argparse.Namespace,
+) -> Path:
+    generated_at = datetime.now(timezone.utc)
+    output_dir = (
+        resolve_repo_path(args.output_dir)
+        if args.output_dir is not None
+        else REPO_ROOT
+        / "outputs"
+        / "libero_task_trials"
+        / generated_at.strftime("%Y%m%d_%H%M%S")
+    )
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_path = output_dir / "trial_summary.json"
+
+    total_successes = sum(summary.successes for summary in summaries)
+    total_failures = sum(summary.failures for summary in summaries)
+    total_errors = sum(summary.errors for summary in summaries)
+    total_runs = sum(len(summary.results) for summary in summaries)
+    payload = {
+        "generated_at": generated_at.isoformat(),
+        "config": {
+            "num_runs": args.num_runs,
+            "workers": args.workers,
+            "seed": args.seed,
+            "show_viewer": args.vis,
+        },
+        "overall": {
+            "tasks_completed": len(summaries),
+            "tasks_requested": total_task_count,
+            "successes": total_successes,
+            "failures": total_failures,
+            "errors": total_errors,
+            "total_runs": total_runs,
+            "success_rate": (
+                float(total_successes) / float(total_runs) if total_runs else 0.0
+            ),
+        },
+        "tasks": [
+            {
+                "task_script": display_task_name(summary.task_script),
+                "scene_yaml": str(summary.scene_yaml_path),
+                "successes": summary.successes,
+                "failures": summary.failures,
+                "errors": summary.errors,
+                "total_runs": len(summary.results),
+                "success_rate": (
+                    float(summary.successes) / float(len(summary.results))
+                    if summary.results
+                    else 0.0
+                ),
+                "trials": [
+                    {
+                        "index": result.index,
+                        "success": result.success,
+                        "error": result.error,
+                    }
+                    for result in summary.results
+                ],
+            }
+            for summary in summaries
+        ],
+    }
+    output_path.write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return output_path
+
+
 def run_task_scripts_parallel(
     *,
     task_scripts: list[Path],
@@ -453,7 +556,7 @@ def main() -> None:
     if args.workers <= 0:
         raise ValueError("--workers must be positive.")
 
-    task_scripts = args.task_scripts or [DEFAULT_TASK_SCRIPT]
+    task_scripts = args.task_scripts or default_task_scripts()
     resolved_task_scripts = [
         resolve_repo_path(task_script) for task_script in task_scripts
     ]
@@ -463,6 +566,12 @@ def main() -> None:
         args=args,
     )
     print_overall_summary(summaries, total_task_count=len(resolved_task_scripts))
+    summary_path = write_trial_summary(
+        summaries,
+        total_task_count=len(resolved_task_scripts),
+        args=args,
+    )
+    print(f"[libero trials] summary json: {summary_path}")
 
 
 if __name__ == "__main__":
