@@ -372,6 +372,37 @@ def write_trial_summary(
     total_failures = sum(summary.failures for summary in summaries)
     total_errors = sum(summary.errors for summary in summaries)
     total_runs = sum(len(summary.results) for summary in summaries)
+    suite_names = list(DEFAULT_TASK_SUITES)
+    suite_names.extend(
+        suite
+        for suite in dict.fromkeys(
+            summary.task_script.parent.name for summary in summaries
+        )
+        if suite not in DEFAULT_TASK_SUITES
+    )
+    per_suite = {}
+    for suite in suite_names:
+        suite_summaries = [
+            summary for summary in summaries if summary.task_script.parent.name == suite
+        ]
+        if not suite_summaries:
+            continue
+        suite_successes = sum(summary.successes for summary in suite_summaries)
+        suite_failures = sum(summary.failures for summary in suite_summaries)
+        suite_errors = sum(summary.errors for summary in suite_summaries)
+        suite_total_runs = sum(len(summary.results) for summary in suite_summaries)
+        per_suite[suite] = {
+            "tasks": len(suite_summaries),
+            "successes": suite_successes,
+            "failures": suite_failures,
+            "errors": suite_errors,
+            "total_runs": suite_total_runs,
+            "success_rate": (
+                float(suite_successes) / float(suite_total_runs)
+                if suite_total_runs
+                else 0.0
+            ),
+        }
     payload = {
         "generated_at": generated_at.isoformat(),
         "config": {
@@ -391,6 +422,7 @@ def write_trial_summary(
                 float(total_successes) / float(total_runs) if total_runs else 0.0
             ),
         },
+        "per_suite": per_suite,
         "tasks": [
             {
                 "task_script": display_task_name(summary.task_script),
