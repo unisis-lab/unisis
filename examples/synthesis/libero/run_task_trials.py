@@ -36,6 +36,8 @@ Runtime behavior:
   the same time.
 - Within one task subprocess, --num-runs trials run sequentially in that same
   process.
+- Task subprocess stdout and stderr are discarded; the parent prints one compact
+  completion line per task.
 - The runner captures print_libero_goal_evaluation() to collect the LIBERO goal
   result; it does not build the environment or call run_task(env) itself.
 - At completion it writes trial_summary.json with overall, per-task, and
@@ -51,11 +53,10 @@ Random seed behavior:
 """
 
 import argparse
-import contextlib
 import importlib.util
-import io
 import json
 import multiprocessing as mp
+import os
 import queue
 import sys
 import traceback
@@ -106,7 +107,6 @@ class TaskRunSummary:
 @dataclass(frozen=True, slots=True)
 class WorkerTaskResult:
     summary: TaskRunSummary
-    output: str
 
 
 def parse_args() -> argparse.Namespace:
@@ -309,23 +309,13 @@ def run_task_script_worker(
     args: argparse.Namespace,
     result_queue: mp.Queue,
 ) -> None:
-    stdout_buffer = io.StringIO()
-    stderr_buffer = io.StringIO()
     try:
-        with (
-            contextlib.redirect_stdout(stdout_buffer),
-            contextlib.redirect_stderr(stderr_buffer),
-        ):
+        with open(os.devnull, "w", encoding="utf-8") as devnull:
+            os.dup2(devnull.fileno(), sys.stdout.fileno())
+            os.dup2(devnull.fileno(), sys.stderr.fileno())
             summary = run_task_script(task_script=task_script, args=args)
-        output = stdout_buffer.getvalue()
-        stderr_output = stderr_buffer.getvalue()
-        if stderr_output:
-            output = f"{output}{stderr_output}"
-        result_queue.put(WorkerTaskResult(summary=summary, output=output))
+        result_queue.put(WorkerTaskResult(summary=summary))
     except BaseException as exc:  # noqa: BLE001
-        output = stdout_buffer.getvalue()
-        stderr_output = stderr_buffer.getvalue()
-        traceback_output = traceback.format_exc()
         summary = TaskRunSummary(
             task_script=task_script,
             scene_yaml_path=Path(),
@@ -339,12 +329,7 @@ def run_task_script_worker(
                 ),
             ),
         )
-        result_queue.put(
-            WorkerTaskResult(
-                summary=summary,
-                output=f"{output}{stderr_output}{traceback_output}",
-            )
-        )
+        result_queue.put(WorkerTaskResult(summary=summary))
 
 
 def print_overall_summary(
@@ -502,16 +487,6 @@ def run_task_scripts_parallel(
 
                 if worker_result is None:
                     exitcode = process.exitcode
-                    output = (
-                        "[libero trials] ===== task =====\n"
-                        f"[libero trials] task: {display_task_name(task_script)}\n"
-                        "[libero trials] worker terminated abruptly"
-                        f" with exit code {exitcode}.\n"
-                        "[libero trials] This usually means the child process was "
-                        "killed by the OS or a native backend crash. Try reducing "
-                        "--workers if this is caused by memory or GPU pressure.\n"
-                        "[libero trials] ===================\n"
-                    )
                     worker_result = WorkerTaskResult(
                         summary=TaskRunSummary(
                             task_script=task_script,
@@ -527,12 +502,16 @@ def run_task_scripts_parallel(
                                 ),
                             ),
                         ),
-                        output=output,
                     )
 
-                if worker_result.output:
-                    print(worker_result.output, end="")
-                summaries.append(worker_result.summary)
+                summary = worker_result.summary
+                summaries.append(summary)
+                print(
+                    f"[libero trials] completed "
+                    f"{display_task_name(summary.task_script)}: "
+                    f"success={summary.successes} failure={summary.failures} "
+                    f"error={summary.errors}"
+                )
 
             for process in finished_processes:
                 active_workers.pop(process, None)
