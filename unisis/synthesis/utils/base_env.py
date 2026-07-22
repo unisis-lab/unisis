@@ -1362,6 +1362,7 @@ class ReplayEnv(UnisisBaseEnv):
             Path(scene_yaml_path).resolve() if scene_yaml_path is not None else None
         )
         self.action_substeps = 1
+        self.action_interpolation_steps = 1
         self.libero_y_flip = bool(libero_y_flip)
         if gripper_force_threshold < 0.0:
             raise ValueError("gripper_force_threshold must be non-negative.")
@@ -1383,13 +1384,25 @@ class ReplayEnv(UnisisBaseEnv):
         self.step()
         self.sync_action_state()
 
-    def configure_action_frequency(self, *, replay_hz: float) -> None:
+    def configure_action_frequency(
+        self,
+        *,
+        replay_hz: float,
+        target_update_hz: float | None = None,
+    ) -> None:
         dt = self.get_sim_dt_seconds()
         if dt <= 0.0:
             raise RuntimeError("Simulation dt must be positive.")
         if replay_hz <= 0.0:
             raise RuntimeError("Replay Hz must be positive.")
         self.action_substeps = max(1, int(round(1.0 / (float(replay_hz) * dt))))
+        target_hz = float(replay_hz if target_update_hz is None else target_update_hz)
+        if target_hz <= 0.0:
+            raise RuntimeError("Target update frequency must be positive.")
+        self.action_interpolation_steps = min(
+            self.action_substeps,
+            max(1, int(round(target_hz / float(replay_hz)))),
+        )
 
     def step_action(
         self, action: Any, *, sync_reference: bool = False
@@ -1419,18 +1432,9 @@ class ReplayEnv(UnisisBaseEnv):
         ).reshape(3)
         current_quat = _normalize_quat_wxyz(self._action_reference_ee_quat)
         target_pos = current_pos + delta_position
-        target_rot = _axis_angle_to_rotmat(delta_axis_angle) @ _quat_to_rotmat_wxyz(
-            current_quat
-        )
+        current_rot = _quat_to_rotmat_wxyz(current_quat)
+        target_rot = _axis_angle_to_rotmat(delta_axis_angle) @ current_rot
         target_quat = _rotmat_to_quat_wxyz(target_rot)
-
-        # IK + position control can accumulate drift relative to the original rollout.
-        target_qpos = adapter.solve_ik_to_pose(
-            target_pos=target_pos,
-            target_quat=target_quat,
-            init_qpos=adapter.get_current_qpos(),
-        )
-        adapter.control_motion_qpos(target_qpos)
 
         if action_np.size >= 7:
             max_opening = _get_default_open_width(adapter)
@@ -1443,10 +1447,33 @@ class ReplayEnv(UnisisBaseEnv):
             )
             self._action_reference_gripper_opening = target_opening
 
+        interpolation_steps = self.action_interpolation_steps
+        if not np.any(delta_position) and not np.any(delta_axis_angle):
+            interpolation_steps = 1
+        base_substeps, extra_substeps = divmod(
+            self.action_substeps,
+            interpolation_steps,
+        )
+        qpos_seed = adapter.get_current_qpos()
+        for interpolation_index in range(interpolation_steps):
+            alpha = float(interpolation_index + 1) / float(interpolation_steps)
+            waypoint_pos = current_pos + alpha * delta_position
+            waypoint_rot = _axis_angle_to_rotmat(alpha * delta_axis_angle) @ current_rot
+            waypoint_quat = _rotmat_to_quat_wxyz(waypoint_rot)
+            qpos_seed = adapter.solve_ik_to_pose(
+                target_pos=waypoint_pos,
+                target_quat=waypoint_quat,
+                init_qpos=qpos_seed,
+            )
+            adapter.control_motion_qpos(qpos_seed)
+            waypoint_substeps = base_substeps + (
+                1 if interpolation_index < extra_substeps else 0
+            )
+            for _ in range(waypoint_substeps):
+                self.step()
+
         self._action_reference_ee_pos = target_pos
         self._action_reference_ee_quat = target_quat
-        for _ in range(self.action_substeps):
-            self.step()
 
         actual_ee_pos, actual_ee_quat = adapter.get_ee_pose()
         return {

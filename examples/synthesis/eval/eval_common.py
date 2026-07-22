@@ -148,7 +148,10 @@ class PolicyEvalEnv(ReplayEnv):
         if self._scene_built:
             return
         self.build_scene()
-        self.configure_action_frequency(replay_hz=replay_hz)
+        self.configure_action_frequency(
+            replay_hz=replay_hz,
+            target_update_hz=self.config.target_update_hz,
+        )
 
     def reset_episode(
         self,
