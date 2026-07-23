@@ -6,6 +6,8 @@ import argparse
 import json
 from pathlib import Path
 
+SCENE_FAMILIES = ("living_room", "meeting_room", "office")
+
 
 def load_result(path: Path) -> tuple[int, int]:
     payload = json.loads(path.read_text())
@@ -17,6 +19,11 @@ def load_result(path: Path) -> tuple[int, int]:
     if not isinstance(successes, int) or not isinstance(checked_episodes, int):
         raise ValueError("success is unavailable (was --check-agent enabled?)")
     return successes, checked_episodes
+
+
+def scene_family(label: Path) -> str | None:
+    """Return the configured scene family occurring in a result path."""
+    return next((family for family in SCENE_FAMILIES if family in label.parts), None)
 
 
 def main() -> None:
@@ -39,6 +46,8 @@ def main() -> None:
 
     total_successes = 0
     total_checked = 0
+    family_totals = {family: [0, 0, 0] for family in SCENE_FAMILIES}
+    unclassified = [0, 0, 0]
     for path in result_paths:
         label = path.parent.relative_to(checkpoint_dir)
         try:
@@ -48,6 +57,10 @@ def main() -> None:
             continue
         total_successes += successes
         total_checked += checked
+        totals = family_totals.get(scene_family(label), unclassified)
+        totals[0] += successes
+        totals[1] += checked
+        totals[2] += 1
         rate = successes / checked if checked else 0.0
         print(f"{label}: {rate:.1%} ({successes}/{checked})")
 
@@ -58,6 +71,18 @@ def main() -> None:
         f"({total_successes}/{total_checked}, "
         f"scenes={len(result_paths)})"
     )
+    for family, (successes, checked, scenes) in family_totals.items():
+        if checked:
+            print(
+                f"{family}: {successes / checked:.1%} "
+                f"({successes}/{checked}, scenes={scenes})"
+            )
+    if unclassified[1]:
+        successes, checked, scenes = unclassified
+        print(
+            f"unclassified: {successes / checked:.1%} "
+            f"({successes}/{checked}, scenes={scenes})"
+        )
 
 
 if __name__ == "__main__":
