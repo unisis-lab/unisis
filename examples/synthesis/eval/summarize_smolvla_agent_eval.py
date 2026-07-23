@@ -23,7 +23,16 @@ def load_result(path: Path) -> tuple[int, int]:
 
 def scene_family(label: Path) -> str | None:
     """Return the configured scene family occurring in a result path."""
-    return next((family for family in SCENE_FAMILIES if family in label.parts), None)
+    return next(
+        (
+            family
+            for family in SCENE_FAMILIES
+            if any(
+                part == family or part.endswith(f"_{family}") for part in label.parts
+            )
+        ),
+        None,
+    )
 
 
 def main() -> None:
