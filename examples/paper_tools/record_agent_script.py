@@ -166,16 +166,17 @@ class AgentVideoEnv(UnisisBaseEnv):
         return merged
 
     def add_ground(self) -> Any:
+        ground_config = {
+            "type": "plane",
+            "position": [0.0, 0.0, 0.0],
+            "tile_size": [2.0, 2.0],
+        }
+
         ground_texture = self.recording_args.ground_texture
-        if ground_texture is None:
-            return super().add_ground()
-        return self.sim.add_entity(
-            {
-                "type": "plane",
-                "position": [0.0, 0.0, 0.0],
-                "surface_texture": str(ground_texture),
-            }
-        )
+        if ground_texture is not None:
+            ground_config["surface_texture"] = str(ground_texture)
+
+        return self.sim.add_entity(ground_config)
 
     def load_scene_from_yaml(self, yaml_path: str | Path, **kwargs: Any) -> Any:
         self._apply_yaml_camera_defaults(Path(yaml_path))

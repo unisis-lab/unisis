@@ -2,7 +2,10 @@
 
 Example:
     uv run python examples/paper_tools/record_agent_script_batch.py \
-        --scenes-dir output/new_generate_scene/living_room \
+        --scenes-dir \
+            output/new_generate_scene/living_room \
+            output/new_generate_scene/meeting_room \
+            output/new_generate_scene/office \
         --agent-run full-qwen3.7-plus \
         --batch-dir output/Paper/agent_videos \
         --ground-texture assets/textures/floor.png
@@ -75,15 +78,17 @@ def _parse_scene_range(value: str) -> tuple[int, int]:
 def parse_args() -> tuple[argparse.Namespace, list[str]]:
     parser = argparse.ArgumentParser(
         description=(
-            "Find <scene>/agent/<agent-run>/latest.py under --scenes-dir and "
+            "Find <scene>/agent/<agent-run>/latest.py under --scenes-dir paths and "
             "record one paper video per scene."
         )
     )
     parser.add_argument(
         "--scenes-dir",
+        dest="scenes_dirs",
         type=Path,
+        nargs="+",
         required=True,
-        help="Root directory searched recursively for scene.yaml files.",
+        help="One or more root directories searched recursively for scene.yaml files.",
     )
     parser.add_argument(
         "--agent-run",
@@ -242,7 +247,10 @@ def _write_summary(
     failed = sum(run.get("success") is False for run in processed)
     payload = {
         "status": status,
-        "scenes_dir": str(args.scenes_dir),
+        "scenes_dir": (
+            str(args.scenes_dirs[0]) if len(args.scenes_dirs) == 1 else None
+        ),
+        "scenes_dirs": [str(path) for path in args.scenes_dirs],
         "agent_run_query": agent_run,
         "batch_dir": str(args.batch_dir),
         "ground_texture": (
@@ -273,17 +281,29 @@ def _write_summary(
 def main() -> int:
     args, recorder_args = parse_args()
     agent_run = _validate_args(args, recorder_args)
-    args.scenes_dir = args.scenes_dir.expanduser().resolve()
+    args.scenes_dirs = [
+        scenes_dir.expanduser().resolve() for scenes_dir in args.scenes_dirs
+    ]
     args.batch_dir = args.batch_dir.expanduser().resolve()
     if args.ground_texture is not None:
         args.ground_texture = args.ground_texture.expanduser().resolve()
 
-    if not args.scenes_dir.is_dir():
-        raise SystemExit(f"error: scenes directory not found: {args.scenes_dir}")
+    missing_scenes_dirs = [
+        scenes_dir for scenes_dir in args.scenes_dirs if not scenes_dir.is_dir()
+    ]
+    if missing_scenes_dirs:
+        missing_text = ", ".join(str(path) for path in missing_scenes_dirs)
+        raise SystemExit(f"error: scenes directories not found: {missing_text}")
     if args.ground_texture is not None and not args.ground_texture.is_file():
         raise SystemExit(f"error: ground texture not found: {args.ground_texture}")
 
-    scene_dirs = _discover_scenes(args.scenes_dir)
+    scene_dirs = sorted(
+        {
+            scene_dir
+            for scenes_root in args.scenes_dirs
+            for scene_dir in _discover_scenes(scenes_root)
+        }
+    )
     discovered_scene_count = len(scene_dirs)
     if args.scene_range is not None:
         start, end = args.scene_range
@@ -296,7 +316,8 @@ def main() -> int:
     elif args.max_scenes is not None:
         scene_dirs = scene_dirs[: args.max_scenes]
     if not scene_dirs:
-        raise SystemExit(f"error: no scene.yaml found under {args.scenes_dir}")
+        roots_text = ", ".join(str(path) for path in args.scenes_dirs)
+        raise SystemExit(f"error: no scene.yaml found under: {roots_text}")
     _ensure_unique_scene_names(scene_dirs)
 
     videos_dir = args.batch_dir / "videos"
@@ -314,7 +335,9 @@ def main() -> int:
         videos_dir.mkdir(parents=True, exist_ok=True)
         logs_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"Scenes dir:       {args.scenes_dir}")
+    print("Scenes dirs:")
+    for scenes_dir in args.scenes_dirs:
+        print(f"  - {scenes_dir}")
     print(f"Agent run:        {agent_run}")
     print(f"Batch dir:        {args.batch_dir}")
     print(f"Ground texture:   {args.ground_texture or 'default'}")
