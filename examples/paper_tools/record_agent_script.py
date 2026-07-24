@@ -54,6 +54,15 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Add a default ground plane when the scene YAML has no plane entity.",
     )
+    parser.add_argument(
+        "--ground-texture",
+        type=Path,
+        default=None,
+        help=(
+            "Optional image texture for the automatically added ground plane. "
+            "The default ground is unchanged when omitted."
+        ),
+    )
     parser.add_argument("--seed", type=int, default=None, help="Genesis random seed.")
     parser.add_argument("-v", "--vis", action="store_true", help="Show the viewer.")
     args = parser.parse_args()
@@ -63,6 +72,11 @@ def parse_args() -> argparse.Namespace:
         parser.error("--resolution values must be positive")
     if not args.script.expanduser().is_file():
         parser.error(f"script not found: {args.script}")
+    if (
+        args.ground_texture is not None
+        and not args.ground_texture.expanduser().is_file()
+    ):
+        parser.error(f"ground texture not found: {args.ground_texture}")
     return args
 
 
@@ -110,6 +124,18 @@ class AgentVideoEnv(UnisisBaseEnv):
         config = super()._get_recording_camera_config()
         config["shadow"] = bool(self.recording_args.shadows)
         return config
+
+    def add_ground(self) -> Any:
+        ground_texture = self.recording_args.ground_texture
+        if ground_texture is None:
+            return super().add_ground()
+        return self.sim.add_entity(
+            {
+                "type": "plane",
+                "position": [0.0, 0.0, 0.0],
+                "surface_texture": str(ground_texture),
+            }
+        )
 
     def load_scene_from_yaml(self, yaml_path: str | Path, **kwargs: Any) -> Any:
         self._apply_yaml_camera_defaults(Path(yaml_path))
@@ -215,6 +241,8 @@ def main() -> None:
     args = parse_args()
     script_path = args.script.expanduser().resolve()
     args.output = args.output.expanduser().resolve()
+    if args.ground_texture is not None:
+        args.ground_texture = args.ground_texture.expanduser().resolve()
     AgentVideoEnv.recording_args = args
 
     original_env_class = synthesis_utils.UnisisBaseEnv

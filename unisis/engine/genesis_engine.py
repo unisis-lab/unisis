@@ -281,6 +281,7 @@ class GenesisEngine(BaseEngine):
                 - file: File path (mjcf/urdf/mesh: .obj, .stl, .glb, .gltf)
                 - surface_color: Optional RGB ``[r, g, b]`` (0–1). If omitted or invalid, mesh/box uses
                   ``gs.surfaces.Default()`` without a preset diffuse so GLB/GLTF embedded materials apply.
+                - surface_texture: Optional image path for a plane's diffuse texture.
                 - scale (mesh only): uniform number, or ``[sx, sy, sz]`` for non-uniform scaling.
                 - rho / density: Rigid-body density; optional, defaults when using material branch.
                 - sdf_cell_size / sdf_min_res / sdf_max_res: Rigid material SDF grid controls, passed to Genesis.
@@ -312,6 +313,7 @@ class GenesisEngine(BaseEngine):
             "file",
             "gravity_compensation",
             "surface_color",
+            "surface_texture",
             "density",
             "rho",
             "sdf_cell_size",
@@ -509,7 +511,14 @@ class GenesisEngine(BaseEngine):
 
         if entity_type == "plane":
             add_kwargs: dict[str, Any] = {"morph": morph}
-            if surface_color is not None:
+            surface_texture = entity_config.get("surface_texture")
+            if surface_texture is not None:
+                add_kwargs["surface"] = gs.surfaces.Rough(
+                    diffuse_texture=gs.textures.ImageTexture(
+                        image_path=str(surface_texture)
+                    )
+                )
+            elif surface_color is not None:
                 add_kwargs["surface"] = gs.surfaces.Default(color=tuple(surface_color))
             return scene.add_entity(**add_kwargs)
 
@@ -1146,7 +1155,7 @@ class GenesisEngine(BaseEngine):
             near=near,
             far=far,
             GUI=gui,
-            debug=debug
+            debug=debug,
         )
         return cam
 
