@@ -20,6 +20,7 @@ import numpy as np
 import yaml
 
 import unisis.synthesis.utils as synthesis_utils
+from unisis.engine.config import Device
 from unisis.synthesis.utils import BaseEnvConfig, UnisisBaseEnv
 
 
@@ -48,6 +49,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--camera-fov", type=float, help="Camera FOV in degrees.")
     parser.add_argument(
         "--shadows", action="store_true", help="Enable shadows (disabled by default)."
+    )
+    parser.add_argument(
+        "--RayTracer",
+        dest="ray_tracer",
+        action="store_true",
+        help=(
+            "Use Genesis RayTracer for the recorded camera. The interactive "
+            "viewer remains rasterized. Disabled by default."
+        ),
     )
     parser.add_argument(
         "--add-ground",
@@ -103,6 +113,8 @@ class AgentVideoEnv(UnisisBaseEnv):
 
     def __init__(self, config: BaseEnvConfig) -> None:
         args = self.recording_args
+        if args.ray_tracer:
+            config.device = Device.GPU
         config.auto_add_ground = bool(args.add_ground)
         config.recording_camera_res = tuple(args.resolution)
         config.recording_fps = float(args.fps)
@@ -124,6 +136,34 @@ class AgentVideoEnv(UnisisBaseEnv):
         config = super()._get_recording_camera_config()
         config["shadow"] = bool(self.recording_args.shadows)
         return config
+
+    def _merge_genesis_scene_option_kwargs(
+        self,
+        create_kwargs: dict[str, Any],
+    ) -> dict[str, Any]:
+        merged = super()._merge_genesis_scene_option_kwargs(create_kwargs)
+        if not self.recording_args.ray_tracer:
+            return merged
+
+        import genesis as gs
+
+        merged["renderer"] = gs.renderers.RayTracer(
+            env_surface=gs.surfaces.Emission(
+                emissive_texture=gs.textures.ImageTexture(
+                    image_path="textures/indoor_bright.png",
+                ),
+            ),
+            env_radius=15.0,
+            env_euler=(0.0, 0.0, 180.0),
+            lights=[
+                {
+                    "pos": (0.0, 0.0, 10.0),
+                    "radius": 3.0,
+                    "color": (15.0, 15.0, 15.0),
+                },
+            ],
+        )
+        return merged
 
     def add_ground(self) -> Any:
         ground_texture = self.recording_args.ground_texture

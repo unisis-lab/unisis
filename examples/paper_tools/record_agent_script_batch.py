@@ -36,6 +36,7 @@ _RESERVED_RECORDER_ARGS = (
     "--add-ground",
     "--no-add-ground",
     "--ground-texture",
+    "--RayTracer",
 )
 
 
@@ -106,6 +107,12 @@ def parse_args() -> tuple[argparse.Namespace, list[str]]:
         type=Path,
         default=None,
         help="Optional image texture for each automatically added ground plane.",
+    )
+    parser.add_argument(
+        "--RayTracer",
+        dest="ray_tracer",
+        action="store_true",
+        help="Use Genesis RayTracer for recorded videos. Disabled by default.",
     )
     parser.add_argument(
         "--add-ground",
@@ -242,6 +249,7 @@ def _write_summary(
             str(args.ground_texture) if args.ground_texture is not None else None
         ),
         "add_ground": bool(args.add_ground),
+        "ray_tracer": bool(args.ray_tracer),
         "seed": args.seed,
         "started_at": started_at,
         "updated_at": _utc_now_iso(),
@@ -310,6 +318,7 @@ def main() -> int:
     print(f"Agent run:        {agent_run}")
     print(f"Batch dir:        {args.batch_dir}")
     print(f"Ground texture:   {args.ground_texture or 'default'}")
+    print(f"Renderer:         {'raytracer' if args.ray_tracer else 'rasterizer'}")
     print(f"Seed:             {args.seed}")
     print(f"Discovered:       {discovered_scene_count}")
     print(f"Selected:         {len(scene_dirs)}")
@@ -333,6 +342,8 @@ def main() -> int:
             "--seed",
             str(args.seed),
         ]
+        if args.ray_tracer:
+            cmd.append("--RayTracer")
         if args.add_ground:
             cmd.append("--add-ground")
         if args.ground_texture is not None:
