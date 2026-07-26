@@ -101,3 +101,6 @@ uv run python examples/paper_tools/extract_video_frames.py \
   output/Paper/Figure3.1/full \
   --mask-video output/Paper/Figure3.1/mask_rgb.mp4 \
   --times 0.1
+
+
+examples/paper_tools/ffmpeg_extract.sh
