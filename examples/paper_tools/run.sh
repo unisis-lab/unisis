@@ -104,3 +104,7 @@ uv run python examples/paper_tools/extract_video_frames.py \
 
 
 examples/paper_tools/ffmpeg_extract.sh
+
+
+# figure5
+bash examples/paper_tools/extract_figure5_frames.sh 027_office  12
