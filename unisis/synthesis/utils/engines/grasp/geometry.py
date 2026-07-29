@@ -148,8 +148,8 @@ def pose_from_transform(transform) -> tuple[np.ndarray, np.ndarray]:
 
 def transform_point(pos, quat_wxyz, point) -> np.ndarray:
     rotmat = quat_to_rotmat_wxyz(quat_wxyz)
-    return np.asarray(pos, dtype=np.float64) + rotmat @ np.asarray(
-        point, dtype=np.float64
+    return to_numpy(pos).astype(np.float64) + rotmat @ to_numpy(point).astype(
+        np.float64
     )
 
 

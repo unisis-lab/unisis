@@ -139,7 +139,7 @@ class LiberoObjectState:
                 )
             dof_index = int(dofs_idx_local[0])
             dof_values = backend_entity.get_dofs_position([dof_index])
-            dof_arr = np.asarray(dof_values).reshape(-1)
+            dof_arr = to_numpy(dof_values).reshape(-1)
             if dof_arr.size == 0:
                 raise ValueError(
                     f"Joint {name!r} on {self.name!r} returned empty DOF values."
