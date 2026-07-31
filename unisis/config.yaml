@@ -4,9 +4,9 @@
 
 service:
   host: "127.0.0.1"
-  port: 8888
-  mesh_http_port: 8889
-  mesh_url_host: "10.162.146.155"   # Client-reachable IP/host in mesh URLs (e.g. 10.162.146.155 for remote Unity). Never 0.0.0.0.
+  port: 9888
+  mesh_http_port: 9889
+  mesh_url_host: "127.0.0.1"   # Client-reachable IP/host in mesh URLs (e.g. 10.162.146.155 for remote Unity). Never 0.0.0.0.
 
 camera:
   camera_pos: [0.0, -3.5, 2.5]

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -8,33 +9,65 @@ using UnityEngine.UI;
 /// </summary>
 public static class UnisisScreenPick
 {
-    private static float s_lastColliderScanTime = -999f;
-    private const float ColliderScanIntervalSeconds = 0.25f;
+    const int ColliderBudgetPerTick = 8;
+    const int ColliderBudgetForcePerTick = 32;
+    const float SceneQueryCacheSeconds = 1.5f;
+
+    static readonly Queue<MeshFilter> s_pendingColliderMeshes = new Queue<MeshFilter>();
+    static int s_lastColliderProcessFrame = -1;
+    static float s_lastSceneQueryCacheTime = -999f;
+    static CameraController[] s_cachedControllers = System.Array.Empty<CameraController>();
+    static GraphicRaycaster[] s_cachedRaycasters = System.Array.Empty<GraphicRaycaster>();
+
+    /// <summary>Register when Sync creates a geom mesh; avoids full-scene MeshFilter scans on mouse move.</summary>
+    public static void RegisterMeshForPicking(MeshFilter meshFilter)
+    {
+        if (meshFilter == null || meshFilter.sharedMesh == null)
+            return;
+        if (meshFilter.GetComponentInParent<Canvas>() != null)
+            return;
+        s_pendingColliderMeshes.Enqueue(meshFilter);
+    }
+
+    static void RefreshSceneQueryCachesIfStale()
+    {
+        float now = Time.realtimeSinceStartup;
+        if (now - s_lastSceneQueryCacheTime < SceneQueryCacheSeconds)
+            return;
+
+        s_lastSceneQueryCacheTime = now;
+        s_cachedControllers = Object.FindObjectsOfType<CameraController>(true);
+        s_cachedRaycasters = Object.FindObjectsOfType<GraphicRaycaster>(true);
+    }
 
     /// <summary>
-    /// Sync can create meshes after UI scripts start, so picking cannot rely on colliders existing at Start().
-    /// This adds MeshCollider to newly created MeshFilter objects, throttled for drag/hover usage.
+    /// Adds MeshCollider incrementally from registered meshes only (budget per call).
     /// </summary>
     public static int EnsureMeshCollidersForPicking(bool force = false)
     {
-        if (!force && Time.realtimeSinceStartup - s_lastColliderScanTime < ColliderScanIntervalSeconds)
+        if (!force && Time.frameCount == s_lastColliderProcessFrame)
             return 0;
 
-        s_lastColliderScanTime = Time.realtimeSinceStartup;
+        s_lastColliderProcessFrame = Time.frameCount;
+        int budget = force ? ColliderBudgetForcePerTick : ColliderBudgetPerTick;
         int added = 0;
-        MeshFilter[] meshFilters = Object.FindObjectsOfType<MeshFilter>();
-        for (int i = 0; i < meshFilters.Length; i++)
+        int attempts = s_pendingColliderMeshes.Count;
+        while (added < budget && attempts-- > 0 && s_pendingColliderMeshes.Count > 0)
         {
-            MeshFilter mf = meshFilters[i];
-            if (mf == null || mf.sharedMesh == null) continue;
-            if (mf.GetComponentInParent<Canvas>() != null) continue;
+            MeshFilter mf = s_pendingColliderMeshes.Dequeue();
+            if (mf == null || mf.sharedMesh == null)
+                continue;
+            if (mf.GetComponentInParent<Canvas>() != null)
+                continue;
 
             MeshCollider mc = mf.GetComponent<MeshCollider>();
-            if (mc != null && mc.sharedMesh != null) continue;
+            if (mc != null && mc.sharedMesh != null)
+                continue;
 
             try
             {
-                if (mc == null) mc = mf.gameObject.AddComponent<MeshCollider>();
+                if (mc == null)
+                    mc = mf.gameObject.AddComponent<MeshCollider>();
                 mc.sharedMesh = mf.sharedMesh;
                 added++;
             }
@@ -61,31 +94,38 @@ public static class UnisisScreenPick
         rawImage = null;
 
         EventSystem eventSystem = EventSystem.current;
-        if (eventSystem == null) return false;
+        if (eventSystem == null)
+            return false;
+
+        RefreshSceneQueryCachesIfStale();
 
         PointerEventData pointerData = new PointerEventData(eventSystem);
         pointerData.position = screenPixel;
 
-        GraphicRaycaster[] raycasters = Object.FindObjectsOfType<GraphicRaycaster>();
+        GraphicRaycaster[] raycasters = s_cachedRaycasters;
         for (int i = 0; i < raycasters.Length; i++)
         {
             GraphicRaycaster gr = raycasters[i];
-            if (gr == null || !gr.isActiveAndEnabled) continue;
+            if (gr == null || !gr.isActiveAndEnabled)
+                continue;
 
-            var results = new System.Collections.Generic.List<RaycastResult>();
+            var results = new List<RaycastResult>();
             gr.Raycast(pointerData, results);
             for (int j = 0; j < results.Count; j++)
             {
                 RawImage ri = results[j].gameObject != null
                     ? results[j].gameObject.GetComponentInParent<RawImage>()
                     : null;
-                if (ri == null || ri.texture == null) continue;
+                if (ri == null || ri.texture == null)
+                    continue;
 
                 RenderTexture rt = ri.texture as RenderTexture;
-                if (rt == null) continue;
+                if (rt == null)
+                    continue;
 
                 Camera owner = FindCameraForRenderTexture(rt);
-                if (owner == null) continue;
+                if (owner == null)
+                    continue;
 
                 RectTransform rawRt = ri.rectTransform;
                 Camera eventCamera = gr.eventCamera;
@@ -114,7 +154,7 @@ public static class UnisisScreenPick
         return false;
     }
 
-    private static Camera FindCameraForRenderTexture(RenderTexture rt)
+    static Camera FindCameraForRenderTexture(RenderTexture rt)
     {
         Camera best = null;
         float bestDepth = float.NegativeInfinity;
@@ -122,7 +162,8 @@ public static class UnisisScreenPick
         for (int i = 0; i < cams.Length; i++)
         {
             Camera c = cams[i];
-            if (c == null || !c.enabled || c.targetTexture != rt) continue;
+            if (c == null || !c.enabled || c.targetTexture != rt)
+                continue;
             if (c.depth > bestDepth)
             {
                 bestDepth = c.depth;
@@ -147,11 +188,14 @@ public static class UnisisScreenPick
         for (int i = 0; i < cams.Length; i++)
         {
             Camera c = cams[i];
-            if (c == null || !c.enabled) continue;
+            if (c == null || !c.enabled)
+                continue;
 
             Rect pr = c.pixelRect;
-            if (pr.width < 1f || pr.height < 1f) continue;
-            if (!PixelInsideHalfOpen(pr, screenPixel)) continue;
+            if (pr.width < 1f || pr.height < 1f)
+                continue;
+            if (!PixelInsideHalfOpen(pr, screenPixel))
+                continue;
 
             if (c.targetTexture == null)
             {
@@ -171,8 +215,10 @@ public static class UnisisScreenPick
             }
         }
 
-        if (bestDirect != null) return bestDirect;
-        if (bestRt != null) return bestRt;
+        if (bestDirect != null)
+            return bestDirect;
+        if (bestRt != null)
+            return bestRt;
         return Camera.main;
     }
 
@@ -182,12 +228,14 @@ public static class UnisisScreenPick
     /// </summary>
     public static Camera GetControllableViewCamera(Vector2 screenPixel)
     {
+        RefreshSceneQueryCachesIfStale();
+
         Camera bestAtPoint = null;
         float bestAtPointDepth = float.NegativeInfinity;
         Camera bestAny = null;
         float bestAnyArea = -1f;
 
-        CameraController[] controllers = Object.FindObjectsOfType<CameraController>(true);
+        CameraController[] controllers = s_cachedControllers;
         for (int i = 0; i < controllers.Length; i++)
         {
             CameraController cc = controllers[i];
@@ -240,8 +288,6 @@ public static class UnisisScreenPick
 
     public static bool TryScreenPointToRay(Vector2 screenPixel, out Ray ray)
     {
-        EnsureMeshCollidersForPicking();
-
         if (TryRenderTextureRawImageRay(screenPixel, out ray, out _, out _))
             return true;
 
@@ -273,9 +319,7 @@ public static class UnisisScreenPick
     {
         bool rawOk = TryRenderTextureRawImageRay(screenPixel, out _, out Camera rawCam, out RawImage rawImage);
         if (rawOk)
-        {
             return $"rawImage={rawImage.name} rawCam={rawCam.name}";
-        }
 
         Camera c = GetCameraForScreenPoint(screenPixel);
         return c != null ? $"pixelRectCam={c.name} rect={c.pixelRect}" : "no-camera";

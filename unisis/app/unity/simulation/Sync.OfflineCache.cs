@@ -76,6 +76,25 @@ public partial class Sync
                     UnisisClientSceneCache.ClientEntityRecord rec = manifest.entities[i];
                     if (rec == null || string.IsNullOrEmpty(rec.mesh_cache_key))
                         continue;
+
+                    RememberEntityMeshCacheKey(rec.idx, rec.mesh_cache_key);
+                    _clientCacheMeshEntityIds.Add(rec.idx);
+
+                    if (UnisisConnectionLoadGate.IsInitialQueueActive)
+                    {
+                        var fileMsg = new MeshDataFileMessage
+                        {
+                            type = "mesh_data_file",
+                            entity_idx = rec.idx,
+                            entity_name = rec.name,
+                            file_path_relative = rec.mesh_cache_key,
+                        };
+                        lock (stateLock)
+                            EnqueueMeshFileMessage(fileMsg);
+                        meshQueued++;
+                        continue;
+                    }
+
                     if (!MeshDataLoader.TryLoadFromDiskCache(rec.mesh_cache_key, out MeshDataMessage meshData) || meshData == null)
                     {
                         meshMissing++;

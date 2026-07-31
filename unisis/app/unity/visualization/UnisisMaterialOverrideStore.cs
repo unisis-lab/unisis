@@ -14,11 +14,20 @@ public static class UnisisMaterialOverrideStore
     const string kClientOverridesFileName = "material_overrides.json";
     const float kUnsetTile = -1f;
 
-    static readonly Dictionary<string, OverrideRecord> s_overrides = new Dictionary<string, OverrideRecord>(StringComparer.Ordinal);
-    static readonly Dictionary<string, float> s_materialDefaultTiles = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
-    static bool s_loadedFromDisk;
-    static int s_loadedForPort = -1;
-    static string s_loadedForProfile;
+    sealed class OverrideSession
+    {
+        public bool Loaded;
+        public readonly Dictionary<string, OverrideRecord> Overrides =
+            new Dictionary<string, OverrideRecord>(StringComparer.Ordinal);
+        public readonly Dictionary<string, float> MaterialDefaultTiles =
+            new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    static readonly Dictionary<string, OverrideSession> s_sessions =
+        new Dictionary<string, OverrideSession>(StringComparer.Ordinal);
+    static readonly Dictionary<string, MaterialOverridesDocument> s_documentCacheByPath =
+        new Dictionary<string, MaterialOverridesDocument>(StringComparer.Ordinal);
+    static bool s_initialDiskLoadDone;
 
     sealed class OverrideRecord
     {
@@ -55,82 +64,130 @@ public static class UnisisMaterialOverrideStore
 
     public static void ClearSessionOverrides()
     {
-        s_overrides.Clear();
-        s_materialDefaultTiles.Clear();
-        s_loadedFromDisk = false;
-        s_loadedForPort = -1;
-        s_loadedForProfile = null;
+        s_sessions.Clear();
+        s_documentCacheByPath.Clear();
+        s_initialDiskLoadDone = false;
     }
 
-    public static void LoadFromDiskIntoSession(RuntimeMaterialPalette palette)
+    public static bool SessionHasEntries(Sync sync)
     {
-        ReloadForSync(Sync.DefaultSync);
-    }
+        string key = BuildSessionKey(sync);
+        if (s_sessions.TryGetValue(key, out OverrideSession cached) && cached.Loaded)
+            return cached.Overrides.Count > 0;
 
-    /// <summary>Reload overrides for the active connection (port / cache profile).</summary>
-    public static void ReloadForSync(Sync sync)
-    {
-        s_loadedFromDisk = false;
-        s_loadedForPort = -1;
-        s_loadedForProfile = null;
-        s_materialDefaultTiles.Clear();
-        EnsureSessionLoaded(sync);
-    }
-
-    static void EnsureSessionLoaded()
-    {
-        EnsureSessionLoaded(Sync.DefaultSync);
-    }
-
-    static void EnsureSessionLoaded(Sync sync)
-    {
-        int port = sync != null ? sync.localPort : 0;
-        string profile = ResolveCacheProfile(sync);
-        if (s_loadedFromDisk && s_loadedForPort == port && string.Equals(s_loadedForProfile, profile, StringComparison.Ordinal))
-            return;
-
-        s_overrides.Clear();
-        s_materialDefaultTiles.Clear();
-        s_loadedForPort = port;
-        s_loadedForProfile = profile ?? string.Empty;
-
-        if (!TryReadDocument(sync, out MaterialOverridesDocument doc) || doc.entries == null)
+        string path = ResolveOverrideFilePathForRead(sync);
+        if (string.IsNullOrEmpty(path) || !File.Exists(path))
         {
-            s_loadedFromDisk = true;
-            return;
+            MarkSessionLoadedEmpty(key);
+            return false;
         }
 
-        LoadMaterialDefaults(doc.material_defaults);
+        return GetSession(sync, forceReload: false).Overrides.Count > 0;
+    }
 
+    static void MarkSessionLoadedEmpty(string key)
+    {
+        if (!s_sessions.TryGetValue(key, out OverrideSession session))
+        {
+            session = new OverrideSession();
+            s_sessions[key] = session;
+        }
+
+        session.Overrides.Clear();
+        session.MaterialDefaultTiles.Clear();
+        session.Loaded = true;
+    }
+
+    static string BuildSessionKey(Sync sync)
+    {
+        string profile = ResolveCacheProfile(sync);
+        if (!string.IsNullOrEmpty(profile))
+            return "profile:" + profile.Trim();
+        int port = sync != null ? sync.localPort : 0;
+        return port > 0 ? $"port:{port}" : "default";
+    }
+
+    static OverrideSession GetSession(Sync sync, bool forceReload)
+    {
+        string key = BuildSessionKey(sync);
+        if (!forceReload && s_sessions.TryGetValue(key, out OverrideSession cached) && cached.Loaded)
+            return cached;
+
+        if (!s_sessions.TryGetValue(key, out OverrideSession session) || forceReload)
+        {
+            session = new OverrideSession();
+            s_sessions[key] = session;
+        }
+        else
+        {
+            session.Overrides.Clear();
+            session.MaterialDefaultTiles.Clear();
+        }
+
+        session.Loaded = true;
+        if (!TryReadDocument(sync, out MaterialOverridesDocument doc) || doc.entries == null)
+            return session;
+
+        LoadMaterialDefaults(session, doc.material_defaults);
         for (int i = 0; i < doc.entries.Length; i++)
         {
             MaterialOverrideEntry e = doc.entries[i];
             if (e == null || string.IsNullOrEmpty(e.object_path) || e.materials == null || e.materials.Length == 0)
                 continue;
-            s_overrides[e.object_path] = new OverrideRecord
+            session.Overrides[e.object_path] = new OverrideRecord
             {
                 materialNames = (string[])e.materials.Clone(),
                 tiles = e.tiles != null ? (float[])e.tiles.Clone() : null
             };
         }
 
-        s_loadedFromDisk = true;
-        Debug.Log(
-            $"[UnisisMaterialOverrideStore] Loaded {s_overrides.Count} override(s) from {ResolveOverrideFilePathForRead(sync)}");
+        return session;
+    }
+
+    public static void LoadFromDiskIntoSession(RuntimeMaterialPalette palette)
+    {
+        if (s_initialDiskLoadDone)
+            return;
+        s_initialDiskLoadDone = true;
+        ReloadForSync(Sync.DefaultSync);
+    }
+
+    /// <summary>Reload overrides for the active connection (port / cache profile).</summary>
+    public static void ReloadForSync(Sync sync)
+    {
+        EnsureSessionLoaded(sync, forceReload: true);
+    }
+
+    static void EnsureSessionLoaded()
+    {
+        EnsureSessionLoaded(Sync.DefaultSync, forceReload: false);
+    }
+
+    static void EnsureSessionLoaded(Sync sync)
+    {
+        EnsureSessionLoaded(sync, forceReload: false);
+    }
+
+    static void EnsureSessionLoaded(Sync sync, bool forceReload)
+    {
+        GetSession(sync, forceReload);
     }
 
     /// <summary>True if any renderer under <paramref name="root"/> has a saved palette override.</summary>
     public static bool EntityHasMaterialOverride(GameObject root, Sync sync)
     {
-        EnsureSessionLoaded(sync);
-        if (root == null || sync == null || s_overrides.Count == 0)
+        if (root == null || sync == null)
+            return false;
+
+        OverrideSession session = GetSession(sync, forceReload: false);
+        if (session.Overrides.Count == 0)
             return false;
 
         Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
         for (int i = 0; i < renderers.Length; i++)
         {
             string path = GetRendererOverridePath(renderers[i]);
-            if (!string.IsNullOrEmpty(path) && s_overrides.ContainsKey(path))
+            if (!string.IsNullOrEmpty(path) && session.Overrides.ContainsKey(path))
                 return true;
         }
 
@@ -161,12 +218,13 @@ public static class UnisisMaterialOverrideStore
             tiles[i] = ReadTileFromMaterial(mats[i]);
         }
 
-        s_overrides[path] = new OverrideRecord
+        Sync sync = renderer.GetComponentInParent<Sync>(true);
+        OverrideSession session = GetSession(sync, forceReload: false);
+        session.Overrides[path] = new OverrideRecord
         {
             materialNames = names,
             tiles = tiles
         };
-        Sync sync = renderer.GetComponentInParent<Sync>(true);
         TryAutoSave(sync);
     }
 
@@ -195,7 +253,7 @@ public static class UnisisMaterialOverrideStore
             scene_name = SceneManager.GetActiveScene().name,
             resources_path = palette.resourcesPath,
             material_defaults = BuildMaterialDefaults(palette, sync),
-            entries = BuildEntriesFromSession()
+            entries = BuildEntriesFromSession(sync)
         };
 
         string json = JsonUtility.ToJson(doc, prettyPrint: true);
@@ -212,19 +270,17 @@ public static class UnisisMaterialOverrideStore
         if (palette == null || sync == null)
             return 0;
 
-        EnsureSessionLoaded(sync);
-        if (s_overrides.Count == 0)
+        OverrideSession session = GetSession(sync, forceReload: false);
+        if (session.Overrides.Count == 0)
             return 0;
 
         int applied = 0;
-        foreach (var kv in s_overrides)
+        foreach (var kv in session.Overrides)
         {
-            if (TryApplyEntry(palette, sync, kv.Key, kv.Value))
+            if (TryApplyEntry(palette, sync, session, kv.Key, kv.Value))
                 applied++;
         }
 
-        if (applied > 0)
-            Debug.Log($"[UnisisMaterialOverrideStore] Applied {applied} material override(s) for {sync.gameObject.name}");
         return applied;
     }
 
@@ -252,6 +308,39 @@ public static class UnisisMaterialOverrideStore
         return TryApply(palette, Sync.DefaultSync);
     }
 
+    /// <summary>Number of saved override entries currently loaded for this sync's session.</summary>
+    public static int SessionOverrideCount(Sync sync)
+    {
+        return GetSession(sync, forceReload: false).Overrides.Count;
+    }
+
+    static RuntimeMaterialPalette s_applyPaletteFallback;
+
+    /// <summary>
+    /// Returns a palette usable for applying saved overrides. During multi-connection load the PiP
+    /// material panel (which normally hosts the palette) is not created yet, so FindObjectOfType
+    /// returns null and nothing reapplies materials. In that case create a headless, disabled palette:
+    /// Start() never runs (so no UI is built), but ResolveMaterialBySavedName still loads templates
+    /// from Resources, which is all apply needs.
+    /// </summary>
+    public static RuntimeMaterialPalette GetApplyPalette()
+    {
+        RuntimeMaterialPalette existing = UnityEngine.Object.FindObjectOfType<RuntimeMaterialPalette>(true);
+        if (existing != null)
+            return existing;
+
+        if (s_applyPaletteFallback != null)
+            return s_applyPaletteFallback;
+
+        GameObject go = new GameObject("UnisisMaterialApplyPalette");
+        go.hideFlags = HideFlags.HideAndDontSave;
+        RuntimeMaterialPalette palette = go.AddComponent<RuntimeMaterialPalette>();
+        palette.enabled = false;
+        s_applyPaletteFallback = palette;
+        Debug.Log("[MatOverride] Created headless apply palette (no PiP material panel in scene yet).");
+        return palette;
+    }
+
     public static bool HasOverrideFile(RuntimeMaterialPalette palette)
     {
         return HasAnyOverrideFile();
@@ -261,8 +350,13 @@ public static class UnisisMaterialOverrideStore
     {
         if (sync == null)
             return false;
-        EnsureSessionLoaded(sync);
-        return s_overrides.Count > 0 || File.Exists(ResolveOverrideFilePathForRead(sync));
+
+        string key = BuildSessionKey(sync);
+        if (s_sessions.TryGetValue(key, out OverrideSession cached) && cached.Loaded)
+            return cached.Overrides.Count > 0;
+
+        string path = ResolveOverrideFilePathForRead(sync);
+        return !string.IsNullOrEmpty(path) && File.Exists(path);
     }
 
     public static bool HasAnyOverrideFile()
@@ -278,10 +372,11 @@ public static class UnisisMaterialOverrideStore
         return false;
     }
 
-    static MaterialOverrideEntry[] BuildEntriesFromSession()
+    static MaterialOverrideEntry[] BuildEntriesFromSession(Sync sync)
     {
-        var list = new List<MaterialOverrideEntry>(s_overrides.Count);
-        foreach (var kv in s_overrides)
+        OverrideSession session = GetSession(sync, forceReload: false);
+        var list = new List<MaterialOverrideEntry>(session.Overrides.Count);
+        foreach (var kv in session.Overrides)
         {
             OverrideRecord rec = kv.Value;
             if (rec == null || rec.materialNames == null || rec.materialNames.Length == 0)
@@ -301,6 +396,7 @@ public static class UnisisMaterialOverrideStore
     static MaterialDefaultTile[] BuildMaterialDefaults(RuntimeMaterialPalette palette, Sync sync)
     {
         var map = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+        OverrideSession session = GetSession(sync, forceReload: false);
 
         if (TryReadDocument(sync, out MaterialOverridesDocument existing) && existing.material_defaults != null)
         {
@@ -313,7 +409,7 @@ public static class UnisisMaterialOverrideStore
             }
         }
 
-        foreach (var kv in s_materialDefaultTiles)
+        foreach (var kv in session.MaterialDefaultTiles)
         {
             if (!map.ContainsKey(kv.Key))
                 map[kv.Key] = kv.Value;
@@ -354,16 +450,73 @@ public static class UnisisMaterialOverrideStore
             || renderer.GetComponentInParent<ReflectiveSurface>() != null;
     }
 
-    static bool TryApplyEntry(RuntimeMaterialPalette palette, Sync ownerSync, string objectPath, OverrideRecord record)
+    static bool TryApplyEntry(RuntimeMaterialPalette palette, Sync ownerSync, OverrideSession session, string objectPath, OverrideRecord record)
     {
         if (string.IsNullOrEmpty(objectPath) || record == null || record.materialNames == null || record.materialNames.Length == 0)
             return false;
 
         Renderer renderer = FindRendererByOverridePath(ownerSync, objectPath);
-        if (renderer == null)
+        if (renderer != null)
+        {
+            if (RendererOwnedByReflectiveSurface(renderer))
+                return false;
+            return ApplyRecordToRenderer(palette, session, record, renderer);
+        }
+
+        // Saved paths often end in /Plane or /Cube from SceneState placeholders. mesh_data rebuild
+        // replaces those with Link_/Geom_ children, so the exact path no longer exists.
+        return TryApplyEntryViaEntityFallback(palette, ownerSync, session, objectPath, record);
+    }
+
+    static bool TryApplyEntryViaEntityFallback(
+        RuntimeMaterialPalette palette,
+        Sync ownerSync,
+        OverrideSession session,
+        string objectPath,
+        OverrideRecord record)
+    {
+        string entityPath = TryGetEntityPrefixPath(objectPath);
+        if (string.IsNullOrEmpty(entityPath))
             return false;
 
-        if (RendererOwnedByReflectiveSurface(renderer))
+        Transform entityRoot = FindTransformByRelativePath(ownerSync != null ? ownerSync.transform : null, entityPath);
+        if (entityRoot == null)
+            return false;
+
+        Renderer[] renderers = entityRoot.GetComponentsInChildren<Renderer>(true);
+        if (renderers == null || renderers.Length == 0)
+            return false;
+
+        bool any = false;
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            Renderer r = renderers[i];
+            if (r == null || RendererOwnedByReflectiveSurface(r))
+                continue;
+            if (ApplyRecordToRenderer(palette, session, record, r))
+                any = true;
+        }
+
+        return any;
+    }
+
+    static string TryGetEntityPrefixPath(string objectPath)
+    {
+        if (string.IsNullOrEmpty(objectPath))
+            return null;
+        int lastSlash = objectPath.LastIndexOf('/');
+        if (lastSlash <= 0)
+            return null;
+        return objectPath.Substring(0, lastSlash);
+    }
+
+    static bool ApplyRecordToRenderer(
+        RuntimeMaterialPalette palette,
+        OverrideSession session,
+        OverrideRecord record,
+        Renderer renderer)
+    {
+        if (palette == null || session == null || record == null || renderer == null)
             return false;
 
         Material[] mats = renderer.materials;
@@ -379,7 +532,7 @@ public static class UnisisMaterialOverrideStore
             if (template == null)
                 continue;
 
-            float wantTile = ResolveTileForSlot(record, i, savedName);
+            float wantTile = ResolveTileForSlot(session, record, i, savedName);
             string wantName = MaterialNameForSave(template);
             string haveName = MaterialNameForSave(mats[i]);
             float haveTile = ReadTileFromMaterial(mats[i]);
@@ -399,9 +552,9 @@ public static class UnisisMaterialOverrideStore
         return changed;
     }
 
-    static void LoadMaterialDefaults(MaterialDefaultTile[] defaults)
+    static void LoadMaterialDefaults(OverrideSession session, MaterialDefaultTile[] defaults)
     {
-        s_materialDefaultTiles.Clear();
+        session.MaterialDefaultTiles.Clear();
         if (defaults == null)
             return;
         for (int i = 0; i < defaults.Length; i++)
@@ -409,11 +562,11 @@ public static class UnisisMaterialOverrideStore
             MaterialDefaultTile d = defaults[i];
             if (d == null || string.IsNullOrEmpty(d.name))
                 continue;
-            s_materialDefaultTiles[d.name] = SanitizeTile(d.tile);
+            session.MaterialDefaultTiles[d.name] = SanitizeTile(d.tile);
         }
     }
 
-    static float ResolveTileForSlot(OverrideRecord record, int slotIndex, string materialName)
+    static float ResolveTileForSlot(OverrideSession session, OverrideRecord record, int slotIndex, string materialName)
     {
         if (record?.tiles != null && slotIndex >= 0 && slotIndex < record.tiles.Length)
         {
@@ -423,7 +576,7 @@ public static class UnisisMaterialOverrideStore
         }
 
         if (!string.IsNullOrEmpty(materialName)
-            && s_materialDefaultTiles.TryGetValue(materialName, out float fromDefaults))
+            && session.MaterialDefaultTiles.TryGetValue(materialName, out float fromDefaults))
             return fromDefaults;
 
         return 1f;
@@ -623,12 +776,16 @@ public static class UnisisMaterialOverrideStore
     {
         doc = null;
         string path = ResolveOverrideFilePathForRead(sync);
-        if (!File.Exists(path))
+        if (string.IsNullOrEmpty(path) || !File.Exists(path))
             return false;
+
+        if (s_documentCacheByPath.TryGetValue(path, out doc))
+            return doc != null;
 
         try
         {
             doc = JsonUtility.FromJson<MaterialOverridesDocument>(File.ReadAllText(path));
+            s_documentCacheByPath[path] = doc;
             return doc != null;
         }
         catch (Exception ex)
@@ -672,7 +829,7 @@ public static class UnisisMaterialOverrideStore
         string dir = GetLegacyOverridesDirectory(createDir: false);
         string sceneName = SanitizeFileToken(SceneManager.GetActiveScene().name);
         if (!Directory.Exists(dir))
-            return ResolveOverrideFilePath(null, sync, createDir: false);
+            return null;
 
         int port = sync != null ? sync.localPort : 0;
         if (port > 0)
@@ -682,54 +839,11 @@ public static class UnisisMaterialOverrideStore
                 return exact;
         }
 
-        var portCandidates = new HashSet<int>();
-        if (sync != null && sync.localPort > 0)
-            portCandidates.Add(sync.localPort);
-        Sync[] syncs = UnityEngine.Object.FindObjectsOfType<Sync>(true);
-        for (int i = 0; i < syncs.Length; i++)
-        {
-            Sync s = syncs[i];
-            if (s == null)
-                continue;
-            if (s.localPort > 0)
-                portCandidates.Add(s.localPort);
-            if (s.remotePort > 0)
-                portCandidates.Add(s.remotePort);
-        }
-
-        foreach (int candidatePort in portCandidates)
-        {
-            string exact = Path.Combine(dir, $"{sceneName}_p{candidatePort}.json");
-            if (File.Exists(exact))
-                return exact;
-        }
-
-        string[] anyPort = Directory.GetFiles(dir, $"{sceneName}_p*.json");
-        if (anyPort.Length > 0)
-            return PickNewestFile(anyPort);
-
         string plain = Path.Combine(dir, $"{sceneName}.json");
         if (File.Exists(plain))
             return plain;
 
-        return ResolveOverrideFilePath(null, sync, createDir: false);
-    }
-
-    static string PickNewestFile(string[] paths)
-    {
-        string best = paths[0];
-        DateTime bestTime = File.GetLastWriteTimeUtc(best);
-        for (int i = 1; i < paths.Length; i++)
-        {
-            DateTime t = File.GetLastWriteTimeUtc(paths[i]);
-            if (t > bestTime)
-            {
-                bestTime = t;
-                best = paths[i];
-            }
-        }
-
-        return best;
+        return null;
     }
 
     static string ResolveOverrideFilePath(RuntimeMaterialPalette palette, Sync sync, bool createDir)

@@ -1,0 +1,193 @@
+sim_options:
+  dt: 0.002
+  substeps: 4
+
+rigid_options:
+  constraint_timeconst: 0.001
+
+scene:
+  camera:
+    camera_pos: [2.0, -1.6, 1.3]
+    camera_lookat: [0.4, 0.0, 0.3]
+    camera_fov: 40
+    max_FPS: 1000
+  # offset: [-5.5, 0, 2]
+  entities:
+  - id: 'table_main'
+    type: mesh
+    file: mesh/table_main.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [1.5906556844711304, 1.5906556844711304, 1.5906556844711304]
+    position: [0, 0, 0.4]
+  - id: franka
+    robot: true
+    robot_adapter: franka
+    robot_adapter_kwargs:
+      default_qpos: [ 0.0, -0.161, 0.0, -2.444, 0.0, 2.227, 0.785, 0.04, 0.04 ]
+    type: mjcf
+    material:
+      type: Rigid
+    file: xml/franka_emika_panda/panda.xml
+    position: [0, 0.4, 0.79]
+    rotation: [0.7071, 0, 0, -0.7071]
+    scale: 1.0
+    gravity_compensation: 1.0
+  - id: 'table_computer'
+    type: mesh
+    file: mesh/table_computer.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [1.207061529159546, 1.207061529159546, 1.207061529159546]
+    position: [0, -0.9, 0.4]
+  - id: 'chair'
+    type: mesh
+    file: mesh/chair.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [0.6804698705673218, 0.6804698705673218, 0.6804698705673218]
+    position: [0, -1.3, 0.35]
+    rotation: [0, 0, 0, 1]
+  - id: 'monitor'
+    type: mesh
+    file: mesh/computer/monitor.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [0.5129927396774292, 0.5129927396774292, 0.5129927396774292]
+    position: [0, -0.7, 0.965]
+  - id: 'keyboard'
+    type: mesh
+    file: mesh/computer/keyboard.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [0.3604523539543152, 0.3604523539543152, 0.3604523539543152]
+    position: [0, -0.95, 0.8]
+  - id: 'mouse'
+    type: mesh
+    file: mesh/computer/mouse.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [0.11049340665340424, 0.11049340665340424, 0.11049340665340424]
+    position: [0.3, -0.95, 0.8]
+    rotation: [0, 0, 0, 1]
+  - id: 'case'
+    type: mesh
+    file: mesh/computer/case.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [0.3017244338989258, 0.3017244338989258, 0.3017244338989258]
+    position: [-0.4, -0.9, 0.15]
+  - id: 'cube_red'
+    type: box
+    size: [0.03, 0.03, 0.03]
+    material:
+      type: Rigid
+    position:
+      x: [-0.33, -0.27]
+      y: [-0.21, -0.15]
+      z: [0.813, 0.817]
+      seed: 1
+    surface_color: [0.95, 0.18, 0.16]
+  - id: 'cube_green'
+    type: box
+    size: [0.03, 0.03, 0.03]
+    material:
+      type: Rigid
+    position:
+      x: [-0.21, -0.15]
+      y: [-0.17, -0.11]
+      z: [0.813, 0.817]
+      seed: 2
+    surface_color: [0.18, 0.75, 0.28]
+  - id: 'cube_blue'
+    type: box
+    size: [0.03, 0.03, 0.03]
+    material:
+      type: Rigid
+    position:
+      x: [-0.13, -0.07]
+      y: [-0.21, -0.15]
+      z: [0.813, 0.817]
+      seed: 3
+    surface_color: [0.18, 0.38, 0.95]
+  - id: 'flat_yellow_block'
+    type: box
+    size: [0.05, 0.05, 0.01]
+    material:
+      type: Rigid
+    position: [0.16, -0.18, 0.805]
+    surface_color: [0.95, 0.78, 0.12]
+  sensors:
+  - entity_id: franka
+    alias: wrist
+    config:
+      type: camera
+      link: hand
+      pos: [0.0, 0.0, 0.05]
+      lookat: [0.0, 0.0, 0.2]
+      up: [1.0, 0.0, 0.0]
+      res: [320, 240]
+      fov: 75
+      near: 0.01
+      output: [rgb]
+  - entity_id: table_main
+    alias: front
+    config:
+      type: camera
+      link: table_main_glb_baselink
+      pos: [2.0, -1.6, 0.9]
+      lookat: [0.4, 0.0, -0.1]
+      up: [0.0, 0.0, 1.0]
+      res: [320, 240]
+      fov: 40
+      near: 0.01
+      output: [rgb]
+  - entity_id: table_main
+    alias: top
+    config:
+      type: camera
+      link: table_main_glb_baselink
+      pos: [0.0, 0.0, 1.6]
+      lookat: [0.0, 0.0, -0.1]
+      up: [1.0, 0.0, 0.0]
+      res: [320, 240]
+      fov: 45
+      near: 0.01
+      output: [rgb]
+  - entity_id: franka
+    alias: left_tactile
+    config:
+      type: tactile
+      link: left_finger
+      layout: grid_on_plane
+      grid_lo: [-0.006, 0.0, 0.04]
+      grid_hi: [0.008, 0.0, 0.05]
+      normal: [0.0, -1.0, 0.0]
+      nx: 16
+      ny: 16
+      probe_radius: 0.002
+      dilate_coefficient: 10.0
+      shear_coefficient: 0.01
+      twist_coefficient: 0.01
+  - entity_id: franka
+    alias: right_tactile
+    config:
+      type: tactile
+      link: right_finger
+      layout: grid_on_plane
+      grid_lo: [-0.006, 0.0, 0.04]
+      grid_hi: [0.008, 0.0, 0.05]
+      normal: [0.0, -1.0, 0.0]
+      nx: 16
+      ny: 16
+      probe_radius: 0.002
+      dilate_coefficient: 10.0
+      shear_coefficient: 0.01
+      twist_coefficient: 0.01

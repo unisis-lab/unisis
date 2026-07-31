@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -12,6 +14,9 @@ public sealed class UnisisMapViewController : MonoBehaviour
 {
     public static UnisisMapViewController Instance { get; private set; }
 
+    /// <summary>Fired after <see cref="ApplySettings"/> completes.</summary>
+    public static event Action SettingsApplied;
+
     [SerializeField] UnisisMapViewSettings settings = new UnisisMapViewSettings();
 
     int _activeRegionKey;
@@ -19,6 +24,26 @@ public sealed class UnisisMapViewController : MonoBehaviour
 
     public int ActiveRegionKey => _activeRegionKey;
     public bool HasConfiguredViews => settings != null && settings.HasAnyPose;
+    public bool HasGlobalPanorama => settings != null && settings.HasGlobalPose;
+
+    /// <summary>God view at map_views.global (digit 0 / 大全景).</summary>
+    public bool IsGlobalPanoramaView =>
+        UnisisFocusModeInput.IsGodView && _hasActiveRegion && _activeRegionKey == 0;
+
+    /// <summary>God view at a numbered region (digits 1–9).</summary>
+    public bool IsRegionOverviewView =>
+        UnisisFocusModeInput.IsGodView && _hasActiveRegion && _activeRegionKey >= 1;
+
+    public bool HasNavigableRegions
+    {
+        get
+        {
+            CollectNavigableRegions(_regionScratch);
+            return _regionScratch.Count > 0;
+        }
+    }
+
+    static readonly List<UnisisMapViewPose> _regionScratch = new List<UnisisMapViewPose>();
 
     void Awake()
     {
@@ -45,6 +70,27 @@ public sealed class UnisisMapViewController : MonoBehaviour
 
         if (UnisisFocusModeInput.IsGodView && settings.HasGlobalPose)
             RequestRegionView(0, forceFly: true);
+
+        SettingsApplied?.Invoke();
+    }
+
+    public void CollectNavigableRegions(List<UnisisMapViewPose> dest)
+    {
+        if (dest == null)
+            return;
+        dest.Clear();
+        if (settings?.regions == null)
+            return;
+
+        for (int i = 0; i < settings.regions.Count; i++)
+        {
+            UnisisMapViewPose region = settings.regions[i];
+            if (region == null || !region.IsValid || region.key < 1 || region.key > 9)
+                continue;
+            dest.Add(region);
+        }
+
+        dest.Sort((a, b) => a.key.CompareTo(b.key));
     }
 
     void Update()
@@ -97,6 +143,16 @@ public sealed class UnisisMapViewController : MonoBehaviour
         if (!_hasActiveRegion)
             return;
         // Active region is already stored in _activeRegionKey.
+    }
+
+    /// <summary>
+    /// Record the parent region of the scene/mirror just focused (no camera fly).
+    /// ESC then returns to this region instead of always jumping to global.
+    /// </summary>
+    public void SetActiveRegionFromFocus(int regionKey)
+    {
+        _activeRegionKey = regionKey;
+        _hasActiveRegion = true;
     }
 
     public bool TryFlyToActiveRegion(Camera viewCamera)

@@ -153,6 +153,9 @@ public partial class Sync : MonoBehaviour
     private long bytesReceivedThisSecond;
     private float displayMbPerSecond;
     private float lastTrafficUpdateTime = -1f;
+    // Queue-load support: track whether we've ever received a scene-bearing state.
+    // Used by UnisisConnectionManager to serialize initial loads and avoid concurrent heavy transfers.
+    volatile bool _hasReceivedAnySceneState;
     // Interaction mode display and script switching
     private InteractionControlMode lastAppliedInteractionControlMode;
     private ForceSender cachedForceSender;
@@ -187,7 +190,48 @@ public partial class Sync : MonoBehaviour
     private bool isConnecting = false;
     private bool networkCleanupRequested = false;
     private string lastDisconnectReason = null;
+    bool _deferManagerStartupConnect;
+    volatile bool _asyncConnectDone;
+    volatile bool _asyncConnectPending;
+    volatile bool _asyncConnectSucceeded;
+    int _asyncConnectGeneration;
+    TcpClient _asyncConnectClient;
+    Exception _asyncConnectError;
+    string _asyncConnectHost;
+    int _asyncConnectPort;
+
+    // ---- Public read-only status helpers (for serialized connection queue) ----
+    public float CurrentTrafficMbPerSecond => displayMbPerSecond;
+    public bool HasReceivedAnySceneState => _hasReceivedAnySceneState || offlineSceneActive;
+    public bool HasPendingMeshOrAssetWork
+    {
+        get
+        {
+            if (pendingMeshFileQueue.Count > 0 || pendingMeshDataToApply.Count > 0 || currentMeshBuildMessage != null)
+                return true;
+
+            if (HasActiveMeshHttpDownloads || _meshBuildPendingEntities.Count > 0)
+                return true;
+
+            if (HasUnresolvedMeshEntities())
+                return true;
+
+            if (HasPendingMeshRetryWork())
+                return true;
+
+            if (HasLoadQueueMeshStagingWork())
+                return true;
+
+            if (HasPendingMeshJsonReads())
+                return true;
+
+            return false;
+        }
+    }
     private static int s_mainThreadId = -1;
+    static bool s_globalSyncStartupInitialized;
+    static AudioListener s_globalKeptAudioListener;
+    const int MaxMeshFileMessagesPerFrame = 16;
 
     private string LogTag()
     {
@@ -473,6 +517,15 @@ public partial class Sync : MonoBehaviour
         }
     }
 
+    static void RemoveDefaultPrimitiveCollider(GameObject primitive)
+    {
+        if (primitive == null)
+            return;
+        Collider builtIn = primitive.GetComponent<Collider>();
+        if (builtIn != null)
+            Destroy(builtIn);
+    }
+
     private void SetLayerRecursively(GameObject go, int layer)
     {
         if (go == null) return;
@@ -517,6 +570,8 @@ public partial class Sync : MonoBehaviour
             }
         }
     }
+
+    public bool IsConnecting() => isConnecting;
 
     /// <summary>
     /// Python accepts one TCP client per port. With multiple Sync panels, send commands on whichever
@@ -830,6 +885,10 @@ public partial class Sync : MonoBehaviour
     private bool _connectionSceneOffsetOverridesPython;
     private bool _unisisSceneRootYamlPositionApplied;
     private Vector3 _appliedYamlSceneOffset;
+    private Vector3 _configuredConnectionSceneRotation = Vector3.zero;
+    private bool _configuredConnectionSceneRotationConfigured;
+    private bool _unisisSceneRootYamlRotationApplied;
+    private Vector3 _appliedYamlSceneRotation;
     private bool _pythonClickOpensGodView;
 
     /// <summary>Clicking this scene should behave like ESC (god view), not workstation focus.</summary>
@@ -1104,6 +1163,9 @@ public partial class Sync : MonoBehaviour
         public float[] probe_positions; // flat [x,y,z,...] in Genesis/Unisis local frame
         public float[] normal;          // [x,y,z]
         public float max_magnitude;
+        public float probe_radius;
+        public float[] debug_sphere_color;  // [r,g,b,a] Genesis defaults
+        public float[] debug_contact_color;
     }
 
     [System.Serializable]
@@ -1214,7 +1276,7 @@ public partial class Sync : MonoBehaviour
         if (storedCameraSensorsForReapply == null)
             return;
         CameraSensorViewUi.ReceiveCameraSensors(storedCameraSensorsForReapply, this);
-        if (showDebugLog)
+        if (showDebugLog && (string.IsNullOrEmpty(logContext) || logContext.IndexOf("after mesh load", StringComparison.OrdinalIgnoreCase) < 0))
             Debug.Log($"[Sync] Re-applied camera sensors {logContext}");
     }
 
@@ -1223,7 +1285,7 @@ public partial class Sync : MonoBehaviour
         if (storedTactileSensorsForReapply == null)
             return;
         TactileSensorViewUi.ReceiveTactileSensors(storedTactileSensorsForReapply, this);
-        if (showDebugLog)
+        if (showDebugLog && (string.IsNullOrEmpty(logContext) || logContext.IndexOf("after mesh load", StringComparison.OrdinalIgnoreCase) < 0))
             Debug.Log($"[Sync] Re-applied tactile sensors {logContext}");
     }
 
@@ -1304,21 +1366,25 @@ public partial class Sync : MonoBehaviour
         if (!managedByConnectionManager)
             SyncRuntimeConfig.TryApplyTo(this);
 
-        // Ensure ElectronEventManager exists (auto-attach if not present)
-        EnsureElectronEventManager();
-
-        // Stop Unity from spamming "There are 2 audio listeners..." warnings
-        if (disableExtraAudioListeners)
+        if (!s_globalSyncStartupInitialized)
         {
-            DisableExtraAudioListeners();
+            s_globalSyncStartupInitialized = true;
+            EnsureElectronEventManager();
+            if (disableExtraAudioListeners)
+                DisableExtraAudioListenersGlobalOnce();
+            Application.logMessageReceived += HandleUnityLog;
         }
+        else if (disableExtraAudioListeners)
+        {
+            DisableExtraAudioListenersOnThisInstance();
+        }
+
+        if (managedByConnectionManager && UnisisConnectionLoadGate.IsInitialQueueActive)
+            return;
 
         // Cache interaction helper scripts and apply initial interaction mode
         CacheInteractionHelpers();
         ApplyInteractionControlMode(force: true);
-
-        // Register Unity log callback to send logs to Electron console
-        Application.logMessageReceived += HandleUnityLog;
 
         // Try Python first; offline manifest only if still disconnected after a short wait.
         offlineFallbackAttempted = false;
@@ -1326,28 +1392,82 @@ public partial class Sync : MonoBehaviour
 
         currentReconnectDelaySeconds = 0f;
         nextReconnectAttemptTime = Time.realtimeSinceStartup;
+        if (!_deferManagerStartupConnect)
+            ConnectToGenesis();
+    }
+
+    /// <summary>Held inactive by <see cref="UnisisConnectionManager"/> until this connection's queue turn.</summary>
+    public void SetDeferManagerStartupConnect(bool defer)
+    {
+        _deferManagerStartupConnect = defer;
+    }
+
+    /// <summary>Manager activates this instance and starts TCP / offline fallback on the main thread without blocking render.</summary>
+    public void BeginManagedLoadConnect()
+    {
+        if (!_deferManagerStartupConnect)
+            return;
+
+        _deferManagerStartupConnect = false;
+        offlineFallbackAttempted = false;
+        offlineFallbackAfterTime = Time.realtimeSinceStartup + 2f;
+        currentReconnectDelaySeconds = 0f;
+        nextReconnectAttemptTime = Time.realtimeSinceStartup;
+        UnisisLoadQueueLog.Connect(gameObject.name, "BeginManagedLoadConnect → ConnectToGenesis");
         ConnectToGenesis();
     }
 
-    void DisableExtraAudioListeners()
+    /// <summary>Park after sequential load: disconnect and stay inactive until the full queue finishes.</summary>
+    public void SuspendForLoadQueuePark()
+    {
+        autoReconnect = false;
+        ReleaseParkedSceneVisuals();
+        UnisisLoadQueueLog.Phase(gameObject.name,
+            $"SuspendForLoadQueuePark disconnect meshQ={PendingMeshFileQueueCount}");
+        Disconnect(waitForReceiveThread: false);
+        ClearDefaultSyncOnPark(this);
+        _deferManagerStartupConnect = true;
+        offlineFallbackAttempted = false;
+    }
+
+    /// <summary>Re-enable TCP after <see cref="UnisisConnectionManager"/> finishes the initial load queue.</summary>
+    public void ResumeAfterLoadQueueComplete()
+    {
+        autoReconnect = true;
+        BeginManagedLoadConnect();
+    }
+
+    static void DisableExtraAudioListenersGlobalOnce()
     {
         try
         {
-            AudioListener[] listeners = FindObjectsOfType<AudioListener>(true);
-            if (listeners == null || listeners.Length <= 1) return;
-            bool keptOne = false;
-            foreach (AudioListener l in listeners)
+            AudioListener[] listeners = UnityEngine.Object.FindObjectsOfType<AudioListener>(true);
+            if (listeners == null || listeners.Length == 0)
+                return;
+            s_globalKeptAudioListener = listeners[0];
+            for (int i = 1; i < listeners.Length; i++)
+                listeners[i].enabled = false;
+        }
+        catch { }
+    }
+
+    void DisableExtraAudioListenersOnThisInstance()
+    {
+        try
+        {
+            AudioListener[] listeners = GetComponentsInChildren<AudioListener>(true);
+            for (int i = 0; i < listeners.Length; i++)
             {
-                if (!keptOne)
+                AudioListener l = listeners[i];
+                if (l == null)
+                    continue;
+                if (s_globalKeptAudioListener == null)
                 {
-                    keptOne = true;
+                    s_globalKeptAudioListener = l;
                     continue;
                 }
-                l.enabled = false;
-            }
-            if (showDebugLog)
-            {
-                Debug.Log($"[Sync] Disabled extra AudioListeners: {listeners.Length - 1}");
+                if (l != s_globalKeptAudioListener)
+                    l.enabled = false;
             }
         }
         catch { }
@@ -1381,6 +1501,13 @@ public partial class Sync : MonoBehaviour
 
     void HandleUnityLog(string logString, string stackTrace, LogType type)
     {
+        // logMessageReceived fires on the thread that logged; for background-thread logs Unity
+        // replays them on the MAIN thread. Echoing every log over TCP here (blocking stream.Write,
+        // once per Sync instance) can freeze the main thread for tens of seconds while loading,
+        // since the log volume spikes. Never echo logs during the initial load queue.
+        if (UnisisConnectionLoadGate.IsInitialQueueActive)
+            return;
+
         // Send Unity logs to Electron main process via TCP
         if (IsConnected() && stream != null)
         {
@@ -1408,10 +1535,9 @@ public partial class Sync : MonoBehaviour
                     stream.Write(data, 0, data.Length);
                 }
             }
-            catch (System.Exception e)
+            catch (System.Exception)
             {
-                // Fallback to regular Unity logging if TCP fails
-                Debug.LogError($"Failed to send Unity log to Electron: {e.Message}");
+                // Swallow: re-logging here would re-enter HandleUnityLog and amplify the stall.
             }
         }
     }
@@ -1439,7 +1565,16 @@ public partial class Sync : MonoBehaviour
 
     void Update()
     {
-        TickPoseSmoothing();
+        if (managedByConnectionManager && UnisisConnectionLoadGate.IsInitialQueueActive)
+        {
+            if (!UnisisConnectionLoadGate.MayRunHeavyAssetWork(this))
+                return;
+            RunManagedLoadQueueUpdate(Time.realtimeSinceStartup);
+            return;
+        }
+
+        TickDeferredSceneSync();
+        TickAsyncConnect();
 
         // Update FPS for display (smooth over frames)
         if (showFPS)
@@ -1482,8 +1617,10 @@ public partial class Sync : MonoBehaviour
                             if (root != null) Destroy(root);
                             unisisSceneRoot = null;
                             _unisisSceneRootYamlPositionApplied = false;
+                            _unisisSceneRootYamlRotationApplied = false;
                             _pythonVisualSceneOffsetKnown = false;
                             _appliedYamlSceneOffset = Vector3.zero;
+                            _appliedYamlSceneRotation = Vector3.zero;
                         }
                         catch { }
                     }
@@ -1519,182 +1656,305 @@ public partial class Sync : MonoBehaviour
         }
 
         // Apply scene.offset once Python YAML is known (connections.yaml is fallback only).
-        if (NeedsYamlOffsetApply())
+        if (NeedsYamlTransformApply())
         {
             GetOrCreateUnisisSceneRoot();
-            ApplyYamlOffsetOnRootCreate();
+            ApplyYamlSceneTransformOnRoot();
         }
 
-        // Update GameObject in main thread (Unity requirement)
+        TickMeshLoadRetries();
+        TickPendingMeshJsonReads();
+        if (!UnisisConnectionLoadGate.IsInitialQueueActive)
+        {
+            FlushQueuedRobotPreviewUiRefresh();
+            if (this == DefaultSync || DefaultSync == null)
+                UnisisScreenPick.EnsureMeshCollidersForPicking();
+        }
+
+        bool allowHeavyAssetWork = UnisisConnectionLoadGate.MayRunHeavyAssetWork(this);
+
+        MeshDataFileMessage meshFileMsg = null;
+        MeshDataMessage meshDataToEnqueue = null;
+        SceneState sceneStateToApply = null;
+        CreateEntityLimitMessage createLimitMsg = null;
+        EntityCreatedMessage entityCreatedMsg = null;
+
+        // Hold stateLock only to dequeue — never parse mesh JSON / build meshes while locked.
         lock (stateLock)
         {
-            // scene.offset must be applied before mesh/entity work creates UnisisScene
             ProcessPendingSceneOriginLocked();
 
-            // Process mesh file data (after scene.offset is known)
-            while (pendingMeshFileQueue.Count > 0)
+            if (allowHeavyAssetWork)
+                TryTakeNextMeshFileMessage(out meshFileMsg);
+
+            if (allowHeavyAssetWork && latestMeshData != null)
             {
-                MeshDataFileMessage fileMsg = pendingMeshFileQueue.Dequeue();
-                ProcessMeshDataFromFile(fileMsg);
-            }
-            
-            // Enqueue mesh data (TCP method) for spread loading; consumed in ProcessMeshBuildQueue
-            if (latestMeshData != null)
-            {
-                pendingMeshDataToApply.Enqueue(latestMeshData);
+                meshDataToEnqueue = latestMeshData;
                 latestMeshData = null;
             }
 
-            // Spread mesh build over frames to keep main thread responsive (online + offline)
-            ProcessMeshBuildQueue();
-
-            if (offlineSceneActive)
-                return;
-
-            // Process entity creation related messages
             if (latestCreateLimit != null)
             {
-                Debug.LogWarning($"[Sync] {latestCreateLimit.message}");
+                createLimitMsg = latestCreateLimit;
                 latestCreateLimit = null;
             }
-            
+
             if (latestEntityCreated != null)
             {
-                // Entity has been created, Unity side will automatically see new entity through SceneState update
-                if (showDebugLog)
-                {
-                    Debug.Log($"[Sync] Entity created: entity_idx={latestEntityCreated.entity_idx}, type={latestEntityCreated.entity_type}, size={latestEntityCreated.size}");
-                }
+                entityCreatedMsg = latestEntityCreated;
                 latestEntityCreated = null;
             }
-            
-            // Finally update state
+
             if (latestState != null)
             {
-                UpdateGameObjects(latestState);
+                if (UnisisConnectionLoadGate.MayProcessSceneState(this))
+                    sceneStateToApply = latestState;
+                else
+                    _sceneStateDeferred = true;
                 latestState = null;
             }
-
-            TickClientSceneCacheExport();
-
-            // Process joint information response (in main thread)
-            string jointInfoResponse = null;
-            lock (stateLock)
-            {
-                if (latestJointInfoResponse != null)
-                {
-                    jointInfoResponse = latestJointInfoResponse;
-                    latestJointInfoResponse = null;
-                }
-            }
-            
-            if (jointInfoResponse != null)
-            {
-                // Process joint information response in main thread
-                JointVisualizer jointVisualizer = cachedJointVisualizer != null
-                    ? cachedJointVisualizer
-                    : GetComponentInChildren<JointVisualizer>(includeInactive: true);
-                if (jointVisualizer != null)
-                {
-                    jointVisualizer.OnJointInfoReceived(jointInfoResponse);
-                }
-                else
-                {
-                    if (showDebugLog)
-                    {
-                        Debug.LogWarning("[Sync] JointVisualizer component not found, unable to process joint information response");
-                    }
-                }
-            }
-
-            // Process IK gizmos command
-            string ikGizmosCommand = null;
-            lock (stateLock)
-            {
-                if (latestIKGizmosCommand != null)
-                {
-                    ikGizmosCommand = latestIKGizmosCommand;
-                    latestIKGizmosCommand = null;
-                }
-            }
-
-            if (ikGizmosCommand != null)
-            {
-                // Process IK gizmos command in main thread
-                ProcessIKGizmosCommand(ikGizmosCommand);
-            }
-            
-            // Process camera sensors (built-in cameras from Unisis → left-side views)
-            CameraSensorsMessage cameraSensorsMsg = null;
-            lock (stateLock)
-            {
-                if (latestCameraSensors != null)
-                {
-                    cameraSensorsMsg = latestCameraSensors;
-                    latestCameraSensors = null;
-                }
-            }
-            if (cameraSensorsMsg != null)
-            {
-                storedCameraSensorsForReapply = cameraSensorsMsg; // re-apply after mesh load so link GameObjects exist
-                CameraSensorViewUi.ReceiveCameraSensors(cameraSensorsMsg, this);
-                if (CameraSensorViewUi.ResolveDisplayHost() == null && showDebugLog)
-                    Debug.LogWarning("[Sync] No CameraSensorViewUi with View Slots bound on Canvas");
-            }
-
-            // Process tactile sensors (probe layout metadata → bindable UI slots)
-            TactileSensorsMessage tactileSensorsMsg = null;
-            lock (stateLock)
-            {
-                if (latestTactileSensors != null)
-                {
-                    tactileSensorsMsg = latestTactileSensors;
-                    latestTactileSensors = null;
-                }
-            }
-            if (tactileSensorsMsg != null)
-            {
-                storedTactileSensorsForReapply = tactileSensorsMsg;
-                TactileSensorViewUi.ReceiveTactileSensors(tactileSensorsMsg, this);
-                if (TactileSensorViewUi.ResolveDisplayHost() == null && showDebugLog)
-                    Debug.LogWarning("[Sync] No TactileSensorViewUi with View Slots bound on Canvas");
-            }
-
-            TactileDataEntry[] tactileDataMsg = null;
-            lock (stateLock)
-            {
-                if (latestTactileData != null)
-                {
-                    tactileDataMsg = latestTactileData;
-                    latestTactileData = null;
-                }
-            }
-            if (tactileDataMsg != null)
-            {
-                TactileSensorViewUi.ReceiveTactileData(tactileDataMsg, this);
-            }
-
-            // Process on-demand camera frame requests (Python asks for Unity-rendered frame)
-            CameraFrameRequestMessage frameReq = null;
-            lock (stateLock)
-            {
-                if (latestCameraFrameRequest != null)
-                {
-                    frameReq = latestCameraFrameRequest;
-                    latestCameraFrameRequest = null;
-                }
-            }
-            if (frameReq != null)
-            {
-                CaptureAndSendCameraFrame(frameReq);
-            }
-
         }
 
-        PiPFullscreenManager.EnforceRuntimeState();
+        if (meshFileMsg != null)
+            ProcessMeshDataFromFile(meshFileMsg);
+
+        if (meshDataToEnqueue != null)
+        {
+            lock (stateLock)
+                pendingMeshDataToApply.Enqueue(meshDataToEnqueue);
+        }
+
+        if (allowHeavyAssetWork)
+            ProcessMeshBuildQueueWithLoadBudget();
+
+        if (offlineSceneActive)
+            return;
+
+        if (createLimitMsg != null)
+            Debug.LogWarning($"[Sync] {createLimitMsg.message}");
+
+        if (entityCreatedMsg != null && showDebugLog)
+        {
+            Debug.Log(
+                $"[Sync] Entity created: entity_idx={entityCreatedMsg.entity_idx}, " +
+                $"type={entityCreatedMsg.entity_type}, size={entityCreatedMsg.size}");
+        }
+
+        if (sceneStateToApply != null)
+            UpdateGameObjects(sceneStateToApply);
+
+        if (allowHeavyAssetWork)
+            TickClientSceneCacheExport();
+
+        // Process joint information response (in main thread)
+        string jointInfoResponse = null;
+        lock (stateLock)
+        {
+            if (latestJointInfoResponse != null)
+            {
+                jointInfoResponse = latestJointInfoResponse;
+                latestJointInfoResponse = null;
+            }
+        }
+            
+        if (jointInfoResponse != null)
+        {
+            // Process joint information response in main thread
+            JointVisualizer jointVisualizer = cachedJointVisualizer != null
+                ? cachedJointVisualizer
+                : GetComponentInChildren<JointVisualizer>(includeInactive: true);
+            if (jointVisualizer != null)
+            {
+                jointVisualizer.OnJointInfoReceived(jointInfoResponse);
+            }
+            else
+            {
+                if (showDebugLog)
+                {
+                    Debug.LogWarning("[Sync] JointVisualizer component not found, unable to process joint information response");
+                }
+            }
+        }
+
+        // Process IK gizmos command
+        string ikGizmosCommand = null;
+        lock (stateLock)
+        {
+            if (latestIKGizmosCommand != null)
+            {
+                ikGizmosCommand = latestIKGizmosCommand;
+                latestIKGizmosCommand = null;
+            }
+        }
+
+        if (ikGizmosCommand != null)
+        {
+            // Process IK gizmos command in main thread
+            ProcessIKGizmosCommand(ikGizmosCommand);
+        }
+        
+        // Process camera sensors (built-in cameras from Unisis → left-side views)
+        CameraSensorsMessage cameraSensorsMsg = null;
+        lock (stateLock)
+        {
+            if (allowHeavyAssetWork && latestCameraSensors != null)
+            {
+                cameraSensorsMsg = latestCameraSensors;
+                latestCameraSensors = null;
+            }
+        }
+        if (cameraSensorsMsg != null)
+        {
+            storedCameraSensorsForReapply = cameraSensorsMsg; // re-apply after mesh load so link GameObjects exist
+            CameraSensorViewUi.ReceiveCameraSensors(cameraSensorsMsg, this);
+            if (CameraSensorViewUi.ResolveDisplayHost() == null && showDebugLog)
+                Debug.LogWarning("[Sync] No CameraSensorViewUi with View Slots bound on Canvas");
+        }
+
+        // Process tactile sensors (probe layout metadata → bindable UI slots)
+        TactileSensorsMessage tactileSensorsMsg = null;
+        lock (stateLock)
+        {
+            if (UnisisConnectionLoadGate.MayProcessSceneState(this) && latestTactileSensors != null)
+            {
+                tactileSensorsMsg = latestTactileSensors;
+                latestTactileSensors = null;
+            }
+        }
+        if (tactileSensorsMsg != null)
+        {
+            storedTactileSensorsForReapply = tactileSensorsMsg;
+            TactileSensorViewUi.ReceiveTactileSensors(tactileSensorsMsg, this);
+            if (TactileSensorViewUi.ResolveDisplayHost() == null && showDebugLog)
+                Debug.LogWarning("[Sync] No TactileSensorViewUi with View Slots bound on Canvas");
+        }
+
+        TactileDataEntry[] tactileDataMsg = null;
+        lock (stateLock)
+        {
+            if (UnisisConnectionLoadGate.MayProcessSceneState(this) && latestTactileData != null)
+            {
+                tactileDataMsg = latestTactileData;
+                latestTactileData = null;
+            }
+        }
+        if (tactileDataMsg != null)
+        {
+            TactileSensorViewUi.ReceiveTactileData(tactileDataMsg, this);
+        }
+
+        // Process on-demand camera frame requests (Python asks for Unity-rendered frame)
+        CameraFrameRequestMessage frameReq = null;
+        lock (stateLock)
+        {
+            if (latestCameraFrameRequest != null)
+            {
+                frameReq = latestCameraFrameRequest;
+                latestCameraFrameRequest = null;
+            }
+        }
+        if (frameReq != null)
+        {
+            CaptureAndSendCameraFrame(frameReq);
+        }
+
+        if (!UnisisConnectionLoadGate.IsInitialQueueActive)
+            PiPFullscreenManager.EnforceRuntimeState();
     }
 
-    string GetActiveHost()
+    void RunManagedLoadQueueUpdate(float loadQueueFrameStart)
+    {
+        TickAsyncConnect();
+
+        if (!offlineSceneActive && !offlineFallbackAttempted && !IsConnected() &&
+            Time.realtimeSinceStartup >= offlineFallbackAfterTime)
+        {
+            offlineFallbackAttempted = true;
+            UnisisLoadQueueLog.Connect(name, "TCP timeout → TryLoadOfflineSceneCache");
+            if (IsBackgroundSceneConnection())
+                TryLoadOfflineSceneCache();
+        }
+
+        if (NeedsYamlTransformApply())
+        {
+            GetOrCreateUnisisSceneRoot();
+            ApplyYamlSceneTransformOnRoot();
+        }
+
+        TickMeshLoadRetries();
+        TickPendingMeshJsonReads();
+
+        bool allowHeavyAssetWork = UnisisConnectionLoadGate.MayRunHeavyAssetWork(this);
+
+        MeshDataMessage meshDataToEnqueue = null;
+        SceneState sceneStateToApply = null;
+        List<MeshDataFileMessage> meshFilesThisFrame = null;
+
+        lock (stateLock)
+        {
+            ProcessPendingSceneOriginLocked();
+
+            if (allowHeavyAssetWork)
+            {
+                int meshBudget = UnisisConnectionLoadGate.IsInitialQueueActive ? 128 : 1;
+                for (int m = 0; m < meshBudget && TryTakeNextMeshFileMessage(out MeshDataFileMessage meshFileMsg); m++)
+                {
+                    meshFilesThisFrame ??= new List<MeshDataFileMessage>();
+                    meshFilesThisFrame.Add(meshFileMsg);
+                }
+            }
+
+            if (allowHeavyAssetWork && latestMeshData != null)
+            {
+                meshDataToEnqueue = latestMeshData;
+                latestMeshData = null;
+            }
+
+            if (latestState != null)
+            {
+                if (UnisisConnectionLoadGate.MayProcessSceneState(this))
+                    sceneStateToApply = latestState;
+                else
+                    _sceneStateDeferred = true;
+                latestState = null;
+            }
+        }
+
+        if (meshFilesThisFrame != null)
+        {
+            for (int m = 0; m < meshFilesThisFrame.Count; m++)
+            {
+                MeshDataFileMessage meshFileMsg = meshFilesThisFrame[m];
+                UnisisLoadQueueLog.Mesh(name,
+                    $"dequeue ProcessMesh entity={meshFileMsg.entity_idx} queueLeft={PendingMeshFileQueueCount}");
+                ProcessMeshDataFromFile(meshFileMsg);
+            }
+        }
+
+        if (meshDataToEnqueue != null)
+        {
+            lock (stateLock)
+                pendingMeshDataToApply.Enqueue(meshDataToEnqueue);
+        }
+
+        if (allowHeavyAssetWork)
+            ProcessMeshBuildQueueWithLoadBudget();
+
+        if (!offlineSceneActive && sceneStateToApply != null)
+            UpdateGameObjects(sceneStateToApply);
+
+        float frameMs = (Time.realtimeSinceStartup - loadQueueFrameStart) * 1000f;
+        if (frameMs >= 80f)
+        {
+            Debug.LogWarning(
+                $"[LoadQueue] heavy frame {frameMs:F0}ms sync={name} " +
+                $"meshFiles={pendingMeshFileQueue.Count} meshPending={pendingMeshDataToApply.Count} " +
+                $"jsonReads={_asyncMeshJsonReadsInFlight} " +
+                $"buildJob={(currentMeshBuildMessage != null ? currentMeshBuildMessage.entity_idx.ToString() : "none")}");
+        }
+    }
+
+    public string GetActiveHost()
     {
         return connectionMode == ConnectionMode.Local ? localHost : remoteHost;
     }
@@ -1718,8 +1978,7 @@ public partial class Sync : MonoBehaviour
             return;
 
         managedByConnectionManager = managedInstance;
-        if (managedInstance)
-            enableMeshColliders = true;
+        ConnectionRegion = entry.region;
         connectionMode = ConnectionMode.Local;
         localHost = string.IsNullOrWhiteSpace(entry.host) ? "127.0.0.1" : entry.host.Trim();
         localPort = entry.port;
@@ -1730,16 +1989,17 @@ public partial class Sync : MonoBehaviour
         enableObservationViewOnSelect = !UnisisConnectionSceneLabels.IsBackgroundConnection(entry);
 
         SetConfiguredVisualSceneOffset(entry.sceneOffset, entry.sceneOffsetConfigured);
+        SetConfiguredVisualSceneRotation(entry.sceneRotationEuler, entry.sceneRotationConfigured);
         SetClientCacheProfile(entry.cacheProfile);
         ApplyFocusSettingsFromConnectionEntry(entry);
         ConfigureMirageRenderer(entry.mirrors);
         ConfigureSceneLabels(entry);
         BindLocalHelperSyncReferences();
 
-        if (entry.sceneOffsetConfigured)
+        if (entry.sceneOffsetConfigured || entry.sceneRotationConfigured)
         {
             GetOrCreateUnisisSceneRoot();
-            ApplyYamlOffsetOnRootCreate();
+            ApplyYamlSceneTransformOnRoot();
         }
     }
 
@@ -1780,6 +2040,21 @@ public partial class Sync : MonoBehaviour
     SyncMirageRenderer _mirageRenderer;
     UnisisConnectionSceneLabels _connectionSceneLabels;
 
+    /// <summary>Parent map region key for this connection (connections.yaml region field). 0 = global.</summary>
+    public int ConnectionRegion { get; private set; }
+
+    /// <summary>
+    /// Region key to return to on ESC for a focused root: a mirage mount uses its own mirror region
+    /// (falling back to the connection region), the main scene uses the connection region.
+    /// </summary>
+    public int ResolveFocusRegion(Transform focusRoot)
+    {
+        if (focusRoot != null && _mirageRenderer != null &&
+            _mirageRenderer.TryGetMountRegion(focusRoot, out int mirrorRegion) && mirrorRegion != 0)
+            return mirrorRegion;
+        return ConnectionRegion;
+    }
+
     void ConfigureSceneLabels(UnisisConnectionEntry entry)
     {
         if (_connectionSceneLabels == null)
@@ -1813,6 +2088,27 @@ public partial class Sync : MonoBehaviour
     {
         if (_mirageRenderer != null)
             _mirageRenderer.MarkDirty();
+    }
+
+    public void SetConfiguredVisualSceneRotation(Vector3 euler, bool configured = true)
+    {
+        _configuredConnectionSceneRotation = euler;
+        _configuredConnectionSceneRotationConfigured = configured;
+        if (configured
+            && _unisisSceneRootYamlRotationApplied
+            && _appliedYamlSceneRotation != euler)
+        {
+            _unisisSceneRootYamlRotationApplied = false;
+        }
+    }
+
+    bool NeedsYamlTransformApply() => NeedsYamlOffsetApply() || NeedsYamlRotationApply();
+
+    bool NeedsYamlRotationApply()
+    {
+        if (!_configuredConnectionSceneRotationConfigured)
+            return false;
+        return !_unisisSceneRootYamlRotationApplied || _appliedYamlSceneRotation != _configuredConnectionSceneRotation;
     }
 
     /// <summary>
@@ -1892,7 +2188,7 @@ public partial class Sync : MonoBehaviour
             springDrag.genesisSync = this;
     }
 
-    int GetActivePort()
+    public int GetActivePort()
     {
         return connectionMode == ConnectionMode.Local ? localPort : remotePort;
     }
@@ -1900,6 +2196,14 @@ public partial class Sync : MonoBehaviour
     /// <summary>Another Sync already connected to the same host:port (one TCP client per Python port).</summary>
     Sync FindOtherConnectedSyncOnEndpoint(string host, int port)
     {
+        UnisisConnectionManager manager = UnisisConnectionManager.Instance;
+        if (manager != null)
+        {
+            Sync peer = manager.FindConnectedSyncOnEndpoint(this, host, port);
+            if (peer != null)
+                return peer;
+        }
+
         Sync[] all = FindObjectsOfType<Sync>(true);
         for (int i = 0; i < all.Length; i++)
         {
@@ -1914,11 +2218,16 @@ public partial class Sync : MonoBehaviour
 
     public void ConnectToGenesis()
     {
+        if (_asyncConnectPending)
+            return;
+
         string host = GetActiveHost();
         int port = GetActivePort();
         Sync peerOnSamePort = FindOtherConnectedSyncOnEndpoint(host, port);
         if (peerOnSamePort != null)
         {
+            UnisisLoadQueueLog.Connect(gameObject.name,
+                $"skip connect — peer {peerOnSamePort.gameObject.name} already on {host}:{port}");
             if (showDebugLog)
             {
                 Debug.Log(
@@ -1941,89 +2250,162 @@ public partial class Sync : MonoBehaviour
         ResetClientSceneCacheTracking();
         ResetMeshDeliveryStateForResync();
 
+        _asyncConnectHost = host;
+        _asyncConnectPort = port;
+        _asyncConnectClient = null;
+        _asyncConnectError = null;
+        _asyncConnectSucceeded = false;
+        _asyncConnectDone = false;
+        int generation = ++_asyncConnectGeneration;
+        _asyncConnectPending = true;
+        isConnecting = true;
+        shouldStop = false;
+        UnisisLoadQueueLog.Connect(gameObject.name, $"TCP connect start {host}:{port}");
+
+        Thread connectThread = new Thread(() =>
+        {
+            TcpClient client = null;
+            Exception error = null;
+            bool succeeded = false;
+            try
+            {
+                client = new TcpClient();
+                client.Connect(host, port);
+                succeeded = true;
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+
+            if (generation != _asyncConnectGeneration)
+            {
+                try { client?.Close(); } catch { }
+                return;
+            }
+
+            _asyncConnectClient = client;
+            _asyncConnectError = error;
+            _asyncConnectSucceeded = succeeded;
+            _asyncConnectDone = true;
+        })
+        {
+            IsBackground = true,
+            Name = $"SyncConnect:{gameObject.name}:{port}",
+        };
+        connectThread.Start();
+    }
+
+    void TickAsyncConnect()
+    {
+        if (!_asyncConnectPending || !_asyncConnectDone)
+            return;
+
+        _asyncConnectPending = false;
+        _asyncConnectDone = false;
+        isConnecting = false;
+
+        TcpClient newClient = _asyncConnectClient;
+        Exception connectError = _asyncConnectError;
+        bool succeeded = _asyncConnectSucceeded;
+        _asyncConnectClient = null;
+        _asyncConnectError = null;
+        _asyncConnectSucceeded = false;
+
+        if (!succeeded || newClient == null)
+        {
+            try { newClient?.Close(); } catch { }
+            string message = connectError != null ? connectError.Message : "connect failed";
+            Debug.LogWarning($"{LogTag()} Connection failed: {message}");
+            UnisisLoadQueueLog.Connect(gameObject.name, $"connect FAILED {connectedHost}:{connectedPort} — {message}");
+            lock (streamLock)
+            {
+                isConnected = false;
+            }
+            CleanupNetworkResources();
+            ScheduleReconnect($"connect failed: {message}");
+            return;
+        }
+
         try
         {
-            isConnecting = true;
-            TcpClient newClient = new TcpClient();
-            newClient.Connect(host, port);
+            // Bound any blocking Send so HandleUnityLog / command writes can never stall the
+            // main thread indefinitely if Python stops draining a channel.
+            try { newClient.SendTimeout = 1000; } catch { }
             NetworkStream newStream = newClient.GetStream();
-            
             lock (streamLock)
             {
                 tcpClient = newClient;
                 stream = newStream;
                 isConnected = true;
             }
-            
+
             shouldStop = false;
-
-            Debug.Log($"{LogTag()} Connected (this instance owns Python TCP for port {port})");
+            if (showDebugLog)
+                Debug.Log($"{LogTag()} Connected (this instance owns Python TCP for port {_asyncConnectPort})");
+            UnisisLoadQueueLog.Connect(gameObject.name,
+                $"connect OK {connectedHost}:{connectedPort} → receive thread");
             RegisterAsDefaultSyncIfUnset();
-            SetDefaultSync(this, forceNotify: true);
 
-            // Start receiving thread
             receiveThread = new Thread(ReceiveData);
             receiveThread.IsBackground = true;
             receiveThread.Start();
-            // Reset backoff on success.
             currentReconnectDelaySeconds = 0f;
             nextReconnectAttemptTime = 0f;
         }
         catch (Exception e)
         {
-            Debug.LogWarning($"{LogTag()} Connection failed: {e.Message}");
+            Debug.LogWarning($"{LogTag()} Connection finalize failed: {e.Message}");
+            try { newClient.Close(); } catch { }
             lock (streamLock)
             {
                 isConnected = false;
             }
-            // Ensure we don't leak half-open sockets between retries.
             CleanupNetworkResources();
-            ScheduleReconnect($"connect failed: {e.Message}");
-        }
-        finally
-        {
-            isConnecting = false;
+            ScheduleReconnect($"connect finalize failed: {e.Message}");
         }
     }
 
-    public void Disconnect()
+    public void Disconnect() => Disconnect(waitForReceiveThread: true);
+
+    public void Disconnect(bool waitForReceiveThread)
     {
         shouldStop = true;
-        
+        _asyncConnectGeneration++;
+        _asyncConnectPending = false;
+        _asyncConnectDone = false;
+        isConnecting = false;
+        if (_asyncConnectClient != null)
+        {
+            try { _asyncConnectClient.Close(); } catch { }
+            _asyncConnectClient = null;
+        }
+
         lock (streamLock)
         {
             isConnected = false;
-        }
-
-        if (receiveThread != null && receiveThread.IsAlive)
-        {
-            receiveThread.Join(1000);
-        }
-
-        lock (streamLock)
-        {
             if (stream != null)
             {
-                try
-                {
-                    stream.Close();
-                }
-                catch { }
+                try { stream.Close(); } catch { }
                 stream = null;
             }
 
             if (tcpClient != null)
             {
-                try
-                {
-                    tcpClient.Close();
-                }
-                catch { }
+                try { tcpClient.Close(); } catch { }
                 tcpClient = null;
             }
         }
 
-        Debug.Log($"{LogTag()} Disconnected");
+        if (waitForReceiveThread && receiveThread != null && receiveThread.IsAlive)
+        {
+            try { receiveThread.Join(50); } catch { }
+        }
+
+        receiveThread = null;
+
+        if (showDebugLog)
+            Debug.Log($"{LogTag()} Disconnected");
     }
 
     void ReceiveData()
@@ -2056,11 +2438,23 @@ public partial class Sync : MonoBehaviour
                 {
                     bytesRead = s.Read(buffer, 0, buffer.Length);
                 }
-                catch (IOException)
+                catch (IOException ioEx)
                 {
-                    // Timeout / transient IO: treat as "no data yet"
-                    Thread.Sleep(1);
-                    continue;
+                    if (IsTransientReadTimeout(ioEx))
+                    {
+                        Thread.Sleep(1);
+                        continue;
+                    }
+                    throw;
+                }
+                catch (SocketException sockEx)
+                {
+                    if (IsTransientSocketRead(sockEx))
+                    {
+                        Thread.Sleep(1);
+                        continue;
+                    }
+                    throw;
                 }
 
                 if (bytesRead <= 0)
@@ -2147,12 +2541,17 @@ public partial class Sync : MonoBehaviour
                                             {
                                                 TactileDataEntry[] tactileDataEarly = null;
                                                 TryStoreTactileDataFromStateJson(msg, ref tactileDataEarly);
+                                                _hasReceivedAnySceneState = true;
+                                                CaptureSceneStateSnapshot(sceneStateEarly);
                                                 lock (stateLock)
                                                 {
                                                     latestState = sceneStateEarly;
                                                     if (tactileDataEarly != null)
                                                         latestTactileData = tactileDataEarly;
                                                 }
+                                                UnisisLoadQueueLog.Scene(LogTagSafe(),
+                                                    $"TCP SceneState frame={sceneStateEarly.frame_id} " +
+                                                    $"entities={sceneStateEarly.entities?.Length ?? 0}");
                                             }
                                             else if (showDebugLog)
                                             {
@@ -2412,9 +2811,14 @@ public partial class Sync : MonoBehaviour
                                                 }
                                                 
                                                 // Queue for main thread (multi-robot: do not overwrite)
+                                                RegisterMeshAnnouncedEntity(fileMsg.entity_idx);
                                                 lock (stateLock)
                                                 {
-                                                    pendingMeshFileQueue.Enqueue(fileMsg);
+                                                    EnqueueMeshFileMessage(fileMsg);
+                                                    int depth = pendingMeshFileQueue.Count;
+                                                    UnisisLoadQueueLog.Mesh(LogTagSafe(),
+                                                        $"TCP mesh_file entity={fileMsg.entity_idx} queueDepth={depth} " +
+                                                        $"src={(!string.IsNullOrEmpty(fileMsg.mesh_url) ? fileMsg.mesh_url : fileMsg.file_path_relative)}");
                                                 }
                                             }
                                         }
@@ -2638,17 +3042,50 @@ public partial class Sync : MonoBehaviour
             {
                 if (!shouldStop)
                 {
-                    Debug.LogError($"[Sync] Receive data error: {e.Message}");
+                    Debug.LogError($"{LogTagSafe()} Receive data error: {DescribeException(e)}");
                     lock (streamLock)
                     {
                         isConnected = false;
                     }
                     networkCleanupRequested = true;
-                    lastDisconnectReason = $"receive error: {e.Message}";
+                    lastDisconnectReason = $"receive error: {DescribeException(e)}";
                 }
                 break;
             }
         }
+    }
+
+    static bool IsTransientReadTimeout(IOException ioEx)
+    {
+        if (ioEx == null)
+            return false;
+        if (ioEx.InnerException is SocketException se)
+            return IsTransientSocketRead(se);
+        string msg = ioEx.Message ?? string.Empty;
+        return msg.IndexOf("timed out", StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    static bool IsTransientSocketRead(SocketException se)
+    {
+        if (se == null)
+            return false;
+        return se.SocketErrorCode == SocketError.TimedOut ||
+               se.SocketErrorCode == SocketError.WouldBlock;
+    }
+
+    static string DescribeException(Exception e)
+    {
+        if (e == null)
+            return "(null)";
+
+        var sb = new StringBuilder(256);
+        sb.Append(e.GetType().Name).Append(": ").Append(e.Message);
+        if (e is SocketException se)
+            sb.Append(" [SocketError=").Append(se.SocketErrorCode).Append(']');
+        if (e.InnerException != null)
+            sb.Append(" | inner ").Append(e.InnerException.GetType().Name).Append(": ").Append(e.InnerException.Message);
+        sb.Append('\n').Append(e.StackTrace);
+        return sb.ToString();
     }
 
     void UpdateGameObjects(SceneState state)
@@ -2662,10 +3099,10 @@ public partial class Sync : MonoBehaviour
                 state.scene_origin_y,
                 state.scene_origin_z));
         }
-        if (NeedsYamlOffsetApply())
+        if (NeedsYamlTransformApply())
         {
             GetOrCreateUnisisSceneRoot();
-            ApplyYamlOffsetOnRootCreate();
+            ApplyYamlSceneTransformOnRoot();
         }
 
         if (state.entities == null)
@@ -2675,17 +3112,21 @@ public partial class Sync : MonoBehaviour
                 Debug.LogWarning("[Sync] UpdateGameObjects: entities is null");
             }
             GetOrCreateUnisisSceneRoot();
-            RegisterAsDefaultSyncIfUnset();
             return;
         }
 
-        RegisterAsDefaultSyncIfUnset();
-
         // Remember shape_type per entity so ProcessMeshData can use robot material when building mesh
+        bool syncHasMaterialOverrides = UnisisMaterialOverrideStore.SessionHasEntries(this);
+        RebuildMeshDependentEntitiesFromState(state);
+        TryPrimeQueuedMeshesFromClientSceneCache();
+
         foreach (EntityState entityState in state.entities)
         {
             entityShapeTypeMap[entityState.idx] = entityState.shape_type ?? "unknown";
         }
+
+        if (UnisisConnectionLoadGate.IsInitialQueueActive)
+            return;
         
         foreach (EntityState entityState in state.entities)
         {
@@ -2721,7 +3162,8 @@ public partial class Sync : MonoBehaviour
                 // child Renderers — if we run that after mesh sync, every tick of SceneState overwrites arm
                 // meshes with one grey template (URP Base Map tint 128, etc.).
                 bool hasMeshHierarchy = meshDataReceived.ContainsKey(entityState.idx) && meshDataReceived[entityState.idx];
-                bool hasMaterialOverride = UnisisMaterialOverrideStore.EntityHasMaterialOverride(go, this);
+                bool hasMaterialOverride = syncHasMaterialOverrides &&
+                    UnisisMaterialOverrideStore.EntityHasMaterialOverride(go, this);
                 if (!hasMeshHierarchy && !hasMaterialOverride)
                     ApplyMaterialByTags(go, entityState.tags);
                 // Apply synced primitive color when this entity is not already replaced by mesh_data hierarchy.
@@ -2731,71 +3173,53 @@ public partial class Sync : MonoBehaviour
                 }
             }
 
-            if (go != null && entityState.position != null && entityState.position.Length >= 3)
+            if (go != null &&
+                (entityState.position == null || entityState.position.Length < 3) &&
+                showDebugLog)
             {
-                Vector3 pos = GenesisPositionToUnityLocal(entityState.position);
-                Quaternion rot = entityState.rotation != null && entityState.rotation.Length >= 4
-                    ? GenesisRotationToUnityLocal(entityState.rotation)
-                    : go.transform.localRotation;
-
-                ApplySmoothLocalPose(go.transform, pos, rot);
-
-                if (entityState.shape_type == "robot" && entityState.links != null &&
-                    linkMap.ContainsKey(entityState.idx))
-                {
-                    Vector3 entityLocalPos = pos;
-                    Quaternion entityLocalRot = rot;
-
-                    foreach (LinkState linkState in entityState.links)
-                    {
-                        if (!linkMap[entityState.idx].ContainsKey(linkState.idx_local))
-                            continue;
-
-                        GameObject linkGo = linkMap[entityState.idx][linkState.idx_local];
-
-                        if (linkState.position != null && linkState.position.Length >= 3)
-                        {
-                            Vector3 linkScenePos = GenesisPositionToUnityLocal(linkState.position);
-                            Vector3 localPos = Quaternion.Inverse(entityLocalRot) * (linkScenePos - entityLocalPos);
-                            Quaternion localRot = linkGo.transform.localRotation;
-
-                            if (linkState.rotation != null && linkState.rotation.Length >= 4)
-                            {
-                                Quaternion linkSceneRot = GenesisRotationToUnityLocal(linkState.rotation);
-                                localRot = Quaternion.Inverse(entityLocalRot) * linkSceneRot;
-                            }
-
-                            ApplySmoothLocalPose(linkGo.transform, localPos, localRot);
-                        }
-                        else if (linkState.rotation != null && linkState.rotation.Length >= 4)
-                        {
-                            Quaternion linkSceneRot = GenesisRotationToUnityLocal(linkState.rotation);
-                            Quaternion localRot = Quaternion.Inverse(entityLocalRot) * linkSceneRot;
-                            ApplySmoothLocalPose(linkGo.transform, linkGo.transform.localPosition, localRot);
-                        }
-                    }
-                }
-            }
-            else
-            {
-                if (showDebugLog)
-                {
-                    Debug.LogWarning($"[Sync] Entity {entityState.idx} data invalid: go={go != null}, position={entityState.position?.Length}");
-                }
+                Debug.LogWarning($"[Sync] Entity {entityState.idx} data invalid: go={go != null}, position={entityState.position?.Length}");
             }
         }
 
-        TryApplyStoredMaterialOverrides();
-        ReflectiveSurface.RefreshAllInScene();
+        if (UnisisConnectionLoadGate.MayApplyPoseUpdates(this))
+            ApplyPosesFromSceneState(state);
     }
     
-    void ProcessMeshDataFromFile(MeshDataFileMessage fileMsg)
+    void ProcessMeshDataFromFile(MeshDataFileMessage fileMsg, bool isRetry = false)
     {
-        Debug.Log("[Sync] ========== ProcessMeshDataFromFile start ==========");
+        if (!isRetry && showDebugLog)
+            Debug.Log("[Sync] ========== ProcessMeshDataFromFile start ==========");
 
         if (fileMsg == null)
         {
             Debug.LogError("[Sync] Mesh file message is null!");
+            return;
+        }
+
+        UnisisLoadQueueLog.Mesh(name,
+            $"ProcessMesh START entity={fileMsg.entity_idx} retry={isRetry} " +
+            $"src={(!string.IsNullOrEmpty(fileMsg.mesh_url) ? fileMsg.mesh_url : fileMsg.file_path_relative)}");
+
+        if (!UnisisConnectionLoadGate.MayRunHeavyAssetWork(this))
+        {
+            lock (stateLock)
+                EnqueueMeshFileMessage(fileMsg);
+            return;
+        }
+
+        if (IsMeshBuildPending(fileMsg.entity_idx))
+        {
+            if (showDebugLog)
+                Debug.Log($"{LogTag()} Mesh build pending for entity {fileMsg.entity_idx}, skip duplicate load");
+            return;
+        }
+
+        TrackMeshFileMessage(fileMsg);
+
+        if (!isRetry && IsMeshLoadInFlight(fileMsg.entity_idx))
+        {
+            if (showDebugLog)
+                Debug.Log($"{LogTag()} Mesh load already in flight for entity {fileMsg.entity_idx}, skip duplicate");
             return;
         }
 
@@ -2817,12 +3241,21 @@ public partial class Sync : MonoBehaviour
                 string.Equals(prevContentHash, fileMsg.content_hash, StringComparison.Ordinal);
             if (cacheKeyUnchanged && contentHashUnchanged)
             {
+                ReleasePendingMeshFileEntity(fileMsg.entity_idx);
                 if (showDebugLog)
                     Debug.Log($"{LogTag()} Mesh already loaded for entity {fileMsg.entity_idx} (cache key + content hash unchanged), skip file");
                 return;
             }
+            if (cacheKeyUnchanged && !contentHashUnchanged)
+            {
+                RememberEntityMeshContentHash(fileMsg.entity_idx, fileMsg.content_hash);
+                if (showDebugLog)
+                    Debug.Log($"{LogTag()} Mesh wire hash updated for entity {fileMsg.entity_idx}, keeping built mesh");
+                return;
+            }
             if (showDebugLog)
                 Debug.Log($"{LogTag()} Mesh changed for entity {fileMsg.entity_idx}, reloading (key={cacheKeyUnchanged}, hash={contentHashUnchanged})");
+            ClearMeshBuildPending(fileMsg.entity_idx);
             meshDataReceived[fileMsg.entity_idx] = false;
             ClearHttpTextureCache();
             if (!string.IsNullOrEmpty(meshCacheKeyEarly))
@@ -2836,104 +3269,51 @@ public partial class Sync : MonoBehaviour
 
         EnsureMeshHttpBaseUrl(fileMsg.mesh_url);
 
-        // Prefer URL when present (server/client mode): download then parse
+        if (TryLoadMeshFromDiskOrLocal(fileMsg, meshCacheKey, isRetry ? "retry-local" : "local"))
+            return;
+
+        // HTTP download when local/cache is unavailable (typical for remote Unity).
         if (!string.IsNullOrEmpty(fileMsg.mesh_url))
         {
-            Debug.Log($"[Sync] Loading mesh from URL: {fileMsg.mesh_url}");
+            if (!isRetry)
+                Debug.Log($"[Sync] Loading mesh from URL: {fileMsg.mesh_url}");
+            UnisisLoadQueueLog.Mesh(name,
+                $"HTTP download START entity={fileMsg.entity_idx} url={fileMsg.mesh_url}");
+            MarkMeshLoadInFlight(fileMsg.entity_idx, true);
+            BeginMeshHttpDownload();
             MeshDataLoader.LoadFromUrl(this, fileMsg.mesh_url,
                 onDone: meshData =>
                 {
-                    ApplyMeshFileEntityIdentity(meshData, fileMsg);
-                    lock (stateLock) { pendingMeshDataToApply.Enqueue(meshData); }
+                    EndMeshHttpDownload();
+                    MarkMeshLoadInFlight(fileMsg.entity_idx, false);
+                    EnqueueLoadedMeshFile(meshData, fileMsg);
                 },
-                onError: err => Debug.LogError($"[Sync] Mesh load from URL failed: {err}"),
+                onError: err =>
+                {
+                    EndMeshHttpDownload();
+                    MarkMeshLoadInFlight(fileMsg.entity_idx, false);
+                    Debug.LogError($"[Sync] Mesh load from URL failed: {err}");
+                    if (TryLoadMeshFromDiskOrLocal(fileMsg, meshCacheKey, "url-fallback-local"))
+                        return;
+                    ScheduleMeshLoadRetry(fileMsg.entity_idx, err);
+                },
                 fallbackHost: GetSyncSignalHost(),
                 meshCacheKey: meshCacheKey,
                 expectedContentHash: fileMsg.content_hash);
             return;
         }
 
-        // Local path mode: disk cache first, then resolve filesystem path
-        if (!string.IsNullOrEmpty(meshCacheKey) &&
-            MeshDataLoader.TryLoadFromDiskCache(meshCacheKey, out MeshDataMessage cachedMesh, fileMsg.content_hash))
+        string errMsg = $"no mesh_url and no local mesh file (relative={fileMsg.file_path_relative})";
+        if (UnisisConnectionLoadGate.IsInitialQueueActive && string.IsNullOrEmpty(fileMsg.mesh_url))
         {
+            ReleasePendingMeshFileEntity(fileMsg.entity_idx);
             if (showDebugLog)
-                Debug.Log($"{LogTag()} Mesh disk cache hit: {meshCacheKey}");
-            ApplyMeshFileEntityIdentity(cachedMesh, fileMsg);
-            lock (stateLock)
-            {
-                pendingMeshDataToApply.Enqueue(cachedMesh);
-            }
+                Debug.Log($"{LogTag()} Mesh not cached locally yet entity={fileMsg.entity_idx}, waiting for TCP");
             return;
         }
 
-        string filePath = null;
-        if (!string.IsNullOrEmpty(fileMsg.file_path))
-        {
-            string absPath = fileMsg.file_path.Replace('\\', '/');
-            if (System.IO.File.Exists(absPath))
-            {
-                filePath = absPath;
-                Debug.Log($"[Sync] Using absolute path: {filePath}");
-            }
-        }
-        if (string.IsNullOrEmpty(filePath) && !string.IsNullOrEmpty(fileMsg.file_path_relative) && !string.IsNullOrEmpty(fileMsg.project_root))
-        {
-            string combinedPath = System.IO.Path.Combine(fileMsg.project_root, fileMsg.file_path_relative);
-            combinedPath = combinedPath.Replace('\\', '/');
-            if (System.IO.File.Exists(combinedPath))
-            {
-                filePath = combinedPath;
-                Debug.Log($"[Sync] Using combined path: {filePath}");
-            }
-        }
-        if (string.IsNullOrEmpty(filePath) && !string.IsNullOrEmpty(fileMsg.file_path_relative))
-        {
-            string unityProjectRoot = System.IO.Directory.GetCurrentDirectory();
-            string relativePath = System.IO.Path.Combine(unityProjectRoot, fileMsg.file_path_relative);
-            relativePath = relativePath.Replace('\\', '/');
-            if (System.IO.File.Exists(relativePath))
-            {
-                filePath = relativePath;
-                Debug.Log($"[Sync] Using Unity project relative path: {filePath}");
-            }
-        }
-
-        if (string.IsNullOrEmpty(filePath))
-        {
-            Debug.LogError("[Sync] Cannot find mesh file!");
-            Debug.LogError($"[Sync] Attempted paths: relative={fileMsg.file_path_relative}, absolute={fileMsg.file_path}, project_root={fileMsg.project_root}");
-            return;
-        }
-
-        if (!System.IO.File.Exists(filePath))
-        {
-            Debug.LogError($"[Sync] Mesh file does not exist: {filePath}");
-            return;
-        }
-
-        if (MeshDataLoader.LoadFromPath(filePath, out MeshDataMessage meshData))
-        {
-            if (!string.IsNullOrEmpty(meshCacheKey))
-            {
-                try
-                {
-                    string json = System.IO.File.ReadAllText(filePath);
-                    UnisisAssetDiskCache.TryWriteMeshJson(meshCacheKey, json);
-                }
-                catch (Exception ex)
-                {
-                    if (showDebugLog)
-                        Debug.LogWarning($"{LogTag()} Mesh disk cache write skipped: {ex.Message}");
-                }
-            }
-
-            ApplyMeshFileEntityIdentity(meshData, fileMsg);
-            lock (stateLock)
-            {
-                pendingMeshDataToApply.Enqueue(meshData);
-            }
-        }
+        Debug.LogError($"[Sync] {errMsg}");
+        ScheduleMeshLoadRetry(fileMsg.entity_idx, errMsg);
     }
 
     static void ApplyMeshFileEntityIdentity(MeshDataMessage meshData, MeshDataFileMessage fileMsg)
@@ -2953,7 +3333,13 @@ public partial class Sync : MonoBehaviour
     /// </summary>
     void ProcessMeshBuildQueue()
     {
-        int budget = maxGeomsPerFrame <= 0 ? int.MaxValue : maxGeomsPerFrame;
+        if (UnisisConnectionLoadGate.IsInitialQueueActive)
+            return;
+
+        if (AdvanceMeshBuildStaging())
+            return;
+
+        int budget = ResolveMeshGeomBudgetPerFrame();
         if (currentMeshBuildMessage != null && currentMeshBuildTasks != null)
         {
             GameObject entityRoot = null;
@@ -2987,6 +3373,12 @@ public partial class Sync : MonoBehaviour
         if (pendingMeshDataToApply.Count == 0)
             return;
         MeshDataMessage next = pendingMeshDataToApply.Dequeue();
+        if (UnisisConnectionLoadGate.IsInitialQueueActive)
+        {
+            StartMeshBuildStaging(next);
+            return;
+        }
+
         BeginMeshBuildJob(next);
         currentMeshBuildMessage = next;
         currentMeshBuildTaskIndex = 0;
@@ -2998,7 +3390,6 @@ public partial class Sync : MonoBehaviour
             currentMeshBuildTaskIndex = 0;
             return;
         }
-        // Process first batch this frame so we don't wait one frame before any work
         ProcessMeshBuildQueue();
     }
 
@@ -3031,8 +3422,7 @@ public partial class Sync : MonoBehaviour
             linkGo.transform.SetParent(entityRoot.transform, false);
             linkGo.transform.localPosition = Vector3.zero;
             linkGo.transform.localRotation = Quaternion.identity;
-            if (linkData.link_idx_local == 0)
-                linkGo.SetActive(true);
+            linkGo.SetActive(true);
             linkMap[entityIdx][linkData.link_idx_local] = linkGo;
             if (hasNoGeoms) continue;
             foreach (GeomMeshData geomData in linkData.geoms)
@@ -3054,21 +3444,19 @@ public partial class Sync : MonoBehaviour
         if (entityMap.TryGetValue(entityIdx, out GameObject entityRoot))
             entityRoot.SetActive(true);
         meshDataReceived[entityIdx] = true;
-        ReapplyStoredCameraSensors($"after mesh load for entity {entityIdx}");
-        ReapplyStoredTactileSensors($"after mesh load for entity {entityIdx}");
-
-        NotifyRobotPreviewUiRefresh();
-        TryApplyStoredMaterialOverrides();
-        ReflectiveSurface.RefreshAllInScene();
-        MarkMirageDirty();
-        TryExportClientSceneCacheIfReady();
+        NotifyMeshLoadSucceeded(entityIdx);
+        if (ShouldDeferPresentationSideEffects())
+            QueueEndMeshBuildPresentationSideEffects();
+        else
+            RunEndMeshBuildPresentationSideEffects(entityIdx);
     }
 
     void TryApplyStoredMaterialOverrides()
     {
-        RuntimeMaterialPalette palette = UnityEngine.Object.FindObjectOfType<RuntimeMaterialPalette>(true);
-        if (palette != null)
-            UnisisMaterialOverrideStore.TryApply(palette, this);
+        if (_cachedMaterialPalette == null)
+            _cachedMaterialPalette = UnisisMaterialOverrideStore.GetApplyPalette();
+        if (_cachedMaterialPalette != null)
+            UnisisMaterialOverrideStore.TryApply(_cachedMaterialPalette, this);
     }
 
     void ResetMeshBuildPipeline()
@@ -3084,16 +3472,22 @@ public partial class Sync : MonoBehaviour
 
     void ClearHttpTextureCache()
     {
-        foreach (var kv in _httpTextureCache)
-        {
-            if (kv.Value != null)
-                Destroy(kv.Value);
-        }
         _httpTextureCache.Clear();
+    }
+
+    Mesh ResolveSharedGeomMesh(int entityIdx, LinkMeshData linkData, GeomMeshData geomData)
+    {
+        _entityMeshCacheKeys.TryGetValue(entityIdx, out string meshCacheKey);
+        _entityMeshContentHashes.TryGetValue(entityIdx, out string contentHash);
+        int linkIdxLocal = linkData != null ? linkData.link_idx_local : 0;
+        string geomKey = UnisisSharedAssetPool.BuildGeomKey(meshCacheKey, contentHash, linkIdxLocal, geomData.geom_idx);
+        return UnisisSharedAssetPool.GetOrCreateGeomMesh(geomKey, () => CreateMeshFromData(geomData));
     }
 
     void PrepareEntityForMeshReload(int entityIdx)
     {
+        if (!meshDataReceived.TryGetValue(entityIdx, out bool loaded) || !loaded)
+            return;
         if (entityMap.TryGetValue(entityIdx, out GameObject root) && root != null)
             root.SetActive(false);
     }
@@ -3106,7 +3500,7 @@ public partial class Sync : MonoBehaviour
     {
         if (geomData.vertices == null || geomData.faces == null)
             return false;
-        Mesh mesh = CreateMeshFromData(geomData);
+        Mesh mesh = ResolveSharedGeomMesh(entityIdx, linkData, geomData);
         if (mesh == null)
             return false;
         GameObject geomGo = new GameObject($"Geom_{geomData.geom_idx}");
@@ -3124,7 +3518,9 @@ public partial class Sync : MonoBehaviour
         geomGo.transform.localPosition = localPos;
         geomGo.transform.localRotation = localRot;
         MeshFilter meshFilter = geomGo.AddComponent<MeshFilter>();
-        meshFilter.mesh = mesh;
+        meshFilter.sharedMesh = mesh;
+        if (WantsScreenPickColliders())
+            UnisisScreenPick.RegisterMeshForPicking(meshFilter);
         MeshRenderer meshRenderer = geomGo.AddComponent<MeshRenderer>();
         Material mat = CreateOrCloneMeshMaterial(entityIdx);
         ApplyDoubleSidedToMaterial(mat);
@@ -3192,9 +3588,8 @@ public partial class Sync : MonoBehaviour
         if (!TryAssignSyncedMeshMaterial(meshRenderer, mat))
             meshRenderer.material = mat;
         meshRenderer.enabled = true;
-        if (linkData.link_idx_local == 0)
-            geomGo.SetActive(true);
-        if (enableMeshColliders)
+        geomGo.SetActive(true);
+        if (WantsEntityPhysicsColliders())
         {
             MeshCollider meshCollider = geomGo.AddComponent<MeshCollider>();
             meshCollider.sharedMesh = mesh;
@@ -3293,11 +3688,7 @@ public partial class Sync : MonoBehaviour
             linkGo.transform.SetParent(entityRoot.transform, false);
             linkGo.transform.localPosition = Vector3.zero;
             linkGo.transform.localRotation = Quaternion.identity;
-            
-            if (linkData.link_idx_local == 0)
-            {
-                linkGo.SetActive(true); 
-            }
+            linkGo.SetActive(true);
             
             if (hasNoGeoms)
             {
@@ -3313,7 +3704,7 @@ public partial class Sync : MonoBehaviour
                     continue;
                 }
                 
-                Mesh mesh = CreateMeshFromData(geomData);
+                Mesh mesh = ResolveSharedGeomMesh(entityIdx, linkData, geomData);
                 if (mesh != null)
                 {
                     GameObject geomGo = new GameObject($"Geom_{geomData.geom_idx}");
@@ -3347,7 +3738,9 @@ public partial class Sync : MonoBehaviour
                     }
                     
                     MeshFilter meshFilter = geomGo.AddComponent<MeshFilter>();
-                    meshFilter.mesh = mesh;
+                    meshFilter.sharedMesh = mesh;
+                    if (WantsScreenPickColliders())
+                        UnisisScreenPick.RegisterMeshForPicking(meshFilter);
                     
                     MeshRenderer meshRenderer = geomGo.AddComponent<MeshRenderer>();
                     Material mat = CreateOrCloneMeshMaterial(entityIdx);
@@ -3456,12 +3849,9 @@ public partial class Sync : MonoBehaviour
                         meshRenderer.material = mat;
 
                     meshRenderer.enabled = true;
-                    
-                    
-                    if (linkData.link_idx_local == 0)
-                        geomGo.SetActive(true);
+                    geomGo.SetActive(true);
 
-                    if (enableMeshColliders)
+                    if (WantsEntityPhysicsColliders())
                     {
                         MeshCollider meshCollider = geomGo.AddComponent<MeshCollider>();
                         meshCollider.sharedMesh = mesh;
@@ -3485,6 +3875,7 @@ public partial class Sync : MonoBehaviour
         }
         
         meshDataReceived[entityIdx] = true;
+        NotifyMeshLoadSucceeded(entityIdx);
         
         
         if (linkMap.ContainsKey(entityIdx) && linkMap[entityIdx].ContainsKey(0))
@@ -3564,6 +3955,9 @@ public partial class Sync : MonoBehaviour
             int marker = normalized.IndexOf(texPrefix, StringComparison.Ordinal);
             if (marker >= 0)
                 candidates.Add(System.IO.Path.Combine(_meshProjectRoot, normalized.Substring(marker)));
+            string fileName = System.IO.Path.GetFileName(normalized);
+            if (!string.IsNullOrEmpty(fileName))
+                candidates.Add(System.IO.Path.Combine(_meshProjectRoot, "unity_mesh_data", "textures", fileName));
         }
 
         string unityRoot = System.IO.Directory.GetCurrentDirectory();
@@ -3622,6 +4016,13 @@ public partial class Sync : MonoBehaviour
 
         string cacheKey = UnisisAssetDiskCache.NormalizeTextureCacheKey(texturePath);
         if (!string.IsNullOrEmpty(cacheKey) &&
+            UnisisSharedAssetPool.TryGetTexture(cacheKey, out Texture2D sharedCached) && sharedCached != null)
+        {
+            _httpTextureCache[cacheKey] = sharedCached;
+            return sharedCached;
+        }
+
+        if (!string.IsNullOrEmpty(cacheKey) &&
             _httpTextureCache.TryGetValue(cacheKey, out Texture2D memCached) && memCached != null)
             return memCached;
 
@@ -3633,7 +4034,7 @@ public partial class Sync : MonoBehaviour
             {
                 if (showDebugLog)
                     Debug.Log($"[Sync] Texture disk cache hit: {cacheKey}");
-                _httpTextureCache[cacheKey] = diskTex;
+                RememberSharedTexture(cacheKey, diskTex);
                 return diskTex;
             }
         }
@@ -3642,7 +4043,7 @@ public partial class Sync : MonoBehaviour
         if (localTex != null)
         {
             if (!string.IsNullOrEmpty(cacheKey))
-                _httpTextureCache[cacheKey] = localTex;
+                RememberSharedTexture(cacheKey, localTex);
             return localTex;
         }
 
@@ -3670,10 +4071,18 @@ public partial class Sync : MonoBehaviour
             return null;
 
         if (!string.IsNullOrEmpty(cacheKey))
-            _httpTextureCache[cacheKey] = downloaded;
+            RememberSharedTexture(cacheKey, downloaded);
         if (showDebugLog)
             Debug.Log($"[Sync] Texture loaded via HTTP: {url}");
         return downloaded;
+    }
+
+    void RememberSharedTexture(string cacheKey, Texture2D texture)
+    {
+        if (string.IsNullOrEmpty(cacheKey) || texture == null)
+            return;
+        UnisisSharedAssetPool.StoreTexture(cacheKey, texture);
+        _httpTextureCache[cacheKey] = texture;
     }
 
     static Texture2D TextureFromImageBytes(byte[] bytes, string nameHint)
@@ -3725,11 +4134,7 @@ public partial class Sync : MonoBehaviour
         // Always use UInt32 for complex meshes to avoid 16-bit index limit issues.
         // Threshold set conservatively at 40000 to catch meshes approaching the 65535 limit.
         if (vertexCount > 40000)
-        {
             mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
-            if (showDebugLog)
-                Debug.Log($"[Sync] Geom {geomData.geom_idx} uses UInt32 index format (vertexCount={vertexCount}).");
-        }
 
         // Convert vertices (Genesis coordinate system to Unity coordinate system)
         Vector3[] vertices = new Vector3[vertexCount];
@@ -3847,28 +4252,47 @@ public partial class Sync : MonoBehaviour
             SetLayerRecursively(unisisSceneRoot, gameObject.layer);
             // Root localScale affects world scale of entire subtree: X=-1 corrects unisis mesh X-axis flip
             unisisSceneRoot.transform.localScale = new Vector3(-1f, 1f, 1f);
-            ApplyYamlOffsetOnRootCreate();
+            ApplyYamlSceneTransformOnRoot();
         }
 
         return unisisSceneRoot;
     }
 
-    /// <summary>YAML scene.offset → UnisisScene local Position, once when the root is first created/bound.</summary>
-    void ApplyYamlOffsetOnRootCreate()
+    /// <summary>YAML scene.offset / scene_rotation → UnisisScene local pose when the root is first created/bound.</summary>
+    void ApplyYamlSceneTransformOnRoot()
     {
-        if (unisisSceneRoot == null || !HasEffectiveSceneOffset())
+        if (unisisSceneRoot == null)
             return;
-        Vector3 offset = ResolveEffectiveSceneOffset();
-        if (_unisisSceneRootYamlPositionApplied && _appliedYamlSceneOffset == offset)
-            return;
-        unisisSceneRoot.transform.localPosition = offset;
-        _appliedYamlSceneOffset = offset;
-        _unisisSceneRootYamlPositionApplied = true;
-        string source = _connectionSceneOffsetOverridesPython
-            ? "connections.yaml scene_offset"
-            : (_pythonVisualSceneOffsetKnown ? "Python scene.offset" : "unknown");
-        Debug.Log($"{LogTag()} UnisisScene localPosition = {offset} ({source})");
+
+        if (HasEffectiveSceneOffset())
+        {
+            Vector3 offset = ResolveEffectiveSceneOffset();
+            if (!_unisisSceneRootYamlPositionApplied || _appliedYamlSceneOffset != offset)
+            {
+                unisisSceneRoot.transform.localPosition = offset;
+                _appliedYamlSceneOffset = offset;
+                _unisisSceneRootYamlPositionApplied = true;
+                string source = _connectionSceneOffsetOverridesPython
+                    ? "connections.yaml scene_offset"
+                    : (_pythonVisualSceneOffsetKnown ? "Python scene.offset" : "unknown");
+                Debug.Log($"{LogTag()} UnisisScene localPosition = {offset} ({source})");
+            }
+        }
+
+        if (_configuredConnectionSceneRotationConfigured)
+        {
+            Vector3 euler = _configuredConnectionSceneRotation;
+            if (!_unisisSceneRootYamlRotationApplied || _appliedYamlSceneRotation != euler)
+            {
+                unisisSceneRoot.transform.localEulerAngles = euler;
+                _appliedYamlSceneRotation = euler;
+                _unisisSceneRootYamlRotationApplied = true;
+                Debug.Log($"{LogTag()} UnisisScene localEulerAngles = {euler} (connections.yaml scene_rotation)");
+            }
+        }
     }
+
+    void ApplyYamlOffsetOnRootCreate() => ApplyYamlSceneTransformOnRoot();
 
     void ProcessPendingSceneOriginLocked()
     {
@@ -3891,10 +4315,10 @@ public partial class Sync : MonoBehaviour
                 CaptureSceneOriginCacheMeta(om, originLine);
             if (om != null)
                 _pythonClickOpensGodView = om.click_god_view != 0;
-            if (NeedsYamlOffsetApply())
+            if (NeedsYamlTransformApply())
             {
                 GetOrCreateUnisisSceneRoot();
-                ApplyYamlOffsetOnRootCreate();
+                ApplyYamlSceneTransformOnRoot();
             }
             if (om != null)
             {
@@ -4385,6 +4809,16 @@ public partial class Sync : MonoBehaviour
         return UnisisConnectionSceneLabels.IsBackgroundConnection(ResolveConnectionEntry());
     }
 
+    bool WantsEntityPhysicsColliders()
+    {
+        return enableMeshColliders && !IsBackgroundSceneConnection();
+    }
+
+    bool WantsScreenPickColliders()
+    {
+        return !enableMeshColliders && !IsBackgroundSceneConnection();
+    }
+
     bool _workstationSceneHiddenByFocus;
 
     /// <summary>True when another workstation is focused and this scene is hidden.</summary>
@@ -4591,11 +5025,23 @@ public partial class Sync : MonoBehaviour
     {
         if (candidate == null) return;
         bool changed = s_defaultSync != candidate;
-        s_defaultSync = candidate;
         if (!changed && !forceNotify) return;
-        Debug.Log($"[Sync] Default Sync set to {candidate.gameObject.name} (#{candidate.GetInstanceID()}) changed={changed} force={forceNotify}");
+
+        s_defaultSync = candidate;
+        if (candidate.showDebugLog)
+            Debug.Log($"[Sync] Default Sync set to {candidate.gameObject.name} (#{candidate.GetInstanceID()}) changed={changed} force={forceNotify}");
         DefaultSyncChanged?.Invoke(s_defaultSync);
-        UnisisMaterialOverrideStore.ReloadForSync(candidate);
+
+        if (UnisisConnectionLoadGate.IsInitialQueueActive && !forceNotify)
+        {
+            if (changed)
+                candidate.QueueEndMeshBuildPresentationSideEffects();
+            return;
+        }
+
+        if (changed)
+            UnisisMaterialOverrideStore.ReloadForSync(candidate);
+
         candidate.TryApplyStoredMaterialOverrides();
         candidate.RefreshCameraSensorViews();
         candidate.RefreshTactileSensorViews();
@@ -4614,10 +5060,42 @@ public partial class Sync : MonoBehaviour
         ReapplyStoredTactileSensors("scene selected");
     }
 
+    static void ClearDefaultSyncOnPark(Sync instance)
+    {
+        if (instance == null || s_defaultSync != instance)
+            return;
+        s_defaultSync = null;
+        UnisisConnectionManager manager = UnisisConnectionManager.Instance;
+        if (manager != null)
+        {
+            Sync replacement = manager.FindFirstConnectedSync(instance);
+            if (replacement != null)
+            {
+                SetDefaultSync(replacement);
+                return;
+            }
+        }
+        if (!UnisisConnectionLoadGate.IsInitialQueueActive)
+            Debug.Log("[Sync] Default Sync cleared (no connected instance).");
+        DefaultSyncChanged?.Invoke(null);
+    }
+
     static void ClearDefaultSyncIf(Sync instance)
     {
         if (s_defaultSync != instance) return;
         s_defaultSync = null;
+
+        UnisisConnectionManager manager = UnisisConnectionManager.Instance;
+        if (manager != null)
+        {
+            Sync replacement = manager.FindFirstConnectedSync(instance);
+            if (replacement != null)
+            {
+                SetDefaultSync(replacement);
+                return;
+            }
+        }
+
         Sync[] all = FindObjectsOfType<Sync>(true);
         for (int i = 0; i < all.Length; i++)
         {
@@ -4625,7 +5103,8 @@ public partial class Sync : MonoBehaviour
             SetDefaultSync(all[i]);
             return;
         }
-        Debug.Log("[Sync] Default Sync cleared (no connected instance).");
+        if (!UnisisConnectionLoadGate.IsInitialQueueActive)
+            Debug.Log("[Sync] Default Sync cleared (no connected instance).");
         DefaultSyncChanged?.Invoke(null);
     }
 
@@ -4634,14 +5113,27 @@ public partial class Sync : MonoBehaviour
         RegisterAsDefaultSyncIfUnset(this);
     }
 
+    bool _robotPreviewRefreshQueued;
+
     void NotifyRobotPreviewUiRefresh()
     {
-        RobotScenePreviewUi[] previews = FindObjectsOfType<RobotScenePreviewUi>(true);
+        _robotPreviewRefreshQueued = true;
+    }
+
+    void FlushQueuedRobotPreviewUiRefresh()
+    {
+        if (!_robotPreviewRefreshQueued)
+            return;
+        _robotPreviewRefreshQueued = false;
+
+        if (UnisisConnectionLoadGate.IsInitialQueueActive)
+            return;
+
+        RobotScenePreviewUi[] previews = GetComponentsInChildren<RobotScenePreviewUi>(true);
         for (int i = 0; i < previews.Length; i++)
         {
             RobotScenePreviewUi p = previews[i];
-            if (p == null) continue;
-            if (p.BelongsToSync(this))
+            if (p != null)
                 p.RefreshRobotPreview();
         }
     }
@@ -4765,6 +5257,8 @@ public partial class Sync : MonoBehaviour
             
             if (shapeObject != null)
             {
+                if (IsBackgroundSceneConnection() || !enableMeshColliders)
+                    RemoveDefaultPrimitiveCollider(shapeObject);
                 shapeObject.transform.SetParent(go.transform, false);
                 shapeObject.transform.localPosition = Vector3.zero;
                 

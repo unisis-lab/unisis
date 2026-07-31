@@ -1,0 +1,48 @@
+scene:
+  offset: [0, 5.3, 0]
+  entities:
+  - id: 'table_computer'
+    type: mesh
+    file: mesh/table_computer.glb
+    material:
+      type: Rigid
+    scale: [1.207061529159546, 1.207061529159546, 1.207061529159546]
+    position: [-0.3, 0.2, 0.4]
+    rotation: [0, 0, 0, 1]
+  - id: 'table_computer_small'
+    type: mesh
+    file: mesh/table_computer_small.glb
+    material:
+      type: Rigid
+    scale: [0.8, 0.8, 0.8]
+    position: [0.55, -0.3, 0.4]
+    rotation: [0.7071, 0, 0, 0.7071]
+  - id: 'chair'
+    type: mesh
+    file: mesh/chair.glb
+    material:
+      type: Rigid
+    scale: [0.6804698705673218, 0.6804698705673218, 0.6804698705673218]
+    position: [0.55, -1, 0.35]
+    rotation: [0, 0, 0, 1]
+  - id: 'monitor'
+    type: mesh
+    file: mesh/computer/monitor.glb
+    material:
+      type: Rigid
+    scale: [0.5129927396774292, 0.5129927396774292, 0.5129927396774292]
+    position: [0.55, -0.3, 0.965]
+  - id: 'keyboard'
+    type: mesh
+    file: mesh/computer/keyboard.glb
+    material:
+      type: Rigid
+    scale: [0.3604523539543152, 0.3604523539543152, 0.3604523539543152]
+    position: [0.55, -0.55, 0.8]
+  - id: 'case'
+    type: mesh
+    file: mesh/computer/case.glb
+    material:
+      type: Rigid
+    scale: [0.3017244338989258, 0.3017244338989258, 0.3017244338989258]
+    position: [0.75, -0.35, 0.15]

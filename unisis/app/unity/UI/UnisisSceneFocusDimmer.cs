@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -111,29 +113,53 @@ public sealed class UnisisSceneFocusDimmer : MonoBehaviour
     static void EnforceIsolation(Sync selected)
     {
         Transform focusedRoot = UnisisFocusModeInput.FocusedSceneRoot;
+        ForEachWorkstationSync(sync =>
+        {
+            bool isSelected = sync == selected;
+            sync.SetWorkstationSceneHiddenByFocus(!isSelected, forceApply: true);
+            if (isSelected)
+                sync.ApplyWithinSyncFocusIsolation(focusedRoot);
+        });
+    }
+
+    static void RestoreAllScenes()
+    {
+        ForEachWorkstationSync(sync =>
+        {
+            sync.SetWorkstationSceneHiddenByFocus(false, forceApply: true);
+            sync.ClearWithinSyncFocusIsolation();
+        });
+    }
+
+    static void ForEachWorkstationSync(System.Action<Sync> action)
+    {
+        if (action == null)
+            return;
+
+        UnisisConnectionManager mgr = UnisisConnectionManager.Instance;
+        if (mgr != null)
+        {
+            IReadOnlyList<GameObject> spawned = mgr.SpawnedInstances;
+            for (int i = 0; i < spawned.Count; i++)
+            {
+                GameObject go = spawned[i];
+                if (go == null)
+                    continue;
+                Sync sync = go.GetComponent<Sync>();
+                if (sync == null || sync.IsBackgroundSceneConnection())
+                    continue;
+                action(sync);
+            }
+            return;
+        }
+
         Sync[] all = FindObjectsOfType<Sync>(true);
         for (int i = 0; i < all.Length; i++)
         {
             Sync sync = all[i];
             if (sync == null || sync.IsBackgroundSceneConnection())
                 continue;
-
-            bool isSelected = sync == selected;
-            sync.SetWorkstationSceneHiddenByFocus(!isSelected, forceApply: true);
-            if (isSelected)
-                sync.ApplyWithinSyncFocusIsolation(focusedRoot);
-        }
-    }
-
-    static void RestoreAllScenes()
-    {
-        Sync[] all = FindObjectsOfType<Sync>(true);
-        for (int i = 0; i < all.Length; i++)
-        {
-            if (all[i] == null || all[i].IsBackgroundSceneConnection())
-                continue;
-            all[i].SetWorkstationSceneHiddenByFocus(false, forceApply: true);
-            all[i].ClearWithinSyncFocusIsolation();
+            action(sync);
         }
     }
 }

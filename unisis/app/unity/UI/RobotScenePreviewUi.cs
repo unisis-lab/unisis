@@ -95,6 +95,7 @@ public class RobotScenePreviewUi : MonoBehaviour
     Camera _mainCamera;
     bool _previewRenderActive;
     int _lastPreviewMeshCount;
+    string _lastRefreshLogSummary;
     int _lastHandledClickFrame = -1;
     static int s_lastGlobalClickFrame = -1;
     float _orbitYawDegrees;
@@ -103,6 +104,12 @@ public class RobotScenePreviewUi : MonoBehaviour
     int _previewLayer;
 
     static RobotScenePreviewUi s_activePreviewOwner;
+    static readonly Dictionary<int, RobotScenePreviewUi> s_containerOwners =
+        new Dictionary<int, RobotScenePreviewUi>();
+
+    const string PreviewImageChildName = "RobotPreviewImage";
+    const string PreviewPlaceholderChildName = "RobotPreviewPlaceholder";
+    static readonly Color OpaquePreviewClearColor = new Color(0.08f, 0.08f, 0.09f, 1f);
 
     public bool BelongsToSync(Sync candidate)
     {
@@ -125,6 +132,8 @@ public class RobotScenePreviewUi : MonoBehaviour
     void OnEnable()
     {
         Sync.DefaultSyncChanged += OnDefaultSyncChanged;
+        if (!OwnsSharedPreviewContainer())
+            return;
         EnsurePreviewImage();
         DisableContainerOpaqueBackground();
         ShowIdlePlaceholder();
@@ -278,7 +287,25 @@ public class RobotScenePreviewUi : MonoBehaviour
         }
 
         Transform focusRoot = hitSyncChosen.ResolveFocusRootFromPick(hit.collider.transform);
+        UnisisMapViewController mapViews = UnisisMapViewController.Instance;
+        if (mapViews != null && mapViews.IsGlobalPanoramaView)
+        {
+            int regionKey = hitSyncChosen.ResolveFocusRegion(focusRoot);
+            if (regionKey > 0)
+            {
+                Sync.SetDefaultSync(hitSyncChosen, forceNotify: true);
+                if (pickCamera != null)
+                    UnisisFocusModeInput.RememberViewCamera(pickCamera);
+                mapViews.RequestRegionView(regionKey, forceFly: true);
+                s_lastGlobalClickFrame = Time.frameCount;
+                Log(
+                    $"Click global panorama -> region {regionKey}: hit={hit.collider.name} sync={hitSyncChosen.gameObject.name}");
+            }
+            return;
+        }
+
         UnisisFocusModeInput.BeginSceneFocus(pickCamera, focusRoot);
+        mapViews?.SetActiveRegionFromFocus(hitSyncChosen.ResolveFocusRegion(focusRoot));
         Sync.SetDefaultSync(hitSyncChosen, forceNotify: true);
         UnisisFocusModeInput.EndSceneFocus();
         UnisisObservationCameraFly.RequestFlyTo(hitSyncChosen, pickCamera, focusRoot);
@@ -402,6 +429,8 @@ public class RobotScenePreviewUi : MonoBehaviour
     public void RefreshRobotPreview()
     {
         ClaimActivePreviewOwnership();
+        if (previewContainer != null)
+            s_containerOwners[previewContainer.GetInstanceID()] = this;
         ResolveSyncReference();
         if (sync == null)
         {
@@ -432,6 +461,9 @@ public class RobotScenePreviewUi : MonoBehaviour
         if (_previewCamera != null)
             _previewCamera.enabled = true;
         int meshCount = RebuildPreviewMeshes();
+        if (meshCount > 0 && meshCount == _lastPreviewMeshCount && _previewRenderActive)
+            return;
+
         _lastPreviewMeshCount = meshCount;
 
         if (meshCount == 0)
@@ -450,7 +482,13 @@ public class RobotScenePreviewUi : MonoBehaviour
         _previewRenderActive = true;
         ForceRenderPreview();
 
-        Log($"Refresh OK: {_robotEntityScratch.Count} robot(s), {meshCount} mesh(es), layer={_previewLayer}, RT={_renderTexture?.width}x{_renderTexture?.height}");
+        string summary =
+            $"Refresh OK: {_robotEntityScratch.Count} robot(s), {meshCount} mesh(es), layer={_previewLayer}, RT={_renderTexture?.width}x{_renderTexture?.height}";
+        if (!string.Equals(summary, _lastRefreshLogSummary, global::System.StringComparison.Ordinal))
+        {
+            _lastRefreshLogSummary = summary;
+            Log(summary);
+        }
     }
 
     int ComputeInstancePreviewLayer()
@@ -500,9 +538,67 @@ public class RobotScenePreviewUi : MonoBehaviour
     {
         if (previewContainer == null) return;
         Image containerImage = previewContainer.GetComponent<Image>();
-        if (containerImage == null) return;
-        containerImage.enabled = false;
-        containerImage.raycastTarget = false;
+        if (containerImage != null)
+        {
+            containerImage.enabled = false;
+            containerImage.raycastTarget = false;
+        }
+        Transform t = previewContainer.parent;
+        while (t != null)
+        {
+            Image img = t.GetComponent<Image>();
+            if (img != null)
+            {
+                img.enabled = false;
+                img.raycastTarget = false;
+            }
+            t = t.parent;
+        }
+    }
+
+    bool OwnsSharedPreviewContainer()
+    {
+        if (previewContainer == null)
+            return true;
+        int key = previewContainer.GetInstanceID();
+        if (!s_containerOwners.TryGetValue(key, out RobotScenePreviewUi owner) || owner == null)
+        {
+            s_containerOwners[key] = this;
+            return true;
+        }
+        if (owner == this)
+            return true;
+        if (!owner.isActiveAndEnabled)
+        {
+            s_containerOwners[key] = this;
+            return true;
+        }
+        return false;
+    }
+
+    static Transform FindNamedChild(Transform parent, string childName)
+    {
+        if (parent == null)
+            return null;
+        for (int i = 0; i < parent.childCount; i++)
+        {
+            Transform child = parent.GetChild(i);
+            if (child.name == childName)
+                return child;
+        }
+        return null;
+    }
+
+    void PruneDuplicatePreviewChildren(GameObject keepRoot, string childName)
+    {
+        if (previewContainer == null || keepRoot == null)
+            return;
+        for (int i = previewContainer.childCount - 1; i >= 0; i--)
+        {
+            Transform child = previewContainer.GetChild(i);
+            if (child.name == childName && child.gameObject != keepRoot)
+                Destroy(child.gameObject);
+        }
     }
 
     void EnsurePreviewImage()
@@ -519,12 +615,25 @@ public class RobotScenePreviewUi : MonoBehaviour
         if (previewImage != null)
         {
             _runtimePreviewImage = previewImage;
+            PruneDuplicatePreviewChildren(_runtimePreviewImage.gameObject, PreviewImageChildName);
             return;
         }
 
-        if (_runtimePreviewImage != null) return;
+        if (_runtimePreviewImage == null)
+        {
+            Transform existing = FindNamedChild(previewContainer, PreviewImageChildName);
+            if (existing != null)
+                _runtimePreviewImage = existing.GetComponent<RawImage>();
+        }
 
-        var go = new GameObject("RobotPreviewImage", typeof(RectTransform));
+        if (_runtimePreviewImage != null)
+        {
+            previewImage = _runtimePreviewImage;
+            PruneDuplicatePreviewChildren(_runtimePreviewImage.gameObject, PreviewImageChildName);
+            return;
+        }
+
+        var go = new GameObject(PreviewImageChildName, typeof(RectTransform));
         go.transform.SetParent(previewContainer, false);
         var rt = go.GetComponent<RectTransform>();
         rt.anchorMin = Vector2.zero;
@@ -544,7 +653,17 @@ public class RobotScenePreviewUi : MonoBehaviour
 
         if (_placeholderRoot == null)
         {
-            _placeholderRoot = new GameObject("RobotPreviewPlaceholder", typeof(RectTransform));
+            Transform existing = FindNamedChild(previewContainer, PreviewPlaceholderChildName);
+            if (existing != null)
+            {
+                _placeholderRoot = existing.gameObject;
+                _placeholderBackground = _placeholderRoot.GetComponent<Image>();
+            }
+        }
+
+        if (_placeholderRoot == null)
+        {
+            _placeholderRoot = new GameObject(PreviewPlaceholderChildName, typeof(RectTransform));
             _placeholderRoot.transform.SetParent(previewContainer, false);
             var prt = _placeholderRoot.GetComponent<RectTransform>();
             prt.anchorMin = Vector2.zero;
@@ -558,23 +677,28 @@ public class RobotScenePreviewUi : MonoBehaviour
                 tex,
                 new Rect(0, 0, tex.width, tex.height),
                 new Vector2(0.5f, 0.5f));
-            ApplyTransparentPlaceholderColor();
+            ApplyIdlePlaceholderColor();
         }
         else
         {
-            ApplyTransparentPlaceholderColor();
+            ApplyIdlePlaceholderColor();
         }
+
+        PruneDuplicatePreviewChildren(_placeholderRoot, PreviewPlaceholderChildName);
+    }
+
+    void ApplyIdlePlaceholderColor()
+    {
+        if (_placeholderBackground == null) return;
+        Color c = idleBackgroundColor;
+        if (c.a < 0.99f)
+            c = new Color(0.08f, 0.08f, 0.09f, 1f);
+        _placeholderBackground.color = c;
     }
 
     void ApplyTransparentPlaceholderColor()
     {
-        if (_placeholderBackground == null) return;
-        Color c = _placeholderBackground.color;
-        c.r = 0f;
-        c.g = 0f;
-        c.b = 0f;
-        c.a = 0f;
-        _placeholderBackground.color = c;
+        ApplyIdlePlaceholderColor();
     }
 
     void ShowIdlePlaceholder()
@@ -632,10 +756,8 @@ public class RobotScenePreviewUi : MonoBehaviour
 
         _previewCamera.transform.position = _orbitCenter + offset;
         _previewCamera.transform.LookAt(_orbitCenter);
-        _previewCamera.backgroundColor = TransparentClearColor;
+        _previewCamera.backgroundColor = OpaquePreviewClearColor;
     }
-
-    static readonly Color TransparentClearColor = new Color(0f, 0f, 0f, 0f);
 
     void ShowWaitingForMeshPlaceholder()
     {
@@ -648,7 +770,8 @@ public class RobotScenePreviewUi : MonoBehaviour
         if (_placeholderRoot != null)
         {
             _placeholderRoot.SetActive(true);
-            ApplyTransparentPlaceholderColor();
+            if (_placeholderBackground != null)
+                _placeholderBackground.color = waitingForMeshColor;
         }
 
         if (_runtimePreviewImage != null)
@@ -678,7 +801,7 @@ public class RobotScenePreviewUi : MonoBehaviour
             camGo.transform.SetParent(transform, false);
             _previewCamera = camGo.AddComponent<Camera>();
             _previewCamera.clearFlags = CameraClearFlags.SolidColor;
-            _previewCamera.backgroundColor = TransparentClearColor;
+            _previewCamera.backgroundColor = OpaquePreviewClearColor;
             _previewCamera.fieldOfView = previewFieldOfView;
             _previewCamera.nearClipPlane = 0.01f;
             _previewCamera.farClipPlane = 100f;
@@ -762,7 +885,7 @@ public class RobotScenePreviewUi : MonoBehaviour
             entityRoot.GetComponentsInChildren(true, _rendererScratch);
             for (int r = 0; r < _rendererScratch.Count; r++)
             {
-                if (_rendererScratch[r] is MeshRenderer meshRenderer)
+                if (_rendererScratch[r] is MeshRenderer meshRenderer && !ShouldSkipPreviewClone(meshRenderer))
                     sources.Add(meshRenderer);
             }
         }
@@ -797,6 +920,9 @@ public class RobotScenePreviewUi : MonoBehaviour
 
     void CloneMeshRenderer(MeshRenderer source)
     {
+        if (ShouldSkipPreviewClone(source))
+            return;
+
         MeshFilter srcFilter = source.GetComponent<MeshFilter>();
         if (srcFilter == null || srcFilter.sharedMesh == null) return;
 
@@ -820,6 +946,35 @@ public class RobotScenePreviewUi : MonoBehaviour
         mr.receiveShadows = true;
         Material mat = CreatePreviewMaterial(source);
         mr.sharedMaterial = mat;
+    }
+
+    /// <summary>
+    /// Tactile probe-matrix meshes are parented under finger links; never clone them into robot preview.
+    /// </summary>
+    static bool ShouldSkipPreviewClone(Renderer renderer)
+    {
+        if (renderer == null)
+            return true;
+
+        int layer = renderer.gameObject.layer;
+        if (layer == TactileProbeGenesisVisual.ProbeMatrixLayer || layer == 28)
+            return true;
+
+        Transform t = renderer.transform;
+        while (t != null)
+        {
+            string n = t.name;
+            if (n.StartsWith("UnisisTactileMatrix")
+                || n == "ProbeMatrix"
+                || n.StartsWith("M_")
+                || n.StartsWith("A_")
+                || n == "Shaft"
+                || n == "Head")
+                return true;
+            t = t.parent;
+        }
+
+        return false;
     }
 
     Material CreatePreviewMaterial(MeshRenderer source)
@@ -917,7 +1072,7 @@ public class RobotScenePreviewUi : MonoBehaviour
         _orbitDistance = distance;
         _orbitYawDegrees = 0f;
         _previewCamera.fieldOfView = previewFieldOfView;
-        _previewCamera.backgroundColor = TransparentClearColor;
+        _previewCamera.backgroundColor = OpaquePreviewClearColor;
         ApplyOrbitCameraPose();
     }
 
@@ -926,7 +1081,7 @@ public class RobotScenePreviewUi : MonoBehaviour
         if (_renderTexture == null || !_renderTexture.IsCreated()) return;
         RenderTexture prev = RenderTexture.active;
         RenderTexture.active = _renderTexture;
-        GL.Clear(true, true, TransparentClearColor);
+        GL.Clear(true, true, OpaquePreviewClearColor);
         RenderTexture.active = prev;
     }
 
@@ -935,7 +1090,7 @@ public class RobotScenePreviewUi : MonoBehaviour
         if (s_activePreviewOwner != this) return;
         if (_previewCamera == null || _renderTexture == null) return;
         _previewCamera.targetTexture = _renderTexture;
-        _previewCamera.backgroundColor = TransparentClearColor;
+        _previewCamera.backgroundColor = OpaquePreviewClearColor;
         ClearRenderTextureToTransparent();
         _previewCamera.Render();
     }
@@ -1014,6 +1169,7 @@ public class RobotScenePreviewUi : MonoBehaviour
             _mainCameraOriginalCullingMask = _mainCamera.cullingMask;
         for (int layer = PreviewLayerBase; layer < PreviewLayerBase + PreviewLayerSlotCount; layer++)
             _mainCamera.cullingMask &= ~(1 << layer);
+        _mainCamera.cullingMask &= ~(1 << TactileProbeGenesisVisual.ProbeMatrixLayer);
     }
 
     void RestoreMainCameraCullingMask()

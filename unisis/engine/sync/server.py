@@ -343,13 +343,16 @@ class UnitySyncServer:
             DEFAULT_POSE_DELTA_METERS,
             DEFAULT_QUAT_DELTA,
             DEFAULT_STATE_SYNC_HZ,
+            extract_tactile_snapshot,
             state_sync_min_interval,
+            tactile_snapshot_changed_enough,
         )
 
         self._state_sync_hz = DEFAULT_STATE_SYNC_HZ
         self._state_sync_min_interval = state_sync_min_interval(DEFAULT_STATE_SYNC_HZ)
         self._last_state_send_time = 0.0
         self._last_sent_pose_snapshot = None
+        self._last_sent_tactile_snapshot = None
         self._pose_delta_meters = DEFAULT_POSE_DELTA_METERS
         self._quat_delta = DEFAULT_QUAT_DELTA
 
@@ -939,21 +942,30 @@ class UnitySyncServer:
 
             from unisis.engine.sync.wire_state_throttle import (
                 extract_pose_snapshot,
+                extract_tactile_snapshot,
                 pose_snapshot_changed_enough,
+                tactile_snapshot_changed_enough,
             )
 
             snapshot = extract_pose_snapshot(state)
-            if not force and not pose_snapshot_changed_enough(
+            tactile_snapshot = extract_tactile_snapshot(state)
+            pose_changed = pose_snapshot_changed_enough(
                 self._last_sent_pose_snapshot,
                 snapshot,
                 position_eps=self._pose_delta_meters,
                 quat_eps=self._quat_delta,
-            ):
+            )
+            tactile_changed = tactile_snapshot_changed_enough(
+                self._last_sent_tactile_snapshot,
+                tactile_snapshot,
+            )
+            if not force and not pose_changed and not tactile_changed:
                 self._last_state_send_time = now
                 return False
 
             self._last_state_send_time = now
             self._last_sent_pose_snapshot = snapshot
+            self._last_sent_tactile_snapshot = tactile_snapshot
             self._resync_after_connect = False
 
             # Only serialize and send in background thread (no scene/backend access)

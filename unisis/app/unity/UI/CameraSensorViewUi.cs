@@ -68,6 +68,15 @@ public class CameraSensorViewUi : MonoBehaviour
     static CameraSensorViewUi s_activeDisplayOwner;
     static CameraSensorViewUi s_displayHost;
 
+    static int BuildSensorCullingMask(int excludeLayer)
+    {
+        int mask = ~(1 << excludeLayer);
+        mask &= ~(1 << TactileProbeGenesisVisual.ProbeMatrixLayer);
+        for (int layer = 24; layer <= 30; layer++)
+            mask &= ~(1 << layer);
+        return mask;
+    }
+
     public bool IsDisplayHost()
     {
         return HasAnyBoundSlot();
@@ -261,7 +270,7 @@ public class CameraSensorViewUi : MonoBehaviour
             cam.depth = 1;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = Color.black;
-            cam.cullingMask = ~(1 << excludeCullingLayer);
+            cam.cullingMask = BuildSensorCullingMask(excludeCullingLayer);
 
             RenderTexture rtRgb = new RenderTexture(resW, resH, 24, RenderTextureFormat.ARGB32);
             rtRgb.name = $"UnisisSensorRGB_{i}";

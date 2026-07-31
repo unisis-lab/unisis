@@ -1492,7 +1492,7 @@ class Unisis:
         """
         Build list of tactile sensor descriptors for Unity right-side overlay.
         Each entry: handle_id, entity_idx, link_name, link_idx_local, probe_positions (flat [x,y,z,...]),
-        normal [3], max_magnitude. Probe positions are computed from config layout.
+        normal [3], max_magnitude, probe_radius, debug_sphere_color, debug_contact_color.
         """
         out = []
         for handle_id, stored in self._sensor_handles.items():
@@ -1506,6 +1506,13 @@ class Unisis:
             layout = config.get("layout", "grid_on_plane")
             normal = list(config.get("normal", (0.0, 0.0, -1.0)))[:3]
             max_magnitude = float(config.get("max_magnitude", 1.0e-2))
+            probe_radius = float(config.get("probe_radius", 0.005))
+            debug_sphere_color = list(
+                config.get("debug_sphere_color", (1.0, 0.5, 0.0, 0.4))
+            )[:4]
+            debug_contact_color = list(
+                config.get("debug_contact_color", (1.0, 0.2, 0.0, 0.8))
+            )[:4]
             try:
                 import numpy as np
 
@@ -1549,6 +1556,9 @@ class Unisis:
                     "probe_positions": probe_positions,
                     "normal": normal,
                     "max_magnitude": max_magnitude,
+                    "probe_radius": probe_radius,
+                    "debug_sphere_color": debug_sphere_color,
+                    "debug_contact_color": debug_contact_color,
                 }
             )
         return out

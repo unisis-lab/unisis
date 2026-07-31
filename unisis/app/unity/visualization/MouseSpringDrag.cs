@@ -90,7 +90,6 @@ public class MouseSpringDrag : MonoBehaviour
             return;
         }
 
-        UnisisScreenPick.EnsureMeshCollidersForPicking();
         Vector2 screenPos = Mouse.current != null
             ? Mouse.current.position.ReadValue()
             : Vector2.zero;

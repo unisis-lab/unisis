@@ -16,6 +16,7 @@ public partial class Sync
     string _clientSceneCacheSignature;
     SceneState _sceneStateSnapshot;
     string _clientSceneCacheSkipLogKey;
+    bool _queuedClientManifestPrimed;
 
     public void SetClientCacheProfile(string profile)
     {
@@ -41,6 +42,7 @@ public partial class Sync
         _clientCacheMeshEntityIds.Clear();
         _clientSceneCacheSignature = null;
         _clientSceneCacheSkipLogKey = null;
+        ClearMeshLoadRetries();
     }
 
     /// <summary>
@@ -52,12 +54,160 @@ public partial class Sync
         _entityMeshContentHashes.Clear();
         ResetMeshBuildPipeline();
         ClearHttpTextureCache();
+        ClearMeshLoadRetries();
     }
 
     void CaptureSceneStateSnapshot(SceneState state)
     {
         if (state != null && state.entities != null && state.entities.Length > 0)
             _sceneStateSnapshot = state;
+    }
+
+    /// <summary>
+    /// Initial queue fast path: when a client scene manifest exists and every mesh/robot entity is
+    /// already in the shared pool or disk cache, hydrate snapshot + mesh cache without TCP.
+    /// </summary>
+    public bool TryFastCompleteQueueFromClientCache()
+    {
+        if (!UnisisConnectionLoadGate.IsInitialQueueActive)
+            return false;
+        if (IsBackgroundSceneConnection())
+            return false;
+
+        int port = GetActivePort();
+        if (!UnisisClientSceneCache.TryFindManifestForPort(
+                port, out string manifestPath, out UnisisClientSceneCache.ClientSceneManifest manifest))
+            return false;
+        if (manifest.entities == null || manifest.entities.Length == 0)
+            return false;
+
+        for (int i = 0; i < manifest.entities.Length; i++)
+        {
+            UnisisClientSceneCache.ClientEntityRecord rec = manifest.entities[i];
+            if (rec == null)
+                continue;
+            string shapeType = rec.shape_type ?? string.Empty;
+            if (shapeType != "robot" && shapeType != "mesh")
+                continue;
+            if (string.IsNullOrEmpty(rec.mesh_cache_key) || !IsClientMeshKeyLocal(rec.mesh_cache_key))
+                return false;
+        }
+
+        if (manifest.scene_origin_active != 0)
+        {
+            NotePythonVisualSceneOffset(new Vector3(
+                manifest.scene_origin_x,
+                manifest.scene_origin_y,
+                manifest.scene_origin_z));
+        }
+
+        SceneState state = BuildSceneStateFromClientManifest(manifest);
+        CaptureSceneStateSnapshot(state);
+        RebuildMeshDependentEntitiesFromState(state);
+        _hasReceivedAnySceneState = true;
+
+        int cached = 0;
+        for (int i = 0; i < manifest.entities.Length; i++)
+        {
+            UnisisClientSceneCache.ClientEntityRecord rec = manifest.entities[i];
+            if (rec == null || string.IsNullOrEmpty(rec.mesh_cache_key))
+                continue;
+            if (meshDataReceived.TryGetValue(rec.idx, out bool ready) && ready)
+                continue;
+
+            string cacheKey = rec.mesh_cache_key;
+            if (!UnisisSharedAssetPool.TryAcquireMeshData(cacheKey, null, out MeshDataMessage meshData) &&
+                !MeshDataLoader.TryLoadFromDiskCache(cacheKey, out meshData))
+                return false;
+
+            meshData.entity_idx = rec.idx;
+            if (!string.IsNullOrEmpty(rec.name))
+                meshData.entity_name = rec.name;
+
+            RememberEntityMeshCacheKey(rec.idx, cacheKey);
+            _clientCacheMeshEntityIds.Add(rec.idx);
+
+            var fileMsg = new MeshDataFileMessage
+            {
+                type = "mesh_data_file",
+                entity_idx = rec.idx,
+                entity_name = rec.name,
+                file_path_relative = cacheKey,
+            };
+            EnqueueLoadedMeshFile(meshData, fileMsg);
+            cached++;
+        }
+
+        UnisisLoadQueueLog.Phase(name,
+            $"FAST queue client cache port={port} meshes={cached} path={manifestPath}");
+        return IsQueueLoadSettled(0.05f);
+    }
+
+    static bool IsClientMeshKeyLocal(string cacheKey)
+    {
+        if (string.IsNullOrEmpty(cacheKey))
+            return false;
+        if (UnisisSharedAssetPool.TryAcquireMeshData(cacheKey, null, out _))
+            return true;
+        return UnisisAssetDiskCache.TryResolveMeshJsonFilePath(cacheKey, out _);
+    }
+
+    /// <summary>
+    /// During the initial load queue, enqueue all manifest meshes immediately so we do not wait for
+    /// Python to resend mesh_data_file one entity at a time when a client scene cache exists.
+    /// </summary>
+    void TryPrimeQueuedMeshesFromClientSceneCache()
+    {
+        if (_queuedClientManifestPrimed)
+            return;
+        if (!UnisisConnectionLoadGate.IsInitialQueueActive)
+            return;
+        if (IsBackgroundSceneConnection())
+            return;
+
+        int port = GetActivePort();
+        if (!UnisisClientSceneCache.TryFindManifestForPort(
+                port, out _, out UnisisClientSceneCache.ClientSceneManifest manifest))
+            return;
+        if (manifest.entities == null || manifest.entities.Length == 0)
+            return;
+
+        _queuedClientManifestPrimed = true;
+        int primed = 0;
+        for (int i = 0; i < manifest.entities.Length; i++)
+        {
+            UnisisClientSceneCache.ClientEntityRecord rec = manifest.entities[i];
+            if (rec == null || string.IsNullOrEmpty(rec.mesh_cache_key))
+                continue;
+            if (meshDataReceived.TryGetValue(rec.idx, out bool ready) && ready)
+                continue;
+
+            string cacheKey = rec.mesh_cache_key;
+            bool hasPool = UnisisSharedAssetPool.TryAcquireMeshData(cacheKey, null, out _);
+            bool hasDisk = !hasPool && UnisisAssetDiskCache.TryResolveMeshJsonFilePath(cacheKey, out _);
+            if (!hasPool && !hasDisk)
+                continue;
+
+            RememberEntityMeshCacheKey(rec.idx, cacheKey);
+            _clientCacheMeshEntityIds.Add(rec.idx);
+
+            var fileMsg = new MeshDataFileMessage
+            {
+                type = "mesh_data_file",
+                entity_idx = rec.idx,
+                entity_name = rec.name,
+                file_path_relative = rec.mesh_cache_key,
+            };
+            lock (stateLock)
+                EnqueueMeshFileMessage(fileMsg);
+            primed++;
+        }
+
+        if (primed > 0)
+        {
+            UnisisLoadQueueLog.Phase(name,
+                $"primed {primed} mesh(s) from client manifest port={port}");
+        }
     }
 
     void CaptureSceneOriginCacheMeta(SceneOriginMessage origin, string rawJson)
@@ -82,7 +232,7 @@ public partial class Sync
         if (string.IsNullOrEmpty(_unityCacheProfile) && !string.IsNullOrEmpty(_configuredCacheProfile))
             _unityCacheProfile = _configuredCacheProfile;
 
-        if (!string.Equals(prevProfile, _unityCacheProfile, StringComparison.Ordinal))
+        if (!string.Equals(prevProfile, _unityCacheProfile, StringComparison.Ordinal) && this == Sync.DefaultSync)
             UnisisMaterialOverrideStore.ReloadForSync(this);
     }
 
@@ -105,6 +255,8 @@ public partial class Sync
 
     void TickClientSceneCacheExport()
     {
+        if (UnisisConnectionLoadGate.IsInitialQueueActive)
+            return;
         TryExportClientSceneCacheIfReady();
     }
 

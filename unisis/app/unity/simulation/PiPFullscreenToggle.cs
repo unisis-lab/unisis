@@ -1546,6 +1546,8 @@ internal static class PiPFullscreenManager
     {
         if (t == null) return;
         _all.Add(t);
+        if (UnisisConnectionLoadGate.IsInitialQueueActive)
+            return;
         EnsureEnforcerExists();
         RefreshButtonsVisibility();
     }
@@ -1599,6 +1601,8 @@ internal static class PiPFullscreenManager
 
     public static void RefreshButtonsVisibility()
     {
+        if (UnisisConnectionLoadGate.IsInitialQueueActive)
+            return;
         foreach (var p in FindAllTogglesInScenes())
         {
             if (p == null) continue;
@@ -1610,6 +1614,8 @@ internal static class PiPFullscreenManager
 
     public static void EnforceRuntimeState()
     {
+        if (UnisisConnectionLoadGate.IsInitialQueueActive)
+            return;
         if (_current != null && Input.GetKeyDown(KeyCode.Escape))
         {
             _current.ExitFullscreen();

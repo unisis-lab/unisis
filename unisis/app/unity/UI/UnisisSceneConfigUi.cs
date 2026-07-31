@@ -68,26 +68,14 @@ public sealed class UnisisSceneConfigUi : MonoBehaviour
 
     void ToggleMaterialPanel()
     {
-        RuntimeMaterialPalette palette = FindMaterialPalette();
-        if (palette == null)
-        {
-            Debug.LogWarning("[UnisisSceneConfigUi] No RuntimeMaterialPalette in scene.");
-            return;
-        }
-
+        RuntimeMaterialPalette palette = RuntimeMaterialPalette.EnsureForToolbar();
         palette.EnsureUIReady();
         palette.SetVisible(!palette.IsPanelVisible);
     }
 
     void SaveMaterialOverrides()
     {
-        RuntimeMaterialPalette palette = FindMaterialPalette();
-        if (palette == null)
-        {
-            Debug.LogWarning("[UnisisSceneConfigUi] No RuntimeMaterialPalette in scene.");
-            return;
-        }
-
+        RuntimeMaterialPalette palette = RuntimeMaterialPalette.EnsureForToolbar();
         int count = UnisisMaterialOverrideStore.Save(palette, Sync.DefaultSync);
         if (count == 0)
             Debug.LogWarning("[UnisisSceneConfigUi] Nothing to save — drag materials onto meshes first.");
@@ -119,17 +107,6 @@ public sealed class UnisisSceneConfigUi : MonoBehaviour
                 reset_step_count = true
             };
         }
-    }
-
-    static RuntimeMaterialPalette FindMaterialPalette()
-    {
-        RuntimeMaterialPalette[] all = Object.FindObjectsOfType<RuntimeMaterialPalette>(true);
-        for (int i = 0; i < all.Length; i++)
-        {
-            if (all[i] != null && all[i].gameObject.scene.IsValid())
-                return all[i];
-        }
-        return null;
     }
 
     static void PlaceTopRight(RectTransform rt)

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Clean one-liner launcher for the LIBERO demo.
+# Usage:
+#   ./run_libero_demo            # run with Unity sync + policy (best-effort)
+#   ./run_libero_demo --no-policy
+#   LIBERO_SUITE=libero_goal LIBERO_TASK_ID=3 ./run_libero_demo
+
+exec conda run -n libero --live-stream python -u examples/libero_mujoco_backend_demo.py "$@"
+

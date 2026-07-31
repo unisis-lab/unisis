@@ -75,6 +75,7 @@ public class RuntimeMaterialPalette : MonoBehaviour
     /// Apply clones this so each renderer does not share one instance.
     /// </summary>
     private Material _paletteDefaultLitTemplate;
+    private static bool s_applyOverridesCoroutineRunning;
 
     private void OnDestroy()
     {
@@ -85,6 +86,24 @@ public class RuntimeMaterialPalette : MonoBehaviour
         }
     }
 
+    /// <summary>Scene palette for toolbar / drag-apply UI (not the headless apply-only instance).</summary>
+    public static RuntimeMaterialPalette EnsureForToolbar()
+    {
+        RuntimeMaterialPalette[] all = UnityEngine.Object.FindObjectsOfType<RuntimeMaterialPalette>(true);
+        for (int i = 0; i < all.Length; i++)
+        {
+            RuntimeMaterialPalette p = all[i];
+            if (p == null || !p.gameObject.scene.IsValid())
+                continue;
+            if ((p.hideFlags & HideFlags.HideAndDontSave) != 0)
+                continue;
+            return p;
+        }
+
+        var go = new GameObject("RuntimeMaterialPalette");
+        return go.AddComponent<RuntimeMaterialPalette>();
+    }
+
     private void Awake()
     {
         UnisisMaterialOverrideStore.LoadFromDiskIntoSession(this);
@@ -93,7 +112,11 @@ public class RuntimeMaterialPalette : MonoBehaviour
     private void Start()
     {
         EnsureEventSystem();
-        StartCoroutine(ApplyMaterialOverridesWhenReady());
+        if (!s_applyOverridesCoroutineRunning)
+        {
+            s_applyOverridesCoroutineRunning = true;
+            StartCoroutine(ApplyMaterialOverridesWhenReady());
+        }
 
         // EnsureUIReady (PiP material chip) may have built UI before this Start(); never clobber visibility then.
         if (_panelRt != null)
@@ -904,7 +927,8 @@ public class RuntimeMaterialPalette : MonoBehaviour
         float deadline = Time.realtimeSinceStartup + 60f;
         while (Time.realtimeSinceStartup < deadline)
         {
-            UnisisMaterialOverrideStore.TryApplyAll(this);
+            if (UnisisMaterialOverrideStore.TryApplyAll(this) > 0)
+                yield break;
             yield return new WaitForSeconds(0.5f);
         }
     }

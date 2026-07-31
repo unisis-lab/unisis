@@ -12,6 +12,7 @@ DEFAULT_POSE_DELTA_METERS = 0.001
 DEFAULT_QUAT_DELTA = 0.002
 
 PoseSnapshot = List[Tuple[str, Any, ...]]
+TactileSnapshot = List[Tuple[str, Tuple[float, ...]]]
 
 
 def state_sync_min_interval(hz: float) -> float:
@@ -79,6 +80,48 @@ def pose_snapshot_changed_enough(
             if not _vec3_close(old_row[3], new_row[3], pos_eps2):
                 return True
             if not _quat_close(old_row[4], new_row[4], quat_eps):
+                return True
+    return False
+
+
+def extract_tactile_snapshot(state: Dict[str, Any]) -> TactileSnapshot:
+    """Compact tactile fingerprint for change detection (handle_id + displacement)."""
+    snapshot: TactileSnapshot = []
+    tactile = state.get("tactile") or []
+    for entry in tactile:
+        if not isinstance(entry, dict):
+            continue
+        handle_id = entry.get("handle_id")
+        disp = entry.get("displacement")
+        if not handle_id or not isinstance(disp, (list, tuple)) or len(disp) < 3:
+            continue
+        snapshot.append((str(handle_id), tuple(float(x) for x in disp)))
+    snapshot.sort(key=lambda row: row[0])
+    return snapshot
+
+
+def tactile_snapshot_changed_enough(
+    previous: Optional[TactileSnapshot],
+    current: TactileSnapshot,
+    *,
+    displacement_eps: float = 1e-8,
+) -> bool:
+    """True when tactile displacement changed enough to warrant a Unity state send."""
+    if not current:
+        return False
+    if not previous:
+        return True
+    if len(previous) != len(current):
+        return True
+    eps = float(displacement_eps)
+    for old_row, new_row in zip(previous, current):
+        if old_row[0] != new_row[0]:
+            return True
+        old_disp, new_disp = old_row[1], new_row[1]
+        if len(old_disp) != len(new_disp):
+            return True
+        for a, b in zip(old_disp, new_disp):
+            if abs(a - b) > eps:
                 return True
     return False
 

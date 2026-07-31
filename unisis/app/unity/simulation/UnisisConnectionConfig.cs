@@ -20,6 +20,12 @@ public static class UnisisConnectionConfig
         public bool HasUseFullScreenViewport;
         public bool UseFullScreenViewport;
 
+        public bool HasLabelFontSize;
+        public int LabelFontSize;
+
+        public bool HasLabelScreenSize;
+        public float LabelScreenSize;
+
         public UnisisMapViewSettings MapViews = new UnisisMapViewSettings();
     }
 
@@ -112,6 +118,14 @@ public static class UnisisConnectionConfig
                 if (mapViewSubSection == "global" && layout.MapViews.global != null &&
                     indent >= 4 && TrySplitKeyValue(trimmed, out string globalKey, out string globalValue))
                 {
+                    string normalizedGlobalKey = globalKey.Trim().ToLowerInvariant().Replace('-', '_');
+                    if (normalizedGlobalKey == "shuffle_connections" || normalizedGlobalKey == "shuffle")
+                    {
+                        if (TryParseBool(StripInlineComment(Unquote(globalValue)), out bool shuffle))
+                            layout.MapViews.shuffleConnections = shuffle;
+                        continue;
+                    }
+
                     ApplyMapViewPoseField(layout.MapViews.global, globalKey, globalValue);
                     continue;
                 }
@@ -281,6 +295,11 @@ public static class UnisisConnectionConfig
             case "label":
                 mirror.label = value;
                 break;
+            case "region":
+            case "region_key":
+                if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int mirrorRegion))
+                    mirror.region = mirrorRegion;
+                break;
             case "position":
             case "world_position":
                 if (TryParseVector3(value, out Vector3 pos))
@@ -322,11 +341,24 @@ public static class UnisisConnectionConfig
             case "offline_cache_profile":
                 entry.cacheProfile = value;
                 break;
+            case "region":
+            case "region_key":
+                if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int entryRegion))
+                    entry.region = entryRegion;
+                break;
             case "scene_offset":
                 if (TryParseVector3(value, out Vector3 offset))
                 {
                     entry.sceneOffset = offset;
                     entry.sceneOffsetConfigured = true;
+                }
+                break;
+            case "scene_rotation":
+            case "rotation":
+                if (TryParseVector3(value, out Vector3 sceneRot))
+                {
+                    entry.sceneRotationEuler = sceneRot;
+                    entry.sceneRotationConfigured = true;
                 }
                 break;
             case "focus_camera_offset":
@@ -387,6 +419,22 @@ public static class UnisisConnectionConfig
                 {
                     layout.HasUseFullScreenViewport = true;
                     layout.UseFullScreenViewport = fullScreen;
+                }
+                break;
+            case "label_font_size":
+            case "label_fontsize":
+                if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int labelFontSize))
+                {
+                    layout.HasLabelFontSize = true;
+                    layout.LabelFontSize = labelFontSize;
+                }
+                break;
+            case "label_screen_size":
+            case "label_size":
+                if (float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float labelScreenSize))
+                {
+                    layout.HasLabelScreenSize = true;
+                    layout.LabelScreenSize = labelScreenSize;
                 }
                 break;
         }

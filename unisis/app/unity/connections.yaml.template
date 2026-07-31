@@ -13,6 +13,9 @@
 layout:
   auto_layout_viewports: false
   use_full_screen_viewport: true
+  # Task label typography (screen-constant size: scales with camera distance).
+  label_font_size: 34
+  label_screen_size: 0.1
 
 # Global map camera (digit 0 = macro; 1–9 = regions). ESC after scene focus returns to the last region.
 # rotation: Unity euler (X pitch, Y yaw, Z roll). When set, overrides look_at for camera angle.

@@ -118,8 +118,32 @@ public sealed class UnisisLogScrollUi : MonoBehaviour
             return;
         }
 
-        while (s_pendingFromNetwork.TryDequeue(out LogLine line))
+        // Drain a bounded number per frame and rebuild the layout ONCE for the whole batch.
+        // Rebuilding inside AppendEntry per row is O(rows) each, so an unbounded burst becomes
+        // O(burst x rows) of ForceRebuildLayoutImmediate and freezes the main thread.
+        int appended = 0;
+        while (appended < MaxAppendsPerFrame && s_pendingFromNetwork.TryDequeue(out LogLine line))
+        {
             ui.AppendEntry(line.time, line.text, line.color);
+            appended++;
+        }
+
+        if (appended > 0)
+            ui.RebuildAndScrollToBottom();
+    }
+
+    const int MaxAppendsPerFrame = 100;
+
+    void RebuildAndScrollToBottom()
+    {
+        if (contentRoot != null)
+            LayoutRebuilder.ForceRebuildLayoutImmediate(contentRoot);
+
+        if (scrollToBottomOnAppend && scrollRect != null)
+        {
+            Canvas.ForceUpdateCanvases();
+            scrollRect.verticalNormalizedPosition = 0f;
+        }
     }
 
     /// <summary>Called from Sync main thread batch (legacy ui_log).</summary>
@@ -177,14 +201,8 @@ public sealed class UnisisLogScrollUi : MonoBehaviour
                 Destroy(old);
         }
 
-        LayoutRebuilder.ForceRebuildLayoutImmediate(contentRoot);
-
-        if (scrollToBottomOnAppend && scrollRect != null)
-        {
-            Canvas.ForceUpdateCanvases();
-            scrollRect.verticalNormalizedPosition = 0f;
-        }
-
+        // Layout rebuild + scroll-to-bottom run once per frame batch in Update
+        // (RebuildAndScrollToBottom), not per row — a log burst would otherwise be O(burst x rows).
         if (showDebugLog)
             Debug.Log($"[UnisisLogScrollUi] + [{time}] {text}");
     }

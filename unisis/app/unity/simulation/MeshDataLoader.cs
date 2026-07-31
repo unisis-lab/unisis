@@ -1,15 +1,18 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEngine.Networking;
 
 /// <summary>
 /// Loads mesh data from local path or URL. Used internally by Sync; no need to attach to a GameObject.
-/// Supports progress logging for download and load phases.
+/// Disk cache is keyed by mesh cache key with a sidecar .hash file (server content_hash).
 /// </summary>
 public static class MeshDataLoader
 {
+    static readonly HashSet<string> s_loggedHashMismatchKeys = new HashSet<string>(StringComparer.Ordinal);
+
     /// <summary>
     /// Unity JsonUtility cannot parse NaN/Infinity. Replace them with 0.0 before parsing.
     /// </summary>
@@ -17,18 +20,12 @@ public static class MeshDataLoader
     {
         if (string.IsNullOrEmpty(json)) return json;
         string s = json;
-        // Match numbers that are exactly NaN, Infinity, -Infinity (not part of a longer token)
         s = Regex.Replace(s, @"\bNaN\b", "0.0");
         s = Regex.Replace(s, @"\b-Infinity\b", "0.0");
         s = Regex.Replace(s, @"\bInfinity\b", "0.0");
         return s;
     }
-    /// <summary>
-    /// Load mesh data from a local file path. Logs load progress (0%, 100%).
-    /// </summary>
-    /// <param name="path">Absolute or relative path to the mesh JSON file.</param>
-    /// <param name="meshData">Output mesh data; null on failure.</param>
-    /// <returns>True if load succeeded, false otherwise.</returns>
+
     public static bool LoadFromPath(string path, out Sync.MeshDataMessage meshData)
     {
         meshData = null;
@@ -38,7 +35,6 @@ public static class MeshDataLoader
             return false;
         }
 
-        LogLoadProgress(0f);
         try
         {
             string jsonContent = System.IO.File.ReadAllText(path);
@@ -49,8 +45,7 @@ public static class MeshDataLoader
                 Debug.LogError("[MeshDataLoader] LoadFromPath: JSON deserialization returned null.");
                 return false;
             }
-            LogLoadProgress(100f);
-            Debug.Log($"[MeshDataLoader] Load from path complete: entity_idx={meshData.entity_idx}, links={meshData.links?.Length ?? 0}");
+            Debug.Log($"[MeshDataLoader] Loading from path complete: entity_idx={meshData.entity_idx}, links={meshData.links?.Length ?? 0}");
             return true;
         }
         catch (Exception ex)
@@ -60,18 +55,6 @@ public static class MeshDataLoader
         }
     }
 
-    /// <summary>
-    /// Load mesh data from URL via coroutine. Reports download progress and load progress with percentage logs.
-    /// Runner must be a MonoBehaviour (e.g. Sync); no extra component needs to be attached by the user.
-    /// </summary>
-    /// <param name="runner">MonoBehaviour to run the coroutine (e.g. Sync).</param>
-    /// <param name="url">Full URL to the mesh JSON file.</param>
-    /// <param name="onDone">Called on success with the parsed mesh data.</param>
-    /// <param name="onError">Called on failure with error message.</param>
-    /// <param name="fallbackHost">
-    /// When the URL host is 0.0.0.0 and the first download fails, retry once using this host
-    /// (typically the Sync TCP peer) while keeping the mesh HTTP port from the URL.
-    /// </param>
     public static void LoadFromUrl(MonoBehaviour runner, string url,
         Action<Sync.MeshDataMessage> onDone, Action<string> onError,
         string fallbackHost = null, string meshCacheKey = null, string expectedContentHash = null)
@@ -93,12 +76,41 @@ public static class MeshDataLoader
 
         if (TryLoadFromDiskCache(cacheKey, out Sync.MeshDataMessage cachedMesh, expectedContentHash))
         {
-            Debug.Log($"[MeshDataLoader] Mesh disk cache hit: {cacheKey}");
+            Debug.Log($"[MeshDataLoader] Loading from disk cache: {cacheKey}");
+            string syncName = runner != null ? runner.name : "-";
+            UnisisLoadQueueLog.Mesh(syncName, $"disk cache HIT key={cacheKey}");
             onDone?.Invoke(cachedMesh);
             return;
         }
 
-        runner.StartCoroutine(LoadFromUrlCoroutine(url, fallbackHost, cacheKey, expectedContentHash, onDone, onError));
+        if (runner is Sync syncRunner && !UnisisConnectionLoadGate.MayRunHeavyAssetWork(syncRunner))
+        {
+            onError?.Invoke("blocked by connection load gate");
+            return;
+        }
+
+        string downloadUrl = ResolveMeshDownloadUrl(url, fallbackHost);
+        if (!string.Equals(downloadUrl, url, StringComparison.OrdinalIgnoreCase))
+            Debug.Log($"[MeshDataLoader] Mesh URL host replaced with Sync peer: {downloadUrl}");
+
+        runner.StartCoroutine(LoadFromUrlCoroutine(url, downloadUrl, fallbackHost, cacheKey, expectedContentHash, onDone, onError, runner.name));
+    }
+
+    public static string ResolveMeshDownloadUrl(string url, string fallbackHost)
+    {
+        if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(fallbackHost))
+            return url;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri uri))
+            return url;
+        if (!IsPlaceholderMeshHost(uri.Host))
+            return url;
+
+        string host = fallbackHost.Trim();
+        if (IsPlaceholderMeshHost(host))
+            return url;
+
+        var builder = new UriBuilder(uri) { Host = host };
+        return builder.Uri.AbsoluteUri;
     }
 
     public static bool TryLoadFromDiskCache(string cacheKey, out Sync.MeshDataMessage meshData, string expectedContentHash = null)
@@ -106,57 +118,48 @@ public static class MeshDataLoader
         meshData = null;
         if (string.IsNullOrEmpty(cacheKey))
             return false;
+
+        if (UnisisSharedAssetPool.TryAcquireMeshData(cacheKey, expectedContentHash, out meshData))
+            return true;
+
         if (!UnisisAssetDiskCache.TryReadMeshJson(cacheKey, out string json))
             return false;
-        if (!MeshDiskCacheMatches(json, expectedContentHash))
+
+        if (!TryParseMeshJson(json, out meshData))
+            return false;
+
+        // Local JSON is authoritative. TCP content_hash can drift across reconnects even when
+        // geometry is unchanged; never delete a valid disk cache for wire-only mismatch.
+        if (!string.IsNullOrEmpty(expectedContentHash) &&
+            UnisisAssetDiskCache.TryReadMeshHashMeta(cacheKey, out string metaHash) &&
+            !string.Equals(metaHash, expectedContentHash, StringComparison.Ordinal))
         {
-            Debug.Log($"[MeshDataLoader] Mesh disk cache stale, will refresh: {cacheKey}");
-            UnisisAssetDiskCache.TryDeleteMeshJson(cacheKey);
-            return false;
+            LogHashMismatchOnce(cacheKey, metaHash, expectedContentHash);
         }
-        return TryParseMeshJson(json, out meshData);
-    }
-
-    static bool MeshDiskCacheMatches(string json, string expectedContentHash)
-    {
-        if (string.IsNullOrEmpty(expectedContentHash))
-            return true;
-        if (!TryExtractEmbeddedContentHash(json, out string cachedHash))
-            return false;
-        return string.Equals(cachedHash, expectedContentHash, StringComparison.Ordinal);
-    }
-
-    static bool TryExtractEmbeddedContentHash(string json, out string hash)
-    {
-        hash = null;
-        if (string.IsNullOrEmpty(json))
-            return false;
-
-        string needle = "\"content_hash\":";
-        int i = json.IndexOf(needle, StringComparison.Ordinal);
-        if (i < 0)
+        else if (!string.IsNullOrEmpty(expectedContentHash) &&
+                 !UnisisAssetDiskCache.TryReadMeshHashMeta(cacheKey, out _) &&
+                 TryExtractEmbeddedContentHash(json, out string embedded) &&
+                 !string.Equals(embedded, expectedContentHash, StringComparison.Ordinal))
         {
-            needle = "\"content_hash\": ";
-            i = json.IndexOf(needle, StringComparison.Ordinal);
+            LogHashMismatchOnce(cacheKey, embedded, expectedContentHash);
         }
-        if (i < 0)
-            return false;
-        i += needle.Length;
-        while (i < json.Length && char.IsWhiteSpace(json[i]))
-            i++;
-        if (i >= json.Length || json[i] != '"')
-            return false;
-        i++;
-        int start = i;
-        while (i < json.Length && json[i] != '"')
-            i++;
-        if (i <= start)
-            return false;
-        hash = json.Substring(start, i - start);
-        return !string.IsNullOrEmpty(hash);
+
+        if (!string.IsNullOrEmpty(expectedContentHash))
+            UnisisAssetDiskCache.TryWriteMeshHashMeta(cacheKey, expectedContentHash);
+
+        UnisisSharedAssetPool.StoreMeshData(cacheKey, expectedContentHash, meshData);
+        return UnisisSharedAssetPool.TryAcquireMeshData(cacheKey, expectedContentHash, out meshData);
     }
 
-    static bool TryParseMeshJson(string jsonContent, out Sync.MeshDataMessage meshData)
+    static void LogHashMismatchOnce(string cacheKey, string localHash, string expected)
+    {
+        if (!s_loggedHashMismatchKeys.Add(cacheKey ?? localHash ?? expected))
+            return;
+        Debug.LogWarning(
+            $"[MeshDataLoader] Wire content_hash differs from disk cache for {cacheKey}; keeping local JSON (local={localHash}, wire={expected}).");
+    }
+
+    public static bool TryParseMeshJson(string jsonContent, out Sync.MeshDataMessage meshData)
     {
         meshData = null;
         if (string.IsNullOrEmpty(jsonContent))
@@ -173,38 +176,98 @@ public static class MeshDataLoader
         }
     }
 
+    static bool TryExtractEmbeddedContentHash(string json, out string hash)
+    {
+        hash = null;
+        if (string.IsNullOrEmpty(json))
+            return false;
+
+        int cacheMarker = json.IndexOf("\"_unity_mesh_cache\"", StringComparison.Ordinal);
+        if (cacheMarker >= 0 && TryExtractJsonStringField(json, cacheMarker, "content_hash", out hash))
+            return true;
+
+        return TryExtractJsonStringField(json, 0, "content_hash", out hash);
+    }
+
+    static bool TryExtractJsonStringField(string json, int searchFrom, string fieldName, out string value)
+    {
+        value = null;
+        if (string.IsNullOrEmpty(json) || string.IsNullOrEmpty(fieldName) || searchFrom < 0)
+            return false;
+
+        string needle = "\"" + fieldName + "\":";
+        int i = json.IndexOf(needle, searchFrom, StringComparison.Ordinal);
+        if (i < 0)
+        {
+            needle = "\"" + fieldName + "\": ";
+            i = json.IndexOf(needle, searchFrom, StringComparison.Ordinal);
+        }
+        if (i < 0)
+            return false;
+
+        i += needle.Length;
+        while (i < json.Length && char.IsWhiteSpace(json[i]))
+            i++;
+        if (i >= json.Length || json[i] != '"')
+            return false;
+        i++;
+        int start = i;
+        while (i < json.Length && json[i] != '"')
+            i++;
+        if (i <= start)
+            return false;
+        value = json.Substring(start, i - start);
+        return !string.IsNullOrEmpty(value);
+    }
+
     private sealed class DownloadOutcome
     {
         public bool Success;
         public string Error;
     }
 
-    private static IEnumerator LoadFromUrlCoroutine(string url, string fallbackHost, string meshCacheKey,
-        string expectedContentHash, Action<Sync.MeshDataMessage> onDone, Action<string> onError)
+    private static IEnumerator LoadFromUrlCoroutine(string originalUrl, string downloadUrl, string fallbackHost,
+        string meshCacheKey, string expectedContentHash, Action<Sync.MeshDataMessage> onDone, Action<string> onError,
+        string syncName)
     {
-        Debug.Log($"[MeshDataLoader] Download start: {url}");
+        Debug.Log($"[MeshDataLoader] Download start (HTTP): {downloadUrl}");
+        UnisisLoadQueueLog.Download(syncName, downloadUrl, 0f, "start");
         var firstAttempt = new DownloadOutcome();
-        yield return DownloadAndParseCoroutine(url, meshCacheKey, expectedContentHash, onDone, onError, firstAttempt);
+        yield return DownloadAndParseCoroutine(downloadUrl, meshCacheKey, expectedContentHash, onDone, onError, firstAttempt, syncName);
 
         if (firstAttempt.Success)
             yield break;
 
-        if (!TryBuildFallbackMeshUrl(url, fallbackHost, out string retryUrl))
+        if (!string.Equals(downloadUrl, originalUrl, StringComparison.OrdinalIgnoreCase) &&
+            TryBuildFallbackMeshUrl(originalUrl, fallbackHost, out string retryUrl) &&
+            !string.Equals(retryUrl, downloadUrl, StringComparison.OrdinalIgnoreCase))
         {
-            if (!string.IsNullOrEmpty(firstAttempt.Error))
-                Debug.LogError(
-                    $"[MeshDataLoader] Download failed: {firstAttempt.Error} " +
-                    "(mesh URL used 0.0.0.0 — set service.mesh_url_host on the Python server or use Remote host in Sync)");
+            Debug.LogWarning($"[MeshDataLoader] Retrying mesh download via Sync peer host: {retryUrl}");
+            var retryAttempt = new DownloadOutcome();
+            yield return DownloadAndParseCoroutine(retryUrl, meshCacheKey, expectedContentHash, onDone, onError, retryAttempt, syncName);
+
+            if (retryAttempt.Success)
+                yield break;
+
+            if (!string.IsNullOrEmpty(retryAttempt.Error))
+                Debug.LogError($"[MeshDataLoader] Download failed after fallback retry: {retryAttempt.Error}");
+            onError?.Invoke(retryAttempt.Error ?? firstAttempt.Error);
             yield break;
         }
 
-        Debug.LogWarning(
-            $"[MeshDataLoader] Retrying mesh download via Sync peer host: {retryUrl}");
-        var retryAttempt = new DownloadOutcome();
-        yield return DownloadAndParseCoroutine(retryUrl, meshCacheKey, expectedContentHash, onDone, onError, retryAttempt);
+        if (!string.IsNullOrEmpty(firstAttempt.Error))
+        {
+            string hint = IsPlaceholderMeshHostInUrl(originalUrl)
+                ? " (mesh URL still uses a placeholder host — check Sync connection host)"
+                : string.Empty;
+            Debug.LogError($"[MeshDataLoader] Download failed: {firstAttempt.Error}{hint}");
+        }
+        onError?.Invoke(firstAttempt.Error ?? "Mesh download failed.");
+    }
 
-        if (!retryAttempt.Success && !string.IsNullOrEmpty(retryAttempt.Error))
-            Debug.LogError($"[MeshDataLoader] Download failed after fallback retry: {retryAttempt.Error}");
+    static bool IsPlaceholderMeshHostInUrl(string url)
+    {
+        return Uri.TryCreate(url, UriKind.Absolute, out Uri uri) && IsPlaceholderMeshHost(uri.Host);
     }
 
     private static IEnumerator DownloadAndParseCoroutine(
@@ -213,7 +276,8 @@ public static class MeshDataLoader
         string expectedContentHash,
         Action<Sync.MeshDataMessage> onDone,
         Action<string> onError,
-        DownloadOutcome outcome)
+        DownloadOutcome outcome,
+        string syncName)
     {
         outcome.Success = false;
         outcome.Error = null;
@@ -221,24 +285,28 @@ public static class MeshDataLoader
         using (UnityWebRequest request = UnityWebRequest.Get(url))
         {
             request.SendWebRequest();
-            float lastReported = -1f;
+            int lastLoggedPct = -1;
             while (!request.isDone)
             {
-                float pct = request.downloadProgress * 100f;
-                if (pct - lastReported >= 1f || lastReported < 0f)
+                float progress = request.downloadProgress;
+                int pct = progress > 0f ? Mathf.Clamp(Mathf.RoundToInt(progress * 100f), 0, 99) : 0;
+                if (pct >= lastLoggedPct + 10 || (pct == 0 && lastLoggedPct < 0))
                 {
-                    lastReported = pct;
-                    LogDownloadProgress(pct);
+                    lastLoggedPct = pct;
+                    UnisisLoadQueueLog.Download(syncName, url, progress,
+                        $"downloaded={request.downloadedBytes} bytes");
                 }
                 yield return null;
             }
-            LogDownloadProgress(100f);
 
             if (request.result != UnityWebRequest.Result.Success)
             {
                 outcome.Error = request.error ?? request.result.ToString();
+                UnisisLoadQueueLog.Download(syncName, url, -1f, $"FAILED {outcome.Error}");
                 yield break;
             }
+
+            UnisisLoadQueueLog.Download(syncName, url, 1f, "download complete, parsing JSON");
 
             string jsonContent = request.downloadHandler?.text;
             if (string.IsNullOrEmpty(jsonContent))
@@ -247,25 +315,29 @@ public static class MeshDataLoader
                 yield break;
             }
 
-            if (!MeshDiskCacheMatches(jsonContent, expectedContentHash))
-            {
-                outcome.Error = "Downloaded mesh content_hash mismatch.";
-                yield break;
-            }
-
-            if (!string.IsNullOrEmpty(meshCacheKey))
-                UnisisAssetDiskCache.TryWriteMeshJson(meshCacheKey, jsonContent);
-
-            Debug.Log("[MeshDataLoader] Parse start.");
-            LogLoadProgress(0f);
             if (!TryParseMeshJson(jsonContent, out Sync.MeshDataMessage meshData))
             {
                 outcome.Error = "Deserialization failed.";
                 yield break;
             }
-            LogLoadProgress(100f);
 
-            Debug.Log($"[MeshDataLoader] Load from URL complete: entity_idx={meshData.entity_idx}, links={meshData.links?.Length ?? 0}");
+            if (!string.IsNullOrEmpty(expectedContentHash) &&
+                TryExtractEmbeddedContentHash(jsonContent, out string embedded) &&
+                !string.Equals(embedded, expectedContentHash, StringComparison.Ordinal))
+            {
+                LogHashMismatchOnce(meshCacheKey ?? url, embedded, expectedContentHash);
+            }
+
+            if (!string.IsNullOrEmpty(meshCacheKey))
+                UnisisAssetDiskCache.TryWriteMeshJson(meshCacheKey, jsonContent, expectedContentHash);
+
+            UnisisSharedAssetPool.StoreMeshData(meshCacheKey, expectedContentHash, meshData);
+            if (UnisisSharedAssetPool.TryAcquireMeshData(meshCacheKey, expectedContentHash, out Sync.MeshDataMessage pooled))
+                meshData = pooled;
+
+            Debug.Log($"[MeshDataLoader] Download complete (HTTP): entity_idx={meshData.entity_idx}, links={meshData.links?.Length ?? 0}, cache={meshCacheKey}");
+            UnisisLoadQueueLog.Mesh(syncName,
+                $"HTTP download parsed entity={meshData.entity_idx} links={meshData.links?.Length ?? 0} key={meshCacheKey}");
             onDone?.Invoke(meshData);
             outcome.Success = true;
         }
@@ -273,24 +345,9 @@ public static class MeshDataLoader
 
     private static bool TryBuildFallbackMeshUrl(string url, string fallbackHost, out string retryUrl)
     {
-        retryUrl = null;
-        if (string.IsNullOrWhiteSpace(fallbackHost))
-            return false;
-        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri uri))
-            return false;
-        if (!IsPlaceholderMeshHost(uri.Host))
-            return false;
-
-        string host = fallbackHost.Trim();
-        if (IsPlaceholderMeshHost(host))
-            return false;
-
-        var builder = new UriBuilder(uri)
-        {
-            Host = host,
-        };
-        retryUrl = builder.Uri.AbsoluteUri;
-        return !string.Equals(retryUrl, url, StringComparison.OrdinalIgnoreCase);
+        retryUrl = ResolveMeshDownloadUrl(url, fallbackHost);
+        return !string.IsNullOrEmpty(retryUrl) &&
+               !string.Equals(retryUrl, url, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsPlaceholderMeshHost(string host)
@@ -299,16 +356,6 @@ public static class MeshDataLoader
             return true;
         host = host.Trim().ToLowerInvariant();
         return host == "0.0.0.0" || host == "::" || host == "[::]";
-    }
-
-    private static void LogDownloadProgress(float percent)
-    {
-        Debug.Log($"[MeshDataLoader] Download progress: {percent:F1}%");
-    }
-
-    private static void LogLoadProgress(float percent)
-    {
-        Debug.Log($"[MeshDataLoader] Load progress: {percent:F1}%");
     }
 
     /// <summary>Origin for mesh/texture HTTP assets, e.g. http://127.0.0.1:8080.</summary>
@@ -333,7 +380,6 @@ public static class MeshDataLoader
         return $"{uri.Scheme}://{host}:{port}";
     }
 
-    /// <summary>Blocking download for texture bytes when disk/local path is unavailable.</summary>
     public static bool TryDownloadTextureBytes(string url, out byte[] bytes)
     {
         bytes = null;
@@ -347,18 +393,17 @@ public static class MeshDataLoader
             {
             }
 
-        if (request.result != UnityWebRequest.Result.Success)
-        {
-            Debug.LogWarning($"[Sync] Texture HTTP load failed: {url} ({request.error})");
-            return false;
-        }
+            if (request.result != UnityWebRequest.Result.Success)
+            {
+                Debug.LogWarning($"[Sync] Texture HTTP load failed: {url} ({request.error})");
+                return false;
+            }
 
             bytes = request.downloadHandler?.data;
             return bytes != null && bytes.Length > 0;
         }
     }
 
-    /// <summary>Blocking download for small texture images when local path is unavailable (remote Unity).</summary>
     public static bool TryDownloadTextureSync(string url, out Texture2D texture)
     {
         texture = null;

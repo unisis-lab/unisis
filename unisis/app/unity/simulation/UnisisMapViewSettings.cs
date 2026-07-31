@@ -27,6 +27,9 @@ public sealed class UnisisMapViewSettings
     public UnisisMapViewPose global = new UnisisMapViewPose { key = 0, label = "Global" };
     public List<UnisisMapViewPose> regions = new List<UnisisMapViewPose>();
 
+    [Tooltip("When true (map_views.global.shuffle_connections), randomly permute connection placements (scene_offset, region, focus pose, mirrors) at startup. Identity (label/task/host/port) travels with each scene to its new slot.")]
+    public bool shuffleConnections = false;
+
     public bool HasGlobalPose => global != null && global.IsValid;
 
     public bool HasAnyRegion

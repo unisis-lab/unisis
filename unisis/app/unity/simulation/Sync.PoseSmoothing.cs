@@ -11,6 +11,8 @@ public partial class Sync
     public float poseSmoothDurationSeconds = 0.2f;
 
     UnisisPoseSmoother _poseSmoother;
+    bool _poseSyncDeferred;
+    bool _sceneStateDeferred;
 
     void InitPoseSmoothing()
     {
@@ -25,6 +27,105 @@ public partial class Sync
         _poseSmoother.Enabled = enablePoseSmoothing;
         _poseSmoother.SmoothDurationSeconds = poseSmoothDurationSeconds;
         _poseSmoother.Tick();
+    }
+
+    void TickDeferredSceneSync()
+    {
+        bool allowSceneState = UnisisConnectionLoadGate.MayProcessSceneState(this);
+        if (!allowSceneState)
+            _sceneStateDeferred = true;
+
+        if (allowSceneState && _sceneStateDeferred && _sceneStateSnapshot != null)
+        {
+            _sceneStateDeferred = false;
+            UpdateGameObjects(_sceneStateSnapshot);
+        }
+
+        bool allowPoseUpdates = UnisisConnectionLoadGate.MayApplyPoseUpdates(this);
+        if (allowPoseUpdates)
+        {
+            if (_poseSyncDeferred)
+            {
+                _poseSyncDeferred = false;
+                if (_sceneStateSnapshot != null)
+                    ApplyPosesFromSceneState(_sceneStateSnapshot);
+            }
+
+            TickPoseSmoothing();
+            return;
+        }
+
+        _poseSyncDeferred = true;
+    }
+
+    public void SnapPosesFromCachedSceneState()
+    {
+        if (_sceneStateSnapshot == null)
+            return;
+
+        bool prevSmooth = enablePoseSmoothing;
+        enablePoseSmoothing = false;
+        ApplyPosesFromSceneState(_sceneStateSnapshot);
+        enablePoseSmoothing = prevSmooth;
+        _poseSyncDeferred = false;
+    }
+
+    void ApplyPosesFromSceneState(SceneState state)
+    {
+        if (state == null || state.entities == null)
+            return;
+
+        foreach (EntityState entityState in state.entities)
+        {
+            if (!entityMap.TryGetValue(entityState.idx, out GameObject go) || go == null)
+                continue;
+
+            if (entityState.position == null || entityState.position.Length < 3)
+                continue;
+
+            Vector3 pos = GenesisPositionToUnityLocal(entityState.position);
+            Quaternion rot = entityState.rotation != null && entityState.rotation.Length >= 4
+                ? GenesisRotationToUnityLocal(entityState.rotation)
+                : go.transform.localRotation;
+
+            ApplySmoothLocalPose(go.transform, pos, rot);
+
+            if (entityState.shape_type != "robot" || entityState.links == null ||
+                !linkMap.ContainsKey(entityState.idx))
+                continue;
+
+            Vector3 entityLocalPos = pos;
+            Quaternion entityLocalRot = rot;
+
+            foreach (LinkState linkState in entityState.links)
+            {
+                if (!linkMap[entityState.idx].ContainsKey(linkState.idx_local))
+                    continue;
+
+                GameObject linkGo = linkMap[entityState.idx][linkState.idx_local];
+
+                if (linkState.position != null && linkState.position.Length >= 3)
+                {
+                    Vector3 linkScenePos = GenesisPositionToUnityLocal(linkState.position);
+                    Vector3 localPos = Quaternion.Inverse(entityLocalRot) * (linkScenePos - entityLocalPos);
+                    Quaternion localRot = linkGo.transform.localRotation;
+
+                    if (linkState.rotation != null && linkState.rotation.Length >= 4)
+                    {
+                        Quaternion linkSceneRot = GenesisRotationToUnityLocal(linkState.rotation);
+                        localRot = Quaternion.Inverse(entityLocalRot) * linkSceneRot;
+                    }
+
+                    ApplySmoothLocalPose(linkGo.transform, localPos, localRot);
+                }
+                else if (linkState.rotation != null && linkState.rotation.Length >= 4)
+                {
+                    Quaternion linkSceneRot = GenesisRotationToUnityLocal(linkState.rotation);
+                    Quaternion localRot = Quaternion.Inverse(entityLocalRot) * linkSceneRot;
+                    ApplySmoothLocalPose(linkGo.transform, linkGo.transform.localPosition, localRot);
+                }
+            }
+        }
     }
 
     void ApplySmoothLocalPose(Transform transform, Vector3 localPos, Quaternion localRot)

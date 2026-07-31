@@ -70,7 +70,13 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
             TryToggleGodViewMenuOverlay();
 
         if (Keyboard.current.escapeKey.wasPressedThisFrame)
-            TryEnterGodViewFromEsc();
+        {
+            // If the M-summoned menu ring is up in god view, ESC just dismisses it (camera stays put).
+            if (IsGodView && IsGodViewMenuOverlayVisible)
+                SetGodViewMenuOverlayVisible(false);
+            else
+                TryEnterGodViewFromEsc();
+        }
     }
 
     static void TryEnterGodViewFromEsc()
@@ -105,7 +111,9 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
 
     static void TryToggleGodViewMenuOverlay()
     {
-        if (!IsGodViewSceneModeActive() || !IsGodView || IsUiTextInputFocused())
+        // Any global god-view (single click_god_view scene OR multi-connection overview) can summon
+        // the focus-style menu ring with M; ESC dismisses it via EnterGodView.
+        if (!IsGodView || IsUiTextInputFocused())
             return;
 
         SetGodViewMenuOverlayVisible(!IsGodViewMenuOverlayVisible);
@@ -114,7 +122,7 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
     /// <summary>Show/hide focus-style menu layout without leaving god-view scene mode.</summary>
     public static void SetGodViewMenuOverlayVisible(bool visible)
     {
-        if (!IsGodViewSceneModeActive() || !IsGodView)
+        if (!IsGodView)
             return;
 
         if (IsGodViewMenuOverlayVisible == visible)
@@ -125,27 +133,6 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
             SceneFocusEntered?.Invoke();
         else
             GodViewEntered?.Invoke();
-    }
-
-    static bool IsGodViewSceneModeActive()
-    {
-        Sync sync = Sync.DefaultSync;
-        if (sync != null && sync.ShouldClickOpenGodView)
-            return true;
-
-        Sync[] all = UnityEngine.Object.FindObjectsOfType<Sync>(true);
-        Sync sole = null;
-        int count = 0;
-        for (int i = 0; i < all.Length; i++)
-        {
-            Sync s = all[i];
-            if (s == null || !s.isActiveAndEnabled)
-                continue;
-            count++;
-            sole = s;
-        }
-
-        return count == 1 && sole != null && sole.ShouldClickOpenGodView;
     }
 
     static bool IsUiTextInputFocused()

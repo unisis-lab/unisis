@@ -3,15 +3,17 @@ using UnityEngine;
 
 /// <summary>
 /// Render-only copies of <see cref="Sync"/>'s UnisisScene at configured world poses.
-/// Shares mesh assets; syncs transforms each frame.
+/// Shares mesh assets; syncs transforms each frame via a source→clone map.
 /// </summary>
 [DisallowMultipleComponent]
+[DefaultExecutionOrder(100)]
 public class SyncMirageRenderer : MonoBehaviour
 {
     sealed class MirrorMount
     {
         public UnisisSceneMirrorEntry Config;
         public Transform Root;
+        public readonly Dictionary<Transform, Transform> SourceToClone = new Dictionary<Transform, Transform>();
     }
 
     Sync _sync;
@@ -50,6 +52,11 @@ public class SyncMirageRenderer : MonoBehaviour
     void LateUpdate()
     {
         if (_sync == null)
+            return;
+
+        // While the connection load/wake-build is in progress, skip the per-frame mirror rebuild and
+        // transform copy: with many instances this recursive GetComponent walk pegs the main thread.
+        if (UnisisConnectionLoadGate.IsPresentationSuppressed)
             return;
 
         if (_sync.WorkstationSceneHiddenByFocus)
@@ -103,10 +110,12 @@ public class SyncMirageRenderer : MonoBehaviour
             ResolveMountWorldPose(sceneRoot, cfg, out Vector3 worldPos, out Quaternion worldRot);
             mountRoot.SetPositionAndRotation(worldPos, worldRot);
 
-            for (int c = 0; c < sceneRoot.childCount; c++)
-                DuplicateRenderNode(sceneRoot.GetChild(c), mountRoot);
+            var mount = new MirrorMount { Config = cfg, Root = mountRoot };
 
-            _mounts.Add(new MirrorMount { Config = cfg, Root = mountRoot });
+            for (int c = 0; c < sceneRoot.childCount; c++)
+                DuplicateRenderNode(sceneRoot.GetChild(c), mountRoot, mount.SourceToClone);
+
+            _mounts.Add(mount);
 
             if (_showDebugLog)
             {
@@ -145,33 +154,25 @@ public class SyncMirageRenderer : MonoBehaviour
                 ResolveMountWorldPosition(sceneRoot, mount.Config),
                 ResolveMountWorldRotation(sceneRoot, mount.Config));
 
-            int childCount = sceneRoot.childCount;
-            for (int c = 0; c < childCount; c++)
+            foreach (KeyValuePair<Transform, Transform> pair in mount.SourceToClone)
             {
-                Transform src = sceneRoot.GetChild(c);
-                Transform dst = mount.Root.Find(src.name);
-                if (dst != null)
-                    CopyTransformTree(src, dst);
+                Transform src = pair.Key;
+                Transform dst = pair.Value;
+                if (src == null || dst == null)
+                {
+                    _dirty = true;
+                    continue;
+                }
+                dst.SetLocalPositionAndRotation(src.localPosition, src.localRotation);
+                dst.localScale = src.localScale;
             }
         }
     }
 
-    static void CopyTransformTree(Transform source, Transform dest)
-    {
-        dest.localPosition = source.localPosition;
-        dest.localRotation = source.localRotation;
-        dest.localScale = source.localScale;
-
-        for (int i = 0; i < source.childCount; i++)
-        {
-            Transform srcChild = source.GetChild(i);
-            Transform dstChild = dest.Find(srcChild.name);
-            if (dstChild != null)
-                CopyTransformTree(srcChild, dstChild);
-        }
-    }
-
-    static void DuplicateRenderNode(Transform source, Transform destParent)
+    static void DuplicateRenderNode(
+        Transform source,
+        Transform destParent,
+        Dictionary<Transform, Transform> sourceToClone)
     {
         if (source == null || destParent == null)
             return;
@@ -186,16 +187,17 @@ public class SyncMirageRenderer : MonoBehaviour
         cloneGo.transform.localRotation = source.localRotation;
         cloneGo.transform.localScale = source.localScale;
         cloneGo.AddComponent<MirageRenderClone>();
+        sourceToClone[source] = cloneGo.transform;
 
         MeshFilter srcFilter = source.GetComponent<MeshFilter>();
         if (srcFilter != null && srcFilter.sharedMesh != null)
         {
             MeshFilter dstFilter = cloneGo.AddComponent<MeshFilter>();
             dstFilter.sharedMesh = srcFilter.sharedMesh;
-
-            MeshCollider pickCollider = cloneGo.AddComponent<MeshCollider>();
-            pickCollider.sharedMesh = srcFilter.sharedMesh;
-            pickCollider.convex = false;
+            // Register the mirror clone for pick colliders too; without this the mirage has no
+            // MeshCollider, so Physics.RaycastAll can never hit it and clicking a "分身" does nothing
+            // (only the real body, whose meshes are registered in Sync, was selectable).
+            UnisisScreenPick.RegisterMeshForPicking(dstFilter);
         }
 
         MeshRenderer srcRenderer = source.GetComponent<MeshRenderer>();
@@ -211,7 +213,7 @@ public class SyncMirageRenderer : MonoBehaviour
         }
 
         for (int i = 0; i < source.childCount; i++)
-            DuplicateRenderNode(source.GetChild(i), cloneGo.transform);
+            DuplicateRenderNode(source.GetChild(i), cloneGo.transform, sourceToClone);
     }
 
     static bool ShouldDuplicateNode(Transform node)
@@ -243,7 +245,7 @@ public class SyncMirageRenderer : MonoBehaviour
     {
         if (sceneRoot == null || cfg == null)
             return cfg != null ? cfg.worldPosition : Vector3.zero;
-        // Offset from the live UnisisScene origin (includes YAML scene.offset), not absolute world zero.
+        // World-axis offset from UnisisScene origin (YAML mirrors.position), not rotated with scene root.
         return sceneRoot.position + cfg.worldPosition;
     }
 
@@ -263,6 +265,27 @@ public class SyncMirageRenderer : MonoBehaviour
     {
         worldPos = ResolveMountWorldPosition(sceneRoot, cfg);
         worldRot = ResolveMountWorldRotation(sceneRoot, cfg);
+    }
+
+    /// <summary>Region key for the mirror whose mount root contains <paramref name="root"/> (0 when unknown).</summary>
+    public bool TryGetMountRegion(Transform root, out int region)
+    {
+        region = 0;
+        if (root == null)
+            return false;
+
+        for (int i = 0; i < _mounts.Count; i++)
+        {
+            MirrorMount mount = _mounts[i];
+            if (mount?.Root == null || mount.Config == null)
+                continue;
+            if (root == mount.Root || root.IsChildOf(mount.Root))
+            {
+                region = mount.Config.region;
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>Iterate mirage mount roots (siblings of UnisisScene content copies).</summary>

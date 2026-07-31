@@ -24,11 +24,20 @@ public class UnisisConnectionEntry
     [Tooltip("Client offline scene cache profile (matches scene.unity.cache_profile in YAML).")]
     public string cacheProfile = "";
 
+    [Tooltip("Parent map region key (matches a map_views.regions[].key). ESC after focus returns to this region's view. 0 = global.")]
+    public int region = 0;
+
     [Tooltip("UnisisScene root local position (same meaning as scene.offset in YAML).")]
     public Vector3 sceneOffset = Vector3.zero;
 
     [Tooltip("True when connections.yaml explicitly sets scene_offset for this connection.")]
     public bool sceneOffsetConfigured;
+
+    [Tooltip("UnisisScene root local euler (degrees). YAML: scene_rotation or rotation.")]
+    public Vector3 sceneRotationEuler = Vector3.zero;
+
+    [Tooltip("True when connections.yaml explicitly sets scene_rotation for this connection.")]
+    public bool sceneRotationConfigured;
 
     [Header("Focus camera (observation view on scene select)")]
     [Tooltip("World-space offset from clicked scene/mirage root position to camera.")]
