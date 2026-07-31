@@ -247,6 +247,7 @@ def main() -> None:
             scene_yaml_path,
             project_root=str(scene_yaml_path.parents[2]),
             auto_build=True,
+            create_recording_camera=True,
         )
         env.start_recording()
         env.step(200)

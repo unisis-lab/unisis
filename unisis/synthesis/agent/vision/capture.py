@@ -78,7 +78,9 @@ def _ensure_scene_camera_handle(env: UnisisBaseEnv) -> str:
     if isinstance(handle, str) and handle:
         return handle
     raise RuntimeError(
-        "Recording camera handle is unavailable. Ensure scene is loaded with create_recording_camera=True."
+        "Recording camera handle is unavailable. Add it explicitly, e.g. "
+        "BaseEnvConfig(add_recording_camera=True) or "
+        "load_scene_from_yaml(create_recording_camera=True)."
     )
 
 

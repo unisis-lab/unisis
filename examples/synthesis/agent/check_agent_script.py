@@ -301,7 +301,7 @@ def main() -> int:
         print(f"Scene:  {scene_path}")
         print(f"Task:   {getattr(module, 'TASK_TEXT', '')}")
         print(f"Video:  {output_path}")
-        env.load_scene_from_yaml(scene_path)
+        env.load_scene_from_yaml(scene_path, create_recording_camera=True)
         env.start_recording()
         recording_started = True
         env.step(int(getattr(module, "PRE_STEPS", 100)))

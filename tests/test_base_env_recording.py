@@ -264,7 +264,7 @@ def test_base_env_rejects_genesis_only_adapter_on_other_backends() -> None:
 def test_base_env_recording_lifecycle(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr("unisis.synthesis.utils.base_env.Unisis", FakeUnisis)
 
-    env = DummyEnv(BaseEnvConfig())
+    env = DummyEnv(BaseEnvConfig(add_recording_camera=True))
     env.create_scene(auto_build=True)
 
     fake_scene = env.sim.get_scene()
@@ -291,6 +291,7 @@ def test_base_env_recording_uses_default_camera_config(monkeypatch) -> None:
             camera_lookat=(0.1, 0.2, 0.3),
             camera_fov=55.0,
             recording_camera_res=(640, 360),
+            add_recording_camera=True,
         )
     )
     env.create_scene(auto_build=False)
@@ -341,7 +342,7 @@ def test_base_env_recording_default_fps_uses_sim_dt(
 ) -> None:
     monkeypatch.setattr("unisis.synthesis.utils.base_env.Unisis", FakeUnisis)
 
-    env = DummyEnv(BaseEnvConfig(dt=0.01, recording_fps=50))
+    env = DummyEnv(BaseEnvConfig(dt=0.01, recording_fps=50, add_recording_camera=True))
     env.create_scene(auto_build=True)
 
     env.start_recording()
@@ -356,7 +357,7 @@ def test_base_env_recording_default_fps_uses_sim_dt(
 def test_base_env_recording_renders_at_target_fps(monkeypatch) -> None:
     monkeypatch.setattr("unisis.synthesis.utils.base_env.Unisis", FakeUnisis)
 
-    env = DummyEnv(BaseEnvConfig(dt=0.002, recording_fps=60))
+    env = DummyEnv(BaseEnvConfig(dt=0.002, recording_fps=60, add_recording_camera=True))
     env.create_scene(auto_build=True)
 
     env.start_recording()
@@ -441,7 +442,7 @@ def test_base_env_dataset_recording_accepts_multiview_cameras(monkeypatch) -> No
     assert register_call["camera_configs"][1]["lookat"] == (0.0, 0.0, 0.3)
     assert register_call["camera_configs"][1]["up"] == (1.0, 0.0, 0.0)
     assert register_call["camera_configs"][1]["fov"] == 45
-    assert register_call["camera_handles"] == {"wrist": "sensor_2"}
+    assert register_call["camera_handles"] == {"wrist": "sensor_1"}
     assert register_call["camera_metadata"] == {
         "front": {"width": 320, "height": 240, "channels": 3},
         "wrist": {"width": 320, "height": 240, "channels": 3},

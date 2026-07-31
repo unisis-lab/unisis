@@ -87,6 +87,8 @@ class BaseEnvConfig:
     recording_camera_pos: tuple[float, float, float] | None = None
     recording_camera_lookat: tuple[float, float, float] | None = None
     recording_camera_fov: float | None = None
+    # Add a scene recording camera (add_scene_camera) only when explicitly requested.
+    add_recording_camera: bool = False
     dataset_recorder_backend: str = "lerobot"
     dataset_output_dir: str = "output"
     dataset_repo_id: str = "unisis/cube_demo"
@@ -181,7 +183,8 @@ class UnisisBaseEnv:
             enable_unity_sync=self.config.enable_unity_sync,
             **self._genesis_scene_option_kwargs(),
         )
-        self._recording_camera_handle = self._try_add_recording_camera()
+        if self.config.add_recording_camera:
+            self._recording_camera_handle = self._try_add_recording_camera()
         self._scene_created = True
         self._step_dt_seconds = float(sim_options.dt)
 
@@ -397,7 +400,7 @@ class UnisisBaseEnv:
         project_root: str | None = None,
         scene_offset: tuple[float, float, float] | None = None,
         load_sensors: bool = True,
-        create_recording_camera: bool = True,
+        create_recording_camera: bool | None = None,
     ) -> tuple[dict[str, Any], dict[str, str]]:
         """
         Load a scene YAML, register entities, create the scene, attach sensors,
@@ -407,6 +410,10 @@ class UnisisBaseEnv:
         ``scene:`` block. Existing relative entity ``file`` paths are resolved
         against the YAML file location. Unresolved paths are preserved for backend
         asset lookup; ``file_preset`` is resolved with ``project_root``.
+
+        ``create_recording_camera`` defaults to ``None``, which defers to
+        ``self.config.add_recording_camera`` (default False): no recording camera
+        is added unless explicitly requested.
         """
         if self._scene_created:
             raise RuntimeError("Scene has already been created for this env.")
@@ -466,7 +473,12 @@ class UnisisBaseEnv:
             enable_unity_sync=yaml_enable_unity,
             **create_kwargs,
         )
-        if create_recording_camera:
+        add_recording_camera = (
+            self.config.add_recording_camera
+            if create_recording_camera is None
+            else create_recording_camera
+        )
+        if add_recording_camera:
             self._recording_camera_handle = self._try_add_recording_camera()
         else:
             self._recording_camera_handle = None

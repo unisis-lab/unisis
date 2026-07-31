@@ -207,7 +207,9 @@ def main() -> None:
         print(f"[libero record] output: {output_path}")
         print(f"[libero record] goal: {checker.problem.goal}")
 
-        env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
+        env.load_scene_from_yaml(
+            scene_yaml_path, auto_build=True, create_recording_camera=True
+        )
         env.start_recording()
         recording_started = True
 
