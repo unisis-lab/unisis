@@ -115,3 +115,50 @@ scene:
     type: mjcf
     file: ../../../assets/libero/assets/turbosquid_objects/wine_bottle/wine_bottle.xml
     position: [0.22, 0.06, 0.82]
+  sensors:
+  - entity_id: franka
+    alias: wrist
+    config:
+      type: camera
+      link: hand
+      pos: [0.0, 0.0, 0.05]
+      lookat: [0.0, 0.0, 0.2]
+      up: [1.0, 0.0, 0.0]
+      res: [320, 240]
+      fov: 75
+      near: 0.01
+      output: [rgb]
+  - entity_id: franka
+    alias: left_tactile
+    config:
+      type: tactile
+      mode: elastomer
+      link: left_finger
+      layout: grid_on_plane
+      grid_lo: [-0.006, 0.0, 0.04]
+      grid_hi: [0.008, 0.0, 0.05]
+      normal: [0.0, -1.0, 0.0]
+      nx: 16
+      ny: 16
+      probe_radius: 0.002
+      dilate_coefficient: 10.0
+      shear_coefficient: 0.05
+      twist_coefficient: 0.05
+      max_magnitude: 0.001
+  - entity_id: franka
+    alias: right_tactile
+    config:
+      type: tactile
+      mode: elastomer
+      link: right_finger
+      layout: grid_on_plane
+      grid_lo: [-0.006, 0.0, 0.04]
+      grid_hi: [0.008, 0.0, 0.05]
+      normal: [0.0, -1.0, 0.0]
+      nx: 16
+      ny: 16
+      probe_radius: 0.002
+      dilate_coefficient: 10.0
+      shear_coefficient: 0.05
+      twist_coefficient: 0.05
+      max_magnitude: 0.001
