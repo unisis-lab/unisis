@@ -7,6 +7,8 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 PIDS=()
 START_SLEEP_SECONDS=15
 FPS_SCENE_YAML=""
+LOG_DIR="${SCRIPT_DIR}/logs"
+RUN_DIR=""
 DEMO_ARGS=()
 LIBERO_BASKET_SCENES=(
   "franka_alphabet_soup_basket.yaml"
@@ -29,6 +31,8 @@ Batch-start synthesis demos. Demo arguments are passed to every Python script.
 
 Options:
   --fps-scene YAML  Show only FPS lines from the process using this scene YAML.
+  --log-dir DIR    Base directory for per-run logs. Default: <script_dir>/logs.
+                   Each run creates a timestamped subdirectory.
   --sleep SECONDS  Seconds to wait after each demo starts. Default: 15.
   -h, --help       Show this help message.
 
@@ -36,6 +40,7 @@ Examples:
   $0 --vis
   $0 --sleep 5 --vis
   $0 --fps-scene franka_ketchup_basket.yaml --vis
+  $0 --log-dir /tmp/demo_logs --vis
 EOF
 }
 
@@ -56,6 +61,14 @@ parse_args() {
           exit 2
         fi
         FPS_SCENE_YAML="$2"
+        shift 2
+        ;;
+      --log-dir)
+        if [[ $# -lt 2 ]]; then
+          echo "Error: --log-dir requires a value." >&2
+          exit 2
+        fi
+        LOG_DIR="$2"
         shift 2
         ;;
       -h|--help)
@@ -106,15 +119,16 @@ start_demo() {
   local scene_yaml="$3"
   shift 3
 
-  echo "Starting ${script_name} with scene ${scene_yaml} on port ${port}"
+  local log_file="${RUN_DIR}/${script_name}_${port}.log"
+  echo "Starting ${script_name} with scene ${scene_yaml} on port ${port} (log: ${log_file})"
   if matches_fps_scene "${scene_yaml}"; then
     uv run python "examples/synthesis/demo/${script_name}.py" \
       "$@" --show-fps-console --port "${port}" \
-      > >(grep --line-buffered -i "fps") \
-      2> >(grep --line-buffered -i "fps" >&2) &
+      > >(tee -a "${log_file}" | grep --line-buffered -i "fps") \
+      2> >(tee -a "${log_file}" >&2 | grep --line-buffered -i "fps" >&2) &
   else
     uv run python "examples/synthesis/demo/${script_name}.py" \
-      "$@" --port "${port}" >/dev/null 2>&1 &
+      "$@" --port "${port}" > "${log_file}" 2>&1 &
   fi
   PIDS+=("$!")
 
@@ -130,6 +144,10 @@ trap cleanup EXIT
 parse_args "$@"
 
 cd "${REPO_ROOT}"
+
+RUN_DIR="${LOG_DIR}/$(date +%Y-%m-%d_%H-%M-%S)"
+mkdir -p "${RUN_DIR}"
+echo "Logs for this run: ${RUN_DIR}"
 
 start_demo "franka_black_bowl_bottom_drawer_demo" 6088 \
   "franka_black_bowl_bottom_drawer.yaml" "${DEMO_ARGS[@]}"
