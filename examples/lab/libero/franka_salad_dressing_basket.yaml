@@ -17,7 +17,7 @@ scene:
 
   sim_options:
     dt: 0.002
-    substeps: 20
+    substeps: 5
     gravity: [0.0, 0.0, -9.81]
 
   rigid_options:
