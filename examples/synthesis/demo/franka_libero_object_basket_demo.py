@@ -127,7 +127,7 @@ LIBERO_BASKET_TASKS: tuple[LiberoBasketTask, ...] = (
         object_name="ketchup_1",
         grasp_kwargs=_world_center_up_grasp(
             world_top_inset=0.015,
-            closing_axis="world_x",
+            closing_axis="object_short_axis",
         ),
         placement_kwargs=_basket_placement(
             bottom_clearance=0.2,
