@@ -14,10 +14,8 @@ from unisis.synthesis.utils import (
     put_into_region,
 )
 from unisis.synthesis.utils.libero_goal_checker import print_libero_goal_evaluation
-from unisis.synthesis.utils.tactile_live_plot import (
-    install_tactile_live_plots,
-    patch_env_step_for_tactile_plots,
-)
+
+SCENE_YAML = "examples/synthesis/scene_yaml/libero/libero_object/pick_up_the_alphabet_soup_and_place_it_in_the_basket.yaml"
 
 ALPHABET_SOUP_NAME = "alphabet_soup_1"
 BASKET_NAME = "basket_1"
@@ -55,7 +53,7 @@ BASKET_PLACEMENT_KWARGS = {
 
 def put_alphabet_soup_in_basket(env: UnisisBaseEnv) -> None:
     grasp_object(env, ALPHABET_SOUP_NAME, grasp_kwargs=ALPHABET_SOUP_GRASP_KWARGS)
-    close_gripper(env, bound_object=ALPHABET_SOUP_NAME)
+    close_gripper(env)
     move_relative_pose(env, position=(0.0, 0.0, 0.2))
     put_into_region(
         env,
@@ -64,45 +62,41 @@ def put_alphabet_soup_in_basket(env: UnisisBaseEnv) -> None:
         region=BASKET_CONTAIN_REGION,
         placement_kwargs=BASKET_PLACEMENT_KWARGS,
     )
-    open_gripper(env, bound_object=ALPHABET_SOUP_NAME)
+    open_gripper(env)
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 
-def main(show_viewer: bool = False) -> None:
-    scene_yaml = "examples/synthesis/scene_yaml/libero/libero_object/pick_up_the_alphabet_soup_and_place_it_in_the_basket.yaml"
+def run_task(env: UnisisBaseEnv) -> None:
+    put_alphabet_soup_in_basket(env)
 
-    scene_yaml_path = Path(scene_yaml).expanduser().resolve()
+
+def main(show_viewer: bool = False, seed: int | None = None) -> None:
+    scene_yaml_path = Path(SCENE_YAML).expanduser().resolve()
     env = UnisisBaseEnv(
         BaseEnvConfig(
             device=Device.CPU,
             genesis_precision="32",
+            genesis_init_kwargs={"seed": seed} if seed is not None else {},
             show_viewer=show_viewer,
             enable_unity_sync=True,
             auto_add_ground=False,
         )
     )
 
-    plot_session = None
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
-        plot_session = install_tactile_live_plots(env, enabled=show_viewer)
-        patch_env_step_for_tactile_plots(env, plot_session)
+        env.step(200)
+        run_task(env)
 
-        while True:
-            open_gripper(env, bound_object=ALPHABET_SOUP_NAME)
-            env.step(200)
-            put_alphabet_soup_in_basket(env)
-            env.step(1000)
-            print_libero_goal_evaluation(env, scene_yaml_path)
-            env.sim.reset_scene()
+        env.step(1000)
+        print_libero_goal_evaluation(env, scene_yaml_path)
     finally:
-        if plot_session is not None:
-            plot_session.close()
         env.close()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("-v", "--vis", action="store_true", help="Enable viewer.")
+    parser.add_argument("--seed", type=int, default=None, help="Genesis random seed.")
     args = parser.parse_args()
-    main(show_viewer=args.vis)
+    main(show_viewer=args.vis, seed=args.seed)

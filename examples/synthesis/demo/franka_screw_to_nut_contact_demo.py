@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
+import gc
 import importlib.util
+import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Callable
@@ -45,6 +48,11 @@ def parse_args() -> argparse.Namespace:
         "--vis",
         action="store_true",
         help="Show Genesis viewer (Unisis physics backend window).",
+    )
+    parser.add_argument(
+        "--show-fps-console",
+        action="store_true",
+        help="Show Genesis FPS logs in the console.",
     )
     return parser.parse_args()
 
@@ -94,6 +102,15 @@ def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
     )
 
 
+def release_episode_memory() -> None:
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except (AttributeError, OSError):
+            pass
+
+
 def run_screw_to_nut_episode(env: UnisisBaseEnv) -> None:
     env.step(200)
     insert_screw_to_nut(env)
@@ -110,6 +127,7 @@ if __name__ == "__main__":
             device=Device.CPU,
             backend="genesis",
             genesis_precision="32",
+            show_fps_console=args.show_fps_console,
             show_viewer=args.vis,
             enable_unity_sync=True,
         )
@@ -135,5 +153,6 @@ if __name__ == "__main__":
             run_screw_to_nut_episode(env)
             print(f"[episode] done: {run_count}; resetting scene.")
             env.sim.reset_scene()
+            release_episode_memory()
     finally:
         env.close()

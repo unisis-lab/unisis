@@ -16,6 +16,8 @@ from unisis.synthesis.utils import (
 from unisis.synthesis.utils.api.primitives import *
 from unisis.synthesis.utils.libero_goal_checker import print_libero_goal_evaluation
 
+SCENE_YAML = "examples/synthesis/scene_yaml/libero/libero_10/KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it.yaml"
+
 STOVE_NAME = "flat_stove_1"
 STOVE_SWITCH_LINK_NAME = "button"
 STOVE_COOK_REGION_NAME = "cook_region"
@@ -200,15 +202,15 @@ def put_moka_pot_on_stove(env: UnisisBaseEnv) -> None:
                 "local_aabb": {
                     "init": {},
                     "context": {
-                        "local_aabb_surface_offset": -0.012,
+                        "local_aabb_surface_offset": -0.032,
                         "local_aabb_direction": "+z",
-                        "local_aabb_center_offset": (0, 0.05, 0),
+                        "local_aabb_center_offset": (0, 0.055, 0),
                     },
                 }
             },
         },
     )
-    close_gripper(env, grasp_force=(-22, -22.9))
+    close_gripper(env, grasp_force=(-10, -10))
     move_relative_pose(env, position=(0.0, 0.0, 0.05), planner="cartesian_push")
     put_on_region(
         env,
@@ -223,14 +225,18 @@ def put_moka_pot_on_stove(env: UnisisBaseEnv) -> None:
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 
-def main(show_viewer: bool = False) -> None:
-    scene_yaml = "examples/synthesis/scene_yaml/libero/libero_10/KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it.yaml"
+def run_task(env: UnisisBaseEnv) -> None:
+    turn_on_the_stove(env)
+    put_moka_pot_on_stove(env)
 
-    scene_yaml_path = Path(scene_yaml).expanduser().resolve()
+
+def main(show_viewer: bool = False, seed: int | None = None) -> None:
+    scene_yaml_path = Path(SCENE_YAML).expanduser().resolve()
     env = UnisisBaseEnv(
         BaseEnvConfig(
             device=Device.CPU,
             genesis_precision="32",
+            genesis_init_kwargs={"seed": seed} if seed is not None else {},
             show_viewer=show_viewer,
             enable_unity_sync=False,
             auto_add_ground=False,
@@ -242,9 +248,9 @@ def main(show_viewer: bool = False) -> None:
 
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
+        env.step(200)
         print_button_physics(env, scene_yaml_path)
-        turn_on_the_stove(env)
-        put_moka_pot_on_stove(env)
+        run_task(env)
         env.step(10)
         print_libero_goal_evaluation(env, scene_yaml_path)
         if show_viewer:
@@ -256,5 +262,6 @@ def main(show_viewer: bool = False) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("-v", "--vis", action="store_true", help="Enable viewer.")
+    parser.add_argument("--seed", type=int, default=None, help="Genesis random seed.")
     args = parser.parse_args()
-    main(show_viewer=args.vis)
+    main(show_viewer=args.vis, seed=args.seed)

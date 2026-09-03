@@ -75,6 +75,134 @@ def hide_robot_target_debug_frame(env: UnisisBaseEnv) -> None:
     _update_debug_objects(env, frames, current_transforms, ("target",))
 
 
+# TODO: 增强 preview_grasp_object_pose_sequence 给 LLM 的判断信息
+#
+# - [x] 实际 IK 后的 EE pose
+#   - 在 set 到 pregrasp 后记录实际 `ee_pos/ee_quat`
+#   - 在 set 到 grasp 后记录实际 `ee_pos/ee_quat`
+#   - 计算 target pose vs actual pose 的位置误差和旋转误差
+#   - 输出到 `pose_sequence_debug.pregrasp.actual_ee_pose`
+#   - 输出到 `pose_sequence_debug.grasp.actual_ee_pose`
+#
+# - [ ] 相对物体的几何关系
+#   - 记录 object world pose
+#   - 记录 object local/world bounds 或 AABB/OBB 信息
+#   - 把 `grasp_pos/pregrasp_pos` 转到 object local frame
+#   - 输出 `grasp_pos_local/pregrasp_pos_local`
+#
+# - [ ] 接近方向和抓取方向解释
+#   - 输出 `approach_axis_world`
+#   - 输出 `closing_axis_world`
+#   - 转换并输出 `approach_axis_object`
+#   - 转换并输出 `closing_axis_object`
+#   - 从 `candidate.metadata` 提取 `local_aabb_direction/center_offset/surface_offset/approach_rotation` 等语义字段
+#
+# - [ ] 关节/IK 可行性
+#   - 记录 `pregrasp_qpos/grasp_qpos`
+#   - 计算当前 qpos 到 pregrasp 的 delta
+#   - 计算 pregrasp 到 grasp 的 delta
+#   - 如 adapter/robot 能拿到 joint limits，则计算最小 joint limit margin
+#   - 输出 `ik_debug.pregrasp` 和 `ik_debug.grasp`
+#
+# - [ ] 图片/截图
+#   - 在 pregrasp pose set 后保存一张 RGB 图
+#   - 在 grasp pose set 后保存一张 RGB 图
+#   - 输出图片路径到 `pose_sequence_debug.preview_images`
+#   - 默认保存到 `output/debug/grasp_preview/`
+#   - 允许参数控制是否截图，例如 `capture_images: bool = False`
+#
+# - [ ] 返回结构整理
+#   - 新增统一字段 `pose_sequence_debug`
+#   - 保留现有 `candidate_debug/pregrasp_qpos/grasp_qpos/preview_pose_sequence`
+#   - 所有给 LLM 的字段尽量 JSON-friendly
+def preview_grasp_object_pose_sequence(
+    env: UnisisBaseEnv,
+    object_name: str,
+    *,
+    grasp_kwargs: dict[str, Any] | None = None,
+    hold_steps: int = 120,
+    restore_steps: int = 1,
+    restore: bool = True,
+) -> dict[str, Any]:
+    """Temporarily snap the robot to grasp preview poses, then restore state.
+
+    This debug helper first calls ``grasp_object(..., preview=True)`` to compute
+    the selected grasp candidate and hand poses without executing motion. It
+    then solves IK for the pregrasp and grasp poses, directly sets robot DOFs to
+    each pose for viewer inspection, and restores the backend state captured
+    before preview.
+    """
+
+    from ..api.primitives.grasp import grasp_object
+
+    snapshot = env.sim.get_backend_state()
+    robot_adapter = env.require_robot_adapter()
+    qpos_sequence: dict[str, np.ndarray] = {}
+    pose_sequence_debug: dict[str, Any] = {}
+    restored = False
+    try:
+        result = grasp_object(
+            env,
+            object_name,
+            grasp_kwargs=grasp_kwargs,
+            preview=True,
+        )
+        current_qpos = robot_adapter.get_current_qpos()
+        pregrasp_qpos = robot_adapter.solve_ik_to_pose(
+            target_pos=result["pregrasp_pos"],
+            target_quat=result["pregrasp_quat"],
+            init_qpos=current_qpos if current_qpos.size else None,
+        )
+        _set_robot_motion_qpos(env, robot_adapter, pregrasp_qpos)
+        qpos_sequence["pregrasp_qpos"] = np.asarray(
+            pregrasp_qpos, dtype=np.float64
+        ).reshape(-1)
+        env.step(max(0, int(hold_steps)))
+        pose_sequence_debug["pregrasp"] = _ee_pose_debug(
+            robot_adapter,
+            target_pos=result["pregrasp_pos"],
+            target_quat=result["pregrasp_quat"],
+        )
+
+        grasp_qpos = robot_adapter.solve_ik_to_pose(
+            target_pos=result["grasp_pos"],
+            target_quat=result["grasp_quat"],
+            init_qpos=pregrasp_qpos,
+        )
+        _set_robot_motion_qpos(env, robot_adapter, grasp_qpos)
+        qpos_sequence["grasp_qpos"] = np.asarray(grasp_qpos, dtype=np.float64).reshape(
+            -1
+        )
+        env.step(max(0, int(hold_steps)))
+        pose_sequence_debug["grasp"] = _ee_pose_debug(
+            robot_adapter,
+            target_pos=result["grasp_pos"],
+            target_quat=result["grasp_quat"],
+        )
+
+        result.update(qpos_sequence)
+        result["pose_sequence_debug"] = pose_sequence_debug
+        result["preview_pose_sequence"] = {
+            "object_name": object_name,
+            "hold_steps": int(hold_steps),
+            "restore_steps": int(restore_steps),
+            "visited_pregrasp": True,
+            "visited_grasp": True,
+            "restored": False,
+        }
+        return result
+    finally:
+        if restore:
+            env.sim.reset_backend_state(snapshot)
+            restored = True
+            if restore_steps > 0:
+                env.step(int(restore_steps))
+        # The returned dict is unavailable if an exception was raised before
+        # assignment, but the restoration still matters for interactive use.
+        if "result" in locals() and "preview_pose_sequence" in result:
+            result["preview_pose_sequence"]["restored"] = restored
+
+
 def build_contact_axis_debug_pose(
     candidate: Any,
     object_pos: Any,
@@ -136,6 +264,81 @@ def hidden_transform() -> np.ndarray:
     transform = np.eye(4, dtype=np.float64)
     transform[:3, 3] = _HIDDEN_TRANSLATION.copy()
     return transform
+
+
+def _set_robot_motion_qpos(
+    env: UnisisBaseEnv,
+    robot_adapter: Any,
+    qpos: Any,
+) -> None:
+    qpos_arr = np.asarray(qpos, dtype=np.float64).reshape(-1)
+    motion_joint_indices = robot_adapter.get_motion_joint_indices()
+    robot_entity = robot_adapter.robot_entity
+    if motion_joint_indices:
+        max_index = max(motion_joint_indices)
+        if qpos_arr.size > max_index:
+            qpos_arr = qpos_arr[motion_joint_indices]
+        elif qpos_arr.size != len(motion_joint_indices):
+            raise ValueError(
+                "IK qpos shape is incompatible with robot motion joint indices: "
+                f"qpos size={qpos_arr.size}, motion joints={len(motion_joint_indices)}."
+            )
+        robot_entity.set_dofs_position(qpos_arr, motion_joint_indices)
+        robot_adapter.get_backend_robot().control_dofs_position(
+            qpos_arr,
+            motion_joint_indices,
+        )
+    else:
+        robot_entity.set_dofs_position(qpos_arr)
+        robot_adapter.get_backend_robot().control_dofs_position(qpos_arr)
+    if hasattr(robot_entity, "zero_all_dofs_velocity"):
+        robot_entity.zero_all_dofs_velocity()
+    scene = env.sim.get_scene()
+    if scene is not None and hasattr(scene, "visualizer"):
+        visualizer = getattr(scene, "visualizer", None)
+        if hasattr(visualizer, "update"):
+            visualizer.update()
+
+
+def _ee_pose_debug(
+    robot_adapter: Any,
+    *,
+    target_pos: Any,
+    target_quat: Any,
+) -> dict[str, Any]:
+    actual_pos, actual_quat = robot_adapter.get_ee_pose()
+    target_pos_arr = np.asarray(target_pos, dtype=np.float64).reshape(-1)
+    target_quat_arr = np.asarray(target_quat, dtype=np.float64).reshape(-1)
+    actual_pos_arr = np.asarray(actual_pos, dtype=np.float64).reshape(-1)
+    actual_quat_arr = np.asarray(actual_quat, dtype=np.float64).reshape(-1)
+    pos_err = actual_pos_arr - target_pos_arr
+    return {
+        "target_ee_pose": {
+            "pos": target_pos_arr.tolist(),
+            "quat": target_quat_arr.tolist(),
+        },
+        "actual_ee_pose": {
+            "pos": actual_pos_arr.tolist(),
+            "quat": actual_quat_arr.tolist(),
+        },
+        "pose_error": {
+            "pos_err": pos_err.tolist(),
+            "pos_err_norm_m": float(np.linalg.norm(pos_err)),
+            "rot_err_deg": _quat_angular_error_deg(
+                target_quat_arr,
+                actual_quat_arr,
+            ),
+        },
+    }
+
+
+def _quat_angular_error_deg(target_quat: Any, actual_quat: Any) -> float:
+    target_rot = quat_to_rotmat_wxyz(target_quat)
+    actual_rot = quat_to_rotmat_wxyz(actual_quat)
+    relative_rot = target_rot.T @ actual_rot
+    trace = float(np.trace(relative_rot))
+    cos_theta = np.clip((trace - 1.0) * 0.5, -1.0, 1.0)
+    return float(np.rad2deg(np.arccos(cos_theta)))
 
 
 def _ensure_debug_frames(

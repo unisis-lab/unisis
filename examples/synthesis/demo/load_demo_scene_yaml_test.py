@@ -65,7 +65,9 @@ if __name__ == "__main__":
         args = parse_args()
         scene_yaml = args.scene_yaml
         print(scene_yaml)
-        env.load_scene_from_yaml(resolve_scene_yaml_path(scene_yaml))
+        env.load_scene_from_yaml(
+            resolve_scene_yaml_path(scene_yaml), create_recording_camera=True
+        )
         install_unity_robot_telemetry(env, log_prefix="load_demo_test")
         run_count = 0
         success_count = 0

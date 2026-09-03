@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 
+from ..debug.attached_plan import (
+    attached_plan_debug_enabled,
+    replay_attached_plan_contacts,
+)
 from ..engines.grasp.geometry import to_numpy
 from .base_adapter import RobotAdapter
 
@@ -125,6 +130,22 @@ class GenesisAdapter(RobotAdapter):
         self._joint_indices_cache: list[int] | None = None
         self._motion_joint_indices_cache: list[int] | None = None
         self._gripper_weld_bindings: dict[int, tuple[int, int]] = {}
+        # Genesis plan_path tuning; override after env.load_scene_from_yaml() if needed.
+        self.plan_path_max_retry = 5
+        self.plan_path_max_retry_with_attached = 20
+        self.plan_path_max_nodes = 2000
+        self.plan_path_max_nodes_with_attached = 10000
+        self._capture_backend_state: Callable[[], Any] | None = None
+        self._restore_backend_state: Callable[[Any], None] | None = None
+
+    def set_backend_state_manager(
+        self,
+        capture: Callable[[], Any],
+        restore: Callable[[Any], None],
+    ) -> None:
+        """Bind whole-scene state capture/restore for planner failure recovery."""
+        self._capture_backend_state = capture
+        self._restore_backend_state = restore
 
     @staticmethod
     def _array_or_default(
@@ -455,6 +476,29 @@ class GenesisAdapter(RobotAdapter):
         attached_entity.set_pos(pos, zero_velocity=True)
         attached_entity.set_quat(quat, zero_velocity=True)
 
+    def _capture_planning_state(self) -> Any | None:
+        if self._capture_backend_state is None:
+            return None
+        try:
+            return self._capture_backend_state()
+        except Exception as exc:
+            print(
+                "[GenesisAdapter.plan_to_pose] Failed to capture planning state: "
+                f"{type(exc).__name__}: {exc}"
+            )
+            return None
+
+    def _restore_planning_state(self, state: Any | None) -> None:
+        if state is None or self._restore_backend_state is None:
+            return
+        try:
+            self._restore_backend_state(state)
+        except Exception as exc:
+            print(
+                "[GenesisAdapter.plan_to_pose] Failed to restore planning state: "
+                f"{type(exc).__name__}: {exc}"
+            )
+
     def _ik_interpolation_plan(
         self,
         *,
@@ -487,6 +531,86 @@ class GenesisAdapter(RobotAdapter):
             path.append(q_seed.copy())
         return path
 
+    def _run_genesis_plan_path(
+        self,
+        robot: Any,
+        *,
+        qpos_goal: Any,
+        num_waypoints: int,
+        planner_max_nodes: int,
+        planner_max_retry: int,
+        planning_entity: Any | None,
+        smooth_path: bool,
+    ) -> tuple[Any, Any]:
+        return robot.plan_path(
+            qpos_goal=qpos_goal,
+            num_waypoints=num_waypoints,
+            max_nodes=planner_max_nodes,
+            max_retry=planner_max_retry,
+            smooth_path=smooth_path,
+            return_valid_mask=True,
+            ee_link_name=self.get_ee_link_name()
+            if planning_entity is not None
+            else None,
+            with_entity=planning_entity,
+        )
+
+    def _plan_to_pose_ik_fallback(
+        self,
+        *,
+        target_pos: Any,
+        target_quat: Any,
+        num_waypoints: int,
+        reason: str,
+    ) -> list[np.ndarray]:
+        print(
+            f"[GenesisAdapter.plan_to_pose] {reason} Falling back to IK interpolation."
+        )
+        return self._ik_interpolation_plan(
+            target_pos=target_pos,
+            target_quat=target_quat,
+            num_waypoints=num_waypoints,
+            init_qpos=self.get_current_qpos(),
+        )
+
+    def _plan_to_pose_invalid_path_fallback(
+        self,
+        *,
+        target_pos: Any,
+        target_quat: Any,
+        num_waypoints: int,
+        planner_max_nodes: int,
+        planner_max_retry: int,
+        attached_entity: Any | None,
+    ) -> list[np.ndarray]:
+        target_pos_arr = np.asarray(target_pos, dtype=np.float64).reshape(-1)
+        target_quat_arr = np.asarray(target_quat, dtype=np.float64).reshape(-1)
+        current_ee_pos, current_ee_quat = self.get_ee_pose()
+        attached_name = (
+            None
+            if attached_entity is None
+            else getattr(
+                attached_entity,
+                "name",
+                getattr(attached_entity, "uid", type(attached_entity).__name__),
+            )
+        )
+        message = (
+            "Genesis motion planner returned no valid path. "
+            f"target_pos={np.array2string(target_pos_arr, precision=4, suppress_small=True)} "
+            f"target_quat={np.array2string(target_quat_arr, precision=4, suppress_small=True)} "
+            f"current_ee_pos={np.array2string(current_ee_pos, precision=4, suppress_small=True)} "
+            f"current_ee_quat={np.array2string(current_ee_quat, precision=4, suppress_small=True)} "
+            f"num_waypoints={num_waypoints} attached_entity={attached_name} "
+            f"max_nodes={planner_max_nodes} max_retry={planner_max_retry}"
+        )
+        return self._plan_to_pose_ik_fallback(
+            target_pos=target_pos,
+            target_quat=target_quat,
+            num_waypoints=num_waypoints,
+            reason=message,
+        )
+
     def plan_to_pose(
         self,
         *,
@@ -503,6 +627,7 @@ class GenesisAdapter(RobotAdapter):
             if attached_entity is not None
             else None
         )
+        planning_state = self._capture_planning_state()
         try:
             qpos_goal = self.solve_ik_to_pose(
                 target_pos=target_pos,
@@ -510,32 +635,80 @@ class GenesisAdapter(RobotAdapter):
                 init_qpos=self.get_current_qpos(),
             )
 
-            path, is_valid = robot.plan_path(
-                qpos_goal=qpos_goal,
-                num_waypoints=num_waypoints,
-                max_retry=5,
-                smooth_path=True,
-                return_valid_mask=True,
-                ee_link_name=self.get_ee_link_name()
+            planner_max_nodes = (
+                self.plan_path_max_nodes_with_attached
                 if planning_entity is not None
-                else None,
-                with_entity=planning_entity,
+                else self.plan_path_max_nodes
             )
+            planner_max_retry = (
+                self.plan_path_max_retry_with_attached
+                if planning_entity is not None
+                else self.plan_path_max_retry
+            )
+            try:
+                path, is_valid = self._run_genesis_plan_path(
+                    robot,
+                    qpos_goal=qpos_goal,
+                    num_waypoints=num_waypoints,
+                    planner_max_nodes=planner_max_nodes,
+                    planner_max_retry=planner_max_retry,
+                    planning_entity=planning_entity,
+                    smooth_path=True,
+                )
+            except Exception as exc:
+                print(
+                    "[GenesisAdapter.plan_to_pose] Genesis motion planner raised "
+                    f"{type(exc).__name__}: {exc} with smooth_path=True. "
+                    "Retrying with smooth_path=False."
+                )
+                self._restore_planning_state(planning_state)
+                try:
+                    path, is_valid = self._run_genesis_plan_path(
+                        robot,
+                        qpos_goal=qpos_goal,
+                        num_waypoints=num_waypoints,
+                        planner_max_nodes=planner_max_nodes,
+                        planner_max_retry=planner_max_retry,
+                        planning_entity=planning_entity,
+                        smooth_path=False,
+                    )
+                except Exception as retry_exc:
+                    self._restore_planning_state(planning_state)
+                    return self._plan_to_pose_ik_fallback(
+                        target_pos=target_pos,
+                        target_quat=target_quat,
+                        num_waypoints=num_waypoints,
+                        reason=(
+                            "Genesis motion planner raised "
+                            f"{type(retry_exc).__name__}: {retry_exc} "
+                            "with smooth_path=False."
+                        ),
+                    )
 
             valid = bool(to_numpy(is_valid).reshape(-1)[0])
             if not valid:
-                print(
-                    "Genesis motion planner returned no valid path; "
-                    "falling back to IK interpolation."
-                )
-                return self._ik_interpolation_plan(
+                self._restore_planning_state(planning_state)
+                return self._plan_to_pose_invalid_path_fallback(
                     target_pos=target_pos,
                     target_quat=target_quat,
                     num_waypoints=num_waypoints,
-                    init_qpos=self.get_current_qpos(),
+                    planner_max_nodes=planner_max_nodes,
+                    planner_max_retry=planner_max_retry,
+                    attached_entity=attached_entity,
                 )
 
             waypoints = [to_numpy(waypoint).reshape(-1) for waypoint in path]
+            if (
+                attached_plan_debug_enabled()
+                and attached_entity is not None
+                and planning_entity is not None
+            ):
+                replay_attached_plan_contacts(
+                    robot_adapter=self,
+                    path=waypoints,
+                    attached_entity=attached_entity,
+                    planning_entity=planning_entity,
+                )
             # waypoints.append(qpos_goal)
             return waypoints
         finally:

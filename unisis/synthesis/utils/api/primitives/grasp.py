@@ -11,7 +11,9 @@ from ...engines.grasp import (
     CenterUpGraspEngine,
     LocalAABBGraspEngine,
     OBBGraspEngine,
+    RimGraspEngine,
     SurfaceSamplingGraspEngine,
+    WorldAABBGraspEngine,
     WorldCenterUpGraspEngine,
 )
 from ...engines.grasp.base import BaseGraspEngine
@@ -30,11 +32,19 @@ __all__ = ["grasp_object", "grasp_object_link"]
 _ENGINE_FACTORIES: dict[str, type[BaseGraspEngine]] = {
     "obb": OBBGraspEngine,
     "local_aabb": LocalAABBGraspEngine,
+    "rim": RimGraspEngine,
     "surface_sampling": SurfaceSamplingGraspEngine,
     "center_up": CenterUpGraspEngine,
+    "world_aabb": WorldAABBGraspEngine,
     "world_center_up": WorldCenterUpGraspEngine,
 }
-_TOP_LEVEL_KEYS = {"num_waypoints", "grasp_context", "grasp_engine"}
+_TOP_LEVEL_KEYS = {
+    "approach_step_size",
+    "final_hold_ms",
+    "num_waypoints",
+    "grasp_context",
+    "grasp_engine",
+}
 _CONTEXT_KEYS = {
     "budget",
     "pregrasp_offset",
@@ -60,6 +70,33 @@ def _normalize_grasp_kwargs(grasp_kwargs: dict[str, Any] | None) -> dict[str, An
     normalized = dict(grasp_kwargs or {})
     _raise_unknown_keys("grasp_kwargs", normalized, _TOP_LEVEL_KEYS)
     return normalized
+
+
+def _json_safe_debug_value(value: Any) -> Any:
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, dict):
+        return {str(key): _json_safe_debug_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe_debug_value(item) for item in value]
+    return value
+
+
+def _candidate_debug(candidate: GraspCandidate) -> dict[str, Any]:
+    return {
+        "label": candidate.label,
+        "source": candidate.source,
+        "score": float(candidate.score),
+        "width": float(candidate.width),
+        "pos": _json_safe_debug_value(candidate.pos),
+        "rot": _json_safe_debug_value(candidate.rot),
+        "pregrasp_pos": _json_safe_debug_value(candidate.pregrasp_pos),
+        "approach_axis": _json_safe_debug_value(candidate.approach_axis),
+        "closing_axis": _json_safe_debug_value(candidate.closing_axis),
+        "metadata": _json_safe_debug_value(candidate.metadata),
+    }
 
 
 def _flip_grasp_around_approach(candidate: GraspCandidate) -> GraspCandidate:
@@ -109,6 +146,7 @@ def _grasp_entity(
     *,
     target_name_for_error: str,
     grasp_kwargs: dict[str, Any] | None = None,
+    preview: bool = False,
 ) -> dict[str, Any]:
     robot_adapter = env.require_robot_adapter()
     scene = env.sim.get_scene()
@@ -126,9 +164,8 @@ def _grasp_entity(
     target_pos = to_numpy(target_entity.get_pos()).reshape(-1)
     target_quat = to_numpy(target_entity.get_quat()).reshape(-1)
     grasp_kwargs = _normalize_grasp_kwargs(grasp_kwargs)
-    pregrasp_num_waypoints = int(
-        grasp_kwargs.get("num_waypoints", env.config.path_num_waypoints)
-    )
+    pregrasp_num_waypoints = int(grasp_kwargs.get("num_waypoints", 100))
+    approach_step_size = float(grasp_kwargs.get("approach_step_size", 0.002))
     grasp_context_kwargs = grasp_kwargs.get("grasp_context", {})
     if grasp_context_kwargs is None:
         grasp_context_kwargs = {}
@@ -138,6 +175,11 @@ def _grasp_entity(
         "grasp_kwargs.grasp_context", grasp_context_kwargs, _CONTEXT_KEYS
     )
 
+    # TODO: Decide whether grasp planning should use collision geoms by default.
+    # Genesis 1.0.0 duplicates MJCF collision geoms with group 0/1/2 into vgeoms,
+    # so prefer_visual=True can still include collision boxes. For example,
+    # white_yellow_mug.xml group=0 collision boxes affect the local AABB grasp
+    # frame, while white_yellow_mug_unisis_visual.xml group=3 boxes do not.
     object_mesh_local = extract_entity_trimesh(target_entity, prefer_visual=True)
     engine_specs = grasp_kwargs.get(
         "grasp_engine",
@@ -197,7 +239,9 @@ def _grasp_entity(
         )
 
         engine_instance = engine_factory(**engine_init)
-        if isinstance(engine_instance, WorldCenterUpGraspEngine):
+        if isinstance(
+            engine_instance, (WorldCenterUpGraspEngine, WorldAABBGraspEngine)
+        ):
             use_world_frame = True
         engines_with_context.append(
             (engine_name, engine_instance, dict(engine_context))
@@ -257,20 +301,40 @@ def _grasp_entity(
         robot_target_quat=hand_pregrasp_quat,
     )
     env.step()
-    robot_adapter.open_gripper()
+
+    if preview:
+        return {
+            "candidate": candidate,
+            "candidate_debug": _candidate_debug(candidate),
+            "grasp_engine": [engine_name for engine_name, _, _ in engines_with_context],
+            "grasp_kwargs": grasp_kwargs,
+            "preview": True,
+            "pregrasp_path": None,
+            "grasp_path": None,
+            "pregrasp_pos": hand_pregrasp_pos,
+            "pregrasp_quat": hand_pregrasp_quat,
+            "grasp_pos": hand_grasp_pos,
+            "grasp_quat": hand_grasp_quat,
+            "gripper_state": "open",
+        }
+
+    # robot_adapter.open_gripper()
     pregrasp_path = robot_adapter.plan_to_pose(
         target_pos=hand_pregrasp_pos,
         target_quat=hand_pregrasp_quat,
         open_width=0.0,
         num_waypoints=pregrasp_num_waypoints,  # TODO:根据距离和速度自动计算步数，按照目标更新频率计算
     )
-    hold_ms = float(env.config.joint_path_final_hold_ms)
+    final_hold_ms = grasp_kwargs.get("final_hold_ms")
+    hold_ms = float(
+        env.config.joint_path_final_hold_ms if final_hold_ms is None else final_hold_ms
+    )
     execute_joint_path(env, pregrasp_path, final_hold_ms=hold_ms)
     grasp_path = robot_adapter.cartesian_push_to_pose(
         target_pos=hand_grasp_pos,
         target_quat=hand_grasp_quat,
         open_width=0.0,
-        step_size=float(env.config.cartesian_step_size),
+        step_size=approach_step_size,
     )
     update_grasp_debug_frames(
         env,
@@ -290,8 +354,10 @@ def _grasp_entity(
 
     return {
         "candidate": candidate,
+        "candidate_debug": _candidate_debug(candidate),
         "grasp_engine": [engine_name for engine_name, _, _ in engines_with_context],
         "grasp_kwargs": grasp_kwargs,
+        "preview": False,
         "pregrasp_path": pregrasp_path,
         "grasp_path": grasp_path,
         "pregrasp_pos": hand_pregrasp_pos,
@@ -306,6 +372,8 @@ def grasp_object(
     env: UnisisBaseEnv,
     name: str,
     grasp_kwargs: dict[str, Any] | None = None,
+    *,
+    preview: bool = False,
 ) -> Any:
     # TODO: Until stable grasp is solved, callers should follow with
     # close_gripper(env, bound_object=name); see gripper.py module TODO.
@@ -315,6 +383,7 @@ def grasp_object(
         target_object,
         target_name_for_error=name,
         grasp_kwargs=grasp_kwargs,
+        preview=preview,
     )
     result["grasped_object_name"] = name
     result["grasped_link_name"] = None
@@ -326,6 +395,8 @@ def grasp_object_link(
     object_name: str,
     link_name: str,
     grasp_kwargs: dict[str, Any] | None = None,
+    *,
+    preview: bool = False,
 ) -> Any:
     target_object = env.require_entity(object_name)
     if not hasattr(target_object, "get_link"):
@@ -347,6 +418,7 @@ def grasp_object_link(
         target_link,
         target_name_for_error=f"{object_name}.{link_name}",
         grasp_kwargs=grasp_kwargs,
+        preview=preview,
     )
     result["grasped_object_name"] = object_name
     result["grasped_link_name"] = link_name

@@ -172,6 +172,11 @@ def _collect_rigid_material_kwargs(entity_config: dict) -> Tuple[Dict[str, Any],
     return material_kw, material_requested
 
 
+def _is_robot_entity(entity: Any) -> bool:
+    cfg = getattr(entity, "config", None) or {}
+    return bool(cfg.get("robot", False))
+
+
 class GenesisEngine(BaseEngine):
     """Genesis Backend"""
 
@@ -276,6 +281,7 @@ class GenesisEngine(BaseEngine):
                 - file: File path (mjcf/urdf/mesh: .obj, .stl, .glb, .gltf)
                 - surface_color: Optional RGB ``[r, g, b]`` (0–1). If omitted or invalid, mesh/box uses
                   ``gs.surfaces.Default()`` without a preset diffuse so GLB/GLTF embedded materials apply.
+                - surface_texture: Optional image path for a plane's diffuse texture.
                 - scale (mesh only): uniform number, or ``[sx, sy, sz]`` for non-uniform scaling.
                 - rho / density: Rigid-body density; optional, defaults when using material branch.
                 - sdf_cell_size / sdf_min_res / sdf_max_res: Rigid material SDF grid controls, passed to Genesis.
@@ -307,6 +313,7 @@ class GenesisEngine(BaseEngine):
             "file",
             "gravity_compensation",
             "surface_color",
+            "surface_texture",
             "density",
             "rho",
             "sdf_cell_size",
@@ -505,7 +512,14 @@ class GenesisEngine(BaseEngine):
 
         if entity_type == "plane":
             add_kwargs: dict[str, Any] = {"morph": morph}
-            if surface_color is not None:
+            surface_texture = entity_config.get("surface_texture")
+            if surface_texture is not None:
+                add_kwargs["surface"] = gs.surfaces.Rough(
+                    diffuse_texture=gs.textures.ImageTexture(
+                        image_path=str(surface_texture)
+                    )
+                )
+            elif surface_color is not None:
                 add_kwargs["surface"] = gs.surfaces.Default(color=tuple(surface_color))
             return scene.add_entity(**add_kwargs)
 
@@ -569,12 +583,15 @@ class GenesisEngine(BaseEngine):
         sim_options: Any = None,
         rigid_options: Any = None,
         show_viewer: bool = False,
+        show_fps_console: bool = False,
         **kwargs: Any,
     ) -> Dict[str, Any]:
         """Convert Unisis config to Genesis create_scene kwargs (ViewerOptions, SimOptions, RigidOptions)."""
         import genesis as gs
 
         out = dict(kwargs)
+        if isinstance(out.get("vis_options"), dict):
+            out["vis_options"] = gs.options.VisOptions(**out["vis_options"])
         if camera is not None:
             res = getattr(camera, "res", None)
             vo = dict(
@@ -695,8 +712,9 @@ class GenesisEngine(BaseEngine):
                 )
             out["rigid_options"] = gs.options.RigidOptions(**rigid_kw)
         out["show_viewer"] = show_viewer
-        # Disable Genesis underlying FPS flooding logs (Running at X.XX FPS)
-        out["profiling_options"] = gs.options.ProfilingOptions(show_FPS=False)
+        out["profiling_options"] = gs.options.ProfilingOptions(
+            show_FPS=show_fps_console
+        )
         return out
 
     def get_state_collector(self) -> Optional[Any]:
@@ -772,6 +790,22 @@ class GenesisEngine(BaseEngine):
         )
         sensor = scene.add_sensor(opts)
         return sensor
+
+    @staticmethod
+    def _apply_rasterizer_shadow_config(
+        backend_obj: Any, config: Dict[str, Any]
+    ) -> None:
+        if "shadow" not in config:
+            return
+        context = None
+        shared_metadata = getattr(backend_obj, "_shared_metadata", None)
+        if shared_metadata is not None:
+            context = getattr(shared_metadata, "context", None)
+        if context is None:
+            visualizer = getattr(backend_obj, "_visualizer", None)
+            context = getattr(visualizer, "context", None)
+        if context is not None and hasattr(context, "shadow"):
+            context.shadow = bool(config["shadow"])
 
     @staticmethod
     def _link_name(link: Any) -> str:
@@ -1080,6 +1114,7 @@ class GenesisEngine(BaseEngine):
             return {"displacement": disp, "n_probes": n_probes}
 
         # Camera sensor
+        self._apply_rasterizer_shadow_config(backend_sensor, config)
         data = backend_sensor.read()
         rgb = data.rgb if hasattr(data, "rgb") else None
         if rgb is not None:
@@ -1111,6 +1146,7 @@ class GenesisEngine(BaseEngine):
         near = float(config.get("near", 0.05))
         far = float(config.get("far", 100.0))
         gui = config.get("GUI", False)
+        debug = config.get("debug", False)
         cam = scene.add_camera(
             pos=pos,
             lookat=lookat,
@@ -1120,6 +1156,7 @@ class GenesisEngine(BaseEngine):
             near=near,
             far=far,
             GUI=gui,
+            debug=debug,
         )
         return cam
 
@@ -1128,6 +1165,7 @@ class GenesisEngine(BaseEngine):
     ) -> Dict[str, Any]:
         """Get frame from scene camera via render()."""
         want_depth = "depth" in (config.get("output") or ("rgb",))
+        self._apply_rasterizer_shadow_config(backend_camera, config)
         result = backend_camera.render(rgb=True, depth=want_depth)
         if isinstance(result, (tuple, list)):
             rgb = result[0] if len(result) > 0 else None
@@ -1278,3 +1316,57 @@ class GenesisEngine(BaseEngine):
             scene.reset(state, envs_idx)
         else:
             scene.reset(state)
+
+    @staticmethod
+    def _tensor_to_float_list(value: Any) -> list[float]:
+        if hasattr(value, "detach"):
+            value = value.detach().cpu().numpy()
+        return [float(x) for x in np.asarray(value, dtype=np.float64).reshape(-1)]
+
+    def capture_control_snapshot(
+        self,
+        scene: Any,
+        entity_manager: Any,
+    ) -> dict[str, list[float]] | None:
+        """Capture per-robot ``get_dofs_control_force()`` vectors.
+
+        TODO: also snapshot POSITION/VELOCITY control modes via dofs_state ctrl_pos/ctrl_vel.
+        """
+        del scene
+        snapshot: dict[str, list[float]] = {}
+        for entity in entity_manager.get_all_entities():
+            if not _is_robot_entity(entity):
+                continue
+            backend_entity = getattr(entity, "backend_entity", None)
+            if backend_entity is None or not hasattr(
+                backend_entity, "get_dofs_control_force"
+            ):
+                continue
+            forces = backend_entity.get_dofs_control_force()
+            snapshot[str(entity.id)] = self._tensor_to_float_list(forces)
+        return snapshot or None
+
+    def restore_control_snapshot(
+        self,
+        scene: Any,
+        entity_manager: Any,
+        snapshot: dict[str, list[float]] | None,
+    ) -> None:
+        """Re-apply captured control forces with ``control_dofs_force``.
+
+        TODO: restore POSITION/VELOCITY targets when ctrl_mode snapshot is available.
+        """
+        del scene
+        if not snapshot:
+            return
+        for entity_id, forces in snapshot.items():
+            entity = entity_manager.get_entity(entity_id)
+            if entity is None:
+                continue
+            backend_entity = getattr(entity, "backend_entity", None)
+            if backend_entity is None or not hasattr(
+                backend_entity, "control_dofs_force"
+            ):
+                continue
+            force_arr = np.asarray(forces, dtype=np.float32)
+            backend_entity.control_dofs_force(force_arr)

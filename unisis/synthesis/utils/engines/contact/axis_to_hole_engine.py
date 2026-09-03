@@ -9,6 +9,7 @@ from ..grasp.geometry import (
     rotmat_to_quat_wxyz,
 )
 from ..shape import (
+    ExplicitAxisShapeEngine,
     MediumTubeRackShapeEngine,
     PcaShapeEngine,
     ScrewRackHoleShapeEngine,
@@ -180,6 +181,7 @@ def _build_shape_engine(
         )
 
     engine_factory = {
+        "explicit_axis": ExplicitAxisShapeEngine,
         "pca": PcaShapeEngine,
         "z_aligned": ZAlignedShapeEngine,
         "medium_tube_rack": MediumTubeRackShapeEngine,

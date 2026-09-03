@@ -34,56 +34,53 @@ rigid_options:
   tolerance: 0.000001
 
 entities:
-  - id: ground
-    type: plane
-    position: [0.0, 0.0, 0.0]
-
   - id: franka
     robot: true
     type: mjcf
     file: xml/franka_emika_panda/panda.xml
     position: [-0.66, 0.0, 0.82]
+    gravity_compensation: 1.0
     robot_adapter_kwargs:
       default_qpos: [0.0, -0.161, 0.0, -2.444, 0.0, 2.227, 0.785, 0.04, 0.04]
 
   - id: main_table
     type: mjcf
-    file: ../../../../../assets/libero/assets/scenes/libero_tabletop_base_style.xml
+    file: ../../../../../assets/libero/assets/scenes/libero_tabletop_base_style_unisis_visual.xml
     position: [0.0, 0.0, 0.0]
 
   - id: wooden_cabinet_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/articulated_objects/wooden_cabinet.xml
+    file: ../../../../../assets/libero/assets/articulated_objects/wooden_cabinet_unisis_visual.xml
     position: [0.03, 0.24, 0.82]
 
   - id: flat_stove_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/articulated_objects/flat_stove.xml
+    file: ../../../../../assets/libero/assets/articulated_objects/flat_stove_unisis_visual.xml
     position: [-0.41, -0.21, 0.82]
 
   - id: wine_rack_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/turbosquid_objects/wine_rack/wine_rack.xml
+    file: ../../../../../assets/libero/assets/turbosquid_objects/wine_rack/wine_rack_unisis_visual.xml
     position: [-0.26, 0.26, 0.82]
 
   - id: akita_black_bowl_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl.xml
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl_unisis_visual.xml
     position: [-0.09, 0.1, 0.79941]
 
   - id: cream_cheese_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_hope_objects/cream_cheese/cream_cheese.xml
+    file: ../../../../../assets/libero/assets/stable_hope_objects/cream_cheese/cream_cheese_unisis_visual.xml
     position: [-0.05, -0.13, 0.809936]
 
   - id: wine_bottle_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/turbosquid_objects/wine_bottle/wine_bottle.xml
+    file: ../../../../../assets/libero/assets/turbosquid_objects/wine_bottle/wine_bottle_unisis_visual.xml
     position: [-0.2, 0.05, 0.7999]
 
   - id: plate_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_scanned_objects/plate/plate.xml
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/plate/plate_unisis_visual.xml
     position: [0.05, 0.02, 0.803513]
 
 sensors:

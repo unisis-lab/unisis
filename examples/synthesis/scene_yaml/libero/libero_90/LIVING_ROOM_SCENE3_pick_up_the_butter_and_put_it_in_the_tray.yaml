@@ -34,26 +34,23 @@ rigid_options:
   tolerance: 0.000001
 
 entities:
-  - id: ground
-    type: plane
-    position: [0.0, 0.0, 0.0]
-
   - id: franka
     robot: true
     type: mjcf
     file: xml/franka_emika_panda/panda.xml
     position: [-0.51, 0.0, 0.54]
+    gravity_compensation: 1.0
     robot_adapter_kwargs:
       default_qpos: [0.0, -0.161, 0.0, -2.444, 0.0, 2.227, 0.785, 0.04, 0.04]
 
   - id: living_room_table
     type: mjcf
-    file: ../../../../../assets/libero/assets/scenes/living_room_table/living_room_table.xml
+    file: ../../../../../assets/libero/assets/scenes/living_room_table/living_room_table_unisis_visual.xml
     position: [0.0, 0.0, 0.1]
 
   - id: living_room_background
     type: mjcf
-    file: ../../../../../assets/libero/assets/scenes/living_room/living_room.xml
+    file: ../../../../../assets/libero/assets/scenes/living_room/living_room_unisis_visual.xml
     position: [-1.7, 0.0, 0.1]
 
   - id: wall_rear
@@ -65,32 +62,32 @@ entities:
 
   - id: alphabet_soup_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_hope_objects/alphabet_soup/alphabet_soup.xml
+    file: ../../../../../assets/libero/assets/stable_hope_objects/alphabet_soup/alphabet_soup_unisis_visual.xml
     position: [-0.1, 0.15, 0.57]
 
   - id: cream_cheese_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_hope_objects/cream_cheese/cream_cheese.xml
+    file: ../../../../../assets/libero/assets/stable_hope_objects/cream_cheese/cream_cheese_unisis_visual.xml
     position: [0.1, 0.2, 0.559936]
 
   - id: tomato_sauce_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_hope_objects/tomato_sauce/tomato_sauce.xml
+    file: ../../../../../assets/libero/assets/stable_hope_objects/tomato_sauce/tomato_sauce_unisis_visual.xml
     position: [-0.1, -0.05, 0.57]
 
   - id: ketchup_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_hope_objects/ketchup/ketchup.xml
+    file: ../../../../../assets/libero/assets/stable_hope_objects/ketchup/ketchup_unisis_visual.xml
     position: [-0.25, 0.15, 0.57]
 
   - id: butter_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_hope_objects/butter/butter.xml
+    file: ../../../../../assets/libero/assets/stable_hope_objects/butter/butter_unisis_visual.xml
     position: [0.05, -0.05, 0.57]
 
   - id: wooden_tray_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/turbosquid_objects/wooden_tray/wooden_tray.xml
+    file: ../../../../../assets/libero/assets/turbosquid_objects/wooden_tray/wooden_tray_unisis_visual.xml
     position: [0.0, -0.26, 0.57]
 
 sensors:

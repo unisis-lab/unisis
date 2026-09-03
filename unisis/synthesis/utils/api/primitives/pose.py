@@ -87,6 +87,9 @@ def move_relative_pose(
     frame: str = "world",
     planner: str = "cartesian_push",
     grasped_object_name: str | None = None,
+    cartesian_step_size: float = 0.002,
+    num_waypoints: int = 100,
+    final_hold_ms: float | None = None,
 ) -> dict[str, Any]:
     robot_adapter = env.require_robot_adapter()
     current_pos, current_quat = robot_adapter.get_ee_pose()
@@ -149,7 +152,7 @@ def move_relative_pose(
             target_pos=target_pos,
             target_quat=target_quat,
             open_width=0.0,
-            step_size=float(env.config.cartesian_step_size),
+            step_size=float(cartesian_step_size),
         )
         control_mode = "position_velocity"
     else:
@@ -158,14 +161,17 @@ def move_relative_pose(
             target_quat=target_quat,
             open_width=0.0,
             attached_entity=attached_entity,
-            num_waypoints=int(env.config.path_num_waypoints),
+            num_waypoints=int(num_waypoints),
         )
         control_mode = "position"
 
+    hold_ms = (
+        env.config.joint_path_final_hold_ms if final_hold_ms is None else final_hold_ms
+    )
     execute_joint_path(
         env,
         path,
-        final_hold_ms=float(env.config.joint_path_final_hold_ms),
+        final_hold_ms=float(hold_ms),
         control_mode=control_mode,
     )
 

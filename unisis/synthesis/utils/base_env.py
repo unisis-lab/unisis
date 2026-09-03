@@ -59,6 +59,8 @@ class BaseEnvConfig:
     device: Device = Device.CPU
     genesis_precision: str | None = "64"
     genesis_init_kwargs: dict[str, Any] = field(default_factory=dict)
+    genesis_vis_options_kwargs: dict[str, Any] = field(default_factory=dict)
+    show_fps_console: bool = False
     show_viewer: bool = False
     enable_unity_sync: bool = True
     # Skip tactile sensors when Genesis lacks ElastomerDisplacement (scene still loads).
@@ -72,14 +74,7 @@ class BaseEnvConfig:
     max_fps: int = 60
     pd_control_hz: float = 250.0
     target_update_hz: float = 50.0
-    # Motion tuning (pick-place primitives read these from env.config).
-    cartesian_step_size: float = 0.002
-    path_num_waypoints: int = 100
-    joint_path_final_hold_ms: float = 50.0
-    gripper_pre_force_steps: int = 500
-    gripper_post_force_steps: int = 200
-    gripper_sustain_closed_steps: int = 400
-    gripper_open_settle_steps: int = 80
+    joint_path_final_hold_ms: float = 0.0
     # Physics settle after hard_reset_for_run (robot control + velocity cleared).
     reset_settle_steps: int = 280
     # Extra settle after yaw / open_gripper before the first motion primitive.
@@ -92,6 +87,8 @@ class BaseEnvConfig:
     recording_camera_pos: tuple[float, float, float] | None = None
     recording_camera_lookat: tuple[float, float, float] | None = None
     recording_camera_fov: float | None = None
+    # Add a scene recording camera (add_scene_camera) only when explicitly requested.
+    add_recording_camera: bool = False
     dataset_recorder_backend: str = "lerobot"
     dataset_output_dir: str = "output"
     dataset_repo_id: str = "unisis/cube_demo"
@@ -182,9 +179,12 @@ class UnisisBaseEnv:
             sim_options=sim_options,
             rigid_options=RigidOptionsConfig(),
             show_viewer=self.config.show_viewer,
+            show_fps_console=self.config.show_fps_console,
             enable_unity_sync=self.config.enable_unity_sync,
+            **self._genesis_scene_option_kwargs(),
         )
-        self._recording_camera_handle = self._try_add_recording_camera()
+        if self.config.add_recording_camera:
+            self._recording_camera_handle = self._try_add_recording_camera()
         self._scene_created = True
         self._step_dt_seconds = float(sim_options.dt)
 
@@ -399,6 +399,8 @@ class UnisisBaseEnv:
         auto_build: bool = True,
         project_root: str | None = None,
         scene_offset: tuple[float, float, float] | None = None,
+        load_sensors: bool = True,
+        create_recording_camera: bool | None = None,
     ) -> tuple[dict[str, Any], dict[str, str]]:
         """
         Load a scene YAML, register entities, create the scene, attach sensors,
@@ -408,6 +410,10 @@ class UnisisBaseEnv:
         ``scene:`` block. Existing relative entity ``file`` paths are resolved
         against the YAML file location. Unresolved paths are preserved for backend
         asset lookup; ``file_preset`` is resolved with ``project_root``.
+
+        ``create_recording_camera`` defaults to ``None``, which defers to
+        ``self.config.add_recording_camera`` (default False): no recording camera
+        is added unless explicitly requested.
         """
         if self._scene_created:
             raise RuntimeError("Scene has already been created for this env.")
@@ -449,6 +455,7 @@ class UnisisBaseEnv:
         create_kwargs = dict(raw.get("create_scene") or {})
         create_kwargs.pop("auto_build", None)
         create_kwargs.pop("show_viewer", None)
+        create_kwargs = self._merge_genesis_scene_option_kwargs(create_kwargs)
         yaml_enable_unity = bool(
             create_kwargs.pop("enable_unity_sync", self.config.enable_unity_sync)
         )
@@ -462,15 +469,30 @@ class UnisisBaseEnv:
             sim_options=sim_options,
             rigid_options=self._rigid_options_config_from_yaml(raw),
             show_viewer=self.config.show_viewer,
+            show_fps_console=self.config.show_fps_console,
             enable_unity_sync=yaml_enable_unity,
             **create_kwargs,
         )
+<<<<<<< HEAD
         # self._recording_camera_handle = self._try_add_recording_camera()
+=======
+        add_recording_camera = (
+            self.config.add_recording_camera
+            if create_recording_camera is None
+            else create_recording_camera
+        )
+        if add_recording_camera:
+            self._recording_camera_handle = self._try_add_recording_camera()
+        else:
+            self._recording_camera_handle = None
+            self._recording_camera_config = None
+>>>>>>> a9adbf92f73e73389187e58d864db4c571734730
         self._scene_created = True
         self._step_dt_seconds = float(sim_options.dt)
 
         sensor_handles: dict[str, str] = {}
-        for sensor in raw.get("sensors", []):
+        yaml_sensors = raw.get("sensors", []) if load_sensors else []
+        for sensor in yaml_sensors:
             entity_id = str(sensor["entity_id"])
             entity = self.sim.get_entity(entity_id)
             if entity is None:
@@ -562,6 +584,7 @@ class UnisisBaseEnv:
     ) -> Any:
         """Register a robot entity, create its adapter, and optionally mark it as default."""
         robot_config = dict(config)
+        robot_config["robot"] = True
         tags = list(robot_config.get("tags") or [])
         if not any(str(t).lower() == "robot" for t in tags):
             tags.insert(0, "robot")
@@ -574,6 +597,11 @@ class UnisisBaseEnv:
             )
         )
         adapter = adapter_cls(robot_entity, **(adapter_kwargs or {}))
+        if hasattr(adapter, "set_backend_state_manager"):
+            adapter.set_backend_state_manager(
+                self.sim.get_backend_state,
+                self.sim.reset_backend_state,
+            )
         self.robots_by_name[name] = robot_entity
         self.robot_adapters_by_name[name] = adapter
 
@@ -632,6 +660,31 @@ class UnisisBaseEnv:
         for adapter in self.robot_adapters_by_name.values():
             if hasattr(adapter, "configure_robot"):
                 adapter.configure_robot()
+
+    def _genesis_scene_option_kwargs(self) -> dict[str, Any]:
+        if (
+            self.config.backend != "genesis"
+            or not self.config.genesis_vis_options_kwargs
+        ):
+            return {}
+        return {"vis_options": dict(self.config.genesis_vis_options_kwargs)}
+
+    def _merge_genesis_scene_option_kwargs(
+        self,
+        create_kwargs: dict[str, Any],
+    ) -> dict[str, Any]:
+        option_kwargs = self._genesis_scene_option_kwargs()
+        if not option_kwargs:
+            return create_kwargs
+
+        merged = dict(create_kwargs)
+        if isinstance(merged.get("vis_options"), dict):
+            vis_options = dict(option_kwargs["vis_options"])
+            vis_options.update(merged["vis_options"])
+            merged["vis_options"] = vis_options
+        else:
+            merged.setdefault("vis_options", option_kwargs["vis_options"])
+        return merged
 
     def _get_recording_camera_config(self) -> dict[str, Any]:
         return {
@@ -707,8 +760,8 @@ class UnisisBaseEnv:
             return {
                 "type": "camera",
                 "link": "auto",
-                "pos": (0.0, 0.0, 0.05),
-                "lookat": (0.0, 0.0, 0.2),
+                "pos": (0.05, 0.0, 0.0),
+                "lookat": (0.05, 0.0, 0.2),
                 "up": (1.0, 0.0, 0.0),
                 "res": self.config.recording_camera_res,
                 "fov": 75,
@@ -735,6 +788,8 @@ class UnisisBaseEnv:
         camera_key: str | None = None,
         camera_config: dict[str, Any] | None = None,
     ) -> tuple[list[dict[str, Any]], dict[str, str], dict[str, dict[str, int]]]:
+        if camera_configs is not None and len(camera_configs) == 0:
+            return [], {}, {}
         raw_configs = (
             camera_configs
             if camera_configs is not None
@@ -870,6 +925,45 @@ class UnisisBaseEnv:
             return 0.0
         return float(qpos[-1])
 
+    def get_libero_proprio_observation_state(self) -> list[float]:
+        """Return LIBERO-style 8D robot proprioception state.
+
+        Layout follows the official LeRobot LIBERO dataset convention:
+        end-effector position (3), end-effector orientation axis-angle (3),
+        and gripper qpos (2).
+        """
+        adapter = self.require_robot_adapter()
+        ee_pos, ee_quat = adapter.get_ee_pose()
+        ee_pos_np = np.asarray(ee_pos, dtype=np.float64).reshape(3)
+        ee_axis_angle = self._rotmat_to_axis_angle(self._quat_to_rotmat_wxyz(ee_quat))
+        gripper_qpos = self._get_dataset_gripper_qpos(dim=2)
+        return [
+            *ee_pos_np.astype(float).tolist(),
+            *ee_axis_angle.astype(float).tolist(),
+            *gripper_qpos.astype(float).tolist(),
+        ]
+
+    def _get_dataset_gripper_qpos(self, *, dim: int) -> np.ndarray:
+        adapter = self.require_robot_adapter()
+        qpos = np.asarray(adapter.get_current_qpos(), dtype=np.float64).reshape(-1)
+        fingers_dof = getattr(adapter, "fingers_dof", None)
+        if fingers_dof:
+            indices = [int(index) for index in fingers_dof]
+            values = np.asarray(
+                [qpos[index] for index in indices if 0 <= index < qpos.size],
+                dtype=np.float64,
+            )
+        elif qpos.size >= dim:
+            values = qpos[-dim:]
+        else:
+            values = qpos
+
+        if values.size >= dim:
+            return values[:dim].copy()
+        if values.size == 0:
+            return np.zeros(dim, dtype=np.float64)
+        return np.pad(values, (0, dim - values.size), mode="edge")
+
     def _get_libero_gripper_action(
         self,
         previous_action: float | None,
@@ -877,7 +971,7 @@ class UnisisBaseEnv:
         adapter = self.require_robot_adapter()
         fingers_dof = getattr(adapter, "fingers_dof", None)
         if fingers_dof is None:
-            return 1.0 if previous_action is None else float(previous_action)
+            return -1.0 if previous_action is None else float(previous_action)
 
         backend_robot = (
             adapter.get_backend_robot()
@@ -887,7 +981,7 @@ class UnisisBaseEnv:
         if backend_robot is None or not hasattr(
             backend_robot, "get_dofs_control_force"
         ):
-            return 1.0 if previous_action is None else float(previous_action)
+            return -1.0 if previous_action is None else float(previous_action)
 
         control_force = backend_robot.get_dofs_control_force(list(fingers_dof))
         if hasattr(control_force, "detach"):
@@ -898,13 +992,13 @@ class UnisisBaseEnv:
             control_force = control_force.numpy()
         force = np.asarray(control_force, dtype=np.float64).reshape(-1)
         if force.size == 0:
-            return 1.0 if previous_action is None else float(previous_action)
+            return -1.0 if previous_action is None else float(previous_action)
 
         mean_force = float(np.mean(force))
         if abs(mean_force) <= 1e-6:
-            return 1.0 if previous_action is None else float(previous_action)
-        # print(control_force, mean_force)
-        return 1.0 if mean_force > -0.5 else -1.0
+            return -1.0 if previous_action is None else float(previous_action)
+        # Official LIBERO convention: +1 closes and -1 opens the gripper.
+        return -1.0 if mean_force > -0.5 else 1.0
 
     def _compute_libero_eef_delta_action(self) -> list[float]:
         adapter = self.require_robot_adapter()
@@ -914,7 +1008,7 @@ class UnisisBaseEnv:
         previous_gripper_action = (
             None
             if previous_state is None
-            else float(previous_state.get("gripper_action", 1.0))
+            else float(previous_state.get("gripper_action", -1.0))
         )
         gripper_action = self._get_libero_gripper_action(previous_gripper_action)
         current_state = {
@@ -969,8 +1063,7 @@ class UnisisBaseEnv:
         camera_config: dict[str, Any] | None = None,
         camera_configs: list[dict[str, Any]] | None = None,
         backend_config: dict[str, Any] | None = None,
-        include_entity_states: bool = True,
-        include_flat_state: bool = True,
+        observation_state_provider: Any | None = None,
     ) -> None:
         """
         Register a dataset recorder, build the scene, and start an episode.
@@ -1021,10 +1114,13 @@ class UnisisBaseEnv:
             camera_configs=scene_camera_configs,
             camera_handles=camera_handles,
             camera_metadata=camera_metadata,
-            include_entity_states=include_entity_states,
-            include_flat_state=include_flat_state,
             backend_config=backend_config,
             action_provider=self._get_dataset_action_provider(action_mode),
+            observation_state_provider=observation_state_provider,
+            align_action_with_previous_observation=(
+                (action_mode or self.config.dataset_action_mode).strip().lower()
+                == "libero_eef_delta"
+            ),
         )
         self._dataset_recorder_registered = True
         self._dataset_recorder_finalized = False
@@ -1263,3 +1359,255 @@ class UnisisBaseEnv:
 
     def __exit__(self, exc_type, exc, tb) -> None:
         self.close()
+
+
+class ReplayEnv(UnisisBaseEnv):
+    """Replay recorded 7D end-effector delta actions in a synthesis BaseEnv."""
+
+    def __init__(
+        self,
+        config: BaseEnvConfig | None = None,
+        *,
+        scene_yaml_path: str | Path | None = None,
+        libero_y_flip: bool = False,
+        gripper_force_threshold: float = 0.012,
+        hold_grasp_force: bool = True,
+    ) -> None:
+        super().__init__(config)
+        self.scene_yaml_path = (
+            Path(scene_yaml_path).resolve() if scene_yaml_path is not None else None
+        )
+        self.action_substeps = 1
+        self.libero_y_flip = bool(libero_y_flip)
+        if gripper_force_threshold < 0.0:
+            raise ValueError("gripper_force_threshold must be non-negative.")
+        self.gripper_force_threshold = float(gripper_force_threshold)
+        self.hold_grasp_force = bool(hold_grasp_force)
+        self._action_reference_ee_pos: np.ndarray | None = None
+        self._action_reference_ee_quat: np.ndarray | None = None
+        self._action_reference_gripper_opening: float | None = None
+
+    def sync_action_state(self) -> None:
+        adapter = self.require_robot_adapter()
+        ee_pos, ee_quat = adapter.get_ee_pose()
+        self._action_reference_ee_pos = np.asarray(ee_pos, dtype=np.float64).reshape(3)
+        self._action_reference_ee_quat = _normalize_quat_wxyz(ee_quat)
+        self._action_reference_gripper_opening = _get_gripper_opening(adapter)
+
+    def align_to_first_recorded_frame(self) -> None:
+        """Match the recorder's first frame, which is captured after one sim step."""
+        self.step()
+        self.sync_action_state()
+
+    def configure_action_frequency(self, *, replay_hz: float) -> None:
+        dt = self.get_sim_dt_seconds()
+        if dt <= 0.0:
+            raise RuntimeError("Simulation dt must be positive.")
+        if replay_hz <= 0.0:
+            raise RuntimeError("Replay Hz must be positive.")
+        self.action_substeps = max(1, int(round(1.0 / (float(replay_hz) * dt))))
+
+    def step_action(
+        self, action: Any, *, sync_reference: bool = False
+    ) -> dict[str, Any]:
+        """Execute one recorded action: [dx, dy, dz, d_rx, d_ry, d_rz, gripper]."""
+        action_np = _to_numpy_action(action)
+        if action_np.size < 6:
+            raise ValueError(
+                "Recorded action must have at least 6 values: "
+                "[dx, dy, dz, d_rx, d_ry, d_rz]."
+            )
+        if sync_reference or (
+            self._action_reference_ee_pos is None
+            or self._action_reference_ee_quat is None
+        ):
+            self.sync_action_state()
+
+        adapter = self.require_robot_adapter()
+        delta_position = action_np[:3].astype(np.float64).copy()
+        delta_axis_angle = action_np[3:6].astype(np.float64).copy()
+        if self.libero_y_flip:
+            delta_position[1] = -delta_position[1]
+            delta_axis_angle[1] = -delta_axis_angle[1]
+
+        current_pos = np.asarray(
+            self._action_reference_ee_pos, dtype=np.float64
+        ).reshape(3)
+        current_quat = _normalize_quat_wxyz(self._action_reference_ee_quat)
+        target_pos = current_pos + delta_position
+        target_rot = _axis_angle_to_rotmat(delta_axis_angle) @ _quat_to_rotmat_wxyz(
+            current_quat
+        )
+        target_quat = _rotmat_to_quat_wxyz(target_rot)
+
+        # IK + position control can accumulate drift relative to the original rollout.
+        target_qpos = adapter.solve_ik_to_pose(
+            target_pos=target_pos,
+            target_quat=target_quat,
+            init_qpos=adapter.get_current_qpos(),
+        )
+        adapter.control_motion_qpos(target_qpos)
+
+        if action_np.size >= 7:
+            max_opening = _get_default_open_width(adapter)
+            gripper_action = float(action_np[6])
+            target_opening = 0.0 if gripper_action > 0.0 else max_opening
+            self._control_gripper(
+                adapter,
+                target_opening,
+                gripper_action=gripper_action,
+            )
+            self._action_reference_gripper_opening = target_opening
+
+        self._action_reference_ee_pos = target_pos
+        self._action_reference_ee_quat = target_quat
+        for _ in range(self.action_substeps):
+            self.step()
+
+        actual_ee_pos, actual_ee_quat = adapter.get_ee_pose()
+        return {
+            "target_ee_pos": target_pos.copy(),
+            "target_ee_quat": target_quat.copy(),
+            "actual_ee_pos": np.asarray(actual_ee_pos, dtype=np.float64).reshape(3),
+            "actual_ee_quat": _normalize_quat_wxyz(actual_ee_quat),
+            "target_gripper_opening": float(
+                self._action_reference_gripper_opening or 0.0
+            ),
+            "actual_gripper_opening": _get_gripper_opening(adapter),
+        }
+
+    def _control_gripper(
+        self,
+        adapter: Any,
+        target_opening: float,
+        *,
+        gripper_action: float = -1.0,
+    ) -> None:
+        if gripper_action > 0.0 or target_opening <= self.gripper_force_threshold:
+            adapter.close_gripper()
+            if self.hold_grasp_force and hasattr(adapter, "apply_grasp_force"):
+                adapter.apply_grasp_force()
+            return
+        adapter.open_gripper(target_opening)
+
+
+def _to_numpy_action(action: Any) -> np.ndarray:
+    if hasattr(action, "detach"):
+        action = action.detach().cpu().numpy()
+    return np.asarray(action, dtype=np.float64).reshape(-1)
+
+
+def _get_gripper_opening(adapter: Any) -> float:
+    qpos = np.asarray(adapter.get_current_qpos(), dtype=np.float64).reshape(-1)
+    if qpos.size == 0:
+        return 0.0
+    return float(qpos[-1])
+
+
+def _get_default_open_width(adapter: Any) -> float:
+    if hasattr(adapter, "get_default_open_width"):
+        return float(adapter.get_default_open_width())
+    return 0.04
+
+
+def _normalize_quat_wxyz(quat: Any) -> np.ndarray:
+    q = np.asarray(quat, dtype=np.float64).reshape(-1)
+    if q.shape != (4,):
+        raise ValueError("Quaternion must have shape (4,) in WXYZ order.")
+    norm = np.linalg.norm(q)
+    if norm < 1e-12:
+        return np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64)
+    return q / norm
+
+
+def _quat_to_rotmat_wxyz(quat: Any) -> np.ndarray:
+    w, x, y, z = _normalize_quat_wxyz(quat)
+    return np.array(
+        [
+            [
+                1.0 - 2.0 * (y * y + z * z),
+                2.0 * (x * y - z * w),
+                2.0 * (x * z + y * w),
+            ],
+            [
+                2.0 * (x * y + z * w),
+                1.0 - 2.0 * (x * x + z * z),
+                2.0 * (y * z - x * w),
+            ],
+            [
+                2.0 * (x * z - y * w),
+                2.0 * (y * z + x * w),
+                1.0 - 2.0 * (x * x + y * y),
+            ],
+        ],
+        dtype=np.float64,
+    )
+
+
+def _rotmat_to_quat_wxyz(rotmat: Any) -> np.ndarray:
+    rot = np.asarray(rotmat, dtype=np.float64).reshape(3, 3)
+    trace = float(np.trace(rot))
+    if trace > 0.0:
+        scale = np.sqrt(trace + 1.0) * 2.0
+        quat = np.array(
+            [
+                0.25 * scale,
+                (rot[2, 1] - rot[1, 2]) / scale,
+                (rot[0, 2] - rot[2, 0]) / scale,
+                (rot[1, 0] - rot[0, 1]) / scale,
+            ],
+            dtype=np.float64,
+        )
+        return _normalize_quat_wxyz(quat)
+
+    axis = int(np.argmax(np.diag(rot)))
+    if axis == 0:
+        scale = np.sqrt(1.0 + rot[0, 0] - rot[1, 1] - rot[2, 2]) * 2.0
+        quat = np.array(
+            [
+                (rot[2, 1] - rot[1, 2]) / scale,
+                0.25 * scale,
+                (rot[0, 1] + rot[1, 0]) / scale,
+                (rot[0, 2] + rot[2, 0]) / scale,
+            ],
+            dtype=np.float64,
+        )
+    elif axis == 1:
+        scale = np.sqrt(1.0 + rot[1, 1] - rot[0, 0] - rot[2, 2]) * 2.0
+        quat = np.array(
+            [
+                (rot[0, 2] - rot[2, 0]) / scale,
+                (rot[0, 1] + rot[1, 0]) / scale,
+                0.25 * scale,
+                (rot[1, 2] + rot[2, 1]) / scale,
+            ],
+            dtype=np.float64,
+        )
+    else:
+        scale = np.sqrt(1.0 + rot[2, 2] - rot[0, 0] - rot[1, 1]) * 2.0
+        quat = np.array(
+            [
+                (rot[1, 0] - rot[0, 1]) / scale,
+                (rot[0, 2] + rot[2, 0]) / scale,
+                (rot[1, 2] + rot[2, 1]) / scale,
+                0.25 * scale,
+            ],
+            dtype=np.float64,
+        )
+    return _normalize_quat_wxyz(quat)
+
+
+def _axis_angle_to_rotmat(axis_angle: Any) -> np.ndarray:
+    vec = np.asarray(axis_angle, dtype=np.float64).reshape(3)
+    angle = float(np.linalg.norm(vec))
+    if angle < 1e-12:
+        return np.eye(3, dtype=np.float64)
+
+    axis = vec / angle
+    x, y, z = axis
+    skew = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]], dtype=np.float64)
+    return (
+        np.eye(3, dtype=np.float64)
+        + np.sin(angle) * skew
+        + (1.0 - np.cos(angle)) * (skew @ skew)
+    )

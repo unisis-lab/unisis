@@ -41,14 +41,21 @@ def parse_args() -> argparse.Namespace:
         default=0,
         help="Optional env steps before evaluating success.",
     )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Genesis random seed. If omitted, Genesis uses its default RNG behavior.",
+    )
     return parser.parse_args()
 
 
-def build_env(scene_yaml: Path) -> UnisisBaseEnv:
+def build_env(scene_yaml: Path, *, seed: int | None) -> UnisisBaseEnv:
     env = UnisisBaseEnv(
         BaseEnvConfig(
             device=Device.CPU,
             genesis_precision="32",
+            genesis_init_kwargs={"seed": seed} if seed is not None else {},
             show_viewer=False,
             enable_unity_sync=True,
             auto_add_ground=False,
@@ -70,7 +77,7 @@ def main() -> None:
         print("Parsed checker only. Add --check-initial-state to evaluate an env.")
         return
 
-    env = build_env(scene_yaml)
+    env = build_env(scene_yaml, seed=args.seed)
     try:
         if args.settle_steps > 0:
             env.step(args.settle_steps)

@@ -32,10 +32,6 @@ rigid_options:
   tolerance: 0.000001
 
 entities:
-  - id: ground
-    type: plane
-    position: [0.0, 0.0, 0.0]
-
   - id: franka
     robot: true
     type: mjcf
@@ -47,12 +43,12 @@ entities:
 
   - id: kitchen_table
     type: mjcf
-    file: ../../../../../assets/libero/assets/scenes/libero_kitchen_tabletop_base_style.xml
+    file: ../../../../../assets/libero/assets/scenes/libero_kitchen_tabletop_base_style_unisis_visual.xml
     position: [0.0, 0.0, 0.0]
 
   - id: microwave_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/articulated_objects/microwave.xml
+    file: ../../../../../assets/libero/assets/articulated_objects/microwave_unisis_visual.xml
     position: [0.0, 0.35, 0.82]
     euler: [0.0, 0.0, 0.0]
     initial_joints:
@@ -60,13 +56,14 @@ entities:
 
   - id: white_yellow_mug_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/turbosquid_objects/white_yellow_mug/white_yellow_mug.xml
+    file: ../../../../../assets/libero/assets/turbosquid_objects/white_yellow_mug/white_yellow_mug_unisis_visual.xml
+#    file: ../../../../../assets/libero/assets/turbosquid_objects/white_yellow_mug/white_yellow_mug.xml
     position: [0.0, 0.0, 0.82]
     euler: [0.0, 0.0, -90.0]
 
   - id: porcelain_mug_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/turbosquid_objects/porcelain_mug/porcelain_mug.xml
+    file: ../../../../../assets/libero/assets/turbosquid_objects/porcelain_mug/porcelain_mug_unisis_visual.xml
     position: [-0.1, -0.25, 0.82]
 
 sensors:

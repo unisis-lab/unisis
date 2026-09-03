@@ -80,17 +80,18 @@ class LeRobotDatasetBackend(RecordingBackend):
         self, frame: Dict[str, Any]
     ) -> Dict[str, Dict[str, Any]]:
         features = {
-            "observation.state": {
-                "dtype": "float32",
-                "shape": tuple(frame["observation.state"].shape),
-                "names": None,
-            },
             "action": {
                 "dtype": "float32",
                 "shape": tuple(frame["action"].shape),
                 "names": None,
             },
         }
+        if "observation.state" in frame:
+            features["observation.state"] = {
+                "dtype": "float32",
+                "shape": tuple(frame["observation.state"].shape),
+                "names": None,
+            }
 
         for key, value in frame.items():
             if not key.startswith("observation.images."):
@@ -188,16 +189,18 @@ class LeRobotDatasetBackend(RecordingBackend):
         language_instruction: Optional[str] = None,
     ) -> Dict[str, Any]:
         obs_payload = observation.get("observation", observation)
-        state = obs_payload.get("state", [])
         images = obs_payload.get("images", {})
 
         frame = {
             "task": language_instruction
             or observation.get("language_instruction")
             or self.task,
-            "observation.state": self._normalize_numeric_list(state),
             "action": self._normalize_numeric_list(action),
         }
+        if "state" in obs_payload:
+            frame["observation.state"] = self._normalize_numeric_list(
+                obs_payload["state"]
+            )
 
         for image_key, image_value in images.items():
             frame[f"observation.images.{image_key}"] = self._normalize_image(

@@ -1,4 +1,11 @@
-from .contact_queries import check_grasped, has_collision, is_grasped, is_in_contact
+from .contact_queries import (
+    check_grasped,
+    has_collision,
+    is_ee_link_in_contact,
+    is_grasped,
+    is_gripper_in_contact,
+    is_in_contact,
+)
 from .geometry_queries import (
     compute_distance,
     get_bounding_box,
@@ -43,8 +50,10 @@ __all__ = [
     "get_site_bounding_box",
     "get_site_pose",
     "has_collision",
+    "is_ee_link_in_contact",
     "is_closed",
     "is_grasped",
+    "is_gripper_in_contact",
     "is_in_bbox",
     "is_in_contact",
     "is_in_region",

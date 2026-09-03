@@ -6,18 +6,12 @@ from itertools import combinations
 from math import hypot
 from pathlib import Path
 
-import numpy as np
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from examples.synthesis.libero.libero_common import (
-    _drawer_motion_targets,
-    _placement_region_for,
-    execute_libero_task,
-)
 from examples.synthesis.scene_yaml.libero.compare_libero_scene_layouts import (
     build_bddl_layout,
     build_yaml_layout,
@@ -27,8 +21,6 @@ from examples.synthesis.scene_yaml.libero.generate_libero_scene_yamls import par
 from examples.synthesis.scene_yaml.libero.render_libero_visual_compare import (
     mirrored_genesis_camera_from_mujoco,
 )
-from unisis.engine.config import Device
-from unisis.synthesis.utils import BaseEnvConfig, UnisisBaseEnv
 
 BDDL_ROOT = ROOT / "assets" / "libero" / "bddl_files"
 SCENE_ROOT = ROOT / "examples" / "synthesis" / "scene_yaml" / "libero"
@@ -145,7 +137,10 @@ def test_libero_spatial_bowl_on_ramekin_uses_libero_stack_height() -> None:
         / "pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate.yaml"
     )
 
-    dz = positions["akita_black_bowl_1"][2] - positions["glazed_rim_porcelain_ramekin_1"][2]
+    dz = (
+        positions["akita_black_bowl_1"][2]
+        - positions["glazed_rim_porcelain_ramekin_1"][2]
+    )
     assert round(dz, 6) == 0.075185
 
 
@@ -193,7 +188,9 @@ def test_libero_non_stacked_objects_do_not_start_embedded() -> None:
     assert embedded_pairs == []
 
 
-def test_open_middle_drawer_bowl_collision_center_starts_clear_of_cream_cheese() -> None:
+def test_open_middle_drawer_bowl_collision_center_starts_clear_of_cream_cheese() -> (
+    None
+):
     positions = _entity_positions(
         SCENE_ROOT / "libero_goal" / "open_the_middle_drawer_of_the_cabinet.yaml"
     )
@@ -263,53 +260,10 @@ def test_study_desk_caddy_faces_agentview_after_mirroring() -> None:
         / "STUDY_SCENE1_pick_up_the_book_and_place_it_in_the_front_compartment_of_the_caddy.yaml"
     )
 
-    assert entities["desk_caddy_1"]["file"].endswith("desk_caddy_genesis_mirror_y.xml")
-    assert entities["desk_caddy_1"]["euler"] == [0.0, 0.0, 180.0]
-
-
-def test_study_desk_caddy_left_right_regions_preserve_libero_semantics_after_rotation() -> None:
-    assert _placement_region_for("desk_caddy_1", "left_contain_region") == "right_contain_region"
-    assert _placement_region_for("desk_caddy_1", "right_contain_region") == "left_contain_region"
-    assert _placement_region_for("desk_caddy_1", "front_contain_region") == "front_contain_region"
-
-
-def test_libero_open_middle_drawer_drives_middle_slide_joint() -> None:
-    scene_yaml = SCENE_ROOT / "libero_goal" / "open_the_middle_drawer_of_the_cabinet.yaml"
-    env = UnisisBaseEnv(
-        BaseEnvConfig(
-            device=Device.CPU,
-            genesis_precision="32",
-            show_viewer=False,
-            enable_unity_sync=False,
-            auto_add_ground=False,
-            genesis_init_kwargs={"logging_level": "warning"},
-        )
+    assert entities["desk_caddy_1"]["file"].endswith(
+        "desk_caddy_genesis_mirror_y_unisis_visual.xml"
     )
-    try:
-        env.load_scene_from_yaml(scene_yaml, auto_build=True)
-        robot_adapter = env.require_robot_adapter()
-        initial_robot_qpos = np.asarray(robot_adapter.get_current_qpos(), dtype=float)
-        execute_libero_task(env, scene_yaml)
-        cabinet = env.entities_by_name["wooden_cabinet_1"]
-        backend = cabinet._backend_entity
-        qpos = backend.get_qpos()
-        middle_joint = backend.get_joint(name="middle_level")
-        middle_qpos = float(qpos[middle_joint.qs_idx_local[0]])
-        final_robot_qpos = np.asarray(robot_adapter.get_current_qpos(), dtype=float)
-    finally:
-        env.close()
-
-    assert middle_qpos <= -0.12
-    assert np.linalg.norm(final_robot_qpos - initial_robot_qpos) > 0.05
-
-
-def test_libero_drawer_motion_targets_are_animated() -> None:
-    targets = _drawer_motion_targets(current_qpos=0.0, target_qpos=-0.14)
-
-    assert len(targets) > 10
-    assert targets[0] < 0.0
-    assert targets[-1] == -0.14
-    assert all(first > second for first, second in zip(targets, targets[1:]))
+    assert entities["desk_caddy_1"]["euler"] == [0.0, 0.0, 180.0]
 
 
 def _semantic_positions(

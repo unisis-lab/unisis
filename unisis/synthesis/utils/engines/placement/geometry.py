@@ -242,3 +242,24 @@ def make_region_quat_from_axes(
 ) -> np.ndarray:
     rot = np.column_stack([normalize(x_axis), normalize(y_axis), normalize(z_axis)])
     return rotmat_to_quat_wxyz(rot)
+
+
+def normalize_site_region_name(
+    region: str | None,
+    *,
+    target_object_name: str,
+) -> str | None:
+    """Map LIBERO/BDDL compound region ids to MJCF site names.
+
+    BDDL goals use names like ``wooden_tray_1_contain_region`` while the asset
+    site is usually just ``contain_region``.
+    """
+    if region is None:
+        return None
+    name = str(region).strip()
+    if not name:
+        return None
+    prefix = f"{target_object_name}_"
+    if name.startswith(prefix):
+        return name.removeprefix(prefix)
+    return name

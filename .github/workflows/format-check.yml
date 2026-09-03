@@ -12,6 +12,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v5
         with:
+          # pull_request checks out a synthetic merge commit by default. Use the
+          # actual branch tip so "previous commit" means this commit's parent.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
 
       - name: Set up Python
@@ -26,6 +29,10 @@ jobs:
         id: changed-files
         uses: tj-actions/changed-files@v47
         with:
+          # Compare only the checked-out commit with its first parent instead
+          # of checking every Python file changed by the whole pull request.
+          base_sha: HEAD^
+          sha: HEAD
           files: |
             **/*.py
             **/*.pyi

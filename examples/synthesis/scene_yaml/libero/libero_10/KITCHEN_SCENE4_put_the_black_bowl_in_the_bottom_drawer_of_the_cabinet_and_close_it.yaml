@@ -32,10 +32,6 @@ rigid_options:
   tolerance: 0.000001
 
 entities:
-  - id: ground
-    type: plane
-    position: [0.0, 0.0, 0.0]
-
   - id: franka
     robot: true
     type: mjcf
@@ -46,12 +42,12 @@ entities:
       default_qpos: [0.0, -0.161, 0.0, -2.444, 0.0, 2.227, 0.785, 0.04, 0.04]
   - id: kitchen_table
     type: mjcf
-    file: ../../../../../assets/libero/assets/scenes/libero_kitchen_tabletop_base_style.xml
+    file: ../../../../../assets/libero/assets/scenes/libero_kitchen_tabletop_base_style_unisis_visual.xml
     position: [0.0, 0.0, 0.0]
 
   - id: white_cabinet_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/articulated_objects/white_cabinet.xml
+    file: ../../../../../assets/libero/assets/articulated_objects/white_cabinet_unisis_visual.xml
     position: [0.0, -0.3, 0.82]
     euler: [0.0, 0.0, 180.0]
     initial_joints:
@@ -59,18 +55,18 @@ entities:
 
   - id: wine_rack_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/turbosquid_objects/wine_rack/wine_rack.xml
+    file: ../../../../../assets/libero/assets/turbosquid_objects/wine_rack/wine_rack_unisis_visual.xml
     position: [-0.1, 0.3, 0.82]
     euler: [0.0, 0.0, 180.0]
 
   - id: akita_black_bowl_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl.xml
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl_unisis_visual.xml
     position: [0.03, 0.18, 0.82]
 
   - id: wine_bottle_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/turbosquid_objects/wine_bottle/wine_bottle.xml
+    file: ../../../../../assets/libero/assets/turbosquid_objects/wine_bottle/wine_bottle_unisis_visual.xml
     position: [-0.15, -0.05, 0.82]
 
 sensors:

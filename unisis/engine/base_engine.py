@@ -4,6 +4,7 @@ Backends may optionally provide to_scene_kwargs and state/mesh collectors for Un
 """
 
 import os
+import warnings
 from abc import ABC, abstractmethod
 from typing import Any, Dict, Optional, Union
 
@@ -170,4 +171,36 @@ class BaseEngine(ABC):
         """
         raise NotImplementedError(
             f"{self.name} backend does not support in-memory backend state"
+        )
+
+    def capture_control_snapshot(
+        self,
+        scene: Any,
+        entity_manager: Any,
+    ) -> dict[str, list[float]] | None:
+        """Capture per-robot DOF control forces for backend-state restore."""
+        del scene, entity_manager
+        warnings.warn(
+            f"{self.name} backend: control snapshot is not implemented; "
+            "only physics will be restored from get_backend_state().",
+            UserWarning,
+            stacklevel=2,
+        )
+        return None
+
+    def restore_control_snapshot(
+        self,
+        scene: Any,
+        entity_manager: Any,
+        snapshot: dict[str, list[float]] | None,
+    ) -> None:
+        """Restore control forces captured by capture_control_snapshot."""
+        del scene, entity_manager
+        if not snapshot:
+            return
+        warnings.warn(
+            f"{self.name} backend: control snapshot restore is not implemented; "
+            "robot control forces were not restored.",
+            UserWarning,
+            stacklevel=2,
         )

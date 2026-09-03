@@ -1,191 +1,90 @@
-"""LLM system/user prompts for task resolution and motion planning."""
+"""LLM prompt facade: unified builders and shared language helpers."""
 
 from __future__ import annotations
 
-import json
-from typing import Any
-
-from unisis.synthesis.agent.serialize import to_json_safe
-
-# Minimal tool schema (full TOOL_CATALOG in tools.py is for docs only).
-_COMPACT_TOOLS = (
-    "open_gripper|close_gripper|settle{steps}|"
-    "grasp_object{object_name,pregrasp_offset,world_top_inset,width_clearance,max_gripper_width}|"
-    "move_relative_pose{dx,dy,dz,grasped_object_name?}|"
-    "put_into_region{grasped_object_name,target_object_name,region,bottom_clearance,preplace_offset}"
+from unisis.synthesis.agent.prompt.common import slim_tunable_params
+from unisis.synthesis.agent.prompt.primitive_revise import (
+    RevisePrimitivePrompt,
+    build_revise_primitive_prompt,
+    system_revise_primitive,
+)
+from unisis.synthesis.agent.prompt.subtask_plan import (
+    SubtaskPlanPrompt,
+    build_subtask_plan_prompt,
+)
+from unisis.synthesis.agent.prompt.subtask_revise import (
+    SubtaskPrimitiveRevisePrompt,
+    build_subtask_primitive_revise_prompt,
+)
+from unisis.synthesis.agent.prompt.task_decompose import (
+    TaskDecomposePrompt,
+    build_task_decompose_prompt,
 )
 
-_DEFAULT_SEQUENCE = (
-    "open_gripper->grasp_object->close_gripper->"
-    "move_relative_pose(lift,dz+,grasped)->put_into_region->"
-    "move_relative_pose(retreat,dz+,no grasped)->settle"
-)
+DEFAULT_LLM_OUTPUT_LANGUAGE = "en"
 
-_FIRST_TRY = (
-    "pregrasp_offset=0.08,world_top_inset=0.015,width_clearance=0.005,"
-    "max_gripper_width=0.078,lift_dz=0.2,bottom_clearance=0.12,preplace_offset=0.1,settle=80"
-)
-
-SYSTEM_RESOLVE = """Map task to scene entity ids. Output ONLY JSON:
-{"source_object":"<id>","target_container":"<id>"}
-source_object from manipulable; target_container from containers list."""
-
-SYSTEM_RESOLVE_AND_PLAN = f"""Pick-place for Franka. Output ONLY JSON:
-{{"source_object":"<id>","target_container":"<id>","steps":[{{"tool":"...","params":{{...}}}}]}}
-1) Map task to ids: source_object from manipulable; target_container from containers.
-2) Plan atomic steps.
-Sequence: {_DEFAULT_SEQUENCE}
-Omit numeric params defaults to 0. Set explicit numbers on grasp_object, lift move_relative_pose(dz), put_into_region, settle.
-First-try: {_FIRST_TRY}
-Tools: {_COMPACT_TOOLS}
-No closing_axis/bound_object/weld. put_into_region auto-opens gripper."""
-
-SYSTEM_PLAN = f"""Plan Franka pick-place. Output ONLY JSON: {{"steps":[{{"tool":"...","params":{{...}}}}]}}
-Sequence: {_DEFAULT_SEQUENCE}
-Omit numeric params defaults to 0. Set explicit numbers on grasp_object, lift move_relative_pose(dz), put_into_region, settle.
-First-try: {_FIRST_TRY}
-Tools: {_COMPACT_TOOLS}
-No closing_axis/bound_object/weld. put_into_region auto-opens gripper."""
-
-SYSTEM_REVISE_STEP = f"""Revise ONE failed step. Output ONLY JSON: {{"tool":"...","params":{{...}}}}
-Change only this step's params; keep tool unless necessary.
-NOT_GRASPED->grasp params; NOT_LIFTED->grasp and/or lift dz; XY_OFFSET/Z_OFFSET->put_into_region.
-Tools: {_COMPACT_TOOLS}"""
-
-_STEP_CHECK_KEYS = (
-    "success",
-    "reason",
-    "check",
-    "message",
-    "xy_distance_m",
-    "z_relative_m",
-    "ee_object_xy_distance_m",
-    "lift_delta_m",
+_PLANNING_PHASES = frozenset({"resolve_and_plan", "decompose_task"})
+_REVISE_PHASES = frozenset(
+    {"revise_primitive", "primitive_revise", "subtask_primitive_revise"}
 )
 
 
-def _json_block(data: Any, *, compact: bool = True) -> str:
-    safe = to_json_safe(data)
-    if compact:
-        return json.dumps(safe, ensure_ascii=False, separators=(",", ":"))
-    return json.dumps(safe, indent=2, ensure_ascii=False)
+def normalize_llm_output_language(language: str | None) -> str:
+    """Map aliases to ``en`` or ``zh``."""
+    if not language:
+        return "en"
+    lang = str(language).strip().lower().replace("_", "-")
+    if lang in {"zh", "zh-cn", "chinese", "cn"}:
+        return "zh"
+    return "en"
 
 
-def _round_positions(positions: dict[str, Any]) -> dict[str, list[float]]:
-    out: dict[str, list[float]] = {}
-    for name, pos in positions.items():
-        try:
-            out[str(name)] = [round(float(x), 2) for x in pos[:3]]
-        except (TypeError, ValueError, IndexError):
-            continue
-    return out
-
-
-def slim_step_check(step_check: dict[str, Any]) -> dict[str, Any]:
-    return {k: step_check[k] for k in _STEP_CHECK_KEYS if k in step_check}
-
-
-def slim_tunable_params(steps: list[dict[str, Any]]) -> dict[str, Any]:
-    """Extract grasp/lift/place numbers for revise context."""
-    out: dict[str, Any] = {}
-    for step in steps:
-        tool = str(step.get("tool", ""))
-        params = step.get("params") if isinstance(step.get("params"), dict) else {}
-        if tool == "grasp_object" and params:
-            out["grasp"] = {
-                k: params[k]
-                for k in (
-                    "object_name",
-                    "pregrasp_offset",
-                    "world_top_inset",
-                    "width_clearance",
-                    "max_gripper_width",
-                )
-                if k in params
-            }
-        elif tool == "move_relative_pose" and params.get("grasped_object_name"):
-            out["lift"] = {k: params[k] for k in ("dx", "dy", "dz") if k in params}
-        elif tool == "put_into_region" and params:
-            out["place"] = {
-                k: params[k]
-                for k in (
-                    "target_object_name",
-                    "region",
-                    "bottom_clearance",
-                    "preplace_offset",
-                )
-                if k in params
-            }
-        elif tool == "settle" and params:
-            out["settle"] = params.get("steps")
-    return out
-
-
-def user_resolve_task(scene: dict[str, Any]) -> str:
-    containers = scene.get("containers") or scene.get("baskets") or []
-    return (
-        f"task:{scene['task_text']}\n"
-        f"metadata:{scene.get('metadata_language') or ''}\n"
-        f"manipulable:{_json_block(scene['manipulable_objects'])}\n"
-        f"containers:{_json_block(containers)}\n"
-        f"positions:{_json_block(_round_positions(scene.get('object_positions', {})))}"
-    )
-
-
-def user_resolve_and_plan(scene: dict[str, Any]) -> str:
-    """Single-shot resolve + plan (same scene context as resolve)."""
-    return user_resolve_task(scene)
-
-
-def user_make_plan(
-    scene: dict[str, Any],
-    resolved: dict[str, Any],
+def llm_output_language_instruction(
+    language: str | None,
     *,
-    attempt: int,
-    prior_failure: dict[str, Any] | None = None,
+    phase: str | None = None,
 ) -> str:
-    parts = [
-        f"attempt:{attempt}",
-        f"resolved:{_json_block(resolved)}",
-    ]
-    if prior_failure:
-        parts.append(f"prior_failure:{_json_block(prior_failure)}")
-    return "\n".join(parts)
+    """Return a system-prompt suffix for the requested output language."""
+    if normalize_llm_output_language(language) != "zh":
+        return ""
+    phase_key = str(phase or "").strip().lower()
+    if phase_key in _PLANNING_PHASES:
+        return ""
+    if phase_key in _REVISE_PHASES:
+        return (
+            "Output language: write analysis.scene_analysis, "
+            "analysis.failure_analysis, analysis.todo_analysis, and any other "
+            "natural-language string values in Simplified Chinese (简体中文). "
+            "Keep JSON keys, tool names, entity ids, and numeric param values unchanged."
+        )
+    return ""
 
 
-def user_revise_step(
-    scene: dict[str, Any],
-    resolved: dict[str, Any],
+def append_llm_output_language(
+    system: str,
+    language: str | None = None,
     *,
-    step_index: int,
-    failed_step: dict[str, Any],
-    step_check: dict[str, Any],
-    locked_steps: list[dict[str, Any]],
-    remaining_steps: list[dict[str, Any]],
-    fail_index: int | None = None,
-    fail_tool: str = "",
-    prior_learning_successes: list[dict[str, Any]] | None = None,
-    prior_failure_reasons: list[str] | None = None,
+    phase: str | None = None,
 ) -> str:
-    del scene, locked_steps, remaining_steps  # kept for caller API compatibility
-    header = f"revise_step:{step_index}"
-    if fail_index is not None and fail_tool:
-        header += f" fail_at:{fail_index} tool:{fail_tool}"
-    parts = [
-        header,
-        f"resolved:{_json_block(resolved)}",
-        f"failed_step:{_json_block(failed_step)}",
-        f"check:{_json_block(slim_step_check(step_check))}",
-    ]
-    if prior_failure_reasons:
-        parts.append(f"prior_fail_reasons:{_json_block(prior_failure_reasons)}")
-    if prior_learning_successes:
-        slim = [
-            {
-                "run": s.get("run"),
-                "params": slim_tunable_params(s.get("plan_steps") or []),
-            }
-            for s in prior_learning_successes
-        ]
-        parts.append(f"prior_ok_params:{_json_block(slim)}")
-    return "\n".join(parts)
+    instruction = llm_output_language_instruction(language, phase=phase)
+    if not instruction:
+        return system
+    return f"{system.rstrip()}\n\n{instruction}"
+
+
+__all__ = [
+    "DEFAULT_LLM_OUTPUT_LANGUAGE",
+    "RevisePrimitivePrompt",
+    "SubtaskPlanPrompt",
+    "SubtaskPrimitiveRevisePrompt",
+    "TaskDecomposePrompt",
+    "append_llm_output_language",
+    "build_revise_primitive_prompt",
+    "build_subtask_plan_prompt",
+    "build_subtask_primitive_revise_prompt",
+    "build_task_decompose_prompt",
+    "llm_output_language_instruction",
+    "normalize_llm_output_language",
+    "slim_tunable_params",
+    "system_revise_primitive",
+]

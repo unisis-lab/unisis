@@ -16,6 +16,8 @@ from unisis.synthesis.utils import (
 )
 from unisis.synthesis.utils.libero_goal_checker import print_libero_goal_evaluation
 
+SCENE_YAML = "examples/synthesis/scene_yaml/libero/libero_10/LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate.yaml"
+
 WHITE_MUG_NAME = "porcelain_mug_1"
 YELLOW_WHITE_MUG_NAME = "white_yellow_mug_1"
 LEFT_PLATE_NAME = "plate_1"
@@ -93,14 +95,30 @@ def put_object_on_plate(
     move_relative_pose(env, position=(0.0, 0.0, 0.08), planner="cartesian_push")
 
 
-def main(show_viewer: bool = False) -> None:
-    scene_yaml = "examples/synthesis/scene_yaml/libero/libero_10/LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate.yaml"
+def run_task(env: UnisisBaseEnv) -> None:
+    put_object_on_plate(
+        env,
+        object_name=WHITE_MUG_NAME,
+        plate_name=LEFT_PLATE_NAME,
+        grasp_kwargs=WHITE_MUG_GRASP_KWARGS,
+        placement_kwargs=PLATE_PLACEMENT_KWARGS,
+    )
+    put_object_on_plate(
+        env,
+        object_name=YELLOW_WHITE_MUG_NAME,
+        plate_name=RIGHT_PLATE_NAME,
+        grasp_kwargs=YELLOW_WHITE_MUG_GRASP_KWARGS,
+        placement_kwargs=PLATE_PLACEMENT_KWARGS,
+    )
 
-    scene_yaml_path = Path(scene_yaml).expanduser().resolve()
+
+def main(show_viewer: bool = False, seed: int | None = None) -> None:
+    scene_yaml_path = Path(SCENE_YAML).expanduser().resolve()
     env = UnisisBaseEnv(
         BaseEnvConfig(
             device=Device.CPU,
             genesis_precision="32",
+            genesis_init_kwargs={"seed": seed} if seed is not None else {},
             show_viewer=show_viewer,
             enable_unity_sync=False,
             auto_add_ground=False,
@@ -110,21 +128,7 @@ def main(show_viewer: bool = False) -> None:
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
         env.step(200)
-        put_object_on_plate(
-            env,
-            object_name=WHITE_MUG_NAME,
-            plate_name=LEFT_PLATE_NAME,
-            grasp_kwargs=WHITE_MUG_GRASP_KWARGS,
-            placement_kwargs=PLATE_PLACEMENT_KWARGS,
-        )
-        put_object_on_plate(
-            env,
-            object_name=YELLOW_WHITE_MUG_NAME,
-            plate_name=RIGHT_PLATE_NAME,
-            grasp_kwargs=YELLOW_WHITE_MUG_GRASP_KWARGS,
-            placement_kwargs=PLATE_PLACEMENT_KWARGS,
-        )
-
+        run_task(env)
         env.step(10)
         print_libero_goal_evaluation(env, scene_yaml_path)
         if show_viewer:
@@ -136,5 +140,6 @@ def main(show_viewer: bool = False) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("-v", "--vis", action="store_true", help="Enable viewer.")
+    parser.add_argument("--seed", type=int, default=None, help="Genesis random seed.")
     args = parser.parse_args()
-    main(show_viewer=args.vis)
+    main(show_viewer=args.vis, seed=args.seed)

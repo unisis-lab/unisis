@@ -34,26 +34,23 @@ rigid_options:
   tolerance: 0.000001
 
 entities:
-  - id: ground
-    type: plane
-    position: [0.0, 0.0, 0.0]
-
   - id: franka
     robot: true
     type: mjcf
     file: xml/franka_emika_panda/panda.xml
     position: [-0.51, 0.0, 0.54]
+    gravity_compensation: 1.0
     robot_adapter_kwargs:
       default_qpos: [0.0, -0.161, 0.0, -2.444, 0.0, 2.227, 0.785, 0.04, 0.04]
 
   - id: living_room_table
     type: mjcf
-    file: ../../../../../assets/libero/assets/scenes/living_room_table/living_room_table.xml
+    file: ../../../../../assets/libero/assets/scenes/living_room_table/living_room_table_unisis_visual.xml
     position: [0.0, 0.0, 0.1]
 
   - id: living_room_background
     type: mjcf
-    file: ../../../../../assets/libero/assets/scenes/living_room/living_room.xml
+    file: ../../../../../assets/libero/assets/scenes/living_room/living_room_unisis_visual.xml
     position: [-1.7, 0.0, 0.1]
 
   - id: wall_rear
@@ -65,22 +62,22 @@ entities:
 
   - id: porcelain_mug_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/turbosquid_objects/porcelain_mug/porcelain_mug.xml
+    file: ../../../../../assets/libero/assets/turbosquid_objects/porcelain_mug/porcelain_mug_unisis_visual.xml
     position: [-0.1, 0.15, 0.57]
 
   - id: red_coffee_mug_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/turbosquid_objects/red_coffee_mug/red_coffee_mug.xml
+    file: ../../../../../assets/libero/assets/turbosquid_objects/red_coffee_mug/red_coffee_mug_unisis_visual.xml
     position: [-0.2, -0.0, 0.57]
 
   - id: plate_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_scanned_objects/plate/plate.xml
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/plate/plate_unisis_visual.xml
     position: [0.15, -0.0, 0.553513]
 
   - id: chocolate_pudding_1
     type: mjcf
-    file: ../../../../../assets/libero/assets/stable_hope_objects/chocolate_pudding/chocolate_pudding.xml
+    file: ../../../../../assets/libero/assets/stable_hope_objects/chocolate_pudding/chocolate_pudding_unisis_visual.xml
     position: [-0.05, -0.1, 0.57]
 
 sensors:

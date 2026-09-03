@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
+import gc
+import sys
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -128,7 +131,7 @@ LIBERO_BASKET_TASKS: tuple[LiberoBasketTask, ...] = (
         object_name="ketchup_1",
         grasp_kwargs=_world_center_up_grasp(
             world_top_inset=0.015,
-            closing_axis="world_x",
+            closing_axis="object_short_axis",
         ),
         placement_kwargs=_basket_placement(
             bottom_clearance=0.2,
@@ -241,6 +244,11 @@ def parse_args() -> argparse.Namespace:
         help="Show Genesis viewer (Unisis physics backend window).",
     )
     parser.add_argument(
+        "--show-fps-console",
+        action="store_true",
+        help="Show Genesis FPS logs in the console.",
+    )
+    parser.add_argument(
         "--episodes",
         type=int,
         default=None,
@@ -300,6 +308,15 @@ def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
     )
 
 
+def release_episode_memory() -> None:
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except (AttributeError, OSError):
+            pass
+
+
 def put_libero_object_in_basket(
     env: UnisisBaseEnv,
     task: LiberoBasketTask,
@@ -343,6 +360,7 @@ def main() -> None:
         BaseEnvConfig(
             device=Device.CPU,
             genesis_precision="32",
+            show_fps_console=args.show_fps_console,
             show_viewer=args.vis,
             enable_unity_sync=True,
         )
@@ -365,6 +383,7 @@ def main() -> None:
             run_libero_basket_episode(env, task)
             episode_idx += 1
             env.sim.reset_scene()
+            release_episode_memory()
     finally:
         if plot_session is not None:
             plot_session.close()
