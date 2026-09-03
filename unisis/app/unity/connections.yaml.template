@@ -14,8 +14,8 @@ layout:
   auto_layout_viewports: false
   use_full_screen_viewport: true
   # Task label typography (screen-constant size: scales with camera distance).
-  label_font_size: 34
-  label_screen_size: 0.1
+  label_font_size: 9
+  label_screen_size: 0.025
 
 # Global map camera (digit 0 = macro; 1–9 = regions). ESC after scene focus returns to the last region.
 # rotation: Unity euler (X pitch, Y yaw, Z roll). When set, overrides look_at for camera angle.
@@ -44,8 +44,12 @@ map_views:
 connections:
   - label: Franka
     task: Pick and place colored blocks
+    target: 
     host: 127.0.0.1
     port: 8888
+    focus_hotkey: 
+    # Optional billboard text offset in scene-local axes [x, y, z]:
+    # label_offset: [0, 0.2, 0]
     scene_offset: [0, 0, 0]
     focus_camera_offset: [0, 2, 2]
     focus_look_at_offset: [0, 0, 0]
@@ -54,8 +58,10 @@ connections:
 
   - label: Test2
     task: Secondary workstation demo
+    target: 
     host: 127.0.0.1
     port: 8866
+    focus_hotkey: 
     scene_offset: [0, 0, 0]
     focus_camera_offset: [0, 2, 2]
     focus_look_at_offset: [0, 0, 0]
@@ -64,5 +70,7 @@ connections:
     # Optional world-space mirage copies (render-only, shared meshes):
     # mirrors:
     #   - label: Mirage_A
+    #     task: Mirror workstation title
     #     position: [10, 0, 5]
     #     rotation: [0, 90, 0]
+    #     label_offset: [0.1, 0, 0]

@@ -1624,9 +1624,11 @@ public partial class Sync : MonoBehaviour
                         }
                         catch { }
                     }
-                    if (!string.IsNullOrEmpty(lastDisconnectReason) && showDebugLog)
+                    if (!string.IsNullOrEmpty(lastDisconnectReason))
                     {
-                        Debug.LogWarning($"{LogTag()} Disconnected: {lastDisconnectReason}");
+                        string lostMsg = $"{LogTag()} Disconnected: {lastDisconnectReason}";
+                        Debug.LogError(lostMsg);
+                        UnisisLogScrollUi.AppendLocal(lostMsg, "red");
                     }
                     TryExportClientSceneCacheIfReady();
                     ScheduleReconnect(lastDisconnectReason ?? "disconnected");
@@ -2316,7 +2318,11 @@ public partial class Sync : MonoBehaviour
         {
             try { newClient?.Close(); } catch { }
             string message = connectError != null ? connectError.Message : "connect failed";
-            Debug.LogWarning($"{LogTag()} Connection failed: {message}");
+            string failMsg = $"{LogTag()} Connection failed: {message}";
+            Debug.LogError(failMsg);
+            // During sequential load, ConnectionManager emits the definitive red SKIP; avoid reconnect spam.
+            if (!UnisisConnectionLoadGate.IsInitialQueueActive)
+                UnisisLogScrollUi.AppendLocal(failMsg, "red");
             UnisisLoadQueueLog.Connect(gameObject.name, $"connect FAILED {connectedHost}:{connectedPort} — {message}");
             lock (streamLock)
             {
@@ -2355,7 +2361,10 @@ public partial class Sync : MonoBehaviour
         }
         catch (Exception e)
         {
-            Debug.LogWarning($"{LogTag()} Connection finalize failed: {e.Message}");
+            string finalizeMsg = $"{LogTag()} Connection finalize failed: {e.Message}";
+            Debug.LogError(finalizeMsg);
+            if (!UnisisConnectionLoadGate.IsInitialQueueActive)
+                UnisisLogScrollUi.AppendLocal(finalizeMsg, "red");
             try { newClient.Close(); } catch { }
             lock (streamLock)
             {
@@ -4753,6 +4762,219 @@ public partial class Sync : MonoBehaviour
         return parts.Length >= 2 && int.TryParse(parts[1], out entityIdx);
     }
 
+    /// <summary>Extract YAML entity id from root name <c>Entity_{idx}_{id}</c>.</summary>
+    public static bool TryExtractEntityIdFromRootName(string rootName, out string entityId)
+    {
+        entityId = null;
+        if (!TryParseEntityIndexFromName(rootName, out int idx))
+            return false;
+        string prefix = $"Entity_{idx}_";
+        if (string.IsNullOrEmpty(rootName) || !rootName.StartsWith(prefix, System.StringComparison.Ordinal))
+            return false;
+        entityId = rootName.Substring(prefix.Length);
+        return !string.IsNullOrEmpty(entityId);
+    }
+
+    /// <summary>Number of entity roots currently synced for this scene.</summary>
+    public int SyncedEntityCount => entityMap.Count;
+
+    /// <summary>Task description from connections.yaml for this Sync instance.</summary>
+    public string GetConnectionTaskDescription()
+    {
+        UnisisConnectionEntry entry = ResolveConnectionEntry();
+        return entry != null && !string.IsNullOrWhiteSpace(entry.task)
+            ? entry.task.Trim()
+            : string.Empty;
+    }
+
+    /// <summary>Target keyword(s) from connections.yaml (substring match for the Target UI row).</summary>
+    public string GetConnectionTargetKeyword()
+    {
+        UnisisConnectionEntry entry = ResolveConnectionEntry();
+        return entry != null && !string.IsNullOrWhiteSpace(entry.target)
+            ? entry.target.Trim()
+            : string.Empty;
+    }
+
+    /// <summary>
+    /// Best-effort target/distractor labels from synced entity ids and tags already on Unity.
+    /// Target/Others are reliable only when scene YAML tags entities (e.g. target, distractor).
+    /// </summary>
+    public bool TryBuildTaskPanelEntityInfo(out string target, out string others)
+    {
+        CollectTaskPanelOthersEntityIndices(null, out target, out System.Collections.Generic.List<string> othersIds);
+        others = FormatTaskPanelEntityIds(othersIds);
+        return !string.IsNullOrEmpty(target) || othersIds.Count > 0;
+    }
+
+    static string FormatTaskPanelEntityIds(System.Collections.Generic.List<string> ids)
+    {
+        if (ids == null || ids.Count == 0)
+            return string.Empty;
+        ids.Sort(System.StringComparer.Ordinal);
+        return string.Join(", ", ids);
+    }
+
+    void CollectTaskPanelEntityClassifications(
+        System.Collections.Generic.List<string> targetIds,
+        System.Collections.Generic.List<string> distractorIds,
+        System.Collections.Generic.List<string> manipulableIds)
+    {
+        if (targetIds != null)
+            targetIds.Clear();
+        if (distractorIds != null)
+            distractorIds.Clear();
+        if (manipulableIds != null)
+            manipulableIds.Clear();
+
+        foreach (var kv in entityMap)
+        {
+            int entityIdx = kv.Key;
+            GameObject root = kv.Value;
+            if (root == null || !root.activeInHierarchy)
+                continue;
+            if (!TryExtractEntityIdFromRootName(root.name, out string entityId))
+                continue;
+            if (IsSceneFixtureEntityId(entityId))
+                continue;
+            if (IsRobotEntity(entityIdx))
+                continue;
+
+            UnisisObject uo = root.GetComponent<UnisisObject>();
+            string[] tags = uo != null ? uo.tags : null;
+            if (HasEntityTag(tags, "hidden"))
+                continue;
+            if (TryGetEntityShapeType(entityIdx, out string shapeType) &&
+                string.Equals(shapeType, "plane", System.StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (HasEntityTag(tags, "target", "goal", "goal_object", "grasp_target", "task_target"))
+            {
+                targetIds?.Add(entityId);
+                continue;
+            }
+
+            if (HasEntityTag(tags, "distractor", "distraction", "other", "others"))
+            {
+                distractorIds?.Add(entityId);
+                continue;
+            }
+
+            manipulableIds?.Add(entityId);
+        }
+
+        targetIds?.Sort(System.StringComparer.Ordinal);
+        distractorIds?.Sort(System.StringComparer.Ordinal);
+        manipulableIds?.Sort(System.StringComparer.Ordinal);
+    }
+
+    /// <summary>Entity indices for the Others task-panel row (same rules as <see cref="TryBuildTaskPanelEntityInfo"/>).</summary>
+    public void CollectTaskPanelOthersEntityIndices(System.Collections.Generic.List<int> outEntityIndices)
+    {
+        CollectTaskPanelOthersEntityIndices(outEntityIndices, out _, out _);
+    }
+
+    void CollectTaskPanelOthersEntityIndices(
+        System.Collections.Generic.List<int> outEntityIndices,
+        out string target,
+        out System.Collections.Generic.List<string> othersIds)
+    {
+        target = string.Empty;
+        othersIds = new System.Collections.Generic.List<string>();
+
+        var targetIds = new System.Collections.Generic.List<string>();
+        var distractorIds = new System.Collections.Generic.List<string>();
+        var manipulableIds = new System.Collections.Generic.List<string>();
+        CollectTaskPanelEntityClassifications(targetIds, distractorIds, manipulableIds);
+
+        if (distractorIds.Count > 0)
+            othersIds.AddRange(distractorIds);
+        else if (targetIds.Count > 0)
+        {
+            for (int i = 0; i < manipulableIds.Count; i++)
+            {
+                if (!targetIds.Contains(manipulableIds[i]))
+                    othersIds.Add(manipulableIds[i]);
+            }
+        }
+        else
+            othersIds.AddRange(manipulableIds);
+
+        othersIds.Sort(System.StringComparer.Ordinal);
+        target = targetIds.Count > 0 ? string.Join(", ", targetIds) : string.Empty;
+
+        if (outEntityIndices == null)
+            return;
+
+        outEntityIndices.Clear();
+        var wanted = new System.Collections.Generic.HashSet<string>(othersIds, System.StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in entityMap)
+        {
+            GameObject root = kv.Value;
+            if (root == null)
+                continue;
+            if (!TryExtractEntityIdFromRootName(root.name, out string entityId))
+                continue;
+            if (wanted.Contains(entityId))
+                outEntityIndices.Add(kv.Key);
+        }
+
+        outEntityIndices.Sort();
+    }
+
+    /// <summary>Find synced entity index by YAML entity id (e.g. alphabet_soup_1).</summary>
+    public bool TryFindEntityIndexById(string entityId, out int entityIdx)
+    {
+        entityIdx = -1;
+        if (string.IsNullOrWhiteSpace(entityId))
+            return false;
+
+        foreach (var kv in entityMap)
+        {
+            GameObject root = kv.Value;
+            if (root == null)
+                continue;
+            if (TryExtractEntityIdFromRootName(root.name, out string id) &&
+                string.Equals(id, entityId.Trim(), System.StringComparison.Ordinal))
+            {
+                entityIdx = kv.Key;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    static bool IsSceneFixtureEntityId(string entityId)
+    {
+        if (string.IsNullOrEmpty(entityId))
+            return true;
+        string lower = entityId.ToLowerInvariant();
+        return lower == "floor"
+               || lower == "ground"
+               || lower == "wall"
+               || lower == "ceiling"
+               || lower == "table"
+               || lower.StartsWith("scene_", System.StringComparison.Ordinal);
+    }
+
+    static bool HasEntityTag(string[] tags, params string[] keys)
+    {
+        if (tags == null || tags.Length == 0 || keys == null || keys.Length == 0)
+            return false;
+        for (int i = 0; i < tags.Length; i++)
+        {
+            if (string.IsNullOrEmpty(tags[i]))
+                continue;
+            for (int k = 0; k < keys.Length; k++)
+            {
+                if (string.Equals(tags[i], keys[k], System.StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+        return false;
+    }
+
     /// <summary>World pose for the overview camera when this scene is selected.</summary>
     public bool TryGetObservationViewPose(out Vector3 worldPosition, out Quaternion worldRotation)
     {
@@ -4910,9 +5132,7 @@ public partial class Sync : MonoBehaviour
         if (mirageMounts != null)
             mirageMounts.gameObject.SetActive(visible);
 
-        Transform labelsRoot = FindDirectChild(transform, "ConnectionSceneLabels");
-        if (labelsRoot != null)
-            labelsRoot.gameObject.SetActive(visible);
+        UnisisConnectionSceneLabels.RefreshAllBoardVisibility();
     }
 
     public static Transform FindDirectChild(Transform parent, string childName)

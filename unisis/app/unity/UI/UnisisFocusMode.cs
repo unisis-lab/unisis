@@ -109,6 +109,18 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
         RobotScenePreviewUi.ResetClickRoutingState();
     }
 
+    /// <summary>Same as pressing ESC: leave workstation focus and return to the active region / god overview.</summary>
+    public static void RequestEscToOverview()
+    {
+        if (IsGodView && IsGodViewMenuOverlayVisible)
+        {
+            SetGodViewMenuOverlayVisible(false);
+            return;
+        }
+
+        TryEnterGodViewFromEsc();
+    }
+
     static void TryToggleGodViewMenuOverlay()
     {
         // Any global god-view (single click_god_view scene OR multi-connection overview) can summon
@@ -217,6 +229,16 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
     {
         SceneFocusEntered?.Invoke();
         Sync.DefaultSync?.RefreshRobotTelemetry();
+    }
+
+    /// <summary>Map region navigation: numbered region or global overview — clears scene focus.</summary>
+    public static void EnsureRegionOverviewMode(Camera viewCamera = null)
+    {
+        if (viewCamera != null)
+            LastViewCamera = viewCamera;
+        if (IsGodView && FocusedSceneRoot == null && !IsGodViewMenuOverlayVisible)
+            return;
+        EnterGodView(viewCamera);
     }
 
     static void EnterGodView(Camera viewCamera)

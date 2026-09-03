@@ -206,10 +206,14 @@ public class CameraController : MonoBehaviour
             horizontalMove += flatForward;
         if (IsKeyPressed("ArrowDown", Key.DownArrow))
             horizontalMove -= flatForward;
-        if (IsKeyPressed("ArrowLeft", Key.LeftArrow))
-            horizontalMove -= flatRight;
-        if (IsKeyPressed("ArrowRight", Key.RightArrow))
-            horizontalMove += flatRight;
+        // Left/right reserved for UnisisAirMouseNav (region / Z–B workstation cycling).
+        if (UnisisAirMouseNav.Instance == null)
+        {
+            if (IsKeyPressed("ArrowLeft", Key.LeftArrow))
+                horizontalMove -= flatRight;
+            if (IsKeyPressed("ArrowRight", Key.RightArrow))
+                horizontalMove += flatRight;
+        }
 
         if (horizontalMove.sqrMagnitude > 0.01f)
         {
@@ -231,6 +235,11 @@ public class CameraController : MonoBehaviour
         bool electronRightPressed = ElectronEventManager.Instance != null && 
                                     ElectronEventManager.Instance.IsRightMouseButtonDown();
         bool unityRightPressed = Mouse.current != null && Mouse.current.rightButton.isPressed;
+        if (UnisisAirMouseNav.SuppressRightLook)
+        {
+            unityRightPressed = false;
+            electronRightPressed = false;
+        }
         bool pressed = electronRightPressed || unityRightPressed;
 
         // Enter rotation mode only for this viewport (avoids all cameras moving together in multi-view).

@@ -158,21 +158,24 @@ class GenesisEEProbeLine:
     def enabled(self) -> bool:
         return bool(self._ok)
 
-    def update(self) -> None:
+    def update(self, pos: Any | None = None, quat_wxyz: Any | None = None) -> None:
         if not self._ok or self._scene is None:
             return
 
-        link = self._robot.get_link(self._ee_link_name)
-        if (
-            link is None
-            or not hasattr(link, "get_pos")
-            or not hasattr(link, "get_quat")
-        ):
-            return
+        if pos is None or quat_wxyz is None:
+            link = self._robot.get_link(self._ee_link_name)
+            if (
+                link is None
+                or not hasattr(link, "get_pos")
+                or not hasattr(link, "get_quat")
+            ):
+                return
+            pos = link.get_pos()
+            quat_wxyz = link.get_quat()
 
         start, end = ee_probe_segment_endpoints(
-            link.get_pos(),
-            link.get_quat(),
+            pos,
+            quat_wxyz,
             mode=self._mode,
             max_length=self._max_length,
             local_axis=self._local_axis,

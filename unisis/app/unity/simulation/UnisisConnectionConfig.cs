@@ -295,10 +295,21 @@ public static class UnisisConnectionConfig
             case "label":
                 mirror.label = value;
                 break;
+            case "task":
+            case "task_description":
+            case "title":
+            case "name":
+                mirror.task = value;
+                break;
             case "region":
             case "region_key":
                 if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int mirrorRegion))
                     mirror.region = mirrorRegion;
+                break;
+            case "label_offset":
+            case "text_offset":
+                if (TryParseVector3(value, out Vector3 mirrorLabelOffset))
+                    mirror.labelOffset = mirrorLabelOffset;
                 break;
             case "position":
             case "world_position":
@@ -330,6 +341,11 @@ public static class UnisisConnectionConfig
             case "description":
                 entry.task = value;
                 break;
+            case "target":
+            case "target_object":
+            case "task_target":
+                entry.target = value;
+                break;
             case "host":
                 entry.host = value;
                 break;
@@ -345,6 +361,17 @@ public static class UnisisConnectionConfig
             case "region_key":
                 if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int entryRegion))
                     entry.region = entryRegion;
+                break;
+            case "focus_hotkey":
+            case "hotkey":
+            case "focus_shortcut":
+            case "shortcut":
+                entry.focusHotkey = value != null ? value.Trim() : "";
+                break;
+            case "label_offset":
+            case "text_offset":
+                if (TryParseVector3(value, out Vector3 labelOffset))
+                    entry.labelOffset = labelOffset;
                 break;
             case "scene_offset":
                 if (TryParseVector3(value, out Vector3 offset))

@@ -14,6 +14,10 @@ from unisis.synthesis.utils import (
     put_into_region,
 )
 from unisis.synthesis.utils.libero_goal_checker import print_libero_goal_evaluation
+from unisis.synthesis.utils.tactile_live_plot import (
+    install_tactile_live_plots,
+    patch_env_step_for_tactile_plots,
+)
 
 ALPHABET_SOUP_NAME = "alphabet_soup_1"
 BASKET_NAME = "basket_1"
@@ -78,14 +82,22 @@ def main(show_viewer: bool = False) -> None:
         )
     )
 
+    plot_session = None
     try:
         env.load_scene_from_yaml(scene_yaml_path, auto_build=True)
-        env.step(200)
-        put_alphabet_soup_in_basket(env)
+        plot_session = install_tactile_live_plots(env, enabled=show_viewer)
+        patch_env_step_for_tactile_plots(env, plot_session)
 
-        env.step(1000)
-        print_libero_goal_evaluation(env, scene_yaml_path)
+        while True:
+            open_gripper(env, bound_object=ALPHABET_SOUP_NAME)
+            env.step(200)
+            put_alphabet_soup_in_basket(env)
+            env.step(1000)
+            print_libero_goal_evaluation(env, scene_yaml_path)
+            env.sim.reset_scene()
     finally:
+        if plot_session is not None:
+            plot_session.close()
         env.close()
 
 

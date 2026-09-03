@@ -149,6 +149,11 @@ def main() -> None:
         help="Do not dump TCP mesh + state wire capture to unisis_wire_compare/<backend>/",
     )
     parser.add_argument(
+        "--no-convexify",
+        action="store_true",
+        help="Use USD collision geometry directly; skip expensive Genesis CoACD decomposition.",
+    )
+    parser.add_argument(
         "--unity-port",
         type=int,
         default=8888,
@@ -220,10 +225,11 @@ def main() -> None:
         "file": usd_path,
         "position": [0.0, 0.0, G1_29DOF_SPAWN_Z],
         "rotation": [1.0, 0.0, 0.0, 0.0],
-        "convexify": True,
+        "convexify": not args.no_convexify,
         "decimate": False,
-        "decompose_robot_error_threshold": 0.0,
     }
+    if not args.no_convexify:
+        g1_cfg["decompose_robot_error_threshold"] = 0.0
 
     schedule = PolicyStepSchedule(
         policy_period_s=NATIVE_POLICY_PERIOD_S,

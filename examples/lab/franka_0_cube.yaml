@@ -6,7 +6,7 @@ rigid_options:
   constraint_timeconst: 0.001
 
 scene:
-  offset: [0, 0, 0]
+  offset: [-6, 0, 2]
   entities:
   - id: 'table_main'
     type: mesh

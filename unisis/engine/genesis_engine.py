@@ -431,6 +431,7 @@ class GenesisEngine(BaseEngine):
                 "decompose_robot_error_threshold",
                 "recompute_inertia",
                 "file_meshes_are_zup",
+                "enable_custom_vverts",
             ):
                 if key in entity_config:
                     morph_kwargs[key] = entity_config[key]

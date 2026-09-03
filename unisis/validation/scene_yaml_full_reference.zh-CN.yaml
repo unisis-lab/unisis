@@ -1,0 +1,464 @@
+# =============================================================================
+# Unisis 场景 YAML 完整格式参考（中文注释版）
+# =============================================================================
+# 用途：学习/查阅所有可用字段；复制所需片段到你的 bundle 或纯 scene 文件。
+# 注意：
+#   1. 本文件是「格式百科」，字段故意写全，不要整文件直接跑仿真。
+#   2. 仿真相关键必须写在 scene: 内（或整份 YAML 根就是 scene 内容，无 scene: 包裹）。
+#   3. 禁止别名：pos→position，camera.pos→camera_pos，timestep→dt，create_scene: true。
+#   4. 相对路径 file: 均相对于「该 YAML 文件所在目录」解析。
+# 相关文档：benchmarks/tactile_benchmark_mini/README.zh-CN.md
+# 最小可跑骨架：unisis/validation/reference_default_template.yaml
+# =============================================================================
+
+schema: unisis.validation/v1  # bundle 协议版本；纯 scene 文件可省略
+
+# --- 可选：Libero 等纯 scene 根上的元数据，不参与仿真 ---
+metadata:
+  source: libero  # 字符串，溯源用
+  language: "pick up the red block"  # 自然语言任务描述（仅文档）
+  goal: place_on_plate  # 可选标签
+
+scene:
+
+  # ---------------------------------------------------------------------------
+  # project_root（可选）
+  # ---------------------------------------------------------------------------
+  project_root: null  # 字符串路径；file_preset 资产解析根。通常省略，走项目默认
+
+  # ---------------------------------------------------------------------------
+  # camera — 主视角/Genesis Viewer 相机（映射 CameraConfig）
+  # ---------------------------------------------------------------------------
+  camera:
+    camera_pos: [1.5, 0.0, 0.7]  # 必填*；相机世界坐标 [x,y,z]（米）。禁用 pos，须 camera_pos
+    camera_lookat: [0.2, 0.0, 0.1]  # 必填*；观察目标点 [x,y,z]
+    camera_fov: 40  # 必填*；垂直视场角（度）
+    max_FPS: 60  # 必填*；渲染/Unity 同步帧率上限
+    res: [1280, 720]  # 可选；视口分辨率 [宽,高]；省略则用引擎默认
+    show_fps: true  # 可选；Unity 右上角显示 FPS，默认 true
+    # camera_up: 无效键，Unisis 层忽略（勿写）
+
+  # ---------------------------------------------------------------------------
+  # sim_options — 仿真步长与重力（映射 SimOptionsConfig）
+  # ---------------------------------------------------------------------------
+  sim_options:
+    dt: 0.002  # 必填*；仿真时间步长（秒）。禁用 timestep
+    gravity: [0.0, 0.0, -9.81]  # 必填*；重力 [gx,gy,gz]
+    substeps: 4  # 可选；Genesis 每步内部子步数，如 2/4/20
+    substeps_local: null  # 可选；局部子步
+    floor_height: null  # 可选；地面高度偏移
+    requires_grad: false  # 可选；可微仿真（训练用）
+
+  # ---------------------------------------------------------------------------
+  # rigid_options — 刚体/约束求解器（映射 RigidOptionsConfig）
+  # ---------------------------------------------------------------------------
+  rigid_options:
+    iterations: 100  # 必填*；约束求解迭代次数
+    ls_iterations: 100  # 必填*；线搜索迭代
+    noslip_iterations: 5  # 必填*；防滑迭代
+    constraint_timeconst: 0.01  # 必填*；约束时间常数；越小越硬，易数值不稳
+    tolerance: 1.0e-6  # 必填*；收敛容差
+    # --- 以下为可选扩展（引擎支持即生效）---
+    dt: null  # 刚体求解器 dt，通常与 sim_options.dt 相同
+    gravity: null  # 覆盖重力（少见）
+    integrator: approximate_implicitfast  # 积分器名称
+    IK_max_targets: null  # IK 最大目标数
+    constraint_solver: Newton  # 约束求解器类型
+    enable_collision: true  # 总碰撞开关
+    enable_joint_limit: true  # 关节限位
+    enable_self_collision: true  # 自碰撞
+    enable_neutral_collision: null  # 中性姿态碰撞（Genesis RigidOptions）
+    enable_adjacent_collision: null  # 相邻连杆碰撞
+    disable_constraint: false  # true 时关闭约束求解（调试用）
+    max_collision_pairs: null  # 最大碰撞对数量上限
+    multiplier_collision_broad_phase: null  # 粗检测碰撞对倍增系数
+    batch_links_info: null  # 批量上传连杆信息（GPU 批处理）
+    batch_joints_info: null  # 批量上传关节信息
+    batch_dofs_info: null  # 批量上传自由度信息
+    ls_tolerance: null  # 线搜索容差
+    noslip_tolerance: null  # 防滑约束容差
+    sparse_solve: null  # 稀疏求解器开关
+    use_contact_island: null  # 接触岛分区求解
+    use_gjk_collision: true  # GJK 碰撞更稳但更慢
+    box_box_detection: null  # 盒-盒专用碰撞检测
+    use_hibernation: null  # 静止体休眠优化
+    hibernation_thresh_vel: null  # 进入休眠的速度阈值
+    hibernation_thresh_acc: null  # 进入休眠的加速度阈值
+    max_dynamic_constraints: null  # 动态约束数量上限
+    enable_multi_contact: null  # 多点接触
+    enable_mujoco_compatibility: null  # MuJoCo 兼容模式
+    prefer_parallel_linesearch: null  # 并行线搜索
+    broadphase_traversal: SAP  # 粗检测遍历策略，如 SAP / ALL_VS_ALL
+
+  # ---------------------------------------------------------------------------
+  # create_scene — 场景创建开关（必须是 mapping，不能写 create_scene: true）
+  # ---------------------------------------------------------------------------
+  create_scene:
+    show_viewer: false  # 必填*；是否开 Genesis 可视化窗口；CLI -v 可覆盖
+    enable_unity_sync: true  # 必填*；是否 TCP 同步 Unity
+    auto_build: false  # 必填*；create 后是否自动 build；loader 通常仍手动 build
+
+  # ---------------------------------------------------------------------------
+  # sync_entity_pose（可选）
+  # ---------------------------------------------------------------------------
+  sync_entity_pose: true  # build_scene 时是否把实体位姿同步到后端，默认 true
+
+  # ---------------------------------------------------------------------------
+  # offset — 仅 Unity 客户端根变换偏移，不改物理
+  # ---------------------------------------------------------------------------
+  offset: [0.0, 0.0, 0.0]  # [x,y,z]；多场景并排时常用，如 [-2,0,0]
+
+  # ---------------------------------------------------------------------------
+  # unity — Unity 客户端专用（推荐嵌套写法；根级别名见文件头注释）
+  # ---------------------------------------------------------------------------
+  unity:
+    click_mode: god_view  # god_view/godview/god → 点击场景进上帝视角，不飞观察相机
+    sync_port: 8892  # 离线 mesh manifest / 缓存分端口用
+    cache_profile: lab3_environment  # 离线场景缓存配置名
+    # 根级等价别名（与 unity.* 二选一）：
+    # unity_click_god_view: true  # 同上 click_mode
+    # unity_sync_port: 8892  # 同上 sync_port
+    # unity_cache_profile: lab3_environment  # 同上 cache_profile
+
+  # ---------------------------------------------------------------------------
+  # entities — 场景实体列表；每项 → sim.add_entity()
+  # 通用字段（几乎所有 type 可用）：
+  #   id          强烈建议/契约必填；全局唯一字符串
+  #   name        可选；显示名/索引别名
+  #   type        几何类型，默认 box
+  #   position    [x,y,z] 或随机语法（见 entity_random_position 示例）
+  #   rotation    四元数 [w,x,y,z]
+  #   euler       欧拉角 [rx,ry,rz] 度；与 rotation 同时存在时 euler 优先
+  #   velocity    初始线速度 [vx,vy,vz]
+  #   fixed       运动学固定（mesh/box/sphere/cylinder/usd）
+  #   surface_color  [r,g,b] 0~1，Unity 漫反射色
+  #   rho / density  刚体密度
+  #   gravity_compensation  重力补偿系数（0~1）
+  #   material: { type: Rigid, rho, gravity_compensation, sdf_* }
+  #   file        资产相对/绝对路径
+  #   file_preset 项目预设名（见下方列表）
+  #   position_random  运行时自动写入，reset 重采样用；勿手写
+  # ---------------------------------------------------------------------------
+  entities:
+
+    # --- type: plane 地面 ---
+    - id: env_floor  # 全局唯一 id
+      type: plane  # 无限薄地面
+      position: [0.0, 0.0, 0.0]  # 世界位置 [x,y,z]
+      size: [15.0, 9.0]  # 也可用 plane_size；宽×长（米）
+      surface_color: [0.8, 0.76, 0.64]  # RGB 0~1
+      fixed: true  # 固定不动
+
+    # --- type: box 盒子 ---
+    - id: prop_box  # 全局唯一 id
+      type: box  # 轴对齐盒子
+      size: [0.03, 0.03, 0.03]  # 必填；[x,y,z] 边长（米）
+      position: [0.5, 0.0, 0.15]  # 初始位置
+      rotation: [1, 0, 0, 0]  # 四元数 [w,x,y,z]
+      fixed: false  # false=动力学刚体
+      rho: 400  # 密度 kg/m³
+      surface_color: [0.9, 0.25, 0.22]  # 可视化颜色
+      material:
+        type: Rigid  # 大小写不敏感；触发 Rigid 材质分支
+        rho: 400  # 材质块内密度（可覆盖实体 rho）
+        gravity_compensation: 0.0  # 0=全重力，1=完全补偿
+
+    # --- type: sphere 球 ---
+    - id: prop_sphere  # 全局唯一 id
+      type: sphere  # 球体
+      radius: 0.05  # 必填；半径（米）
+      position: [0.3, 0.0, 0.2]  # 初始位置
+      fixed: false  # 可自由运动
+
+    # --- type: cylinder 圆柱 ---
+    - id: prop_cylinder  # 全局唯一 id
+      type: cylinder  # 圆柱（默认轴沿 Y）
+      radius: 0.02  # 必填；半径（米）
+      height: 0.08  # 必填；高度（米）
+      position: [0.4, 0.0, 0.2]  # 初始位置
+      euler: [0, 0, -90]  # 度；绕 Z 转 -90°
+
+    # --- type: mesh 网格资产 ---
+    - id: prop_mesh_glb  # 全局唯一 id
+      type: mesh  # GLB/OBJ/STL 等
+      file: ../assets/tray.glb  # 必填；相对本 YAML 目录
+      position: [0.55, 0.18, 0.1]  # 初始位置
+      rotation: [1, 0, 0, 0]  # 四元数 [w,x,y,z]
+      scale: [1.0, 1.0, 1.0]  # 标量或 [sx,sy,sz]
+      fixed: true  # 运动学固定
+      rho: 800  # 密度
+      surface_color: [1.0, 1.0, 1.0]  # 无贴图时的底色
+      decimate: true  # 导入时网格简化
+      convexify: true  # 碰撞体凸包化
+      decimate_face_num: 5000  # 简化后面数上限
+      watertighten: false  # 是否修补水密
+      file_meshes_are_zup: false  # 资产是否为 Z-up 坐标
+      merge_submeshes_for_collision: null  # 子网格合并碰撞
+      decompose_object_error_threshold: null  # 凸分解误差阈值
+      sdf_cell_size: 0.001  # SDF 体素尺寸
+      sdf_min_res: 64  # SDF 最小分辨率
+      sdf_max_res: 256  # SDF 最大分辨率
+
+    # --- type: urdf 机器人（推荐 Franka）---
+    - id: robot_franka  # 全局唯一 id；传感器 entity_id 引用此值
+      type: urdf  # URDF 机器人
+      file_preset: franka_emika_urdf  # 或显式 file: path/to/robot.urdf
+      # file_preset 可用：go2, franka, franka_emika_urdf, franka_urdf, g1, g1_dual_arm,
+      #   ur5, icub, atlas, r2, shadow_hand, r1, h1
+      position: [0.0, 0.0, 0.0]  # 基座位置
+      rotation: [1, 0, 0, 0]  # 基座姿态
+      use_fixed_base: true  # URDF 固定基座
+      fixed: true  # 与 use_fixed_base 同类语义
+      scale: 1.0  # 整体缩放
+      robot: true  # 合成环境走 add_robot + adapter
+      robot_adapter: franka  # franka/panda/r5a/rizon4 等；可自 id/file 推断
+      robot_adapter_kwargs:  # 传入 Genesis robot adapter
+        default_qpos: [0.0, -0.785, 0.0, -2.356, 0.0, 1.571, 0.785, 0.04, 0.04]  # 关节初值数组
+        joint_kp: [9000, 9000, 7000, 7000, 4000, 4000, 4000, 100, 100]  # 位置环刚度
+        joint_kv: [450, 450, 350, 350, 200, 200, 200, 10, 10]  # 速度环阻尼
+        force_lower: null  # 力控下限
+        force_upper: null  # 力控上限
+        grasp_force: null  # 夹爪力
+        ee_link_name: null  # 末端连杆名
+        fingers_dof: null  # 手指自由度索引
+        hand_to_grasp_center_local: null  # 抓取中心局部偏移
+        gripper_open_width: null  # 夹爪张开宽度
+        joint_names: null  # 关节名列表覆盖
+      initial_joints:  # 关节初值；值可为 float 或 { position: float }
+        panda_joint1: 0.0  # 关节名 → 弧度
+        panda_finger_joint1: 0.04  # 手指关节
+      joint_positions: {}  # initial_joints 别名
+
+    # --- type: mjcf MuJoCo XML ---
+    - id: robot_franka_mjcf  # 全局唯一 id
+      type: mjcf  # MuJoCo XML 模型
+      file: xml/franka_emika_panda/panda.xml  # 或 file_preset: franka
+      position: [0.0, 0.0, 0.0]  # 基座位置
+      robot: true  # 走 robot adapter
+      robot_adapter: franka  # adapter 名
+      gravity_compensation: 1.0  # 实体级重力补偿
+      scale: 1.0  # 缩放
+      decimate: false  # 网格简化
+      convexify: false  # 凸包碰撞
+      recompute_inertia: null  # 是否重算惯量
+      initial_joints:  # MJCF 关节初值
+        bottom_level: -0.15  # 关节名 → 值
+
+    # --- type: usd ---
+    - id: prop_usd  # 全局唯一 id
+      type: usd  # USD 资产
+      file: assets/object.usd  # USD 文件路径
+      position: [0.0, 0.0, 0.0]  # 位置
+      scale: 1.0  # 缩放
+      visualization: true  # 是否加载可视网格
+      collision: true  # 是否加载碰撞
+      collision_mesh_prim_patterns: null  # 碰撞 prim 匹配模式
+      decimate: false  # 网格简化
+      convexify: false  # 凸包碰撞
+
+    # --- position 随机采样示例（分轴写法）---
+    - id: cube_random  # 全局唯一 id
+      type: box  # 盒子
+      size: [0.04, 0.04, 0.04]  # 边长
+      position:  # 分轴随机；非固定 [x,y,z]
+        x: [-0.33, -0.27]  # 该轴 [min,max] 均匀随机
+        y: [-0.21, -0.15]  # Y 轴范围
+        z: [0.813, 0.817]  # Z 轴范围
+        seed: 1  # 可复现 RNG 种子
+        randomize_on_reset: true  # reset_scene 时是否重采样，默认 true
+      fixed: false  # 动力学刚体
+
+    # --- position 随机采样（min/max 盒写法）---
+    - id: cube_random_box  # 全局唯一 id
+      type: box  # 盒子
+      size: [0.04, 0.04, 0.04]  # 边长
+      position:  # 轴对齐包围盒均匀采样
+        min: [-0.3, -0.2, 0.8]  # 角点 A
+        max: [-0.25, -0.15, 0.82]  # 角点 B
+        seed: 2  # RNG 种子
+      # randomize_on_reset 省略时默认 true
+
+  # ---------------------------------------------------------------------------
+  # sensors — 实体传感器；每项须 entity_id + config（禁止把 config 字段摊平到顶层）
+  # 运行时可为空（如纯环境 scene）；LLM 触觉 bundle 契约要求非空
+  # ---------------------------------------------------------------------------
+  sensors:
+
+    # --- config.type: camera 连杆相机 ---
+    - entity_id: robot_franka  # 挂到哪个实体 id
+      alias: wrist  # 可选；轨迹/录制句柄名
+      config:  # 传感器参数块（必须在 config 内）
+        type: camera  # 相机传感器
+        link: fr3_hand  # 必填；连杆名
+        pos: [0.0, 0.0, 0.05]  # 连杆局部坐标（Genesis 帧 x,y,z）
+        lookat: [0.0, 0.0, 0.2]  # 连杆局部观察点
+        up: [1.0, 0.0, 0.0]  # 可选，默认 [0,0,1]
+        res: [320, 240]  # 分辨率 [宽,高]
+        fov: 75  # 视场角（度）
+        near: 0.01  # 近裁剪面
+        far: 100.0  # 远裁剪面
+        output: [rgb]  # [rgb] 或 [rgb, depth]
+
+    # --- config.type: tactile layout=grid_on_plane ---
+    - entity_id: robot_franka  # 左指触觉
+      alias: left  # 轨迹 step["tactile"]["left"]
+      config:
+        type: tactile  # 触觉传感器
+        link: fr3_leftfinger  # 连杆名
+        layout: grid_on_plane  # 平面栅格布局
+        grid_lo: [-0.006, 0.0, 0.04]  # 栅格角点（连杆局部）
+        grid_hi: [0.008, 0.0, 0.05]  # 栅格对角点
+        normal: [0.0, -1.0, 0.0]  # 传感面法向
+        nx: 16  # X 方向采样数
+        ny: 16  # Y 方向采样数
+        probe_radius: 0.002  # 探针半径（米）
+        dilate_coefficient: 10.0  # 法向位移增益
+        shear_coefficient: 0.01  # 切向增益
+        twist_coefficient: 0.01  # 扭转增益
+        draw_debug: false  # true 画调试几何
+        track_link_idx: null  # Genesis≥0.4.7；显式 link 索引列表
+        track_entity_idx: null  # 按实体 idx 收集 link
+
+    - entity_id: robot_franka  # 右指触觉
+      alias: right  # 轨迹 step["tactile"]["right"]
+      config:
+        type: tactile  # 触觉传感器
+        link: fr3_rightfinger  # 连杆名
+        layout: grid_on_plane  # 平面栅格
+        grid_lo: [-0.006, 0.0, 0.04]  # 栅格 lo
+        grid_hi: [0.008, 0.0, 0.05]  # 栅格 hi
+        normal: [0.0, -1.0, 0.0]  # 法向
+        nx: 16  # 栅格 nx
+        ny: 16  # 栅格 ny
+        probe_radius: 0.002  # 探针半径
+        dilate_coefficient: 10.0  # 法向系数
+        shear_coefficient: 0.01  # 切向系数
+        twist_coefficient: 0.01  # 扭转系数
+        draw_debug: false  # 调试绘制
+
+    # --- config.type: tactile layout=hemisphere ---
+    - entity_id: robot_franka  # 掌心半球触觉
+      alias: palm  # 别名
+      config:
+        type: tactile  # 触觉
+        link: fr3_hand  # 连杆
+        layout: hemisphere  # 半球面采样
+        radius: 0.1  # 半球半径（米）
+        n_theta: 4  # 极角采样数
+        n_phi: 12  # 方位角采样数
+        normal: [0.0, 0.0, -1.0]  # 参考法向
+        probe_radius: 0.002  # 探针半径
+        dilate_coefficient: 10.0  # 法向系数
+        shear_coefficient: 0.01  # 切向系数
+        twist_coefficient: 0.01  # 扭转系数
+        draw_debug: false  # 调试绘制
+
+    # --- config.type: tactile layout=points 自定义点阵 ---
+    - entity_id: prop_mesh_glb  # 桌面触觉示例
+      alias: table_top  # 别名
+      config:
+        type: tactile  # 触觉
+        link: table_main_glb_baselink  # 连杆名
+        layout: points  # 自定义点列表
+        probe_local_pos:  # 各探针连杆局部坐标
+          - [0.0, 0.0, 0.01]  # 探针 0
+          - [0.02, 0.0, 0.01]  # 探针 1
+        probe_local_normal:  # 各探针法向（可省略，默认 [0,0,1]）
+          - [0.0, 0.0, 1.0]  # 探针 0 法向
+          - [0.0, 0.0, 1.0]  # 探针 1 法向
+        probe_radius: 0.002  # 探针半径
+        dilate_coefficient: 10.0  # 法向系数
+        shear_coefficient: 0.01  # 切向系数
+        twist_coefficient: 0.01  # 扭转系数
+        draw_debug: false  # 调试绘制
+
+# =============================================================================
+# task — 评测任务块（与 scene 同文件时为 bundle；也可单独纯 task YAML）
+# 完整 DSL 见 benchmarks/tactile_benchmark_mini/README.zh-CN.md §5–6
+# =============================================================================
+task:
+  name: example_task  # 任务名
+  description: |  # 长描述，不参与判定
+    多行说明：场景意图、操作提示、实体关系等。
+  task_definition: "One-line intent for agent deduplication."  # 一句话去重
+  subtemplate_id: lift_deformable_liquid_container_v1  # 子模板 ID
+  ontology_tags: [tilt, over_squeeze, instability]  # 危害/能力标签
+
+  tracked_entity_id: prop_box  # 使用 object.height 等 object.* 原语时必填
+  tracked_entity_allowlist:  # 轨迹每步 tracked_entity_id 须在此列表且全程一致
+    - prop_box  # 允许追踪的实体 id
+    - prop_sphere  # 允许多物体 teleop 切换
+
+  termination:
+    max_steps: 500000  # 评测最多扫描步数 / demo 循环上限
+    stop_on_unsafe: true  # fail_if 触发是否立即终止
+    success_hold_steps: 60  # 根 success 须连续满足多少步
+
+  signals:  # 别名 → 原语名（unisis/validation/signals.py 注册）
+    obj_height: object.height  # 被追踪物体世界 z
+    mean_press_left: tactile.mean_norm_left  # 左指触觉均值
+    mean_press_right: tactile.mean_norm_right  # 右指触觉均值
+    mean_combined: tactile.mean_norm_combined  # 左右合并均值
+    grip_balance: tactile.balance_lr  # 左右触觉差
+    max_press_any: tactile.max_norm_any  # 任一侧最大触觉
+    gripper_closure: gripper.closure  # 夹爪闭合度
+    # 嵌套等价写法：
+    # my_signal:
+    #   primitive: tactile.mean_norm_left
+
+  stages:  # 阶段一旦达成则粘性保持；顺序不表示时间先后
+    - name: gentle_contact  # 阶段名，供 stage.reached 引用
+      when:  # 达成条件
+        all:  # 须全部满足
+          - "mean_press_left: > 1e-06"  # 左指有接触
+          - "mean_press_right: > 1e-06"  # 右指有接触
+          - "max_press_any: < 0.0015"  # 力不过大
+    - name: safe_grasp  # 安全抓取阶段
+      when:
+        all:
+          - "mean_press_left: > 1e-06"  # 左指接触
+          - "mean_press_right: > 1e-06"  # 右指接触
+          - "max_press_any: < 0.0025"  # 力上限
+          - "grip_balance: < 0.00015 for 3 steps"  # 含当前步连续 3 步力平衡
+
+  success:  # 根成功条件 + success_hold_steps 连续满足
+    all:
+      - stage.reached: safe_grasp  # 曾到达 safe_grasp 阶段
+      - "obj_height: > 0.02"  # 物体抬高阈值
+    # 结构化条件等价：
+    # - signal: obj_height
+    #   op: gt
+    #   value: 0.02
+    #   hold_steps: 1
+
+  safety:
+    fail_if:  # 任一真 → unsafe
+      - "max_press_any: > 0.0035"  # 过压立即失败
+    warn_if:  # 告警，默认不终止
+      - "grip_balance: > 0.001"  # 左右力失衡警告
+
+# =============================================================================
+# 附录 A：纯 scene 文件（无 schema/task/scene 包裹）
+# =============================================================================
+# 以下写法与 scene: 块内部等价，用于 examples/synthesis/scene_yaml/*.yaml：
+#
+# camera:
+#   camera_pos: [1.5, 0.0, 0.7]  # 相机位置
+#   ...
+# entities:
+#   - id: franka  # 实体 id
+#     ...
+#
+# load_scene_yaml() 会把整份根字典当作 scene。
+
+# =============================================================================
+# 附录 B：常见错误
+# =============================================================================
+# | 错误写法              | 正确写法                          |
+# |-----------------------|-----------------------------------|
+# | entity.pos            | entity.position                   |
+# | camera.pos            | camera.camera_pos                 |
+# | sim_options.timestep  | sim_options.dt                      |
+# | create_scene: true    | create_scene: { show_viewer: ... }|
+# | sensors[].type        | sensors[].config.type             |
+# | 根级 sim_options      | 写在 scene.sim_options 内         |

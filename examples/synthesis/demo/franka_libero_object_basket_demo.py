@@ -17,6 +17,10 @@ from unisis.synthesis.utils import (
     put_into_region,
 )
 from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
+from unisis.synthesis.utils.tactile_live_plot import (
+    install_tactile_live_plots,
+    patch_env_step_for_tactile_plots,
+)
 
 BASKET_NAME = "basket_1"
 BASKET_CONTAIN_REGION = "contain_region"
@@ -345,6 +349,7 @@ def main() -> None:
     )
     apply_unity_port(env, args.port)
 
+    plot_session = None
     try:
         print(scene_yaml_path)
         print(f"task object: {task.object_name}")
@@ -352,6 +357,8 @@ def main() -> None:
             print(f"Unity sync port: {args.port}")
         env.load_scene_from_yaml(scene_yaml_path, scene_offset=args.scene_offset)
         install_unity_robot_telemetry(env, log_prefix="libero_basket")
+        plot_session = install_tactile_live_plots(env, enabled=args.vis)
+        patch_env_step_for_tactile_plots(env, plot_session)
 
         episode_idx = 0
         while args.episodes is None or episode_idx < args.episodes:
@@ -359,6 +366,8 @@ def main() -> None:
             episode_idx += 1
             env.sim.reset_scene()
     finally:
+        if plot_session is not None:
+            plot_session.close()
         env.close()
 
 

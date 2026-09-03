@@ -169,9 +169,10 @@ def main():
         enable_unity_sync=args.client,
     )
 
-    # Tactile on both fingers (same grid as Genesis)
+    # Tactile on both fingers (elastomer/HydroShear; Genesis 1.0 auto would pick contact_depth).
     tactile_cfg = {
         "type": "tactile",
+        "mode": "elastomer",
         "layout": "grid_on_plane",
         "grid_lo": PROBE_GRID_LO,
         "grid_hi": PROBE_GRID_HI,
@@ -198,6 +199,7 @@ def main():
         raise RuntimeError("Franka expected at least 9 DOFs (7 arm + 2 fingers)")
     motor_dofs_idx = list(range(n_dofs - 2))
     fingers_dof_idx = list(range(n_dofs - 2, n_dofs))
+    franka_entity.set_joint_gains([100.0, 100.0], [10.0, 10.0], fingers_dof_idx)
 
     # Initial target pose (same as Genesis)
     target_init_pos = np.array(
@@ -239,9 +241,18 @@ def main():
         dq = _euler_to_quat(0, 0, drot)
         target_quat[:] = _quat_mul(target_quat, dq)
 
-    def toggle_gripper(close):
+    gripper_want_close = [False]
+
+    def _apply_gripper(close: bool) -> None:
         pos = -0.03 if close else 0.04
-        franka_entity.control_joint_positions([pos, pos], joint_indices=fingers_dof_idx)
+        be = getattr(franka_entity, "_backend_entity", None)
+        if be is not None:
+            be.control_dofs_position(pos, dofs_idx_local=fingers_dof_idx)
+        else:
+            franka_entity.control_joint_positions([pos, pos], joint_indices=fingers_dof_idx)
+
+    def gripper_hold_close():
+        gripper_want_close[0] = True
 
     def reset_robot():
         target_pos[:] = target_init_pos
@@ -266,7 +277,7 @@ def main():
                 )
         except Exception:
             pass
-        toggle_gripper(False)
+        _apply_gripper(False)
         cube_entity.set_position(cube_init_pos)
         sphere_entity.set_position(sphere_init_pos)
         cube_entity.sync_to_backend()
@@ -329,21 +340,14 @@ def main():
             Keybind(
                 "close_gripper",
                 Key.SPACE,
-                KeyAction.PRESS,
-                callback=toggle_gripper,
-                args=(True,),
-            ),
-            Keybind(
-                "open_gripper",
-                Key.SPACE,
-                KeyAction.RELEASE,
-                callback=toggle_gripper,
-                args=(False,),
+                KeyAction.HOLD,
+                callback=gripper_hold_close,
             ),
             Keybind("quit", Key.ESCAPE, KeyAction.PRESS, callback=stop),
         )
         print(
-            "[Franka tactile] Keys: Arrows move, J/K rotate, N/M up/down, SPACE gripper, G reset, ESC quit"
+            "[Franka tactile] Keys: Arrows move, J/K rotate, N/M up/down, "
+            "hold SPACE close / release open, G reset, ESC quit"
         )
 
     # Optional: Unisis tactile plot windows (engine-agnostic; matplotlib GUI backend required)
@@ -390,6 +394,7 @@ def main():
 
     try:
         while is_running:
+            gripper_want_close[0] = False
             p_ik = _ik_target_pos_clamped(target_pos)
             if (
                 scene is not None
@@ -415,6 +420,7 @@ def main():
             except Exception:
                 pass
             sim.step()
+            _apply_gripper(gripper_want_close[0])
             if ee_probe_line is not None:
                 ee_probe_line.update()
             if plotter_left is not None:

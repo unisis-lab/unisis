@@ -51,6 +51,14 @@ public sealed class UnisisLogScrollUi : MonoBehaviour
         });
     }
 
+    /// <summary>Local Unity-side log row (e.g. connection timeout). Uses wall-clock HH:mm:ss.</summary>
+    public static void AppendLocal(string text, string color = null)
+    {
+        if (string.IsNullOrEmpty(text))
+            return;
+        EnqueueFromBackground(System.DateTime.Now.ToString("HH:mm:ss"), text, color);
+    }
+
     void Awake()
     {
         RegisterInstance(this);

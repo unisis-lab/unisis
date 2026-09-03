@@ -2,6 +2,8 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
 
 /// <summary>
 /// Mount once at the scene root. Spawns one prefab per <see cref="UnisisConnectionEntry"/>,
@@ -128,6 +130,129 @@ public class UnisisConnectionManager : MonoBehaviour
     {
         if (Input.GetKeyDown(KeyCode.N))
             UnisisConnectionSceneLabels.ToggleLabelsVisible();
+
+        TryHandleFocusHotkeys();
+    }
+
+    void TryHandleFocusHotkeys()
+    {
+        if (connections == null || connections.Count == 0)
+            return;
+        if (IsUiTextInputFocused())
+            return;
+
+        for (int i = 0; i < connections.Count; i++)
+        {
+            UnisisConnectionEntry entry = connections[i];
+            if (entry == null || string.IsNullOrWhiteSpace(entry.focusHotkey))
+                continue;
+            if (UnisisConnectionSceneLabels.IsBackgroundConnection(entry))
+                continue;
+            if (!WasFocusHotkeyPressedThisFrame(entry.focusHotkey))
+                continue;
+
+            Sync sync = FindSpawnedSyncByPort(entry.port);
+            if (sync == null)
+                return;
+
+            RobotScenePreviewUi.TryFocusWorkstationMain(sync, $"hotkey:{entry.focusHotkey.Trim()}");
+            return;
+        }
+    }
+
+    public IReadOnlyList<UnisisConnectionEntry> Connections => connections;
+
+    public Sync FindSpawnedSyncByPortPublic(int port) => FindSpawnedSyncByPort(port);
+
+    Sync FindSpawnedSyncByPort(int port)
+    {
+        for (int i = 0; i < _spawned.Count; i++)
+        {
+            GameObject go = _spawned[i];
+            if (go == null)
+                continue;
+            Sync sync = go.GetComponent<Sync>();
+            if (sync != null && sync.localPort == port)
+                return sync;
+        }
+        return null;
+    }
+
+    static bool IsUiTextInputFocused()
+    {
+        EventSystem es = EventSystem.current;
+        if (es == null || es.currentSelectedGameObject == null)
+            return false;
+        return es.currentSelectedGameObject.GetComponent<InputField>() != null;
+    }
+
+    static bool WasFocusHotkeyPressedThisFrame(string hotkey)
+    {
+        if (string.IsNullOrWhiteSpace(hotkey))
+            return false;
+
+        string token = hotkey.Trim();
+        if (Keyboard.current != null && TryMatchInputSystemKey(token, out bool pressed) && pressed)
+            return true;
+
+        if (TryParseLegacyKeyCode(token, out KeyCode keyCode) && Input.GetKeyDown(keyCode))
+            return true;
+
+        return false;
+    }
+
+    static bool TryMatchInputSystemKey(string token, out bool pressed)
+    {
+        pressed = false;
+        Keyboard kb = Keyboard.current;
+        if (kb == null)
+            return false;
+
+        string t = token.Trim().ToLowerInvariant();
+        if (t.Length == 1)
+        {
+            char c = t[0];
+            if (c >= 'a' && c <= 'z')
+            {
+                pressed = kb[(Key)((int)Key.A + (c - 'a'))].wasPressedThisFrame;
+                return true;
+            }
+            if (c >= '0' && c <= '9')
+            {
+                pressed = kb[(Key)((int)Key.Digit0 + (c - '0'))].wasPressedThisFrame;
+                return true;
+            }
+        }
+
+        if (t.Length >= 2 && t[0] == 'f' && int.TryParse(t.Substring(1), out int fn) && fn >= 1 && fn <= 12)
+        {
+            pressed = kb[(Key)((int)Key.F1 + (fn - 1))].wasPressedThisFrame;
+            return true;
+        }
+
+        // Named keys: space, tab, enter, escape, etc.
+        if (System.Enum.TryParse(typeof(Key), token, true, out object keyObj) && keyObj is Key key)
+        {
+            try
+            {
+                pressed = kb[key].wasPressedThisFrame;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    static bool TryParseLegacyKeyCode(string token, out KeyCode keyCode)
+    {
+        keyCode = KeyCode.None;
+        if (string.IsNullOrWhiteSpace(token))
+            return false;
+        return System.Enum.TryParse(token.Trim(), true, out keyCode) && keyCode != KeyCode.None;
     }
 
     public void RebuildInstances()
@@ -582,8 +707,11 @@ public class UnisisConnectionManager : MonoBehaviour
 
             if (!sync.IsOfflineSceneActive && !sync.IsConnected())
             {
-                Debug.LogWarning(
-                    $"[UnisisConnectionManager] {queueTag} SKIP {go.name} (connect timeout {ConnectTimeoutSeconds:F1}s)");
+                string timeoutMsg =
+                    $"[UnisisConnectionManager] {queueTag} SKIP {go.name} (connect timeout {ConnectTimeoutSeconds:F1}s)";
+                Debug.LogError(timeoutMsg);
+                UnisisLogScrollUi.AppendLocal(timeoutMsg, "red");
+                UnisisLoadQueueLog.Connect(go.name, $"SKIP connect timeout {ConnectTimeoutSeconds:F1}s");
                 sync.autoReconnect = false;
                 sync.Disconnect();
                 sync.enabled = false;
@@ -624,8 +752,11 @@ public class UnisisConnectionManager : MonoBehaviour
 
                 if (!sync.IsOfflineSceneActive && !sync.IsConnected())
                 {
-                    Debug.LogWarning(
-                        $"[UnisisConnectionManager] {queueTag} SKIP {go.name} (disconnected during load)");
+                    string lostMsg =
+                        $"[UnisisConnectionManager] {queueTag} SKIP {go.name} (disconnected during load)";
+                    Debug.LogError(lostMsg);
+                    UnisisLogScrollUi.AppendLocal(lostMsg, "red");
+                    UnisisLoadQueueLog.Connect(go.name, "SKIP disconnected during load");
                     break;
                 }
 

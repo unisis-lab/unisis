@@ -324,6 +324,48 @@ public class RobotScenePreviewUi : MonoBehaviour
         target.RefreshRobotPreview();
     }
 
+    /// <summary>
+    /// Focus a workstation main scene (same path as clicking it from region overview).
+    /// </summary>
+    public static bool TryFocusWorkstationMain(Sync hitSyncChosen, string reason = "hotkey")
+    {
+        if (hitSyncChosen == null || hitSyncChosen.ShouldClickOpenGodView || hitSyncChosen.IsBackgroundSceneConnection())
+            return false;
+
+        GameObject sceneRootGo = hitSyncChosen.GetOrCreateUnisisSceneRoot();
+        if (sceneRootGo == null)
+            return false;
+
+        Transform focusRoot = sceneRootGo.transform;
+        Camera pickCamera = UnisisFocusModeInput.LastViewCamera;
+        if (pickCamera == null)
+            pickCamera = UnisisScreenPick.GetControllableViewCamera(Vector2.zero);
+        if (pickCamera == null)
+            pickCamera = Camera.main;
+
+        UnisisMapViewController mapViews = UnisisMapViewController.Instance;
+        UnisisFocusModeInput.BeginSceneFocus(pickCamera, focusRoot);
+        mapViews?.SetActiveRegionFromFocus(hitSyncChosen.ResolveFocusRegion(focusRoot));
+        Sync.SetDefaultSync(hitSyncChosen, forceNotify: true);
+        UnisisFocusModeInput.EndSceneFocus();
+        UnisisObservationCameraFly.RequestFlyTo(hitSyncChosen, pickCamera, focusRoot);
+        hitSyncChosen.RefreshCameraSensorViews();
+        hitSyncChosen.RefreshTactileSensorViews();
+        hitSyncChosen.RefreshRobotTelemetry();
+
+        RobotScenePreviewUi target = ResolvePreviewUiForSync(hitSyncChosen);
+        if (target != null)
+        {
+            s_lastGlobalClickFrame = Time.frameCount;
+            target.sync = hitSyncChosen;
+            target.RefreshRobotPreview();
+            if (target.showDebugLog)
+                Debug.Log($"[RobotScenePreviewUi] Focus workstation ({reason}): {hitSyncChosen.gameObject.name}");
+        }
+
+        return true;
+    }
+
     /// <summary>Skip orphan/global preview UIs so the first miss does not steal the click from the live Sync instance.</summary>
     bool ShouldHandleSceneClick()
     {

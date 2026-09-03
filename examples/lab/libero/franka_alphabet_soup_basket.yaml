@@ -123,3 +123,39 @@ scene:
     type: mjcf
     file: ../../../assets/libero/assets/stable_hope_objects/butter/butter.xml
     position: [-0.2, -0.08, 0.92]
+
+  sensors:
+  - entity_id: franka
+    alias: left_tactile
+    config:
+      type: tactile
+      mode: elastomer
+      link: left_finger
+      layout: grid_on_plane
+      grid_lo: [-0.006, 0.0, 0.04]
+      grid_hi: [0.008, 0.0, 0.05]
+      normal: [0.0, -1.0, 0.0]
+      nx: 16
+      ny: 16
+      probe_radius: 0.002
+      dilate_coefficient: 10.0
+      shear_coefficient: 0.01
+      twist_coefficient: 0.01
+      max_magnitude: 0.001
+  - entity_id: franka
+    alias: right_tactile
+    config:
+      type: tactile
+      mode: elastomer
+      link: right_finger
+      layout: grid_on_plane
+      grid_lo: [-0.006, 0.0, 0.04]
+      grid_hi: [0.008, 0.0, 0.05]
+      normal: [0.0, -1.0, 0.0]
+      nx: 16
+      ny: 16
+      probe_radius: 0.002
+      dilate_coefficient: 10.0
+      shear_coefficient: 0.01
+      twist_coefficient: 0.01
+      max_magnitude: 0.001

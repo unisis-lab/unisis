@@ -17,6 +17,9 @@ public sealed class UnisisMapViewController : MonoBehaviour
     /// <summary>Fired after <see cref="ApplySettings"/> completes.</summary>
     public static event Action SettingsApplied;
 
+    /// <summary>Fired when the active map region key changes (0 = global, 1–9 = region).</summary>
+    public static event Action RegionViewChanged;
+
     [SerializeField] UnisisMapViewSettings settings = new UnisisMapViewSettings();
 
     int _activeRegionKey;
@@ -70,6 +73,8 @@ public sealed class UnisisMapViewController : MonoBehaviour
 
         if (UnisisFocusModeInput.IsGodView && settings.HasGlobalPose)
             RequestRegionView(0, forceFly: true);
+        else
+            RegionViewChanged?.Invoke();
 
         SettingsApplied?.Invoke();
     }
@@ -153,6 +158,7 @@ public sealed class UnisisMapViewController : MonoBehaviour
     {
         _activeRegionKey = regionKey;
         _hasActiveRegion = true;
+        RegionViewChanged?.Invoke();
     }
 
     public bool TryFlyToActiveRegion(Camera viewCamera)
@@ -167,8 +173,11 @@ public sealed class UnisisMapViewController : MonoBehaviour
         if (settings == null || !settings.TryGetPose(key, out _, out _))
             return false;
 
+        UnisisFocusModeInput.EnsureRegionOverviewMode(ResolveViewCamera());
+
         _activeRegionKey = key;
         _hasActiveRegion = true;
+        RegionViewChanged?.Invoke();
 
         if (!forceFly && !UnisisFocusModeInput.IsGodView)
             return true;

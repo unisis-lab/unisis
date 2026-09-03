@@ -526,13 +526,38 @@ class PyBulletEntity(BaseEntity):
         kp_arr = np.asarray(kp).flatten()
         kv_arr = np.asarray(kv).flatten()
         n = len(be._joint_indices)
+        indices = joint_indices_or_names
+        if indices is None:
+            target_slots = list(range(n))
+        else:
+            if isinstance(indices, (str, int)):
+                indices = [indices]
+            target_slots = []
+            for item in indices:
+                jidx = item
+                if isinstance(item, str):
+                    try:
+                        jidx = be._joint_names.index(item)
+                        jidx = be._joint_indices[jidx]
+                    except ValueError:
+                        continue
+                slot = be._joint_index_to_slot.get(int(jidx))
+                if slot is not None:
+                    target_slots.append(slot)
         if len(kp_arr) == 1:
-            kp_arr = np.full(n, float(kp_arr[0]))
+            kp_arr = np.full(len(target_slots), float(kp_arr[0]))
         if len(kv_arr) == 1:
-            kv_arr = np.full(n, float(kv_arr[0]))
+            kv_arr = np.full(len(target_slots), float(kv_arr[0]))
         # PyBullet POSITION_CONTROL uses normalized gains; convert from larger Genesis-style gains.
-        be._joint_kp = np.clip(kp_arr / 5000.0, 0.01, 1.0)
-        be._joint_kv = np.clip(kv_arr / 500.0, 0.01, 1.0)
+        if be._joint_kp is None or len(be._joint_kp) != n:
+            be._joint_kp = np.full(n, 0.12, dtype=np.float64)
+        if be._joint_kv is None or len(be._joint_kv) != n:
+            be._joint_kv = np.full(n, 0.3, dtype=np.float64)
+        for i, slot in enumerate(target_slots):
+            if i < len(kp_arr):
+                be._joint_kp[slot] = np.clip(kp_arr[i] / 5000.0, 0.01, 1.0)
+            if i < len(kv_arr):
+                be._joint_kv[slot] = np.clip(kv_arr[i] / 500.0, 0.01, 1.0)
 
     def set_joint_force_range(
         self,

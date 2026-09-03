@@ -161,6 +161,8 @@ class _PyBulletSceneWrapper:
             elif entity_type == "box":
                 size = config.get("size", [0.5, 0.5, 0.5])
                 half = [float(s) * 0.5 for s in size[:3]]
+                rgba = list(config.get("surface_color", [0.7, 0.7, 0.7]))[:3]
+                rgba = [float(max(0.0, min(1.0, x))) for x in rgba] + [1.0]
                 col = p.createCollisionShape(
                     p.GEOM_BOX,
                     halfExtents=half,
@@ -169,6 +171,7 @@ class _PyBulletSceneWrapper:
                 vis = p.createVisualShape(
                     p.GEOM_BOX,
                     halfExtents=half,
+                    rgbaColor=rgba,
                     physicsClientId=self._client,
                 )
                 mass = config.get("mass", 1.0)
@@ -184,6 +187,8 @@ class _PyBulletSceneWrapper:
                     be._set_body_id(body_id, self._client, is_robot=False)
             elif entity_type == "sphere":
                 radius = float(config.get("radius", 0.5))
+                rgba = list(config.get("surface_color", [0.7, 0.7, 0.7]))[:3]
+                rgba = [float(max(0.0, min(1.0, x))) for x in rgba] + [1.0]
                 col = p.createCollisionShape(
                     p.GEOM_SPHERE,
                     radius=radius,
@@ -192,6 +197,7 @@ class _PyBulletSceneWrapper:
                 vis = p.createVisualShape(
                     p.GEOM_SPHERE,
                     radius=radius,
+                    rgbaColor=rgba,
                     physicsClientId=self._client,
                 )
                 mass = config.get("mass", 1.0)
@@ -208,6 +214,8 @@ class _PyBulletSceneWrapper:
             elif entity_type == "cylinder":
                 radius = float(config.get("radius", 0.5))
                 height = float(config.get("height", 1.0))
+                rgba = list(config.get("surface_color", [0.7, 0.7, 0.7]))[:3]
+                rgba = [float(max(0.0, min(1.0, x))) for x in rgba] + [1.0]
                 col = p.createCollisionShape(
                     p.GEOM_CYLINDER,
                     radius=radius,
@@ -218,6 +226,7 @@ class _PyBulletSceneWrapper:
                     p.GEOM_CYLINDER,
                     radius=radius,
                     height=height,
+                    rgbaColor=rgba,
                     physicsClientId=self._client,
                 )
                 mass = config.get("mass", 1.0)

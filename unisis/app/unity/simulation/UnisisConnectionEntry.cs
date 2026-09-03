@@ -15,6 +15,9 @@ public class UnisisConnectionEntry
     [Tooltip("Short task description shown on the world-space scene label (line 2).")]
     public string task = "";
 
+    [Tooltip("Target object keyword(s) for the left-panel Target row (substring match on entity id). Comma-separated allowed.")]
+    public string target = "";
+
     [Tooltip("Python sync TCP host.")]
     public string host = "127.0.0.1";
 
@@ -26,6 +29,12 @@ public class UnisisConnectionEntry
 
     [Tooltip("Parent map region key (matches a map_views.regions[].key). ESC after focus returns to this region's view. 0 = global.")]
     public int region = 0;
+
+    [Tooltip("Optional keyboard shortcut to focus this workstation (YAML: focus_hotkey). Examples: q, f, f1. Empty = none.")]
+    public string focusHotkey = "";
+
+    [Tooltip("World-space billboard label offset in UnisisScene local axes (YAML: label_offset).")]
+    public Vector3 labelOffset = Vector3.zero;
 
     [Tooltip("UnisisScene root local position (same meaning as scene.offset in YAML).")]
     public Vector3 sceneOffset = Vector3.zero;
