@@ -123,6 +123,35 @@ def _normalize_surface_color(value: Any) -> Optional[Tuple[float, float, float]]
         return None
 
 
+_SURFACE_TEXTURE_SPECS = {
+    "surface_texture": ("diffuse_texture", "srgb"),
+    "surface_normal_texture": ("normal_texture", "linear"),
+    "surface_roughness_texture": ("roughness_texture", "linear"),
+    "surface_specular_texture": ("specular_texture", "linear"),
+}
+
+
+def _surface_from_entity_config(
+    gs: Any,
+    entity_config: dict,
+    surface_color: Optional[Tuple[float, float, float]],
+) -> Any:
+    """Build the optional Genesis surface configured by scene YAML fields."""
+    texture_kwargs = {}
+    for field, (surface_field, encoding) in _SURFACE_TEXTURE_SPECS.items():
+        path = entity_config.get(field)
+        if path is not None:
+            texture_kwargs[surface_field] = gs.textures.ImageTexture(
+                image_path=str(path),
+                encoding=encoding,
+            )
+    if texture_kwargs:
+        return gs.surfaces.Rough(**texture_kwargs)
+    if surface_color is not None:
+        return gs.surfaces.Default(color=tuple(surface_color))
+    return None
+
+
 _RIGID_MATERIAL_PARAMS = (
     "sdf_cell_size",
     "sdf_min_res",
@@ -281,7 +310,9 @@ class GenesisEngine(BaseEngine):
                 - file: File path (mjcf/urdf/mesh: .obj, .stl, .glb, .gltf)
                 - surface_color: Optional RGB ``[r, g, b]`` (0–1). If omitted or invalid, mesh/box uses
                   ``gs.surfaces.Default()`` without a preset diffuse so GLB/GLTF embedded materials apply.
-                - surface_texture: Optional image path for a plane's diffuse texture.
+                - surface_texture: Optional diffuse texture path for a primitive or mesh.
+                - surface_normal_texture / surface_roughness_texture / surface_specular_texture:
+                  Optional linear PBR texture paths.
                 - scale (mesh only): uniform number, or ``[sx, sy, sz]`` for non-uniform scaling.
                 - rho / density: Rigid-body density; optional, defaults when using material branch.
                 - sdf_cell_size / sdf_min_res / sdf_max_res: Rigid material SDF grid controls, passed to Genesis.
@@ -314,6 +345,9 @@ class GenesisEngine(BaseEngine):
             "gravity_compensation",
             "surface_color",
             "surface_texture",
+            "surface_normal_texture",
+            "surface_roughness_texture",
+            "surface_specular_texture",
             "density",
             "rho",
             "sdf_cell_size",
@@ -337,6 +371,7 @@ class GenesisEngine(BaseEngine):
             "position_random",
         }
         surface_color = _normalize_surface_color(entity_config.get("surface_color"))
+        configured_surface = _surface_from_entity_config(gs, entity_config, surface_color)
         material_kw, material_requested = _collect_rigid_material_kwargs(entity_config)
 
         # Extract position and rotation (if present) - these are converted to pos/quat
@@ -512,15 +547,8 @@ class GenesisEngine(BaseEngine):
 
         if entity_type == "plane":
             add_kwargs: dict[str, Any] = {"morph": morph}
-            surface_texture = entity_config.get("surface_texture")
-            if surface_texture is not None:
-                add_kwargs["surface"] = gs.surfaces.Rough(
-                    diffuse_texture=gs.textures.ImageTexture(
-                        image_path=str(surface_texture)
-                    )
-                )
-            elif surface_color is not None:
-                add_kwargs["surface"] = gs.surfaces.Default(color=tuple(surface_color))
+            if configured_surface is not None:
+                add_kwargs["surface"] = configured_surface
             return scene.add_entity(**add_kwargs)
 
         # Add entity to scene with explicit rigid material when requested.
@@ -534,17 +562,13 @@ class GenesisEngine(BaseEngine):
             "usd",
         )
         if entity_type in rigid_material_entity_types and (
-            material_requested or surface_color is not None
+            material_requested or configured_surface is not None
         ):
             # Preserve the existing material-branch density default when a material is requested for color only.
             if "rho" not in material_kw:
                 material_kw["rho"] = 300
             material = gs.materials.Rigid(**material_kw)
-            surface = (
-                gs.surfaces.Default(color=tuple(surface_color))
-                if surface_color is not None
-                else gs.surfaces.Default()
-            )
+            surface = configured_surface if configured_surface is not None else gs.surfaces.Default()
             entity = scene.add_entity(material=material, morph=morph, surface=surface)
         else:
             entity = scene.add_entity(morph)

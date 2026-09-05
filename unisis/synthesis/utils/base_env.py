@@ -20,7 +20,10 @@ from unisis.engine.config import (
     load_default,
 )
 from unisis.utils import resolve_asset_path_preset
-from unisis.validation.scene import _resolve_entity_mesh_file
+from unisis.validation.scene import (
+    _resolve_entity_mesh_file,
+    _resolve_entity_surface_texture_files,
+)
 from unisis.validation.scene_cache import (
     try_export_offline_scene_manifest_after_materialize,
 )
@@ -211,6 +214,7 @@ class UnisisBaseEnv:
                 resolved_file = _resolve_entity_mesh_file(bundle_dir, file_path)
                 if resolved_file is not None:
                     resolved["file"] = str(resolved_file)
+        _resolve_entity_surface_texture_files(bundle_dir, resolved)
         if resolved.get("type") == "mjcf" and "file" not in resolved:
             raise ValueError(
                 f"Entity {resolved.get('id') or resolved.get('name')}: "
@@ -407,9 +411,10 @@ class UnisisBaseEnv:
         and optionally build it.
 
         The YAML may be a pure scene document or a bundle containing a top-level
-        ``scene:`` block. Existing relative entity ``file`` paths are resolved
-        against the YAML file location. Unresolved paths are preserved for backend
-        asset lookup; ``file_preset`` is resolved with ``project_root``.
+        ``scene:`` block. Existing relative entity ``file`` and surface-texture
+        paths are resolved against the YAML file location. Unresolved mesh paths
+        are preserved for backend asset lookup; ``file_preset`` is resolved with
+        ``project_root``.
 
         ``create_recording_camera`` defaults to ``None``, which defers to
         ``self.config.add_recording_camera`` (default False): no recording camera

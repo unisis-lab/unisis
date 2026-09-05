@@ -26,7 +26,7 @@ def get_entity_center(entity, scene, envs_idx=None):
         np.ndarray: 3D position vector [x, y, z]
     """
     if hasattr(entity, "get_pos"):
-        pos = entity.get_pos(envs_idx=envs_idx)
+        pos = entity.get_pos()
         # Convert to numpy if tensor
         if isinstance(pos, torch.Tensor):
             pos = pos.cpu().numpy()
