@@ -478,9 +478,6 @@ class UnisisBaseEnv:
             enable_unity_sync=yaml_enable_unity,
             **create_kwargs,
         )
-<<<<<<< HEAD
-        # self._recording_camera_handle = self._try_add_recording_camera()
-=======
         add_recording_camera = (
             self.config.add_recording_camera
             if create_recording_camera is None
@@ -491,7 +488,6 @@ class UnisisBaseEnv:
         else:
             self._recording_camera_handle = None
             self._recording_camera_config = None
->>>>>>> a9adbf92f73e73389187e58d864db4c571734730
         self._scene_created = True
         self._step_dt_seconds = float(sim_options.dt)
 
