@@ -131,6 +131,44 @@ _SURFACE_TEXTURE_SPECS = {
 }
 
 
+def _create_textured_box_mesh(size: Any) -> Any:
+    """Create a box mesh with per-face UV coordinates for Genesis textures."""
+    import trimesh
+
+    extents = np.asarray(size, dtype=np.float64)
+    if (
+        extents.shape != (3,)
+        or not np.all(np.isfinite(extents))
+        or np.any(extents <= 0)
+    ):
+        raise ValueError(f"box size must contain 3 positive finite values, got {size!r}")
+
+    box = trimesh.creation.box(extents=extents)
+    triangle_vertices = np.asarray(box.vertices)[np.asarray(box.faces)]
+    vertices = triangle_vertices.reshape(-1, 3)
+    faces = np.arange(len(vertices), dtype=np.int64).reshape(-1, 3)
+
+    # Each face uses the complete texture. Vertices are intentionally duplicated at
+    # face boundaries so every side can have an independent UV orientation.
+    uvs = np.empty((len(vertices), 2), dtype=np.float64)
+    for face_index, normal in enumerate(np.asarray(box.face_normals)):
+        axis = int(np.argmax(np.abs(normal)))
+        texture_axes = tuple(index for index in range(3) if index != axis)
+        face_vertices = triangle_vertices[face_index]
+        face_uvs = (
+            face_vertices[:, texture_axes] / extents[list(texture_axes)]
+        ) + 0.5
+        uvs[face_index * 3 : (face_index + 1) * 3] = face_uvs
+
+    visual = trimesh.visual.TextureVisuals(uv=uvs)
+    return trimesh.Trimesh(
+        vertices=vertices,
+        faces=faces,
+        visual=visual,
+        process=False,
+    )
+
+
 def _surface_from_entity_config(
     gs: Any,
     entity_config: dict,
@@ -146,7 +184,7 @@ def _surface_from_entity_config(
                 encoding=encoding,
             )
     if texture_kwargs:
-        return gs.surfaces.Rough(**texture_kwargs)
+        return gs.surfaces.Plastic(**texture_kwargs)
     if surface_color is not None:
         return gs.surfaces.Default(color=tuple(surface_color))
     return None
@@ -411,10 +449,23 @@ class GenesisEngine(BaseEngine):
         elif entity_type == "box":
             size = entity_config.get("size", [1.0, 1.0, 1.0])
             morph_kwargs = custom_params.copy()
-            morph_kwargs["size"] = size
             _apply_pose(morph_kwargs)
             _apply_yaml_fixed_prop(entity_type, entity_config, morph_kwargs)
-            morph = gs.morphs.Box(**morph_kwargs)
+            if any(
+                entity_config.get(field) is not None
+                for field in _SURFACE_TEXTURE_SPECS
+            ):
+                morph_kwargs.update(
+                    files=(_create_textured_box_mesh(size),),
+                    decimate=False,
+                    convexify=False,
+                    watertighten=None,
+                    align=False,
+                )
+                morph = gs.morphs.MeshSet(**morph_kwargs)
+            else:
+                morph_kwargs["size"] = size
+                morph = gs.morphs.Box(**morph_kwargs)
         elif entity_type == "sphere":
             radius = entity_config.get("radius", 0.5)
             morph_kwargs = custom_params.copy()
