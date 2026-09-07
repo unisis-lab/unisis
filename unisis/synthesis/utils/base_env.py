@@ -263,6 +263,7 @@ class UnisisBaseEnv:
         from .adapter import (
             GenesisFrankaAdapter,
             GenesisR5aAdapter,
+            GenesisRealbot29Adapter,
             GenesisRizon4Adapter,
             GenesisUmiAdapter,
         )
@@ -284,6 +285,8 @@ class UnisisBaseEnv:
                 return _resolve_genesis_adapter(GenesisFrankaAdapter, "Franka")
             if adapter_key in {"r5a", "genesis_r5a"}:
                 return _resolve_genesis_adapter(GenesisR5aAdapter, "R5a")
+            if adapter_key in {"realbot29", "realbots29", "genesis_realbot29"}:
+                return _resolve_genesis_adapter(GenesisRealbot29Adapter, "Realbot29")
             if adapter_key in {"rizon", "rizon4", "genesis_rizon", "genesis_rizon4"}:
                 return _resolve_genesis_adapter(GenesisRizon4Adapter, "Rizon4")
             if adapter_key in {"umi", "umi_gripper", "genesis_umi"}:
@@ -303,6 +306,8 @@ class UnisisBaseEnv:
             return _resolve_genesis_adapter(GenesisUmiAdapter, "UMI")
         if "r5a" in asset_marker:
             return _resolve_genesis_adapter(GenesisR5aAdapter, "R5a")
+        if "realbot29" in asset_marker or "realbots29" in asset_marker:
+            return _resolve_genesis_adapter(GenesisRealbot29Adapter, "Realbot29")
         if "rizon4" in asset_marker or "rizon" in asset_marker:
             return _resolve_genesis_adapter(GenesisRizon4Adapter, "Rizon4")
         if "franka" in asset_marker or "panda" in asset_marker:
@@ -316,6 +321,8 @@ class UnisisBaseEnv:
         ).lower()
         if "r5a" in identity_marker:
             return _resolve_genesis_adapter(GenesisR5aAdapter, "R5a")
+        if "realbot29" in identity_marker or "realbots29" in identity_marker:
+            return _resolve_genesis_adapter(GenesisRealbot29Adapter, "Realbot29")
         if "rizon4" in identity_marker or "rizon" in identity_marker:
             return _resolve_genesis_adapter(GenesisRizon4Adapter, "Rizon4")
         if identity_marker.startswith("umi") or " umi" in identity_marker:
@@ -325,8 +332,8 @@ class UnisisBaseEnv:
 
         raise ValueError(
             "robot: true requires a known adapter. "
-            "Set robot_adapter to one of franka, r5a, rizon4, or umi, or use an "
-            "id/name/file containing 'franka', 'panda', 'r5a', 'rizon4', or 'umi'."
+            "Set robot_adapter to one of franka, r5a, realbot29, rizon4, or umi, "
+            "or use an id/name/file containing a supported robot name."
         )
 
     def _register_yaml_entity(self, entity_config: dict[str, Any]) -> Any:
