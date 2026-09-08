@@ -1442,7 +1442,7 @@ class ReplayEnv(UnisisBaseEnv):
             self._action_reference_ee_pos, dtype=np.float64
         ).reshape(3)
         current_quat = _normalize_quat_wxyz(self._action_reference_ee_quat)
-        target_pos = current_pos + delta_position
+        target_pos = current_pos + delta_position * 1
         target_rot = _axis_angle_to_rotmat(delta_axis_angle) @ _quat_to_rotmat_wxyz(
             current_quat
         )
