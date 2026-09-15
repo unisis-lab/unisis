@@ -23,7 +23,7 @@ entities:
       joint_kp: [ 9000, 9000, 7000, 7000, 4000, 4000, 4000, 100, 100 ]
       joint_kv: [ 450, 450, 350, 350, 200, 200, 200, 10, 10 ]
     type: mjcf
-    file: xml/franka_emika_panda/panda.xml
+    file_preset: franka
     position: [ 0.0, 0.0, 0.0 ]
     gravity_compensation: 1.0
   - id: table

@@ -97,7 +97,7 @@ def _default_scene_yaml() -> Path:
 def _print_viewer_camera(env: UnisisBaseEnv) -> None:
     scene = env.sim.get_scene()
     viewer = getattr(scene, "viewer", None) if scene is not None else None
-    if viewer is None:
+    if viewer is None or not getattr(viewer, "is_built", False):
         return
     fmt = lambda v: [round(float(x), 6) for x in v]
     print("\n# viewer camera (paste into scene YAML `camera:` block)")
@@ -251,8 +251,8 @@ def main() -> None:
         )
         env.start_recording()
         env.step(200)
-        # insert_screw_to_nut(env)
-        # env.sim.save_checkpoint("output/screw_nut_inserted.ckpt")
+        insert_screw_to_nut(env)
+        env.sim.save_checkpoint("output/screw_nut_inserted.ckpt")
         env.sim.load_checkpoint("output/screw_nut_inserted.ckpt")
         env.step(200)
         drive_screw_with_torque(env)
