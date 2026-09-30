@@ -16,8 +16,10 @@ class ObjectObservation:
 
 @dataclass(frozen=True, slots=True)
 class SceneObservation:
+    # The end-effector fields describe the IK link origin, not the TCP.
     end_effector_position: tuple[float, float, float]
     end_effector_orientation: tuple[float, float, float, float]
+    tcp_position: tuple[float, float, float]
     gripper_opening_m: float | None
     objects: tuple[ObjectObservation, ...]
 
@@ -43,6 +45,7 @@ class Decision:
     action_id: str
     probabilities: dict[str, float]
     confidence: float | None = None
+    reason: str | None = None
 
 
 class DecisionBackend(Protocol):

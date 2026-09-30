@@ -1,11 +1,10 @@
-"""Run Laya MLX decisions against a Scene YAML robot."""
+"""Run local Laya or LLM decisions against a Scene YAML robot."""
 
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
-from ai.laya_mlx_backend import LayaMLXBackend
 from ai.runner import AgenticTeleopRunner
 from scene_loader import load_scene
 
@@ -15,8 +14,9 @@ DEFAULT_MODEL = "aac6fef/laya-multilingual-mlx"
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Use Laya MLX for Franka teleoperation."
+        description="Use Laya MLX or an LLM for robot teleoperation."
     )
+    parser.add_argument("--backend", choices=("laya", "llm"), default="laya")
     parser.add_argument("--task", required=True, help="Goal for the action selector.")
     parser.add_argument("--scene-yaml", type=Path, default=DEFAULT_SCENE)
     parser.add_argument(
@@ -29,9 +29,20 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    backend = LayaMLXBackend(DEFAULT_MODEL)
+    if args.backend == "llm":
+        from ai.llm_backend import LLMBackend
+
+        from unisis.utils.llm_config import LLMConfig
+
+        backend = LLMBackend(LLMConfig.from_env())
+    else:
+        from ai.laya_mlx_backend import LayaMLXBackend
+
+        backend = LayaMLXBackend(DEFAULT_MODEL)
     env, adapter = load_scene(args.scene_yaml, robot_name=args.robot)
     try:
+        if args.backend == "llm":
+            backend.ui_pump = env.pump_interactive_ui
         env.step(200.0)
         runner = AgenticTeleopRunner(
             env,

@@ -75,3 +75,61 @@ The backend interface is `DecisionBackend.decide(DecisionRequest) -> Decision`
 in `ai/contracts.py`. The model consumes simulator state, not camera images.
 This first action set only translates the gripper and opens or closes it; it
 does not plan wrist rotations or a complete grasp.
+
+## LLM teleop
+
+Use `--backend llm` to replace Laya with an OpenAI-compatible chat model.
+This path uses the existing `unisis.utils.llm_config.LLMConfig` and chat client;
+it does not require the `agentic-robotic` extra or MLX. The default backend
+remains `laya`.
+
+Configure all three environment variables with your provider's values:
+
+```bash
+export UNISIS_LLM_BASE_URL="<OpenAI-compatible API base URL>"
+export UNISIS_LLM_MODEL="<model name>"
+export UNISIS_LLM_API_KEY="<your API key>"
+export UNISIS_LLM_TIMEOUT_S="30"
+
+uv run python examples/AgenticRobotic/run_ai_teleop.py \
+  --backend llm \
+  --task "把夹爪移动到 wood_block 上方 10 厘米处" \
+  --max-decisions 100 \
+  --trace output/agentic_robotic/llm_decisions.jsonl
+```
+
+Alternatively, use the existing local, gitignored `unisis/ai.yaml` configuration
+with `ai.base_url`, `ai.model`, `ai.api_key`, and optionally `ai.timeout_s`.
+If the variables are stored in a local `.env` file, launch with
+`uv run --env-file .env python examples/AgenticRobotic/run_ai_teleop.py`
+followed by the same arguments above; `--env-file` belongs after `run`.
+The simulator dependencies are still required.
+
+The LLM receives the task, current TCP position, IK link pose, gripper opening,
+object poses, offsets relative to the TCP, previous execution feedback, and the
+last four decision turns. It returns `action_id` and a short `reason` as JSON. The backend
+validates that action against the same nine choices; the runner executes it and
+collects fresh feedback. Reasons appear in the console and JSONL trace. Action
+probabilities are omitted because a generated explanation is not a calibrated
+action distribution. Invalid output or a failed request uses the runner's
+existing failure handling, stopping after three consecutive model errors.
+The viewer is pumped while waiting for the API; Esc prevents the pending
+decision from executing, though the request may take until its timeout to end.
+
+`observation.tcp_position` is the adapter's grasp-center position, computed as
+the IK link position plus its rotated local tool offset using
+`hand_pose_to_grasp_center`. For the default Franka, the local offset from
+`hand` is `[0, 0, 0.103]` meters. The LLM uses this TCP position and
+`object_offsets_from_tcp_xyz_m` for alignment; `end_effector_position` still
+describes the IK link origin for diagnostics. IK control and Laya's link-based
+state remain unchanged. Execution feedback's `actual_delta_xyz` is measured
+at the IK link origin. Object positions remain reference positions, so TCP
+conversion does not add object surface heights.
+
+Start with moving above a named object to evaluate task understanding and
+feedback. Each 5 mm move costs a model request, so this interface is best for
+initial experiments, not fast control. `--step-ms` controls simulation advance
+per action, not API latency. `hold` keeps the current targets; it does not end
+the run automatically or verify task success. Object centers alone do not
+describe grasp points, geometry, or contact, so a complete pick-and-place task
+will need richer observation and higher-level, locally executed skills.

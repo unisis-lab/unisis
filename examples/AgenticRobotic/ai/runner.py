@@ -96,6 +96,9 @@ class AgenticTeleopRunner:
                 failure_reason = f"Model decision failed: {exc}"
             inference_ms = (time.monotonic() - inference_started) * 1000.0
 
+            if not self.running:
+                break
+
             accepted = failure_reason is None
             if accepted:
                 try:
@@ -133,17 +136,16 @@ class AgenticTeleopRunner:
                 f"ee={after.end_effector_position} status={status}",
                 flush=True,
             )
-            probabilities = (
-                " ".join(
+            if decision is not None and decision.reason:
+                print(f"[ai teleop] reason: {decision.reason}", flush=True)
+            if decision is not None and decision.probabilities:
+                probabilities = " ".join(
                     f"{name}={decision.probabilities[name]:.2%}"
                     if name in decision.probabilities
                     else f"{name}=n/a"
                     for name in request.actions
                 )
-                if decision is not None
-                else "unavailable"
-            )
-            print(f"[ai teleop] probabilities: {probabilities}", flush=True)
+                print(f"[ai teleop] probabilities: {probabilities}", flush=True)
             if inference_failures >= 3:
                 print("[ai teleop] Stopping after 3 model errors.", flush=True)
                 break
