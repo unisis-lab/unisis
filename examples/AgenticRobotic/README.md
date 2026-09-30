@@ -28,6 +28,12 @@ commands small IK steps at 50 Hz. Unreachable steps are skipped; this simple
 interface controls gripper opening and closing without an autonomous grasp
 routine.
 
+Keyboard closing first uses position control for one second of simulation time,
+then continuously applies the adapter's configured grasp force until opened.
+For Franka, the default is -3 N per finger. Override it with
+`robot_adapter_kwargs.grasp_force: [-5.0, -5.0]` on the robot entity in the scene
+YAML if needed. Opening clears the force and cancels any pending force activation.
+
 `TeleopAction(delta_xyz=(dx, dy, dz), gripper="keep")` in `teleop.py` is the
 fixed command interface. `delta_xyz` is a per-update translation in meters in
 the Genesis world frame; `gripper` is `"keep"`, `"open"`, or `"close"`.

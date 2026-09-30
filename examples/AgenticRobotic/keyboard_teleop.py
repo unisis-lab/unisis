@@ -14,6 +14,7 @@ from teleop import GripperCommand, TeleopAction, TeleopController
 
 DEFAULT_SCENE = Path(__file__).resolve().parent / "scenes" / "franka_block.yaml"
 CONTROL_PERIOD_S = 1.0 / 50.0
+GRIPPER_PRE_FORCE_S = 1.0
 
 
 class KeyboardTeleop:
@@ -148,15 +149,26 @@ def main() -> None:
 
         last_update = time.monotonic()
         last_warning = 0.0
+        grasp_force_countdown: int | None = None
         while keyboard.running:
             tick_start = time.monotonic()
             action = keyboard.action(tick_start - last_update)
             last_update = tick_start
             result = controller.apply(action)
+            if action.gripper == "open":
+                # open_gripper clears the adapter's grasp force immediately.
+                grasp_force_countdown = None
+            elif action.gripper == "close":
+                grasp_force_countdown = round(GRIPPER_PRE_FORCE_S / CONTROL_PERIOD_S)
+            if grasp_force_countdown == 0:
+                # Keep the configured closing force active while moving or idle.
+                adapter.apply_grasp_force()
             if result.reason is not None and tick_start - last_warning >= 1.0:
                 print(f"[teleop] movement skipped: {result.reason}", flush=True)
                 last_warning = tick_start
             env.step(CONTROL_PERIOD_S * 1000.0)
+            if grasp_force_countdown is not None and grasp_force_countdown > 0:
+                grasp_force_countdown -= 1
             remaining = CONTROL_PERIOD_S - (time.monotonic() - tick_start)
             if remaining > 0:
                 time.sleep(remaining)
