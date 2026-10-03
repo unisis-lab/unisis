@@ -8,7 +8,7 @@ G1 upper body (dual arms) demo: g1_dual_arm simulation under Unisis; optional 'c
    - See unisis/scene/entities/genesis_entity.py, examples/grasp_bottle_with_plugin.py, engine/commands/handler/target_tracking.py, etc.
 
 2) This demo: a target object smoothly translates left-right in front of the chest, right hand tracks the target through IK, achieving guided arm touch area change.
-Usage: python -m examples.unisis_example.g1_dual_arm_demo -v --cpu [--no-ik disable IK tracking]
+Usage: python -m examples.robot.g1_dual_arm_ik_g -v --cpu [--no-ik disable IK tracking]
 """
 
 import argparse

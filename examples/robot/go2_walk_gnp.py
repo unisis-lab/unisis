@@ -1,7 +1,7 @@
 """
 Go2 quadruped: Unisis API example with policy-controlled walking.
 Requires: uv sync --extra go2 [--extra newton if -b n]
-Usage: uv run python -m examples.unisis_example.go2_demo -v --cpu
+Usage: uv run python -m examples.robot.go2_walk_gnp -v --cpu
         Backend: g=Genesis, p=PyBullet (default), n=Newton; scene is plane + URDF (floating base).
 """
 
@@ -27,7 +27,7 @@ from unisis.utils import (
 )
 
 _root = get_example_root(__file__)
-from examples.unisis_example.go2_policy_runner import Go2PolicyRunner
+from examples.robot.runners.go2_policy_runner import Go2PolicyRunner
 
 # ---------- Config (edit here; sync host/port in unisis/config.yaml) ----------
 MODEL_DIR = None
@@ -84,12 +84,23 @@ def main():
         default=EPISODE_SEC,
         help="Episode length before auto reset; <=0 disables auto reset (continuous run).",
     )
+    parser.add_argument(
+        "--log-dir",
+        default=MODEL_DIR,
+        help="Directory containing cfgs.pkl and model_<checkpoint>.pt",
+    )
+    parser.add_argument(
+        "--checkpoint",
+        type=int,
+        default=CKPT,
+        help="Policy checkpoint number (default: 400)",
+    )
     args = parser.parse_args()
 
-    log_dir = resolve_policy_log_dir(_root, model_dir=MODEL_DIR, exp_name=EXP_NAME)
+    log_dir = resolve_policy_log_dir(_root, model_dir=args.log_dir, exp_name=EXP_NAME)
 
     device = torch.device("cpu" if args.cpu else "cuda")
-    runner = Go2PolicyRunner(log_dir, CKPT, device)
+    runner = Go2PolicyRunner(log_dir, args.checkpoint, device)
     env_cfg = runner.get_env_cfg()
     joint_names = runner.get_joint_names()
     commands = torch.tensor(
@@ -201,7 +212,9 @@ def main():
 
     episode_steps = int(args.episode_sec / sim_dt) if args.episode_sec > 0 else 0
     if episode_steps > 0:
-        print(f"[Go2] Auto reset every {args.episode_sec:.2f}s ({episode_steps} steps).")
+        print(
+            f"[Go2] Auto reset every {args.episode_sec:.2f}s ({episode_steps} steps)."
+        )
     else:
         print("[Go2] Auto reset disabled; running continuously.")
 

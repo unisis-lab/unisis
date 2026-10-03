@@ -1,10 +1,7 @@
 """
-iCub humanoid robot demo: load robotology iCub model, moving cube + right arm end-effector IK tracking.
+Boston Dynamics Atlas humanoid robot demo: load community Atlas v4 model, moving cube + right arm end-effector IK tracking.
 
-Humanoid is non-Unitree, high-end research humanoid (iCub); no ready-made RL policy integration yet, only IK example.
-Gait/strategy can refer to assets/icub_description/README.md.
-
-Usage: python -m examples.unisis_example.icub_demo -v --cpu [--no-ik disable IK tracking]
+Usage: python -m examples.robot.atlas_ik_g -v --cpu [--no-ik disable IK tracking]
 """
 
 import argparse
@@ -27,29 +24,28 @@ _root = get_example_root(__file__)
 
 # ---------- Config ----------
 SIM_DT = 0.002
-TARGET_DISTANCE_X = 0.35
+TARGET_DISTANCE_X = 0.5
 TARGET_AMP_Y = 0.12
 TARGET_OMEGA = 2.0 * math.pi * 0.2
-TARGET_Z_LOW = 0.25
-TARGET_Z_HIGH = 0.55
+TARGET_Z_LOW = 0.4
+TARGET_Z_HIGH = 0.85
 
-# Right arm end-effector link candidates (for IK)
-ICUB_EE_LINK_CANDIDATES = ("r_hand", "r_wrist_1")
-# Right arm 7 degrees of freedom joints (isomorphic with ur5_demo: only control arm for inverse kinematics)
-ICUB_RIGHT_ARM_JOINT_NAMES = (
-    "r_shoulder_pitch",
-    "r_shoulder_roll",
-    "r_shoulder_yaw",
-    "r_elbow",
-    "r_wrist_prosup",
-    "r_wrist_pitch",
-    "r_wrist_yaw",
+# Right arm end-effector link (Atlas right hand)
+ATLAS_EE_LINK_CANDIDATES = ("r_hand",)
+# Right arm 6 degrees of freedom (isomorphic with ur5_demo: 6DOF inverse kinematics)
+ATLAS_RIGHT_ARM_JOINT_NAMES = (
+    "r_arm_elx",
+    "r_arm_ely",
+    "r_arm_shx",
+    "r_arm_shz",
+    "r_arm_wrx",
+    "r_arm_wry",
 )
-POSE_FALLBACK = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+POSE_FALLBACK = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
 
 def _resolve_ee_link(entity):
-    for name in ICUB_EE_LINK_CANDIDATES:
+    for name in ATLAS_EE_LINK_CANDIDATES:
         try:
             entity.get_link(name)
             return name
@@ -59,7 +55,7 @@ def _resolve_ee_link(entity):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="iCub humanoid Unisis example")
+    parser = argparse.ArgumentParser(description="Atlas humanoid Unisis example")
     parser.add_argument("-v", "--vis", action="store_true", help="Show viewer")
     parser.add_argument("-c", "--cpu", action="store_true", help="Use CPU")
     parser.add_argument(
@@ -91,7 +87,7 @@ def main():
     entity = sim.add_entity(
         {
             "type": "urdf",
-            "file": resolve_asset_path_preset("icub", project_root=_root),
+            "file": resolve_asset_path_preset("atlas", project_root=_root),
             "position": [0.0, 0.0, 0.0],
             "rotation": [1.0, 0.0, 0.0, 0.0],
             "prioritize_urdf_material": True,
@@ -119,8 +115,8 @@ def main():
     sim.create_scene(
         auto_build=False,
         camera=CameraConfig(
-            camera_pos=(1.8, -1.2, 1.0),
-            camera_lookat=(0.2, 0.0, 0.4),
+            camera_pos=(2.0, -1.5, 1.2),
+            camera_lookat=(0.2, 0.0, 0.6),
             camera_fov=50,
             max_FPS=60,
         ),
@@ -138,16 +134,16 @@ def main():
     sim.build_scene(sync_entity_pose=True)
 
     if entity.get_joint_count() == 0:
-        print("[ERROR] iCub has no joints")
+        print("[ERROR] Atlas has no joints")
         return
 
-    motors_dof_idx = entity.get_joint_indices(ICUB_RIGHT_ARM_JOINT_NAMES)
+    motors_dof_idx = entity.get_joint_indices(ATLAS_RIGHT_ARM_JOINT_NAMES)
     if not motors_dof_idx or len(motors_dof_idx) < 6:
-        print("[ERROR] iCub right arm joints not found (need at least 6 for IK)")
+        print("[ERROR] Atlas right arm joints not found (need 6 for IK)")
         return
 
     n = len(motors_dof_idx)
-    pose = (POSE_FALLBACK + [0.0] * 7)[:n]
+    pose = (POSE_FALLBACK + [0.0] * 6)[:n]
 
     try:
         entity.set_joint_gains([2000.0] * n, [200.0] * n, motors_dof_idx)
@@ -156,15 +152,15 @@ def main():
     entity.set_dofs_position(pose, motors_dof_idx)
 
     use_ik = args.ik and target_entity is not None and n >= 6
-    icub_ee_link = _resolve_ee_link(entity) if use_ik else None
-    if use_ik and icub_ee_link is None:
+    atlas_ee_link = _resolve_ee_link(entity) if use_ik else None
+    if use_ik and atlas_ee_link is None:
         use_ik = False
         print("[WARNING] No EE link found, IK disabled.")
 
     if use_ik:
-        print(f"[INFO] iCub right-arm IK on (EE={icub_ee_link}). Ctrl+C to exit.")
+        print(f"[INFO] Atlas right-arm IK on (EE={atlas_ee_link}). Ctrl+C to exit.")
     else:
-        print("[INFO] iCub loaded (IK off). Ctrl+C to exit.")
+        print("[INFO] Atlas loaded (IK off). Ctrl+C to exit.")
 
     step_count = 0
     try:
@@ -194,7 +190,7 @@ def main():
 
                     result = entity.inverse_kinematics(
                         target_pos,
-                        icub_ee_link,
+                        atlas_ee_link,
                         dofs_idx_local=list(motors_dof_idx),
                         init_qpos=init_q,
                     )

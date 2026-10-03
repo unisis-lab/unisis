@@ -1,6 +1,6 @@
 """
 G1 standing/walking demo: using GR00T WholeBodyControl ONNX to control under Unisis.
-Usage: python -m examples.unisis_example.g1_demo -v --cpu
+Usage: python -m examples.robot.g1_gr00t_walk_gnp -v --cpu
 
 Backend: -b g (Genesis, default), -b p (PyBullet), -b n (Newton, experimental).
 """
@@ -167,7 +167,7 @@ def main():
         if not os.path.isfile(onnx_path):
             print(f"[WARNING] ONNX not found: {onnx_path}")
             return
-        from examples.unisis_example.g1_policy_runner import G1PolicyRunner
+        from examples.robot.runners.g1_gr00t_policy_runner import G1PolicyRunner
 
         runner = G1PolicyRunner(onnx_path, default_height=G1_INITIAL_Z)
         env_cfg = runner.get_env_cfg()
@@ -370,7 +370,7 @@ def main():
                     if step_count == 1:
                         rgb = frame.get("rgb")
                         if rgb is not None:
-                            out_dir = os.path.join(_root, "..", "..", "outputs")
+                            out_dir = os.path.join(_root, "outputs")
                             os.makedirs(out_dir, exist_ok=True)
                             out_path = os.path.join(out_dir, "g1_entity_camera_rgb.png")
                             try:

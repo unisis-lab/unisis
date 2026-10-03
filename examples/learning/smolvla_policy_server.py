@@ -7,7 +7,7 @@ Dependencies (install as needed):
 
 Example:
   # Terminal 1: start Policy server (SmolVLA)
-  uv run --with 'lerobot[smolvla]>=0.6.1' python examples/deprecated/lerobot_policy_server.py --model lerobot/smolvla_base --port 50051
+  uv run --with 'lerobot[smolvla]>=0.6.1' python examples/learning/smolvla_policy_server.py --model lerobot/smolvla_base --port 50051
 
   # Terminal 2: use RemotePolicyClient from the Python API
   # In eval script: policy_fn = lambda sim, obs: RemotePolicyClient("localhost", 50051).get_action(obs)
@@ -232,7 +232,7 @@ def main() -> int:
         logger.error(
             "LeRobot/SmolVLA not installed. Run with: "
             "uv run --with 'lerobot[smolvla]>=0.6.1' python "
-            "examples/deprecated/lerobot_policy_server.py"
+            "examples/learning/smolvla_policy_server.py"
         )
         raise SystemExit(1) from e
 

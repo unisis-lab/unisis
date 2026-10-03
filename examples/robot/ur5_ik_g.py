@@ -1,7 +1,7 @@
 """
-Boston Dynamics Atlas humanoid robot demo: load community Atlas v4 model, moving cube + right arm end-effector IK tracking.
+Universal Robots UR5 demo: load ros-industrial UR5 model, moving cube + end-effector IK tracking.
 
-Usage: python -m examples.unisis_example.atlas_demo -v --cpu [--no-ik disable IK tracking]
+Usage: python -m examples.robot.ur5_ik_g -v --cpu [--no-ik disable IK tracking]
 """
 
 import argparse
@@ -24,28 +24,26 @@ _root = get_example_root(__file__)
 
 # ---------- Config ----------
 SIM_DT = 0.002
-TARGET_DISTANCE_X = 0.5
-TARGET_AMP_Y = 0.12
+TARGET_DISTANCE_X = 0.45
+TARGET_AMP_Y = 0.15
 TARGET_OMEGA = 2.0 * math.pi * 0.2
-TARGET_Z_LOW = 0.4
-TARGET_Z_HIGH = 0.85
+TARGET_Z_LOW = 0.2
+TARGET_Z_HIGH = 0.5
 
-# Right arm end-effector link (Atlas right hand)
-ATLAS_EE_LINK_CANDIDATES = ("r_hand",)
-# Right arm 6 degrees of freedom (isomorphic with ur5_demo: 6DOF inverse kinematics)
-ATLAS_RIGHT_ARM_JOINT_NAMES = (
-    "r_arm_elx",
-    "r_arm_ely",
-    "r_arm_shx",
-    "r_arm_shz",
-    "r_arm_wrx",
-    "r_arm_wry",
+UR5_EE_LINK_CANDIDATES = ("tool0", "flange", "wrist_3_link")
+UR5_JOINT_NAMES = (
+    "shoulder_pan_joint",
+    "shoulder_lift_joint",
+    "elbow_joint",
+    "wrist_1_joint",
+    "wrist_2_joint",
+    "wrist_3_joint",
 )
 POSE_FALLBACK = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
 
 def _resolve_ee_link(entity):
-    for name in ATLAS_EE_LINK_CANDIDATES:
+    for name in UR5_EE_LINK_CANDIDATES:
         try:
             entity.get_link(name)
             return name
@@ -55,7 +53,7 @@ def _resolve_ee_link(entity):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Atlas humanoid Unisis example")
+    parser = argparse.ArgumentParser(description="UR5 Unisis example")
     parser.add_argument("-v", "--vis", action="store_true", help="Show viewer")
     parser.add_argument("-c", "--cpu", action="store_true", help="Use CPU")
     parser.add_argument(
@@ -87,7 +85,7 @@ def main():
     entity = sim.add_entity(
         {
             "type": "urdf",
-            "file": resolve_asset_path_preset("atlas", project_root=_root),
+            "file": resolve_asset_path_preset("ur5", project_root=_root),
             "position": [0.0, 0.0, 0.0],
             "rotation": [1.0, 0.0, 0.0, 0.0],
             "prioritize_urdf_material": True,
@@ -115,8 +113,8 @@ def main():
     sim.create_scene(
         auto_build=False,
         camera=CameraConfig(
-            camera_pos=(2.0, -1.5, 1.2),
-            camera_lookat=(0.2, 0.0, 0.6),
+            camera_pos=(1.5, -1.5, 1.0),
+            camera_lookat=(0.2, 0.0, 0.35),
             camera_fov=50,
             max_FPS=60,
         ),
@@ -134,12 +132,12 @@ def main():
     sim.build_scene(sync_entity_pose=True)
 
     if entity.get_joint_count() == 0:
-        print("[ERROR] Atlas has no joints")
+        print("[ERROR] UR5 has no joints")
         return
 
-    motors_dof_idx = entity.get_joint_indices(ATLAS_RIGHT_ARM_JOINT_NAMES)
+    motors_dof_idx = entity.get_joint_indices(UR5_JOINT_NAMES)
     if not motors_dof_idx or len(motors_dof_idx) < 6:
-        print("[ERROR] Atlas right arm joints not found (need 6 for IK)")
+        print("[ERROR] UR5 arm joints not found")
         return
 
     n = len(motors_dof_idx)
@@ -151,16 +149,16 @@ def main():
         pass
     entity.set_dofs_position(pose, motors_dof_idx)
 
-    use_ik = args.ik and target_entity is not None and n >= 6
-    atlas_ee_link = _resolve_ee_link(entity) if use_ik else None
-    if use_ik and atlas_ee_link is None:
+    use_ik = args.ik and target_entity is not None and n == 6
+    ur5_ee_link = _resolve_ee_link(entity) if use_ik else None
+    if use_ik and ur5_ee_link is None:
         use_ik = False
         print("[WARNING] No EE link found, IK disabled.")
 
     if use_ik:
-        print(f"[INFO] Atlas right-arm IK on (EE={atlas_ee_link}). Ctrl+C to exit.")
+        print(f"[INFO] UR5 IK on (EE={ur5_ee_link}). Ctrl+C to exit.")
     else:
-        print("[INFO] Atlas loaded (IK off). Ctrl+C to exit.")
+        print("[INFO] UR5 loaded (IK off). Ctrl+C to exit.")
 
     step_count = 0
     try:
@@ -190,7 +188,7 @@ def main():
 
                     result = entity.inverse_kinematics(
                         target_pos,
-                        atlas_ee_link,
+                        ur5_ee_link,
                         dofs_idx_local=list(motors_dof_idx),
                         init_qpos=init_q,
                     )

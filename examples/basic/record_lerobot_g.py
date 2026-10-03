@@ -1,7 +1,7 @@
 """
-Example: record a dataset directly from Unisis using the new recorder API.
+Example: record a dataset directly from Unisis using the recorder API.
 
-This example does not use the CLI recording path. Instead it:
+This example:
 1. Creates a Unisis simulator
 2. Registers a recorder on the simulator
 3. Starts an episode
@@ -12,14 +12,27 @@ Recorded dataset repo id:
     test/LerobotDataset
 
 Usage:
-    python examples/deprecated/record_with_registered_recorder.py
+    python examples/basic/record_lerobot_g.py
 """
 
+import argparse
+
 from unisis import Unisis
+from unisis.engine.config import Device
 
 
 def main() -> None:
-    sim = Unisis(backend="genesis")
+    parser = argparse.ArgumentParser(
+        description="Record a minimal LeRobot dataset in Genesis"
+    )
+    parser.add_argument("--cpu", action="store_true")
+    parser.add_argument("--frames", type=int, default=60)
+    parser.add_argument("--output", default="outputs")
+    parser.add_argument("--repo-id", default="test/LerobotDataset")
+    args = parser.parse_args()
+    if args.frames <= 0:
+        parser.error("--frames must be positive")
+    sim = Unisis(backend="genesis", device=Device.CPU if args.cpu else None)
     sim.initialize()
 
     # Add a minimal static scene before create_scene().
@@ -49,8 +62,8 @@ def main() -> None:
 
     sim.register_recorder(
         backend="lerobot",
-        output_dir="outputs",
-        repo_id="test/LerobotDataset",
+        output_dir=args.output,
+        repo_id=args.repo_id,
         task="Observe the box and sphere in the scene",
         fps=30,
         record_timing="after",
@@ -73,9 +86,9 @@ def main() -> None:
         task="Observe the box and sphere in the scene",
     )
 
-    for step_idx in range(60):
+    for step_idx in range(args.frames):
         # There is no robot in this example, but the recorder still stores actions.
-        action = [0.0, 0.0, 0.0, float(step_idx) / 60.0]
+        action = [0.0, 0.0, 0.0, float(step_idx) / args.frames]
         sim.set_recorder_action(action)
         sim.step()
 

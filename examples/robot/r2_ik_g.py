@@ -3,7 +3,7 @@ NASA Robonaut 2 (R2) upper body humanoid demo: load official R2 upper body model
 
 R2 is NASA/GM space station robot, upper body humanoid (head+torso+dual arms+hands), fixed base, general-purpose and model standard.
 
-Usage: python -m examples.unisis_example.r2_demo -v --cpu [--no-ik disable IK tracking]
+Usage: python -m examples.robot.r2_ik_g -v --cpu [--no-ik disable IK tracking]
 """
 
 import argparse

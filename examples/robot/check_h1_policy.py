@@ -1,7 +1,7 @@
 """
 Run H1 policy standalone: no simulation connection, only load motion.pt, construct 41-dim obs, forward N steps and print action.
 Used to confirm if policy loads correctly and has non-zero output.
-Usage: python -m examples.unisis_example.run_h1_policy_standalone
+Usage: python -m examples.robot.check_h1_policy
 """
 
 import os

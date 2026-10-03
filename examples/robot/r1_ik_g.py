@@ -2,7 +2,7 @@
 Unitree R1 humanoid robot demo: load R1 model from unitree_ros/r1_description, fixed base standing.
 Optional: red IK guide cube + right arm end-effector inverse kinematics tracking.
 
-Usage: python -m examples.unisis_example.r1_demo -v --cpu [--no-ik disable red cube and right arm IK]
+Usage: python -m examples.robot.r1_ik_g -v --cpu [--no-ik disable red cube and right arm IK]
 """
 
 import argparse

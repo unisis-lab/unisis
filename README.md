@@ -17,18 +17,18 @@ Install the base requirements:
 uv sync
 ```
 
-### Optional: Genesis Backend
+### Genesis Backend
 
-If you want to use Genesis as the backend, install the additional dependencies:
+Genesis is included in the default dependencies:
 
 ```bash
-uv sync --extra genesis
+uv sync
 ```
 
 To verify the Genesis installation, you can run:
 
 ```bash
-uv run python examples/unisis_example_genesis.py
+uv run python -m examples.basic.record_lerobot_g --cpu
 ```
 
 ### Data recording
@@ -40,7 +40,7 @@ no separate export step.
 Run the Python API example:
 
 ```bash
-uv run python examples/deprecated/record_with_registered_recorder.py
+uv run python examples/basic/record_lerobot_g.py
 ```
 
 For synthesis workflows, use `UnisisBaseEnv.start_dataset_recording()` (see
@@ -84,10 +84,11 @@ To deploy the code from `unisis/app/unity` to your Unity project, follow these s
 To start a scene with Unisis, you can use the following command:
 
 ```
-!uv run python examples/control_franka_with_plugin.py -v --unity-sync --cpu
+uv run python examples/robot/h1_walk_g.py -b g -c -v
 ```
 
-Use the Python APIs and example scripts to launch simulations.
+Use the Python APIs and example scripts to launch simulations. See the
+[example index](examples/README.md) for the maintained entrypoints.
 
 ## Development
 Always run a formatter on your code before committing.

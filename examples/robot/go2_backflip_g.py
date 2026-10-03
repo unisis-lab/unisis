@@ -1,12 +1,15 @@
 """Unitree Go2 Backflip 示例（基于 `examples2/locomotion/go2_backflip.py`）。
 
-Run: uv run python -m examples.deprecated.go2.backflip
-Configure recording and episode length in main().
+Run: uv run python -m examples.robot.go2_backflip_g
+Pass --policy-path /path/to/single.pt (checkpoint is not bundled).
+Use --experiment double for a double-backflip checkpoint.
 """
 
 from __future__ import annotations
 
-import os
+import argparse
+import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import genesis as gs
@@ -14,36 +17,19 @@ import torch
 from genesis.utils.geom import inv_quat, transform_by_quat
 
 from unisis import Unisis
+from unisis.engine.config import (
+    CameraConfig,
+    Device,
+    RigidOptionsConfig,
+    SimOptionsConfig,
+)
+from unisis.utils import resolve_asset_path_preset
 
 # -----------------------------
 # Scene configuration used by main()
 # -----------------------------
 
 DT: float = 0.02
-
-SCENE_CONFIG = {
-    "sim_options": gs.options.SimOptions(
-        dt=DT,
-        substeps=2,
-    ),
-    "rigid_options": gs.options.RigidOptions(
-        enable_self_collision=False,
-        tolerance=1e-5,
-        # backflip 场景的碰撞对数量不大，限制可节省内存；超出会报错
-        max_collision_pairs=20,
-    ),
-    "viewer_options": gs.options.ViewerOptions(
-        camera_pos=(2.0, 0.0, 2.5),
-        camera_lookat=(0.0, 0.0, 0.5),
-        camera_fov=40,
-        max_FPS=int(1.0 / DT),
-    ),
-    "vis_options": gs.options.VisOptions(rendered_envs_idx=[0]),
-}
-
-BUILD_CONFIG = {
-    "n_envs": 1,
-}
 
 
 def _get_cfgs(exp_name: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
@@ -194,7 +180,7 @@ def _resolve_motors_dof_idx(backend: Any, joint_names: List[str]) -> List[int]:
     return motors
 
 
-def setup(sim: Unisis) -> None:
+def setup(sim: Unisis, policy_path: Path, exp_name: str) -> None:
     """
     setup()：添加场景实体 + 加载策略。
     注意：scene 的创建/build 由 main() 负责；这里仅 add_entity。
@@ -203,7 +189,6 @@ def setup(sim: Unisis) -> None:
     global _env_cfg, _obs_scales, _global_gravity, _default_dof_pos
     global _actions, _last_actions, _step_count, _max_episode_length
 
-    exp_name = os.environ.get("UNISIS_BACKFLIP_EXP", "single").strip().lower()
     env_cfg, obs_cfg = _get_cfgs(exp_name)
 
     # ground
@@ -221,7 +206,7 @@ def setup(sim: Unisis) -> None:
         {
             "id": "go2",
             "type": "urdf",
-            "file": "urdf/go2/urdf/go2.urdf",
+            "file": resolve_asset_path_preset("go2"),
             "position": env_cfg["base_init_pos"],
             "rotation": env_cfg["base_init_quat"],
         }
@@ -229,7 +214,6 @@ def setup(sim: Unisis) -> None:
     _robot_entity_id = robot.id
 
     # policy（torchscript）
-    policy_path = f"./backflip/{exp_name}.pt"
     _policy = torch.jit.load(policy_path)
     _policy.to(device=gs.device)
     _policy.eval()
@@ -446,17 +430,52 @@ def policy(sim: Unisis, obs: Dict[str, Any]) -> List[float]:
 
 
 def main() -> None:
-    from examples.deprecated._policy_example import run_policy_example
-
-    run_policy_example(
-        setup=setup,
-        policy=policy,
-        frames=150,
-        reset=reset,
-        fps=int(1 / DT),
-        scene_config=SCENE_CONFIG,
-        build_config=BUILD_CONFIG,
+    parser = argparse.ArgumentParser(
+        description="Run a Go2 backflip TorchScript policy in Genesis"
     )
+    parser.add_argument(
+        "--policy-path",
+        required=True,
+        type=Path,
+        help="Path to a single/double backflip .pt checkpoint",
+    )
+    parser.add_argument("--experiment", choices=("single", "double"), default="single")
+    parser.add_argument("--frames", type=int, default=150)
+    parser.add_argument("--cpu", action="store_true")
+    parser.add_argument("--headless", action="store_true")
+    args = parser.parse_args()
+    if not args.policy_path.is_file():
+        parser.error(f"Policy checkpoint not found: {args.policy_path}")
+    if args.frames <= 0:
+        parser.error("--frames must be positive")
+
+    sim = Unisis(backend="genesis", device=Device.CPU if args.cpu else Device.GPU)
+    sim.initialize()
+    try:
+        setup(sim, args.policy_path, args.experiment)
+        sim.create_scene(
+            auto_build=False,
+            show_viewer=not args.headless,
+            sim_options=SimOptionsConfig(dt=DT, substeps=2),
+            rigid_options=RigidOptionsConfig(
+                enable_self_collision=False, tolerance=1e-5, max_collision_pairs=20
+            ),
+            camera=CameraConfig(
+                camera_pos=(2.0, 0.0, 2.5),
+                camera_lookat=(0.0, 0.0, 0.5),
+                camera_fov=40,
+                max_FPS=int(1 / DT),
+            ),
+        )
+        sim.build_scene(n_envs=1)
+        reset(sim)
+        with torch.no_grad():
+            for _ in range(args.frames):
+                policy(sim, {})
+                sim.step()
+                time.sleep(DT)
+    finally:
+        sim.close_scene()
 
 
 if __name__ == "__main__":

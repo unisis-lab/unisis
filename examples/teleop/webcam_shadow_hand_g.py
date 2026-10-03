@@ -5,9 +5,9 @@ Shadow Dexterous Hand demo.
 - OpenPose teleop mode: webcam hand landmarks drive finger joints and whole-hand pose.
 
 Examples:
-  python -m examples.unisis_example.shadow_hand_demo -v --cpu
-  python -m examples.unisis_example.shadow_hand_demo -v --openpose-teleop --teleop-hand right
-  uv run python -m examples.unisis_example.shadow_hand_demo --openpose-teleop --teleop-hand right --camera-index 0 --cpu -v
+  python -m examples.teleop.webcam_shadow_hand_g -v --cpu
+  python -m examples.teleop.webcam_shadow_hand_g -v --openpose-teleop --teleop-hand right
+  uv run python -m examples.teleop.webcam_shadow_hand_g --openpose-teleop --teleop-hand right --camera-index 0 --cpu -v
 """
 
 import argparse
