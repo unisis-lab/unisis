@@ -17,12 +17,9 @@ dependencies = [
     "openai>=2.37.0",
     "genesis-world==1.0.0",
     "imgui-bundle>=1.92.601", # both genesis-plugin and newton
-    "lerobot>=0.5.1",
+    "lerobot[dataset,viz]>=0.6.1",
     "pytest>=9.0.3",
 ]
-
-[project.scripts]
-unisis = "unisis.cli.cli:main"
 
 [[tool.uv.index]]
 url = "https://mirrors.ustc.edu.cn/pypi/simple"
@@ -51,7 +48,7 @@ newton = [
     "mujoco-warp>=3.5.0.2; python_version < '3.14'",
     "mujoco>=3.5.0; python_version < '3.14'",
 ]
-train = ["rsl-rl-lib==2.2.4", "tensorboard>=2.20.0", "onnxruntime>=1.24.2", "lerobot[smolvla]>=0.3.2"]
+train = ["rsl-rl-lib==2.2.4", "tensorboard>=2.20.0", "onnxruntime>=1.24.2", "lerobot[training]>=0.6.1"]
 pybullet = ["pybullet"]
 # Local LIBERO + X-VLA / SmolVLA benchmark scripts under LIBERO/benchmark_scripts/ (uses repo LIBERO/ on sys.path).
 # Install: `uv sync --extra libero` then `uv run --extra libero python LIBERO/benchmark_scripts/run_xvla_autopilot_task.py`

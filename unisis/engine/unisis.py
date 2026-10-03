@@ -21,7 +21,6 @@ from unisis.engine.config import (
 )
 from unisis.engine.data.recording import (
     DefaultObservationCollector,
-    LegacyRecordingBackend,
     LeRobotDatasetBackend,
     RecorderController,
 )
@@ -888,7 +887,7 @@ class Unisis:
 
     def register_recorder(
         self,
-        backend: str = "legacy",
+        backend: str = "lerobot",
         output_dir: str = "output",
         repo_id: Optional[str] = None,
         task: str = "",
@@ -908,7 +907,7 @@ class Unisis:
         Register a recorder on this simulator instance.
 
         Args:
-            backend: Recording backend name: "legacy" or "lerobot".
+            backend: Recording backend name: "lerobot".
             output_dir: Root output directory for the dataset.
             repo_id: Dataset repo-style name (e.g. "user/my_dataset").
             task: Default task / language instruction.
@@ -925,6 +924,8 @@ class Unisis:
             align_action_with_previous_observation: Pair each provider action with the
                 preceding sampled observation instead of the current observation.
         """
+        if backend != "lerobot":
+            raise ValueError(f"Unsupported recorder backend: {backend}")
         if repo_id is None:
             raise ValueError("register_recorder requires repo_id")
         if self._recorder_controller is not None:
@@ -963,24 +964,13 @@ class Unisis:
                 observation_state_provider=observation_state_provider,
             )
 
-        if backend == "legacy":
-            recorder_backend = LegacyRecordingBackend(
-                output_dir=output_dir,
-                repo_id=repo_id,
-                language_instruction=task,
-                max_frames=backend_config.pop("max_frames", None),
-            )
-        elif backend == "lerobot":
-            recorder_backend = LeRobotDatasetBackend(
-                output_dir=output_dir,
-                repo_id=repo_id,
-                fps=fps,
-                task=task,
-                image_keys=list(camera_handle_map.keys()),
-                **backend_config,
-            )
-        else:
-            raise ValueError(f"Unsupported recorder backend: {backend}")
+        recorder_backend = LeRobotDatasetBackend(
+            output_dir=output_dir,
+            repo_id=repo_id,
+            fps=fps,
+            task=task,
+            **backend_config,
+        )
 
         controller = RecorderController(
             sim=self,

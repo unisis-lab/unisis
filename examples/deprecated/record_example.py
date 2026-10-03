@@ -1,15 +1,7 @@
-"""
-Example policy that records data in lerobot format.
+"""Example policy that records data in lerobot format.
 
-Usage:
-    # Run without recording
-    uv run unisis eval examples/record_example.py --repo-id user/my_dataset
-
-    # Run with recording (uses RECORD_CONFIG from script)
-    uv run unisis eval examples/record_example.py --record --repo-id user/my_dataset
-
-    # Override script language_instruction with CLI
-    uv run unisis eval examples/record_example.py --record --instruction "Pick up the red box" --repo-id user/my_dataset
+Run: uv run python -m examples.deprecated.record_example
+Configure recording and episode length in main().
 """
 
 from typing import Any, Dict, List
@@ -104,7 +96,7 @@ def policy(sim: Unisis, obs: Dict[str, Any]) -> List[float]:
     return action
 
 
-# Recording configuration - can be overridden by CLI arguments
+# Recording configuration for this example
 RECORD_CONFIG = {
     "language_instruction": "Push the box towards the sphere",
 }
@@ -112,7 +104,7 @@ RECORD_CONFIG = {
 # Optional: Camera configuration for multi-view recording
 CAMERAS = [
     {
-        "key": "observation.images",
+        "key": "front",
         "pos": (0, -2, 1.5),
         "lookat": (0, 0, 0.5),
         "res": (640, 480),
@@ -121,9 +113,18 @@ CAMERAS = [
 ]
 
 
-if __name__ == "__main__":
-    # Test policy standalone
-    print(
-        "This script should be run with: uv run unisis eval examples/record_example.py"
+def main() -> None:
+    from examples.deprecated._policy_example import run_policy_example
+
+    run_policy_example(
+        setup=setup,
+        policy=policy,
+        frames=100,
+        cameras=CAMERAS,
+        task=RECORD_CONFIG["language_instruction"],
+        repo_id="user/record_example",
     )
-    print("Use --record flag to enable recording")
+
+
+if __name__ == "__main__":
+    main()

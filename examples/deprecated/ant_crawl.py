@@ -1,9 +1,7 @@
-"""
-Ant crawling example.
-This script demonstrates how to control an ant robot to crawl.
+"""Ant crawling example.
 
-Usage:
-    uv run unisis eval examples/ant_crawl.py --record --repo-id user/ant_crawl --frames 500
+Run: uv run python -m examples.deprecated.ant_crawl
+Configure recording and episode length in main().
 """
 
 import os
@@ -124,21 +122,21 @@ RECORD_CONFIG = {
 # Camera configuration for multi-view recording
 CAMERAS = [
     {
-        "key": "observation.images",
+        "key": "side",
         "pos": (0, -1.5, 0.5),  # Side view
         "lookat": (0, 0, 0.2),
         "res": (640, 480),
         "fov": 45,
     },
     {
-        "key": "observation.images.top",
+        "key": "top",
         "pos": (0, 0, 1.5),  # Top view
         "lookat": (0, 0, 0.2),
         "res": (640, 480),
         "fov": 50,
     },
     {
-        "key": "observation.images.front",
+        "key": "front",
         "pos": (0, -2, 0.3),  # Front view
         "lookat": (0, 0, 0.2),
         "res": (640, 480),
@@ -147,6 +145,19 @@ CAMERAS = [
 ]
 
 
+def main() -> None:
+    from examples.deprecated._policy_example import run_policy_example
+
+    run_policy_example(
+        setup=setup,
+        policy=policy,
+        frames=500,
+        reset=reset,
+        cameras=CAMERAS,
+        task=RECORD_CONFIG["language_instruction"],
+        repo_id="user/ant_crawl",
+    )
+
+
 if __name__ == "__main__":
-    print("This script should be run with: uv run unisis eval examples/ant_crawl.py")
-    print("Use --record flag to enable recording")
+    main()

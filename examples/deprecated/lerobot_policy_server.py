@@ -3,15 +3,14 @@
 Start LeRobot Policy gRPC server implementing AsyncInference for unisis to call via RemotePolicyClient.
 
 Dependencies (install as needed):
-  uv add lerobot  # or uv add "lerobot[smolvla]"
+  SmolVLA dependencies are installed on demand with --with below.
 
 Example:
   # Terminal 1: start Policy server (SmolVLA)
-  uv run python examples/lerobot_policy_server.py --model lerobot/smolvla_base --port 50051
+  uv run --with 'lerobot[smolvla]>=0.6.1' python examples/deprecated/lerobot_policy_server.py --model lerobot/smolvla_base --port 50051
 
-  # Terminal 2: use remote policy with unisis eval
+  # Terminal 2: use RemotePolicyClient from the Python API
   # In eval script: policy_fn = lambda sim, obs: RemotePolicyClient("localhost", 50051).get_action(obs)
-  # Or via CLI: uv run unisis eval your_script.py --remote-policy localhost:50051
 """
 
 from __future__ import annotations
@@ -83,14 +82,9 @@ def _apply_dataset_stats_to_policy(policy, dataset_stats: dict) -> None:
 
 
 def _make_smolvla_obs_to_batch(policy, device):
-    """Build obs dict -> batch conversion for SmolVLA (lerobot.constants + batch['task'] API)."""
+    """Build obs dict -> batch conversion for SmolVLA (LeRobot state and task keys)."""
     import torch
-    try:
-        # Newer LeRobot exposes constants module
-        from lerobot.constants import OBS_STATE  # type: ignore
-    except Exception:
-        # Older LeRobot versions may not have lerobot.constants; fall back to canonical key.
-        OBS_STATE = "observation.state"
+    from lerobot.utils.constants import OBS_STATE
 
     # Use state dim from policy config so batch shape matches normalize_inputs (e.g. 6 for smolvla_base).
     state_feature = getattr(policy.config, "input_features", {}).get(OBS_STATE)
@@ -126,7 +120,9 @@ def _make_smolvla_obs_to_batch(policy, device):
                 return_tensors="pt",
                 padding="max_length",
                 truncation=True,
-                max_length=tok.model_max_length if hasattr(tok, "model_max_length") else 128,
+                max_length=tok.model_max_length
+                if hasattr(tok, "model_max_length")
+                else 128,
             )
             return enc
         except Exception:
@@ -196,7 +192,9 @@ def _make_smolvla_obs_to_batch(policy, device):
             if "input_ids" in enc:
                 batch["observation.language.tokens"] = enc["input_ids"].to(device)
             if "attention_mask" in enc:
-                batch["observation.language.attention_mask"] = enc["attention_mask"].to(device)
+                batch["observation.language.attention_mask"] = enc["attention_mask"].to(
+                    device
+                )
         if "observation.language.tokens" not in batch:
             batch["observation.language.tokens"] = torch.zeros(
                 (1, lang_tokens_len), dtype=torch.long, device=device
@@ -232,7 +230,9 @@ def main() -> int:
         from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
     except ImportError as e:
         logger.error(
-            'LeRobot/SmolVLA not installed. Install with: uv add lerobot  # or uv add "lerobot[smolvla]"'
+            "LeRobot/SmolVLA not installed. Run with: "
+            "uv run --with 'lerobot[smolvla]>=0.6.1' python "
+            "examples/deprecated/lerobot_policy_server.py"
         )
         raise SystemExit(1) from e
 

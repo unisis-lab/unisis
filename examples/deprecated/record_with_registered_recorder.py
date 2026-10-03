@@ -12,7 +12,7 @@ Recorded dataset repo id:
     test/LerobotDataset
 
 Usage:
-    python examples/record_with_registered_recorder.py
+    python examples/deprecated/record_with_registered_recorder.py
 """
 
 from unisis import Unisis

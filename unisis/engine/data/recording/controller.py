@@ -2,7 +2,6 @@
 Recorder controller that connects a collector, backend, and Unisis step hooks.
 """
 
-import time
 from typing import Any, Callable, Dict, Optional
 
 
@@ -38,9 +37,6 @@ class RecorderController:
 
         self._is_recording = False
         self._current_episode: Optional[int] = None
-        self._starting_episode: Optional[int] = None
-        self._completed_episodes = 0
-        self._episode_start_time = 0.0
         self._pending_action = None
         self._pending_language_instruction: Optional[str] = None
         self._episode_step_counter = 0
@@ -59,9 +55,6 @@ class RecorderController:
     ) -> None:
         self.backend.start_episode(episode)
         self._current_episode = episode
-        if self._starting_episode is None:
-            self._starting_episode = episode
-        self._episode_start_time = time.time()
         self._pending_language_instruction = task
         self._episode_step_counter = 0
         self._record_interval_steps = self._resolve_record_interval_steps()
@@ -73,12 +66,7 @@ class RecorderController:
         if not self._is_recording:
             return 0
 
-        elapsed_seconds = time.time() - self._episode_start_time
         num_frames = self.backend.finish_episode()
-        self.backend.record_episode_timing(
-            num_frames=num_frames, elapsed_seconds=elapsed_seconds
-        )
-        self._completed_episodes += 1
         self._is_recording = False
         self._pending_action = None
         self._pending_language_instruction = None
@@ -90,14 +78,7 @@ class RecorderController:
         if self._is_recording:
             self.stop_episode()
 
-        output_path = self.backend.export_recordings(
-            starting_episode=self._starting_episode or 0,
-            total_episodes=self._completed_episodes,
-            video_keys=self.collector.get_video_keys(),
-            camera_configs=self.camera_configs,
-        )
-        self.backend.cleanup()
-        return output_path
+        return self.backend.finalize()
 
     def set_pending_action(
         self, action: Any, language_instruction: Optional[str] = None

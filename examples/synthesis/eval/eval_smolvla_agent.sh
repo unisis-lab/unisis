@@ -11,7 +11,7 @@ checkpoint_steps=(10000 20000)
 # 每个 worker 都会在 CUDA_VISIBLE_DEVICES 指定的 GPU 上单独加载模型。
 max_parallel_tasks=6
 
-exec uv run python examples/synthesis/eval/eval_smolvla_agent_batch.py \
+exec uv run --with "lerobot[smolvla]>=0.6.1" python examples/synthesis/eval/eval_smolvla_agent_batch.py \
   --scenes-root="${scenes_root}" \
   --scene-group="${scene_group}" \
   --scene-ids "${scene_ids[@]}" \

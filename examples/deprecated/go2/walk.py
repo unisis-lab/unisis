@@ -1,9 +1,7 @@
-"""
-Unitree Go2 quadruped robot example.
-This script demonstrates how to control a Unitree Go2 robot using a trained RL policy.
+"""Unitree Go2 quadruped robot example.
 
-Usage:
-    uv run unisis eval examples/go2/walk.py --frames -1
+Run: uv run python -m examples.deprecated.go2.walk
+Configure recording and episode length in main().
 """
 
 import os
@@ -445,21 +443,21 @@ RECORD_CONFIG = {
 # Camera configuration for multi-view recording
 CAMERAS = [
     {
-        "key": "observation.images",
+        "key": "side",
         "pos": (0, -1.5, 0.4),  # Side view
         "lookat": (0, 0, 0.35),
         "res": (640, 480),
         "fov": 45,
     },
     {
-        "key": "observation.images.top",
+        "key": "top",
         "pos": (0, 0, 1.5),  # Top view
         "lookat": (0, 0, 0.35),
         "res": (640, 480),
         "fov": 50,
     },
     {
-        "key": "observation.images.front",
+        "key": "front",
         "pos": (0, -2, 0.5),  # Front view
         "lookat": (0, 0, 0.35),
         "res": (640, 480),
@@ -468,8 +466,16 @@ CAMERAS = [
 ]
 
 
-if __name__ == "__main__":
-    print(
-        "This script should be run with: uv run unisis eval examples/go2/go2_walk.py --frames -1"
+def main() -> None:
+    from examples.deprecated._policy_example import run_policy_example
+
+    run_policy_example(
+        setup=setup,
+        policy=policy,
+        frames=1000,
+        reset=reset,
     )
-    print("Use --record flag to enable recording")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,12 +1,7 @@
-"""
-Unitree Go2 Backflip 示例（基于 `examples2/locomotion/go2_backflip.py`）。
+"""Unitree Go2 Backflip 示例（基于 `examples2/locomotion/go2_backflip.py`）。
 
-用法：
-  uv run unisis eval examples/go2/backflip.py
-
-可选：
-  - 通过环境变量选择策略：UNISIS_BACKFLIP_EXP=single|double（默认 single）
-  - double 建议加长帧数：uv run unisis eval examples/go2/backflip.py --frames 150
+Run: uv run python -m examples.deprecated.go2.backflip
+Configure recording and episode length in main().
 """
 
 from __future__ import annotations
@@ -21,7 +16,7 @@ from genesis.utils.geom import inv_quat, transform_by_quat
 from unisis import Unisis
 
 # -----------------------------
-# Script configs consumed by `unisis eval`
+# Scene configuration used by main()
 # -----------------------------
 
 DT: float = 0.02
@@ -202,7 +197,7 @@ def _resolve_motors_dof_idx(backend: Any, joint_names: List[str]) -> List[int]:
 def setup(sim: Unisis) -> None:
     """
     setup()：添加场景实体 + 加载策略。
-    注意：scene 的创建/build 由 `unisis eval` 负责；这里仅 add_entity。
+    注意：scene 的创建/build 由 main() 负责；这里仅 add_entity。
     """
     global _robot_entity_id, _policy
     global _env_cfg, _obs_scales, _global_gravity, _default_dof_pos
@@ -438,8 +433,7 @@ def policy(sim: Unisis, obs: Dict[str, Any]) -> List[float]:
     _actions.copy_(new_actions)
     _step_count += 1
 
-    # 让 CLI 不重复 apply：我们返回空 action（但仍可改成返回 target_dof_pos 做记录）
-    # 这里选择“返回 target 但不让 CLI apply”更难做到，因此直接在此处控制并返回 []。
+    # 直接控制关节，返回空 action，避免示例循环再次应用动作。
     # 关键：严格对齐 `examples2/locomotion/go2_backflip.py` / `go2_env.py` 的控制接口
     # - 控制的 12 个 motor dofs 在 Genesis 里是 slice(6, 18)
     # - 需要按 dof_start 排序后的顺序写入
@@ -451,5 +445,19 @@ def policy(sim: Unisis, obs: Dict[str, Any]) -> List[float]:
     return []
 
 
+def main() -> None:
+    from examples.deprecated._policy_example import run_policy_example
+
+    run_policy_example(
+        setup=setup,
+        policy=policy,
+        frames=150,
+        reset=reset,
+        fps=int(1 / DT),
+        scene_config=SCENE_CONFIG,
+        build_config=BUILD_CONFIG,
+    )
+
+
 if __name__ == "__main__":
-    print("请用 `uv run unisis eval examples/go2/backflip.py` 运行此脚本。")
+    main()

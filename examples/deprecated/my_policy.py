@@ -1,14 +1,7 @@
-"""
-Example policy script for unisis eval.
-This script demonstrates how to write a policy that can be run with:
-    uv run unisis eval examples/my_policy.py
-    uv run unisis eval examples/my_policy.py --record --repo-id user/my_dataset
+"""Example policy script using the Python API.
 
-The script can define:
-- setup(sim): Configure scene and entities
-- policy(sim, obs): Policy function called every frame
-- reset(sim): Called at the start of each episode
-- RECORD_CONFIG: Optional recording configuration
+Run: uv run python -m examples.deprecated.my_policy
+Configure recording and episode length in main().
 """
 
 from typing import Any, Dict, List
@@ -104,7 +97,6 @@ def reset(sim: Unisis) -> None:
 
 
 # Optional: Recording configuration
-# These can be overridden by CLI arguments
 RECORD_CONFIG = {
     "language_instruction": "Manipulate the objects on the table",
 }
@@ -113,24 +105,42 @@ RECORD_CONFIG = {
 # Each camera has: key, pos, lookat, res, fov
 CAMERAS = [
     {
-        "key": "observation.images",
+        "key": "front",
         "pos": (0, -1.5, 1.0),  # Front view - closer
         "lookat": (0, 0, 0.3),
         "res": (640, 480),
         "fov": 45,
     },
     {
-        "key": "observation.images.top",
+        "key": "top",
         "pos": (0, 0, 2.5),  # Top view
         "lookat": (0, 0, 0),
         "res": (640, 480),
         "fov": 50,
     },
     {
-        "key": "observation.images.side",
+        "key": "side",
         "pos": (1.5, 0, 0.8),  # Side view - lower
         "lookat": (0, 0, 0.3),
         "res": (640, 480),
         "fov": 45,
     },
 ]
+
+
+def main() -> None:
+    from examples.deprecated._policy_example import run_policy_example
+
+    run_policy_example(
+        setup=setup,
+        policy=policy,
+        frames=100,
+        reset=reset,
+        cameras=CAMERAS,
+        task=RECORD_CONFIG["language_instruction"],
+        repo_id="user/my_policy",
+    )
+
+
+if __name__ == "__main__":
+    main()

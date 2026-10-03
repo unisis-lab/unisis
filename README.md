@@ -31,24 +31,40 @@ To verify the Genesis installation, you can run:
 uv run python examples/unisis_example_genesis.py
 ```
 
-### Optioal: Data Record
+### Data recording
 
-If you want to use LeRobot data type record, install the additional deps:
-```
-uv sync --extra record-lerobot
+LeRobot 0.6.1 dataset recording and visualization are included in `uv sync`.
+Recording writes directly through the official `LeRobotDataset` API; there is
+no separate export step.
+
+Run the Python API example:
+
+```bash
+uv run python examples/deprecated/record_with_registered_recorder.py
 ```
 
-And you can use Lerobot Viz to visualize the recorded dataset:
-```
-python -m lerobot.scripts.lerobot_dataset_viz \
-  --repo-id user/my_dataset \
-  --root outputs/user/my_dataset \
+For synthesis workflows, use `UnisisBaseEnv.start_dataset_recording()` (see
+`examples/synthesis/recorder/record_cube_dataset.py`). The custom recorder,
+exporter, and `unisis` CLI have been removed.
+
+To visualize a recorded dataset:
+
+```bash
+uv run python -m lerobot.scripts.lerobot_dataset_viz \
+  --repo-id test/LerobotDataset \
+  --root outputs/test/LerobotDataset \
   --episode-index 0 \
   --mode local \
-  --num-workers 0 \
-  --tolerance-s 10 \
-  --display-compressed-images false
+  --num-workers 0
 ```
+
+Model-specific dependencies are installed only when running that model. For
+SmolVLA training:
+
+```bash
+uv run --extra train --with 'lerobot[smolvla]>=0.6.1' python examples/synthesis/train/train_smolvla_lerobot.py --help
+```
+
 ### All extras
 ```bash
 CFLAGS="-fno-define-target-os-macros" uv sync --all-extras
@@ -71,7 +87,7 @@ To start a scene with Unisis, you can use the following command:
 !uv run python examples/control_franka_with_plugin.py -v --unity-sync --cpu
 ```
 
-**Note:** Soon, we will provide a command-line interface based on unisis to launch the backend.
+Use the Python APIs and example scripts to launch simulations.
 
 ## Development
 Always run a formatter on your code before committing.

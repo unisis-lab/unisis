@@ -17,7 +17,7 @@ From the project root:
 ```bash
 cd /path/to/unisis
 uv sync
-uv sync --extra train   # when using SmolVLA
+uv pip install 'lerobot[smolvla]>=0.6.1'   # in the inference environment
 ```
 
 ## Run
