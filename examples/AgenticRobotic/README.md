@@ -12,20 +12,24 @@ uv run python examples/AgenticRobotic/keyboard_teleop.py
 Load another YAML with `--scene-yaml PATH`. If it contains multiple robots, add
 `--robot NAME`. Robot entities must use `robot: true` and a supported
 `robot_adapter`; the first version uses the Genesis backend and includes a
-Franka scene. Set translation speed with `--speed METERS_PER_SECOND`.
+Franka scene. Set translation speed with `--speed METERS_PER_SECOND` and
+rotation speed with `--rotation-speed RADIANS_PER_SECOND` (default: 0.5).
 
-| Key | Action (Genesis world frame) |
+| Key | Action (translation in Genesis world frame) |
 | --- | --- |
 | Up / Down | Forward / back (`+X` / `-X`) |
 | Left / Right | Left / right (`+Y` / `-Y`) |
 | N / M | Up / down (`+Z` / `-Z`) |
+| J / K | Rotate about the end effector's local Z axis (positive / negative) |
 | Space | Toggle gripper open / closed |
 | Esc | Quit |
 
 Click the Genesis viewer before using the keys. Multiple movement keys can be
-held together. The controller keeps the initial end-effector orientation and
-commands small IK steps at 50 Hz. Unreachable steps are skipped; this simple
-interface controls gripper opening and closing without an autonomous grasp
+held together, including translation and rotation. J and K cancel each other
+when held together. The controller holds the current target orientation when
+neither rotation key is pressed and commands small IK steps at 50 Hz.
+Unreachable steps are skipped; this simple interface controls gripper opening
+and closing without an autonomous grasp
 routine.
 
 Keyboard closing first uses position control for one second of simulation time,
@@ -34,9 +38,12 @@ For Franka, the default is -3 N per finger. Override it with
 `robot_adapter_kwargs.grasp_force: [-5.0, -5.0]` on the robot entity in the scene
 YAML if needed. Opening clears the force and cancels any pending force activation.
 
-`TeleopAction(delta_xyz=(dx, dy, dz), gripper="keep")` in `teleop.py` is the
-fixed command interface. `delta_xyz` is a per-update translation in meters in
+`TeleopAction(delta_xyz=(dx, dy, dz), gripper="keep", delta_yaw_rad=0.0)` in
+`teleop.py` is the fixed command interface. `delta_xyz` is a per-update translation in meters in
 the Genesis world frame; `gripper` is `"keep"`, `"open"`, or `"close"`.
+`delta_yaw_rad` is a per-update rotation in radians about the end effector's
+local Z axis, using the right-hand rule. Its default of zero preserves
+orientation.
 `TeleopController.apply(action)` submits the targets, and the caller advances
 the simulation afterward.
 

@@ -18,7 +18,7 @@ GRIPPER_PRE_FORCE_S = 1.0
 
 
 class KeyboardTeleop:
-    """Convert held viewer keys into world-frame Cartesian commands."""
+    """Convert held keys into world translation and local-Z rotation commands."""
 
     _DIRECTIONS = {
         Key.UP: (1.0, 0.0, 0.0),
@@ -28,11 +28,15 @@ class KeyboardTeleop:
         Key.N: (0.0, 0.0, 1.0),
         Key.M: (0.0, 0.0, -1.0),
     }
+    _ROTATIONS = {Key.J: 1.0, Key.K: -1.0}
 
-    def __init__(self, speed_m_s: float) -> None:
+    def __init__(self, speed_m_s: float, rotation_speed_rad_s: float = 0.5) -> None:
         self.speed_m_s = float(speed_m_s)
         if not np.isfinite(self.speed_m_s) or self.speed_m_s <= 0:
             raise ValueError("Movement speed must be finite and positive.")
+        self.rotation_speed_rad_s = float(rotation_speed_rad_s)
+        if not np.isfinite(self.rotation_speed_rad_s) or self.rotation_speed_rad_s <= 0:
+            raise ValueError("Rotation speed must be finite and positive.")
         self.pressed: set[Key] = set()
         self.gripper_is_open = True
         self.pending_gripper: GripperCommand = "keep"
@@ -54,7 +58,7 @@ class KeyboardTeleop:
 
     def register(self, viewer: Any) -> None:
         keybinds = []
-        for key in self._DIRECTIONS:
+        for key in (*self._DIRECTIONS, *self._ROTATIONS):
             keybinds.extend(
                 (
                     Keybind(
@@ -93,17 +97,23 @@ class KeyboardTeleop:
 
     def action(self, elapsed_s: float) -> TeleopAction:
         direction = np.zeros(3, dtype=np.float64)
+        rotation_direction = 0.0
         for key in tuple(self.pressed):
-            direction += self._DIRECTIONS[key]
+            if key in self._DIRECTIONS:
+                direction += self._DIRECTIONS[key]
+            else:
+                rotation_direction += self._ROTATIONS[key]
         length = float(np.linalg.norm(direction))
         if length > 0:
             direction /= length
-        delta = direction * self.speed_m_s * min(max(elapsed_s, 0.0), 0.05)
+        elapsed_s = min(max(elapsed_s, 0.0), 0.05)
+        delta = direction * self.speed_m_s * elapsed_s
         gripper = self.pending_gripper
         self.pending_gripper = "keep"
         return TeleopAction(
             delta_xyz=tuple(float(value) for value in delta),
             gripper=gripper,
+            delta_yaw_rad=rotation_direction * self.rotation_speed_rad_s * elapsed_s,
         )
 
 
@@ -122,13 +132,19 @@ def main() -> None:
         help="Robot id/name in the YAML; required when the scene has multiple robots.",
     )
     parser.add_argument(
+        "--rotation-speed",
+        type=float,
+        default=0.5,
+        help="Local-Z rotation speed in radians per second (default: 0.5).",
+    )
+    parser.add_argument(
         "--speed",
         type=float,
         default=0.08,
         help="End-effector translation speed in meters per second (default: 0.08).",
     )
     args = parser.parse_args()
-    keyboard = KeyboardTeleop(args.speed)
+    keyboard = KeyboardTeleop(args.speed, args.rotation_speed)
 
     env, adapter = load_scene(args.scene_yaml, robot_name=args.robot)
     try:
@@ -139,10 +155,12 @@ def main() -> None:
         controller = TeleopController(
             adapter,
             max_translation_step_m=max(0.01, args.speed * 0.05),
+            max_rotation_step_rad=max(0.05, args.rotation_speed * 0.05),
         )
         keyboard.register(viewer)
         print(
             "[teleop] Arrows: forward/back/left/right; N/M: up/down; "
+            "J/K: rotate about local Z (+/-); "
             "Space: toggle gripper; Esc: quit",
             flush=True,
         )
