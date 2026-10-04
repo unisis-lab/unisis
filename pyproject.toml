@@ -15,7 +15,7 @@ dependencies = [
     "opencv-python>=4.13.0.92",
     "grpcio>=1.80.0",
     "openai>=2.37.0",
-    "genesis-world==1.0.0",
+    "genesis-world==1.4.3",
     "imgui-bundle>=1.92.601", # both genesis-plugin and newton
     "lerobot[dataset,viz]>=0.6.1",
     "pytest>=9.0.3",
@@ -43,10 +43,10 @@ go2 = ["rsl-rl-lib==2.2.4"]
 # mujoco-warp + mujoco: required by Newton SolverMuJoCo (same as newton[sim])
 newton = [
     "warp-lang>=1.12.0",
-    "newton",
+    "newton==1.6.0",
     "usd-core>=25.5",
-    "mujoco-warp>=3.5.0.2; python_version < '3.14'",
-    "mujoco>=3.5.0; python_version < '3.14'",
+    "mujoco-warp~=3.12.0; python_version < '3.14'",
+    "mujoco~=3.12.0; python_version < '3.14'",
 ]
 train = ["rsl-rl-lib==2.2.4", "tensorboard>=2.20.0", "onnxruntime>=1.24.2", "lerobot[training]>=0.6.1"]
 pybullet = ["pybullet"]
