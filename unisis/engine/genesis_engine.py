@@ -690,7 +690,7 @@ class GenesisEngine(BaseEngine):
                 camera_pos=camera.camera_pos,
                 camera_lookat=camera.camera_lookat,
                 camera_fov=camera.camera_fov,
-                max_FPS=camera.max_FPS,
+                refresh_rate=camera.max_FPS,
             )
             if res is not None:
                 vo["res"] = res
