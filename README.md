@@ -31,6 +31,48 @@ To verify the Genesis installation, you can run:
 uv run python -m examples.basic.record_lerobot_g --cpu
 ```
 
+### Newton scene cameras
+
+Install Newton with `uv sync --extra newton`. Scene cameras render headlessly
+through Newton 1.6's
+[SensorTiledCamera](https://newton-physics.github.io/newton/1.6.0/api/_generated/newton.sensors.SensorTiledCamera.html),
+on the simulation device, without an OpenGL viewer or Unity:
+
+```python
+from unisis import Unisis
+from unisis.engine.config import Device
+
+sim = Unisis(backend="newton", device=Device.CPU, service=None)
+sim.initialize()
+sim.add_entity({"id": "box", "type": "box", "size": [0.5, 0.5, 0.5],
+                "position": [0, 0, 0.5]})
+sim.create_scene(auto_build=False, show_viewer=False, enable_unity_sync=False)
+try:
+    camera = sim.add_scene_camera({
+        "pos": [0, -3, 1], "lookat": [0, 0, 0.5], "up": [0, 0, 1],
+        "res": [320, 240], "fov": 60, "near": 0.05, "far": 100,
+        "output": ["rgb", "depth"],
+    })
+    sim.build_scene()
+    sim.step()
+    frame = sim.get_sensor_output(camera)
+finally:
+    sim.close_scene()
+```
+
+Register cameras before `build_scene()`. `res` is `[width, height]`; `fov` is
+the vertical field of view in degrees. Frames contain NumPy RGB `uint8`
+arrays shaped `(height, width, 3)` and optional `float32` depth arrays shaped
+`(height, width)`. Depth is distance along the camera's forward axis in meters;
+background and far-clipped pixels have depth `far` and black RGB. Omitting
+`depth` from `output` returns `depth=None`. Frames reflect the current state,
+including after reset. The first read initializes the renderer and may compile
+Warp kernels. As with Genesis, `GUI=True` displays RGB and requested depth
+previews on each frame read when a display is available, independently of
+`show_viewer`. Scene closure releases the camera buffers and preview windows.
+`debug=True` labels the preview; Newton uses the same renderer for all cameras.
+Entity-attached Newton cameras remain unsupported.
+
 ### Data recording
 
 LeRobot 0.6.1 dataset recording and visualization are included in `uv sync`.

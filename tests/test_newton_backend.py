@@ -43,16 +43,32 @@ def test_newton_build_step_reset(entity_type, tmp_path, monkeypatch):
         add_default_ground=False,
     )
     try:
+        camera = sim.add_scene_camera(
+            {
+                "pos": [0, -1, 1],
+                "lookat": [0, 0, 1],
+                "res": [32, 24],
+                "output": ["rgb", "depth"],
+            }
+        )
         sim.build_scene(sync_entity_pose=True)
+        initial_frame = sim.get_sensor_output(camera)
+        assert initial_frame["depth"][12, 16] == pytest.approx(0.95, abs=1e-5)
         initial_position = np.asarray(entity.position).copy()
-        for _ in range(10):
+        # Move far enough to cross a pixel boundary in the low-resolution image.
+        for _ in range(60):
             sim.step()
         entity.update_from_backend()
         assert np.isfinite(entity.position).all()
         assert entity.position[2] < initial_position[2]
+        moved_frame = sim.get_sensor_output(camera)
+        assert not np.array_equal(moved_frame["depth"], initial_frame["depth"])
 
         sim.reset_scene()
         entity.update_from_backend()
         np.testing.assert_allclose(entity.position, initial_position, atol=1e-5)
+        np.testing.assert_allclose(
+            sim.get_sensor_output(camera)["depth"], initial_frame["depth"], atol=1e-5
+        )
     finally:
         sim.close_scene()

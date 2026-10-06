@@ -277,6 +277,7 @@ class NewtonScene:
         self._joint_q_snapshot: Optional[np.ndarray] = None
         self._joint_qd_snapshot: Optional[np.ndarray] = None
         self._viewer: Any = None
+        self._scene_cameras: List[Any] = []
         # Unity ForceHandler: world-frame linear forces (N) keyed by global body index; applied after
         # clear_forces() each substep, cleared at end of step() and on restore_initial_joints.
         self._pending_body_forces: Dict[int, np.ndarray] = {}
@@ -289,7 +290,9 @@ class NewtonScene:
         if body_idx not in self._pending_body_forces:
             self._pending_body_forces[body_idx] = f.copy()
         else:
-            self._pending_body_forces[body_idx] = self._pending_body_forces[body_idx] + f
+            self._pending_body_forces[body_idx] = (
+                self._pending_body_forces[body_idx] + f
+            )
 
     def _apply_pending_external_forces_to_state(self) -> None:
         if not self._pending_body_forces or self.state_0 is None:
@@ -911,6 +914,9 @@ class NewtonScene:
             self._viewer_pump_events_only()
 
     def close(self) -> None:
+        for camera in self._scene_cameras:
+            camera.close()
+        self._scene_cameras.clear()
         if self._viewer is not None:
             try:
                 self._viewer.close()
@@ -1195,7 +1201,6 @@ class NewtonEngine(BaseEngine):
                 os.fspath(path),
                 scale=np.array(sc, dtype=np.float64),
                 maxhullvert=int(entity_config.get("maxhullvert", 64)),
-
             )
             link = b.add_body(
                 xform=_pose_from_entity_config(entity_config),
@@ -1294,14 +1299,16 @@ class NewtonEngine(BaseEngine):
         return {"rgb": None, "depth": None}
 
     def add_scene_camera(self, scene: Any, config: Dict[str, Any]) -> Any:
-        raise RuntimeError(
-            "Newton backend: scene cameras are not implemented yet; use backend='genesis'."
-        )
+        from unisis.engine.newton_camera import NewtonSceneCamera
+
+        camera = NewtonSceneCamera(scene, config)
+        scene._scene_cameras.append(camera)
+        return camera
 
     def get_scene_camera_output(
         self, scene: Any, backend_camera: Any, config: Dict[str, Any]
     ) -> Dict[str, Any]:
-        return {"rgb": None, "depth": None}
+        return backend_camera.render("depth" in (config.get("output") or ("rgb",)))
 
     def clear_scene_residual_state(self, scene: Any) -> None:
         # Newton: no-op. Official robot_policy never calls an extra clear_forces before
