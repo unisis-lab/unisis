@@ -77,6 +77,7 @@ class NewtonSceneCamera:
 
         model = self.scene.model
         sensor = SensorTiledCamera(model)
+        sensor.default_render_config.enable_textures = True
         sensor.default_clear_data.clear_depth = -1.0
         rays = sensor.utils.compute_camera_rays_pinhole(
             self.width, self.height, camera_fovs=math.radians(self.fov)

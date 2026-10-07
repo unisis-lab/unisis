@@ -73,6 +73,21 @@ previews on each frame read when a display is available, independently of
 `debug=True` labels the preview; Newton uses the same renderer for all cameras.
 Entity-attached Newton cameras remain unsupported.
 
+### Mesh colors and textures
+
+Mesh assets retain authored base colors and textures without backend-specific
+material-grouping options in the scene YAML. Use the declared Genesis 1.4.3
+dependency: older Genesis versions can collapse distinct GLB materials into the
+first material. The adapter preserves Genesis's source-node collision grouping;
+explicit grouping options still take precedence.
+
+Newton scene cameras enable imported textures. Textured meshes with no authored
+base-color factor use neutral white, and RGB textures receive an opaque alpha
+channel required by the Newton camera. Existing RGBA textures and base-color
+factors are preserved. `surface_color: [r, g, b]` explicitly replaces a mesh's
+imported colors and textures on both backends. Lighting and shading can differ
+between renderers; these rules preserve asset color inputs, not identical pixels.
+
 ### Data recording
 
 LeRobot 0.6.1 dataset recording and visualization are included in `uv sync`.

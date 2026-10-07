@@ -1208,7 +1208,34 @@ class NewtonEngine(BaseEngine):
                 label=f"mesh_{eid}",
                 is_kinematic=is_kinematic,
             )
+            surface_color = entity_config.get("surface_color")
+            if isinstance(surface_color, (list, tuple)) and len(surface_color) == 3:
+                try:
+                    surface_color = tuple(float(c) for c in surface_color)
+                except (TypeError, ValueError):
+                    surface_color = None
+            else:
+                surface_color = None
             for m in meshes:
+                if surface_color is not None:
+                    m.color = surface_color
+                    m.texture = None
+                elif m.texture is not None and m.color is None:
+                    # Trimesh packs multi-material GLBs into a texture atlas.
+                    # Its absent base factor means white, not Newton's palette
+                    # fallback (which would tint every material in the atlas).
+                    m.color = (1.0, 1.0, 1.0)
+                if (
+                    isinstance(m.texture, np.ndarray)
+                    and m.texture.dtype == np.uint8
+                    and m.texture.ndim == 3
+                    and m.texture.shape[2] == 3
+                ):
+                    # Newton 1.6's camera requests four texture channels even
+                    # for RGB images imported from GLB (including JPEGs).
+                    m.texture = np.pad(
+                        m.texture, ((0, 0), (0, 0), (0, 1)), constant_values=255
+                    )
                 b.add_shape_mesh(link, mesh=m, cfg=shape_cfg)
             if is_kinematic:
                 be.is_kinematic_primitive = True
