@@ -69,6 +69,7 @@ experiments describe different tasks; their numbers are not revision suffixes.
 | `robot/` | Robot models, walking policies, and shared policy runners. |
 | `ik/` | Inverse kinematics and interactive robot controls. |
 | `sensors/tactile/` | Tactile sensors and visualization. |
+| `benchmarks/` | Simulation acceptance and performance benchmarks. |
 | `teleop/` | Webcam, RealSense, and AnyTeleop control; see its README. |
 | `AgenticRobotic/` | Keyboard and LLM-driven teleoperation; see its README. |
 | `synthesis/API/` | Manipulation primitives and grasp-engine debugging. |
