@@ -52,7 +52,6 @@ interactive.viewer.add_plugin(plugin)
 # scene.viewer.add_plugin(
 #     gs.vis.viewer_plugins.MouseInteractionPlugin(
 #         use_force=True,  # False = set position, True = spring force
-#         spring_const=1000.0,
 #         color=(0.1, 0.6, 0.8, 0.6),
 #     )
 # )
@@ -60,7 +59,6 @@ interactive.viewer.add_plugin(plugin)
 interactive.viewer.add_plugin(
     gs.vis.viewer_plugins.MouseInteractionPlugin(
         use_force=True,  # False = set position, True = spring force
-        spring_const=1000.0,
         color=(0.1, 0.6, 0.8, 0.6),
     )
 )

@@ -141,7 +141,9 @@ def _create_textured_box_mesh(size: Any) -> Any:
         or not np.all(np.isfinite(extents))
         or np.any(extents <= 0)
     ):
-        raise ValueError(f"box size must contain 3 positive finite values, got {size!r}")
+        raise ValueError(
+            f"box size must contain 3 positive finite values, got {size!r}"
+        )
 
     box = trimesh.creation.box(extents=extents)
     triangle_vertices = np.asarray(box.vertices)[np.asarray(box.faces)]
@@ -155,9 +157,7 @@ def _create_textured_box_mesh(size: Any) -> Any:
         axis = int(np.argmax(np.abs(normal)))
         texture_axes = tuple(index for index in range(3) if index != axis)
         face_vertices = triangle_vertices[face_index]
-        face_uvs = (
-            face_vertices[:, texture_axes] / extents[list(texture_axes)]
-        ) + 0.5
+        face_uvs = (face_vertices[:, texture_axes] / extents[list(texture_axes)]) + 0.5
         uvs[face_index * 3 : (face_index + 1) * 3] = face_uvs
 
     visual = trimesh.visual.TextureVisuals(uv=uvs)
@@ -323,7 +323,6 @@ class GenesisEngine(BaseEngine):
             scene.viewer.add_plugin(
                 gs.vis.viewer_plugins.MouseInteractionPlugin(
                     use_force=True,  # False = set position, True = spring force
-                    spring_const=1000.0,
                     color=(0.1, 0.6, 0.8, 0.6),  # rgba
                 )
             )
@@ -354,6 +353,8 @@ class GenesisEngine(BaseEngine):
                 - scale (mesh only): uniform number, or ``[sx, sy, sz]`` for non-uniform scaling.
                 - rho / density: Rigid-body density; optional, defaults when using material branch.
                 - sdf_cell_size / sdf_min_res / sdf_max_res: Rigid material SDF grid controls, passed to Genesis.
+                - material: Genesis material instance (e.g. FEM.Elastic or SPH.Liquid),
+                  or the existing rigid-material configuration dictionary.
                 - watertighten: FileMorph collision preprocess (0–8, or null); passed to Genesis when set.
                 - Any other custom parameters will be passed to gs.morphs constructors
             set_pose: Whether to set position and rotation immediately (requires scene to be built)
@@ -370,7 +371,7 @@ class GenesisEngine(BaseEngine):
             "type",
             "id",
             # Some scene YAMLs include a nested material block (e.g. {type: Rigid}).
-            # Genesis morphs do not accept this key; it is handled (or ignored) at the Unisis layer.
+            # Genesis morphs do not accept this key; it is handled at the Unisis layer.
             "material",
             "position",
             "rotation",
@@ -409,7 +410,9 @@ class GenesisEngine(BaseEngine):
             "position_random",
         }
         surface_color = _normalize_surface_color(entity_config.get("surface_color"))
-        configured_surface = _surface_from_entity_config(gs, entity_config, surface_color)
+        configured_surface = _surface_from_entity_config(
+            gs, entity_config, surface_color
+        )
         material_kw, material_requested = _collect_rigid_material_kwargs(entity_config)
 
         # Extract position and rotation (if present) - these are converted to pos/quat
@@ -452,8 +455,7 @@ class GenesisEngine(BaseEngine):
             _apply_pose(morph_kwargs)
             _apply_yaml_fixed_prop(entity_type, entity_config, morph_kwargs)
             if any(
-                entity_config.get(field) is not None
-                for field in _SURFACE_TEXTURE_SPECS
+                entity_config.get(field) is not None for field in _SURFACE_TEXTURE_SPECS
             ):
                 morph_kwargs.update(
                     files=(_create_textured_box_mesh(size),),
@@ -596,6 +598,17 @@ class GenesisEngine(BaseEngine):
         else:
             raise ValueError(f"Unsupported entity type: {entity_type}")
 
+        # Python callers can select non-rigid solvers through a native material instance.
+        # Keep the existing dictionary-based rigid configuration behavior below.
+        from genesis.engine.materials.base import Material
+
+        configured_material = entity_config.get("material")
+        if isinstance(configured_material, Material):
+            add_kwargs = {"morph": morph, "material": configured_material}
+            if configured_surface is not None:
+                add_kwargs["surface"] = configured_surface
+            return scene.add_entity(**add_kwargs)
+
         if entity_type == "plane":
             add_kwargs: dict[str, Any] = {"morph": morph}
             if configured_surface is not None:
@@ -619,7 +632,11 @@ class GenesisEngine(BaseEngine):
             if "rho" not in material_kw:
                 material_kw["rho"] = 300
             material = gs.materials.Rigid(**material_kw)
-            surface = configured_surface if configured_surface is not None else gs.surfaces.Default()
+            surface = (
+                configured_surface
+                if configured_surface is not None
+                else gs.surfaces.Default()
+            )
             entity = scene.add_entity(material=material, morph=morph, surface=surface)
         else:
             entity = scene.add_entity(morph)
