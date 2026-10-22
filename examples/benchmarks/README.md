@@ -142,7 +142,7 @@ uv run python examples/benchmarks/tactile_wrench_cylinder.py --gpu --viewer
 
 ### 用例1：Franka 多环境并行仿真
 
-启动指令：`uv run python examples/benchmarks/franka.py -B 30000`
+启动指令：`uv run python examples/benchmarks/performance_parallel.py -B 30000`
 
 参考 Genesis 官方 Franka 性能场景，在 GPU 上并行构建 30000 个环境，每个环境包含地面和 Panda 机械臂，并持续施加固定关节位置目标。使用 32 位精度和性能模式，关闭可视化，体现多个独立环境的 GPU 批量并行推进能力。
 

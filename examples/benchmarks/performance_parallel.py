@@ -101,8 +101,8 @@ def main() -> None:
             "elapsed_seconds": elapsed,
             "steps": steps,
             "per_env_fps": per_env_fps,
-            "total_fps": per_env_fps * args.n_envs,
             "per_env_realtime_factor": per_env_fps * 0.01,
+            "total_fps": per_env_fps * args.n_envs,
         }
         args.output_dir.mkdir(parents=True, exist_ok=True)
         output = args.output_dir / f"franka_{time.time_ns()}.json"
