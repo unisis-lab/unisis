@@ -149,3 +149,13 @@ uv run python examples/benchmarks/tactile_wrench_cylinder.py --gpu --viewer
 脚本先执行一步编译，再预热 45 秒、计时 15 秒。计时包含 Unisis 每步推进开销，不包含初始化、场景构建、首次步进编译和预热。输出每环境 FPS、总 FPS 和实时倍率，并将结果保存至 `output/benchmarks/`。
 
 可用 `-B` 调整并行环境数量，`--warmup` 和 `--duration` 调整计时窗口。性能验收应记录 GPU 型号、依赖版本和环境数量，并在相同配置下比较结果；30000 环境的指令是测试负载配置，不代表本机已完成该规模的性能验收。
+
+## 触觉传感器仿真性能测试用例
+
+启动指令：`uv run python examples/benchmarks/performance_tactile.py -B 20`
+
+`-B` 指定并行环境数量，默认 20。每个环境包含一个自动夹取木块的 Franka，两个指尖各安装 8×8 弹性体触觉阵列。默认使用 GPU 无头运行并开启性能模式（`performance_mode=True`），先执行 300 步完成抓取和首次编译，再预热 5 秒、计时 15 秒。每个批量帧均推进所有环境，并读取所有环境的左右触觉数据。
+
+触觉频率 `tactile_hz = 1 / dt`，当前 `dt=0.002`，即 500 Hz，不随并行环境数量变化。输出沿用 Franka 性能测试的基础字段，`steps` 为计时期间完成的批量帧数；最后的 `total_fps = steps / elapsed_seconds × B`，表示按实际耗时计算的所有环境合计 FPS，包含仿真推进、触觉数据传回 CPU 和有效性检查。结果同步保存至 `output/benchmarks/tactile_<时间戳>.json`。
+
+支持 `-B` / `--n-envs`、`--cpu`、`--gpu`、`--warmup`、`--duration` 和 `--output-dir`。
