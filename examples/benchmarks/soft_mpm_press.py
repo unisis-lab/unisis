@@ -1,4 +1,4 @@
-"""Compress and release a bottom-anchored MPM cylinder with a rigid plate."""
+"""Locally compress a horizontal, bottom-anchored MPM cylinder with a rigid plate."""
 
 from __future__ import annotations
 
@@ -56,9 +56,11 @@ def main() -> None:
 
     cylinder_radius = 0.06
     cylinder_height = 0.12
+    plate_offset = cylinder_radius / 2
     start_z = 0.30
-    pressed_z = 0.12
-    grid_density = 40.0
+    pressed_z = 0.10
+    grid_density = 80.0
+    substeps = 80
     grid_cell_size = 1.0 / grid_density
     particle_size = min(2.0 * cylinder_radius / args.resolution, 0.8 * grid_cell_size)
     boundary_padding = 3.0 * grid_cell_size
@@ -82,7 +84,8 @@ def main() -> None:
             {
                 "id": "soft_cylinder",
                 "type": "cylinder",
-                "position": [0.0, 0.0, cylinder_height / 2],
+                "position": [0.0, 0.0, cylinder_radius],
+                "euler": [0.0, 90.0, 0.0],
                 "radius": cylinder_radius,
                 "height": cylinder_height,
                 "material": gs.materials.MPM.Elastic(
@@ -99,8 +102,9 @@ def main() -> None:
             {
                 "id": "press_plate",
                 "type": "box",
-                "position": [0.0, 0.0, start_z],
-                "size": [0.22, 0.22, 0.04],
+                # Press an offset region of the cylinder's side.
+                "position": [plate_offset, -plate_offset, start_z],
+                "size": [0.09, 0.09, 0.02],
                 "material": gs.materials.Rigid(
                     rho=1000.0,
                     gravity_compensation=1.0,
@@ -117,7 +121,7 @@ def main() -> None:
                 camera_pos=(0.55, -0.75, 0.55), camera_lookat=(0.0, 0.0, 0.12)
             ),
             sim_options=SimOptionsConfig(
-                dt=1.0 / 60.0, gravity=(0.0, 0.0, -9.81), substeps=20
+                dt=1.0 / 60.0, gravity=(0.0, 0.0, -9.81), substeps=substeps
             ),
             mpm_options=gs.options.MPMOptions(
                 grid_density=grid_density,
@@ -152,29 +156,70 @@ def main() -> None:
         free[bottom_particles] = False
         backend_cylinder.set_free(free)
         rest_height = float(np.ptp(rest_positions[:, 2]))
+        pressed_particles = (
+            (np.abs(rest_positions[:, 0] - plate_offset) <= 0.045)
+            & (np.abs(rest_positions[:, 1] + plate_offset) <= 0.045)
+            & (rest_positions[:, 2] >= rest_positions[:, 2].max() - particle_size)
+        )
+        rest_contact_z = float(rest_positions[pressed_particles, 2].mean())
+        min_contact_z = rest_contact_z
+        backend_plate = plate.backend_entity
+        # Hold all six DOFs: an offset contact must not rotate the press plate.
+        # Gains account for this small plate's 0.162 kg mass and low inertia.
+        backend_plate.set_dofs_kp([5000.0] * 3 + [50.0] * 3)
+        backend_plate.set_dofs_kv([60.0] * 3 + [0.2] * 3)
+        backend_plate.control_dofs_position(
+            [plate_offset, -plate_offset, start_z, 0.0, 0.0, 0.0]
+        )
         sim.step()
         runtime.sync()
         started = time.perf_counter()
         min_height = rest_height
-        previous_plate_z = start_z
+        max_plate_tilt = 0.0
+        max_plate_tracking_error = 0.0
         dt = 1.0 / 60.0
         for step in range(args.steps):
             progress = step / max(args.steps - 1, 1)
             if progress < 0.45:
-                plate_z = start_z + (pressed_z - start_z) * progress / 0.45
+                phase = progress / 0.45
+                origin_z, target_z, duration = start_z, pressed_z, 0.45
             elif progress < 0.65:
-                plate_z = pressed_z
+                phase = 0.0
+                origin_z, target_z, duration = pressed_z, pressed_z, 0.20
             else:
-                plate_z = pressed_z + (start_z - pressed_z) * (progress - 0.65) / 0.35
-            plate.set_position([0.0, 0.0, plate_z])
-            plate.set_velocity([0.0, 0.0, (plate_z - previous_plate_z) / dt])
-            previous_plate_z = plate_z
+                phase = (progress - 0.65) / 0.35
+                origin_z, target_z, duration = pressed_z, start_z, 0.35
+            blend = phase * phase * (3.0 - 2.0 * phase)
+            plate_z = origin_z + (target_z - origin_z) * blend
+            plate_velocity = (
+                (target_z - origin_z)
+                * 6.0
+                * phase
+                * (1.0 - phase)
+                / (duration * max(args.steps - 1, 1) * dt)
+            )
+            backend_plate.control_dofs_position_velocity(
+                [plate_offset, -plate_offset, plate_z, 0.0, 0.0, 0.0],
+                [0.0, 0.0, plate_velocity, 0.0, 0.0, 0.0],
+            )
             sim.step()
+            plate_quat = tensor_to_array(backend_plate.get_quat())
+            plate_normal_z = 1.0 - 2.0 * np.sum(plate_quat[1:3] ** 2)
+            max_plate_tilt = max(
+                max_plate_tilt, float(np.arccos(np.clip(plate_normal_z, -1.0, 1.0)))
+            )
+            plate_pos = tensor_to_array(backend_plate.get_pos())
+            max_plate_tracking_error = max(
+                max_plate_tracking_error, abs(float(plate_pos[2]) - plate_z)
+            )
             if step % 10 == 0 or step == args.steps - 1:
                 sampled = _positions(
                     backend_cylinder.get_particles_pos(), tensor_to_array
                 )
                 min_height = min(min_height, float(np.ptp(sampled[:, 2])))
+                min_contact_z = min(
+                    min_contact_z, float(sampled[pressed_particles, 2].mean())
+                )
         runtime.sync()
         elapsed = time.perf_counter() - started
 
@@ -200,12 +245,15 @@ def main() -> None:
         print(
             f"scene=soft_mpm_press device={gs.device} steps={args.steps} "
             f"resolution={args.resolution} grid_density={grid_density:.0f} "
-            f"particle_size={particle_size:.4f}m substeps=20 "
+            f"particle_size={particle_size:.4f}m substeps={substeps} "
             f"particles={backend_cylinder.n_particles} "
             f"fixed_bottom_particles={len(bottom_particles)} "
             f"build_seconds={build_seconds:.3f} elapsed_seconds={elapsed:.3f} "
             f"steps_per_second={args.steps / elapsed:.2f} "
-            f"plate_stroke={start_z - pressed_z:.3f}m"
+            f"plate_stroke={start_z - pressed_z:.3f}m "
+            f"max_plate_tilt={np.degrees(max_plate_tilt):.3f}deg "
+            f"max_plate_tracking_error={max_plate_tracking_error:.4f}m "
+            f"local_compression={rest_contact_z - min_contact_z:.4f}m"
         )
         print(
             f"finite={finite} rest_height={rest_height:.4f}m "
@@ -221,6 +269,10 @@ def main() -> None:
             raise RuntimeError("soft-press MPM state contains non-finite positions")
         if not within_bounds or horizontal_shift > 0.05:
             raise RuntimeError("soft-press cylinder moved outside its expected bounds")
+        if max_plate_tilt > np.radians(5.0):
+            raise RuntimeError("Press plate tilted more than 5 degrees")
+        if args.steps >= 60 and rest_contact_z - min_contact_z < 0.005:
+            raise RuntimeError("Cylinder contact region compressed less than 5 mm")
     finally:
         sim.close_scene(sync_state=False)
         gs.destroy()
