@@ -159,3 +159,17 @@ uv run python examples/benchmarks/tactile_wrench_cylinder.py --gpu --viewer
 触觉频率 `tactile_hz = 1 / dt`，当前 `dt=0.002`，即 500 Hz，不随并行环境数量变化。输出沿用 Franka 性能测试的基础字段，`steps` 为计时期间完成的批量帧数；最后的 `total_fps = steps / elapsed_seconds × B`，表示按实际耗时计算的所有环境合计 FPS，包含仿真推进、触觉数据传回 CPU 和有效性检查。结果同步保存至 `output/benchmarks/tactile_<时间戳>.json`。
 
 支持 `-B` / `--n-envs`、`--cpu`、`--gpu`、`--warmup`、`--duration` 和 `--output-dir`。
+
+## 场景加载与解析性能测试用例
+
+默认场景文件为同目录下的 `performance_scene_franka_cube.yaml`，包含一个地面、一个 Franka 和 4998 个随机大小、颜色的方块、球体及圆柱，共 5000 个实体，带随机位置扰动并留出物体间距。使用固定随机种子 42，通过 `uv run --no-sync python` 调用 PyYAML 的 `safe_dump` 批量生成。每个物体都显式写出配置，未使用 YAML 锚点或运行时复制。以下三个模式各计时一次：
+
+```bash
+uv run python examples/benchmarks/performance_scene_load_parse.py --load
+uv run python examples/benchmarks/performance_scene_load_parse.py --parse
+uv run python examples/benchmarks/performance_scene_load_parse.py --load_and_parse
+```
+
+`--load` 只测从磁盘读取 YAML 文本；`--parse` 提前读入文本，再测 YAML 解析、实体路径解析和场景配置转换；`--load_and_parse` 连续测量读取与解析的总耗时，也是未指定模式时的默认行为。解析复用 `load_scene_yaml.py` 所用的 `UnisisBaseEnv` 配置处理方法，在准备好配置后停止，不初始化 Genesis，不创建实体或构建场景，不读取 MJCF/网格模型内容。依赖导入和环境对象准备不计入耗时。
+
+耗时字段位于输出末尾，单位均为秒：加载模式输出 `load_time`，解析模式输出 `parse_time`，加载＋解析模式依次输出 `load_time`、`parse_time`、`load_and_parse_time`；`passed_5_seconds` 表示该模式耗时不超过 5 秒。结果同时保存至 `output/benchmarks/scene_<模式>_<时间戳>.json`。可通过 `--scene-yaml` 指定其他场景，通过 `--output-dir` 指定结果目录。
