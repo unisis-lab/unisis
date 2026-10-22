@@ -44,6 +44,20 @@ Franka 两个指尖各安装 8×8 触觉阵列，自动完成悬停、下降、�
 
 默认抓取方块，`--object sphere` 改为抓球；`--sensor elastomer`（默认）读取弹性体标记位移，`--sensor depth` 读取接触深度，并沿探针法向转换为位移向量用于显示。读数未经标定，适合观察相对变化。终端输出抓取阶段、左右触觉峰值和最终抬升高度；`lifted` 和 `touch_detected` 是观测结果，不会强制判定短步数运行失败。`--steps` 只改变运行长度，完整动作在第 250 步进入保持阶段。该用例不启用 Unity 同步。
 
+### 六维力曲线
+
+三个独立脚本自动夹取木块、圆球和圆柱，同时显示机械臂画面及六维力曲线：
+
+```bash
+uv run python examples/benchmarks/tactile_wrench_cube.py --gpu --viewer
+uv run python examples/benchmarks/tactile_wrench_sphere.py --gpu --viewer
+uv run python examples/benchmarks/tactile_wrench_cylinder.py --gpu --viewer
+```
+
+曲线包含 Fx、Fy、Fz（N）和 Mx、My、Mz（N·m），每个分量分别显示左右指尖的读数，横轴为仿真时间。数据来自指尖与目标物体的真实仿真接触力；力矩按接触点到触觉面中心的力臂计算，两者均在各自指尖局部坐标系中表示，不由形变位移换算。力矩参考点与形变图示例的触觉阵列中心一致。对称夹取时部分分量接近零属于正常现象。
+
+默认使用 GPU，自动完成 400 步夹取动作，结束后曲线窗口保留，便于截图；关闭曲线窗口即可退出。支持 `--cpu`、`--headless`、`--steps`，`--vis` 与 `--viewer` 等效。
+
 ## 柔性体仿真用例
 
 ### 用例1：PBD 软方块落地
