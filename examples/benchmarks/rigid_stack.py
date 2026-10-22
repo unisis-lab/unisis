@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time
+from colorsys import hsv_to_rgb
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -62,7 +63,7 @@ def main() -> None:
                     "position": [0.0, 0.0, size * (i + 0.5) + 0.002 * i],
                     "density": 500.0,
                     "collision": True,
-                    "surface_color": [0.3 + 0.08 * (i % 5), 0.65, 0.45, 1.0],
+                    "surface_color": hsv_to_rgb(i / args.count, 0.75, 0.9),
                 }
             )
             for i in range(args.count)

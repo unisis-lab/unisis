@@ -24,6 +24,26 @@ PBD、MPM、刚体和流体用例使用 32 位精度，可在支持的 Metal 或
 
 Franka 机械臂使用闭合夹爪，沿固定高度的路径推动地面上的方块，默认运行 800 步。观察手指与方块接触后能否推动方块，同时检查机器人活动连杆是否触地，体现关节控制、逆运动学和机器人与刚体之间的接触交互能力。
 
+## 触觉传感器用例
+
+三个独立脚本分别自动夹取木块、圆球和圆柱，直接运行即可打开机械臂抓取画面及左右指尖触觉位移图，无需选择物体或手动控制夹爪：
+
+```bash
+uv run python examples/benchmarks/tactile_grasp_cube.py --gpu --viewer
+uv run python examples/benchmarks/tactile_grasp_sphere.py --gpu --viewer
+uv run python examples/benchmarks/tactile_grasp_cylinder.py --gpu --viewer
+```
+
+每个脚本只包含一个待夹取物体，自动完成悬停、下降、夹紧、提起和保持，默认使用 GPU 并运行 400 步。可加 `--cpu` 使用 CPU、`--headless` 关闭窗口、`--steps` 调整运行长度；也支持显式指定 `--gpu --viewer`（`--vis` 与 `--viewer` 等效）。触觉图保持原例的 8×8 弹性体位移显示，读数未经标定。三个脚本各自包含完整场景代码，可独立运行。
+
+原综合示例仍可运行：
+
+启动指令：`uv run python examples/benchmarks/tactile_franka.py --vis --gpu`
+
+Franka 两个指尖各安装 8×8 触觉阵列，自动完成悬停、下降、夹紧、提起和保持，默认运行 400 步（4 秒仿真时间）。窗口模式同样自动抓取，无需键盘操作；同时显示左右指尖触觉位移图。去掉 `--vis` 可无头运行，用 `--cpu` 替换 `--gpu` 可切换到 CPU。
+
+默认抓取方块，`--object sphere` 改为抓球；`--sensor elastomer`（默认）读取弹性体标记位移，`--sensor depth` 读取接触深度，并沿探针法向转换为位移向量用于显示。读数未经标定，适合观察相对变化。终端输出抓取阶段、左右触觉峰值和最终抬升高度；`lifted` 和 `touch_detected` 是观测结果，不会强制判定短步数运行失败。`--steps` 只改变运行长度，完整动作在第 250 步进入保持阶段。该用例不启用 Unity 同步。
+
 ## 柔性体仿真用例
 
 ### 用例1：PBD 软方块落地
