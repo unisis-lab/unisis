@@ -29,10 +29,52 @@ from unisis.engine.data.collectors.mujoco_mesh import (
     _cylinder_vertices_faces,
     _sphere_vertices_faces,
 )
-from unisis.engine.data.collectors.pybullet_mesh import _read_obj_mesh
 
 # Open structured Isaac companion stage once per process (Materials/black|metal live here, not in packed g1_isaac.usd).
 _structured_usd_stage_cache: Dict[str, Any] = {}
+
+
+def _read_obj_mesh(
+    path: str, scale: Tuple[float, float, float]
+) -> Tuple[List[float], List[int]]:
+    vertices: List[List[float]] = []
+    faces: List[int] = []
+    sx, sy, sz = scale
+    with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("v "):
+                parts = line.split()
+                if len(parts) >= 4:
+                    vertices.append(
+                        [
+                            float(parts[1]) * sx,
+                            float(parts[2]) * sy,
+                            float(parts[3]) * sz,
+                        ]
+                    )
+            elif line.startswith("f "):
+                refs = line.split()[1:]
+                idxs = []
+                for ref in refs:
+                    token = ref.split("/")[0]
+                    if not token:
+                        continue
+                    vi = int(token)
+                    if vi < 0:
+                        vi = len(vertices) + vi
+                    else:
+                        vi = vi - 1
+                    idxs.append(vi)
+                if len(idxs) >= 3:
+                    for i in range(1, len(idxs) - 1):
+                        faces.extend([idxs[0], idxs[i], idxs[i + 1]])
+    flat_vertices: List[float] = []
+    for v in vertices:
+        flat_vertices.extend(v)
+    return flat_vertices, faces
 
 
 def _resolve_package_uri(uri: str, base_dir: str) -> Optional[str]:

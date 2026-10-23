@@ -2,7 +2,7 @@
 G1 standing/walking demo: using GR00T WholeBodyControl ONNX to control under Unisis.
 Usage: python -m examples.robot.g1_gr00t_walk_gnp -v --cpu
 
-Backend: -b g (Genesis, default), -b p (PyBullet), -b n (Newton, experimental).
+Backend: -b g (Genesis, default), -b n (Newton, experimental).
 """
 
 import argparse
@@ -140,10 +140,10 @@ def main():
     parser.add_argument(
         "-b",
         "--backend",
-        choices=("g", "p", "n"),
+        choices=("g", "n"),
         default="g",
-        metavar="g|p|n",
-        help="Physics: g=Genesis (default), p=PyBullet, n=Newton",
+        metavar="g|n",
+        help="Physics: g=Genesis (default), n=Newton",
     )
     parser.add_argument(
         "--no-policy",
@@ -154,12 +154,7 @@ def main():
     )
     args = parser.parse_args()
 
-    if args.backend == "g":
-        backend = "genesis"
-    elif args.backend == "n":
-        backend = "newton"
-    else:
-        backend = "pybullet"
+    backend = {"g": "genesis", "n": "newton"}[args.backend]
 
     runner = None
     onnx_path = _onnx_path()

@@ -3008,12 +3008,6 @@ wheels = [
 ]
 
 [[package]]
-name = "pybullet"
-version = "3.2.7"
-source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }
-sdist = { url = "https://mirrors.ustc.edu.cn/pypi/packages/de/95/b9a98cd4ed948d4f25a7d0b13cb0c1f87e58dc6d113be9e18940641eb25f/pybullet-3.2.7.tar.gz", hash = "sha256:042879db8d101ac7590dee475fc6aded508b85fe1273fdbbfde1d88bd200e14f", size = 80508379, upload-time = "2025-01-30T00:34:00.527Z" }
-
-[[package]]
 name = "pycollada"
 version = "0.9.3"
 source = { registry = "https://mirrors.ustc.edu.cn/pypi/simple" }
@@ -4441,9 +4435,6 @@ newton = [
     { name = "usd-core" },
     { name = "warp-lang" },
 ]
-pybullet = [
-    { name = "pybullet" },
-]
 train = [
     { name = "lerobot", extra = ["training"] },
     { name = "onnxruntime" },
@@ -4475,7 +4466,6 @@ requires-dist = [
     { name = "onnxruntime", marker = "extra == 'train'", specifier = ">=1.24.2" },
     { name = "openai", specifier = ">=2.37.0" },
     { name = "opencv-python", specifier = ">=4.13.0.92" },
-    { name = "pybullet", marker = "extra == 'pybullet'" },
     { name = "pytest", specifier = ">=9.0.3" },
     { name = "pytest-forked", marker = "extra == 'dev'", specifier = ">=1.6.0" },
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.8.0" },
@@ -4491,7 +4481,7 @@ requires-dist = [
     { name = "usd-core", marker = "extra == 'newton'", specifier = ">=25.5" },
     { name = "warp-lang", marker = "extra == 'newton'", specifier = ">=1.12.0" },
 ]
-provides-extras = ["agentic-robotic", "dev", "go2", "newton", "train", "pybullet", "libero"]
+provides-extras = ["agentic-robotic", "dev", "go2", "newton", "train", "libero"]
 
 [[package]]
 name = "urllib3"

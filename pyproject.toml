@@ -49,7 +49,6 @@ newton = [
     "mujoco~=3.12.0; python_version < '3.14'",
 ]
 train = ["rsl-rl-lib==2.2.4", "tensorboard>=2.20.0", "onnxruntime>=1.24.2", "lerobot[training]>=0.6.1"]
-pybullet = ["pybullet"]
 # Local LIBERO + X-VLA / SmolVLA benchmark scripts under LIBERO/benchmark_scripts/ (uses repo LIBERO/ on sys.path).
 # Install: `uv sync --extra libero` then `uv run --extra libero python LIBERO/benchmark_scripts/run_xvla_autopilot_task.py`
 libero = [

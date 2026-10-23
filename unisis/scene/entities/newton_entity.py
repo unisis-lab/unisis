@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional, Union
 
 import numpy as np
 
-from unisis.engine.mjcf_to_urdf import get_link_names_from_mjcf
+from unisis.engine.mjcf_links import get_link_names_from_mjcf
 from unisis.scene.entities.base_entity import BaseEntity
 
 try:
@@ -711,7 +711,9 @@ class NewtonEntity(BaseEntity):
 
         return_error = bool(kwargs.pop("return_error", False))
         # 24 LM iterations per solve is what the official Newton Franka IK demos use.
-        max_iters = max(1, int(kwargs.pop("ik_iterations", kwargs.pop("max_iterations", 24))))
+        max_iters = max(
+            1, int(kwargs.pop("ik_iterations", kwargs.pop("max_iterations", 24)))
+        )
         init_qpos = kwargs.pop("init_qpos", None)
         link_off = kwargs.pop("link_offset", (0.0, 0.0, 0.0))
 

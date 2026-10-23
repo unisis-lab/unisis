@@ -1113,7 +1113,7 @@ class NewtonEngine(BaseEngine):
             if entity_config.get("floating") is not None:
                 kwargs_u["floating"] = bool(entity_config["floating"])
             else:
-                # Match PyBullet URDF default (use_fixed_base=False => floating base).
+                # URDF defaults to a floating base when use_fixed_base=False.
                 kwargs_u["floating"] = not bool(
                     entity_config.get("use_fixed_base", False)
                 )

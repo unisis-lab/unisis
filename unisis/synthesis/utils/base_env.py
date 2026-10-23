@@ -520,7 +520,7 @@ class UnisisBaseEnv:
                 handle = self.sim.add_entity_sensor(entity, cfg)
             except RuntimeError as exc:
                 err = str(exc)
-                # Genesis elastomer builds may still raise; Unisis soft-handles Newton/PyBullet.
+                # Genesis elastomer builds may still raise; Unisis soft-handles Newton.
                 if (
                     self.config.tactile_fallback
                     and cfg.get("type") == "tactile"

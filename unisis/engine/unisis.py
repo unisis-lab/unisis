@@ -38,7 +38,7 @@ class Unisis:
     """
     Unisis unified simulation platform.
 
-    - Physics engine is pluggable (Genesis, Newton, MuJoCo, PyBullet, etc.).
+    - Physics engine is pluggable (Genesis, Newton, MuJoCo, etc.).
     - Run device is chosen via Device enum (CPU/GPU); no engine import in user code.
     - Service config (host, port, mesh URL) and built-in Unity sync (plugin logic internal).
     - Scene, entities, camera are Unisis-level abstractions; backend adapts.
@@ -53,7 +53,7 @@ class Unisis:
     ):
         """
         Args:
-            backend: Physics engine name, e.g. ``genesis``, ``newton``, ``mujoco``, ``pybullet``.
+            backend: Physics engine name, e.g. ``genesis``, ``newton``, ``mujoco``.
             service: If omitted, loads from ``load_default()`` (Unity host/port from config).
                 Pass ``None`` explicitly to disable Unity sync. Env ``UNISIS_DISABLE_UNITY=1`` treats
                 omitted service as ``None`` (CI / headless).

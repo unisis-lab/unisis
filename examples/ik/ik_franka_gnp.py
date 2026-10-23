@@ -5,7 +5,6 @@ Usage:
   Same Franka trajectory across backends: physics and IK can differ a lot; that is expected because solvers differ—tune per engine if you need a closer match.
   uv run python examples/ik/ik_franka_gnp.py -b g --cpu -v   # Genesis
   uv run python examples/ik/ik_franka_gnp.py -b n --cpu -v   # Newton
-  uv run python examples/ik/ik_franka_gnp.py -b p --cpu -v   # PyBullet
 """
 
 import argparse
@@ -60,7 +59,7 @@ EE_CANDIDATES_FR3 = (
 # Fallback pose when IK fails (7 arm + 2 finger joints only)
 POSE_FALLBACK = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.04, 0.04]
 
-# ---------- Shared Unisis scene (Genesis / Newton / PyBullet dt contract) ----------
+# ---------- Shared Unisis scene (Genesis / Newton dt contract) ----------
 PHYS_STEP_DT = 0.002
 PHYS_SUBSTEPS = 1
 GRAVITY = (0.0, 0.0, -9.81)
@@ -84,7 +83,7 @@ def make_sim_options() -> SimOptionsConfig:
 def make_rigid_options() -> RigidOptionsConfig:
     """
     Single RigidOptionsConfig for create_scene. Genesis uses the full set;
-    NewtonEngine maps only ``iterations``; PyBullet maps as supported by its engine.
+    NewtonEngine maps only ``iterations``.
     """
     return RigidOptionsConfig(
         iterations=100,
@@ -110,17 +109,17 @@ TARGET_Z_HIGH = 0.45
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Franka Unisis example (Genesis / Newton / PyBullet)"
+        description="Franka Unisis example (Genesis / Newton)"
     )
     parser.add_argument("-v", "--vis", action="store_true", help="Show viewer")
     parser.add_argument("-c", "--cpu", action="store_true", help="Use CPU")
     parser.add_argument(
         "-b",
         "--backend",
-        choices=("g", "p", "n"),
-        default="p",
-        metavar="g|p|n",
-        help="g=Genesis, n=Newton, p=PyBullet (default: p)",
+        choices=("g", "n"),
+        default="g",
+        metavar="g|n",
+        help="g=Genesis, n=Newton (default: g)",
     )
     parser.add_argument(
         "--no-client",
@@ -131,12 +130,7 @@ def main():
     )
     args = parser.parse_args()
 
-    if args.backend == "g":
-        backend = "genesis"
-    elif args.backend == "n":
-        backend = "newton"
-    else:
-        backend = "pybullet"
+    backend = {"g": "genesis", "n": "newton"}[args.backend]
     cfg = load_default()
     service = cfg["service"] if args.client else None
 

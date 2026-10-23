@@ -473,8 +473,8 @@ class UnitySyncServer:
         Transport layer connection success callback
 
         Note: This method runs in the transport layer thread, exceptions won't propagate, only logged.
-        Mesh is NOT sent here in a background thread: PyBullet (and some other backends) are not
-        thread-safe; mesh collection (e.g. getVisualShapeData) must run on the main thread.
+        Mesh is NOT sent here in a background thread: some backends are not
+        thread-safe; mesh collection must run on the main thread.
         The step wrapper (plugin) will send mesh on the next sim step when it sees connected + unsent.
         """
         print(f"[UnitySync] Unity connected")
@@ -886,7 +886,7 @@ class UnitySyncServer:
     def send_state(self, scene, *, force: bool = False):
         """
         Add scene state to send queue. State is collected on the main thread so that
-        backends that are not thread-safe (e.g. PyBullet) are never called from a
+        backends that are not thread-safe are never called from a
         background thread; only serialize+send runs in a worker thread.
 
         Args:
@@ -936,7 +936,7 @@ class UnitySyncServer:
         self._scene = scene
 
         try:
-            # Collect state on main thread (PyBullet/Genesis must not be called from worker thread)
+            # Collect state on main thread (Genesis must not be called from worker thread)
             entities_refs = self.state_data_collector.get_entities_refs(scene)
             state = self.state_data_collector.collect_state(
                 scene,
@@ -1000,7 +1000,7 @@ class UnitySyncServer:
     def _serialize_and_send(self, state):
         """
         Serialize collected state and send. Runs in background thread; must not
-        touch scene or backend (PyBullet etc. are not thread-safe).
+        touch scene or backend (backends may not be thread-safe).
         """
         try:
             json_str = self.state_data_collector.serialize(state)

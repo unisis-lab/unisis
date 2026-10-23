@@ -42,8 +42,6 @@ _BACKEND_ALIASES = {
     "genesis": "genesis",
     "n": "newton",
     "newton": "newton",
-    "p": "pybullet",
-    "pybullet": "pybullet",
 }
 
 SIM_DT = 0.01
@@ -70,12 +68,16 @@ def main() -> None:
         "--backend",
         choices=tuple(_BACKEND_ALIASES.keys()),
         default="g",
-        metavar="g|n|p|genesis|newton|pybullet",
-        help="Physics backend: g=genesis (default), n=newton, p=pybullet.",
+        metavar="g|n|genesis|newton",
+        help="Physics backend: g=genesis (default), n=newton.",
     )
-    parser.add_argument("-c", "--cpu", action="store_true", help="Use CPU (recommended).")
+    parser.add_argument(
+        "-c", "--cpu", action="store_true", help="Use CPU (recommended)."
+    )
     parser.add_argument("--gpu", action="store_true", help="Use GPU (explicit opt-in).")
-    parser.add_argument("-v", "--vis", action="store_true", help="Open backend viewer if available.")
+    parser.add_argument(
+        "-v", "--vis", action="store_true", help="Open backend viewer if available."
+    )
     parser.add_argument(
         "--no-client",
         dest="client",

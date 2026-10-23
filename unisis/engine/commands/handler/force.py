@@ -1,7 +1,7 @@
 """
 Force Command Handler
 
-Applies Unity JSON force commands to the active backend (Genesis, Newton, or PyBullet).
+Applies Unity JSON force commands to the active backend (Genesis, Newton, or MuJoCo).
 """
 
 from typing import Any, Dict
@@ -114,48 +114,6 @@ class ForceHandler(Handler):
                 nscene.queue_external_body_force(int(bi), f_world)
                 print(
                     f"[ForceHandler] ✓ (Newton) entity {entity_idx} body {bi}: "
-                    f"F_N={f_world.tolist()}, |F|={magnitude:.1f}"
-                )
-                return True
-
-            # PyBullet: applyExternalForce in world frame at link COM (base -1 if no joints)
-            if getattr(entity, "__class__", type).__name__ == "PyBulletEntity":
-                import pybullet as p
-
-                body_id = getattr(entity, "_body_id", None)
-                client_id = getattr(entity, "_client_id", None)
-                et = getattr(entity, "entity_type", None) or getattr(
-                    entity, "type", None
-                )
-                if et == "plane":
-                    return True
-                if body_id is None or client_id is None:
-                    print("[ForceHandler] PyBullet: entity has no body_id/client_id")
-                    return True
-                n_j = int(
-                    p.getNumJoints(body_id, physicsClientId=client_id)
-                )
-                if n_j == 0:
-                    link_idx = -1
-                    pos, _ = p.getBasePositionAndOrientation(
-                        body_id, physicsClientId=client_id
-                    )
-                else:
-                    link_idx = 0
-                    st = p.getLinkState(
-                        body_id, link_idx, physicsClientId=client_id
-                    )
-                    pos = st[0]
-                p.applyExternalForce(
-                    body_id,
-                    link_idx,
-                    [float(f_world[0]), float(f_world[1]), float(f_world[2])],
-                    pos,
-                    p.WORLD_FRAME,
-                    physicsClientId=client_id,
-                )
-                print(
-                    f"[ForceHandler] ✓ (PyBullet) entity {entity_idx} link {link_idx}: "
                     f"F_N={f_world.tolist()}, |F|={magnitude:.1f}"
                 )
                 return True

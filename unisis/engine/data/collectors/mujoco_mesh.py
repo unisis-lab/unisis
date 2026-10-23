@@ -165,7 +165,7 @@ def _box_vertices_faces_uvs(
 def _box_vertices_faces(
     hx: float, hy: float, hz: float
 ) -> Tuple[List[float], List[int]]:
-    """8 shared vertices (legacy export for pybullet/newton; no UV)."""
+    """8 shared vertices (legacy export for Newton; no UV)."""
     v = [
         -hx,
         -hy,

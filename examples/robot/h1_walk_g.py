@@ -4,7 +4,7 @@ Unitree H1 walk demo (policy tuned for Genesis; ``_walk_g`` = Genesis-primary, s
 Load H1 URDF + unitree_rl_gym ``motion.pt``, stand/walk under Unisis.
 Run first: ``python scripts/download_h1_assets.py``
 
-Backends: ``-b g`` Genesis (default, recommended), ``-b p`` PyBullet, ``-b n`` Newton (experimental; policy may not track training).
+Backends: ``-b g`` Genesis (default, recommended), ``-b n`` Newton (experimental; policy may not track training).
 
 Run (from repo root, Genesis + viewer + CPU):
   uv run python examples/robot/h1_walk_g.py -b g -c -v
@@ -105,10 +105,10 @@ def main():
     parser.add_argument(
         "-b",
         "--backend",
-        choices=("g", "p", "n"),
+        choices=("g", "n"),
         default="g",
-        metavar="g|p|n",
-        help="Physics: g=Genesis (default), p=PyBullet, n=Newton",
+        metavar="g|n",
+        help="Physics: g=Genesis (default), n=Newton",
     )
     parser.add_argument(
         "--episode-sec",
@@ -143,12 +143,7 @@ def main():
     )
     args = parser.parse_args()
 
-    if args.backend == "g":
-        backend = "genesis"
-    elif args.backend == "n":
-        backend = "newton"
-    else:
-        backend = "pybullet"
+    backend = {"g": "genesis", "n": "newton"}[args.backend]
 
     h1_urdf = _h1_urdf(_root)
     if not os.path.isfile(h1_urdf):

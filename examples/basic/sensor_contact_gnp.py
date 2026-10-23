@@ -14,19 +14,24 @@ Add ``-v`` for the backend viewer. Default: finite step count (exits). Use ``--l
 import os
 
 from unisis import Unisis
-from unisis.engine.config import CameraConfig, Device, RigidOptionsConfig, SimOptionsConfig
+from unisis.engine.config import (
+    CameraConfig,
+    Device,
+    RigidOptionsConfig,
+    SimOptionsConfig,
+)
 
 _BACKEND_ALIASES = {
     "g": "genesis",
     "genesis": "genesis",
     "n": "newton",
     "newton": "newton",
-    "p": "pybullet",
-    "pybullet": "pybullet",
 }
 
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-_MJCF = os.path.join(_ROOT, "assets", "basic", "sensor_contact", "sensor_contact_scene.xml")
+_MJCF = os.path.join(
+    _ROOT, "assets", "basic", "sensor_contact", "sensor_contact_scene.xml"
+)
 
 # Smaller dt: Genesis MJCF stack (ramps + contacts) goes NaN at 1/240 on long runs.
 SIM_DT = 1.0 / 480.0
@@ -53,12 +58,16 @@ def main() -> None:
         "--backend",
         choices=tuple(_BACKEND_ALIASES.keys()),
         default="g",
-        metavar="g|n|p|...",
-        help="g=genesis, n=newton, p=pybullet.",
+        metavar="g|n|genesis|newton",
+        help="g=genesis, n=newton.",
     )
-    parser.add_argument("-c", "--cpu", action="store_true", help="Use CPU (recommended).")
+    parser.add_argument(
+        "-c", "--cpu", action="store_true", help="Use CPU (recommended)."
+    )
     parser.add_argument("--gpu", action="store_true", help="Use GPU (explicit opt-in).")
-    parser.add_argument("-v", "--vis", action="store_true", help="Show viewer when available.")
+    parser.add_argument(
+        "-v", "--vis", action="store_true", help="Show viewer when available."
+    )
     parser.add_argument(
         "--no-client",
         dest="client",
@@ -150,9 +159,7 @@ def main() -> None:
         n = 0
         while args.loop or n < args.steps:
             hinge_target = min(sim_time / 300.0, 1.6)
-            env.control_joint_positions(
-                [hinge_target], joint_indices=[hinge_idx]
-            )
+            env.control_joint_positions([hinge_target], joint_indices=[hinge_idx])
             sim.step()
             sim_time += SIM_DT
             n += 1

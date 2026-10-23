@@ -31,7 +31,7 @@ the latter is the stdin/stdout subprocess used by `libero_mujoco_backend_demo`.
 
 | Module | Purpose / prerequisites |
 | --- | --- |
-| `examples.robot.h1_walk_g` | H1 policy demo; supports `-b g`, `-b p`, and `-b n`. |
+| `examples.robot.h1_walk_g` | H1 policy demo; supports `-b g` and `-b n`. |
 | `examples.robot.check_h1_policy` | Run the H1 checkpoint on synthetic observations, without simulation. |
 | `examples.robot.h1_native_n` | Native Newton comparison with optional H1 policy; requires the `newton` extra. |
 | `examples.robot.g1_29dof_walk_n` | Existing G1 TorchScript policy demo. |

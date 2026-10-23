@@ -2,7 +2,7 @@
 Go2 quadruped: Unisis API example with policy-controlled walking.
 Requires: uv sync --extra go2 [--extra newton if -b n]
 Usage: uv run python -m examples.robot.go2_walk_gnp -v --cpu
-        Backend: g=Genesis, p=PyBullet (default), n=Newton; scene is plane + URDF (floating base).
+        Backend: g=Genesis, n=Newton; scene is plane + URDF (floating base).
 """
 
 import argparse
@@ -54,10 +54,10 @@ def main():
     parser.add_argument(
         "-b",
         "--backend",
-        choices=("g", "p", "n"),
+        choices=("g", "n"),
         default="g",
-        metavar="g|p|n",
-        help="Physics backend: g=Genesis (default), p=PyBullet, n=Newton",
+        metavar="g|n",
+        help="Physics backend: g=Genesis (default), n=Newton",
     )
     parser.add_argument(
         "--no-client",
@@ -123,12 +123,7 @@ def main():
             "[Unity] Sync disabled with --no-client; remove it and start this demo first, then run Unity."
         )
 
-    if args.backend == "g":
-        backend = "genesis"
-    elif args.backend == "n":
-        backend = "newton"
-    else:
-        backend = "pybullet"
+    backend = {"g": "genesis", "n": "newton"}[args.backend]
     sim = Unisis(
         backend=backend,
         service=service,
@@ -170,7 +165,7 @@ def main():
         go2_cfg["enable_self_collisions"] = False
     go2_entity = sim.add_entity(go2_cfg)
 
-    # Genesis/PyBullet: 2 substeps. Newton: 1 substep + modest XPBD iterations so ViewerGL stays responsive on CPU.
+    # Genesis: 2 substeps. Newton: 1 substep + modest XPBD iterations so ViewerGL stays responsive on CPU.
     sim_substeps = 1 if backend == "newton" else 2
     rigid_kw = dict(
         dt=sim_dt,

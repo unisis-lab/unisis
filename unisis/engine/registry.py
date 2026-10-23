@@ -3,7 +3,6 @@ Engine registry: supported backends and their classes.
 Decouples Unisis from concrete engine names; add new engines here.
 
 Primary backends (priority): genesis, newton, mujoco.
-``pybullet`` remains registered but is legacy / pending removal.
 LIBERO is a benchmark suite, not a physics engine — do not register it here.
 """
 
@@ -32,15 +31,6 @@ SUPPORTED_ENGINES: Dict[str, Dict[str, Any]] = {
         "entity_class": "MuJoCoEntity",
         "entity_module": "unisis.scene.entities.mujoco_entity",
         "package": "mujoco",
-    },
-    # Legacy: thin coverage; planned for removal once mujoco path is primary.
-    "pybullet": {
-        "engine_class": "PyBulletEngine",
-        "engine_module": "unisis.engine.pybullet_engine",
-        "entity_class": "PyBulletEntity",
-        "entity_module": "unisis.scene.entities.pybullet_entity",
-        "package": "pybullet",
-        "uv_extra": "pybullet",
     },
 }
 

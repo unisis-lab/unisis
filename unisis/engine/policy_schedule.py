@@ -5,7 +5,7 @@ Use :class:`PolicyStepSchedule` to derive integer step counts from a target poli
 and per-engine simulation dt (Genesis: ``policy every N × sim.step``; Newton: ``N`` physics
 substeps per policy call, matching patterns like ``newton.examples.robot.example_robot_policy``).
 
-Use :func:`simulation_substep` for all backends (Genesis, Newton, PyBullet) so Newton viewer
+Use :func:`simulation_substep` for all backends (Genesis, Newton) so Newton viewer
 presentation (``present=``) stays out of demos and stepping stays one API.
 Robot-specific initialization (YAML pose, joint index maps, gains) remains in runners — not here.
 """
@@ -45,18 +45,18 @@ class PolicyStepSchedule:
 def simulation_substep(
     sim: object,
     *,
-    backend: Literal["genesis", "newton", "pybullet"],
+    backend: Literal["genesis", "newton"],
     substep_index: int,
     substeps_per_policy_frame: int,
 ) -> None:
     """
     One physics substep. Newton passes ``present=True`` only on the last substep so the viewer
-    updates once per policy frame. Genesis and PyBullet call ``sim.step()`` with no extra kwargs.
+    updates once per policy frame. Genesis calls ``sim.step()`` with no extra kwargs.
     """
     if backend == "newton":
         sim.step(  # type: ignore[union-attr]
             present=(substep_index == substeps_per_policy_frame - 1)
         )
     else:
-        # genesis, pybullet
+        # genesis
         sim.step()  # type: ignore[union-attr]

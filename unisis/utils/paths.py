@@ -152,27 +152,13 @@ def resolve_asset_path_preset(
         raise ValueError(f"Unknown preset: {preset}, available: {list(_ASSET_PRESETS)}")
     env_var, rel_paths, genesis_subpath = _ASSET_PRESETS[preset]
     asset_key = genesis_subpath.split("/")[-1]
-    try:
-        return resolve_asset_path(
-            asset_key=asset_key,
-            project_root=project_root,
-            env_var=env_var,
-            extra_relative_paths=rel_paths,
-            genesis_asset_subpath=genesis_subpath,
-        )
-    except FileNotFoundError:
-        if preset == "franka_urdf":
-            try:
-                import pybullet_data
-
-                path = os.path.join(
-                    pybullet_data.getDataPath(), "franka_panda", "panda.urdf"
-                )
-                if os.path.isfile(path):
-                    return path
-            except Exception:
-                pass
-        raise
+    return resolve_asset_path(
+        asset_key=asset_key,
+        project_root=project_root,
+        env_var=env_var,
+        extra_relative_paths=rel_paths,
+        genesis_asset_subpath=genesis_subpath,
+    )
 
 
 def resolve_policy_log_dir(
