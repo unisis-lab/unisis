@@ -124,7 +124,7 @@ set -euo pipefail
 seed=0  # 在这里配置随机种子
 
 UNISIS_DISABLE_UNITY="${UNISIS_DISABLE_UNITY:-1}" \
-uv run python examples/synthesis/eval/eval_smolvla_libero.py \
+uv run --with "lerobot[smolvla]>=0.6.1" python examples/synthesis/eval/eval_smolvla_libero.py \
   --policy.path=./output/train/smolvla_unisis_test3/060000/pretrained_model \
   --policy.device=cpu \
   --policy.empty-cameras=1 \

@@ -17,6 +17,15 @@ from unisis.engine.base_engine import BaseEngine
 from unisis.engine.config import Device
 
 
+class NewtonNoopEntityCameraSensor:
+    """
+    Placeholder handle when entity-attached cameras are not implemented on Newton.
+    Unisis still stores a normal handle; get_sensor_output returns rgb/depth None.
+    """
+
+    unisis_noop_sensor: bool = True
+
+
 def _euler_degrees_to_quat_wxyz(
     euler: Tuple[float, float, float],
 ) -> Tuple[float, float, float, float]:
@@ -46,249 +55,11 @@ def _env_flag(name: str, default: bool = False) -> bool:
     return raw in ("1", "true", "yes", "on")
 
 
-def _newton_shape_cfg(
-    newton_mod: Any, collision: bool, entity_config: Optional[dict] = None
-) -> Any:
-    """Build a ShapeConfig; map Unisis ``friction`` / contact_* into Newton materials.
-
-    Defaults stay at Newton stock (ke=2500). Stiff grasp materials belong on finger
-    links only — raising the whole scene (table/board) ejects resting props.
-    """
-    cfg = entity_config or {}
-    ke = float(cfg.get("contact_ke", cfg.get("ke", 2500.0)))
-    kd = float(cfg.get("contact_kd", cfg.get("kd", 100.0)))
-    kf = float(cfg.get("contact_kf", cfg.get("kf", 1000.0)))
-    mu_raw = cfg.get("mu", cfg.get("friction", 1.0))
-    mu = float(mu_raw if mu_raw is not None else 1.0)
-    mu_rolling = float(cfg.get("mu_rolling", 0.0001))
-    mu_torsional = float(cfg.get("mu_torsional", 0.005))
-    shape_cfg = newton_mod.ModelBuilder.ShapeConfig(
-        ke=ke,
-        kd=kd,
-        kf=kf,
-        mu=mu,
-        mu_rolling=mu_rolling,
-        mu_torsional=mu_torsional,
-        restitution=float(cfg.get("restitution", 0.0)),
-        margin=float(cfg.get("contact_margin", cfg.get("margin", 0.0))),
-    )
+def _newton_shape_cfg(newton_mod: Any, collision: bool) -> Any:
+    cfg = newton_mod.ModelBuilder.ShapeConfig()
     if not collision:
-        shape_cfg.has_shape_collision = False
-    return shape_cfg
-
-
-def _apply_builder_shape_materials(
-    builder: Any,
-    *,
-    shape_start: int,
-    shape_end: Optional[int] = None,
-    ke: Optional[float] = None,
-    kd: Optional[float] = None,
-    kf: Optional[float] = None,
-    mu: Optional[float] = None,
-    mu_rolling: Optional[float] = None,
-    mu_torsional: Optional[float] = None,
-) -> None:
-    """Overwrite contact materials on builder shapes in ``[shape_start, shape_end)``."""
-    end = int(builder.shape_count if shape_end is None else shape_end)
-    for index in range(int(shape_start), end):
-        if ke is not None and hasattr(builder, "shape_material_ke"):
-            builder.shape_material_ke[index] = float(ke)
-        if kd is not None and hasattr(builder, "shape_material_kd"):
-            builder.shape_material_kd[index] = float(kd)
-        if kf is not None and hasattr(builder, "shape_material_kf"):
-            builder.shape_material_kf[index] = float(kf)
-        if mu is not None and hasattr(builder, "shape_material_mu"):
-            builder.shape_material_mu[index] = float(mu)
-        if mu_rolling is not None and hasattr(builder, "shape_material_mu_rolling"):
-            builder.shape_material_mu_rolling[index] = float(mu_rolling)
-        if mu_torsional is not None and hasattr(builder, "shape_material_mu_torsional"):
-            builder.shape_material_mu_torsional[index] = float(mu_torsional)
-
-
-def _stiffen_model_contact_materials(model: Any) -> None:
-    """Intentionally empty: globally stiffening table/board ejects resting cylinders."""
-    del model
-
-
-def _apply_link_shape_materials(
-    builder: Any,
-    *,
-    body_start: int,
-    body_end: int,
-    link_names: list[str] | tuple[str, ...],
-    ke: Optional[float] = None,
-    kd: Optional[float] = None,
-    kf: Optional[float] = None,
-    mu: Optional[float] = None,
-    mu_rolling: Optional[float] = None,
-    mu_torsional: Optional[float] = None,
-) -> None:
-    """Apply contact materials only to named links (e.g. gripper fingers)."""
-    wanted = {str(n) for n in link_names}
-    labels = getattr(builder, "body_label", None)
-    if not wanted or labels is None:
-        return
-    targets: set[int] = set()
-    for body in range(int(body_start), int(body_end)):
-        if body >= len(labels):
-            continue
-        label = str(labels[body])
-        if label in wanted or label.split("/")[-1] in wanted:
-            targets.add(body)
-    if not targets:
-        return
-    for index in range(int(builder.shape_count)):
-        if int(builder.shape_body[index]) not in targets:
-            continue
-        _apply_builder_shape_materials(
-            builder,
-            shape_start=index,
-            shape_end=index + 1,
-            ke=ke,
-            kd=kd,
-            kf=kf,
-            mu=mu,
-            mu_rolling=mu_rolling,
-            mu_torsional=mu_torsional,
-        )
-
-
-def _apply_articulation_actuator_config(
-    builder: Any,
-    entity_config: dict,
-    *,
-    dof_start: int,
-    body_start: int,
-    body_end: int,
-) -> None:
-    """Apply MuJoCo-style actuator tuning to a freshly added articulation.
-
-    Mirrors newton.examples ``franka_cable_ik_pick_place``: stiff-but-damped joint PD
-    targets plus full gravity compensation, without which a position-controlled arm
-    sags and tracks task-space targets poorly.
-    """
-    dof_end = int(builder.joint_dof_count)
-    if dof_end <= dof_start:
-        return
-
-    def _assign(attr: str, key: str) -> None:
-        raw = entity_config.get(key)
-        if raw is None:
-            return
-        target = getattr(builder, attr, None)
-        if target is None:
-            return
-        values = (
-            [float(raw)] * (dof_end - dof_start)
-            if isinstance(raw, (int, float))
-            else [float(v) for v in raw]
-        )
-        for offset, value in enumerate(values):
-            index = dof_start + offset
-            if index >= dof_end:
-                break
-            target[index] = value
-
-    _assign("joint_target_ke", "joint_target_ke")
-    _assign("joint_target_kd", "joint_target_kd")
-    _assign("joint_armature", "joint_armature")
-    _assign("joint_effort_limit", "joint_effort_limit")
-
-    gravcomp_value = entity_config.get("gravity_compensation")
-    if "gravity_compensation" not in entity_config:
-        etype = str(entity_config.get("type", "")).lower()
-        if entity_config.get("robot") or (
-            etype == "urdf"
-            and (entity_config.get("use_fixed_base") or entity_config.get("fixed"))
-        ):
-            gravcomp_value = 1.0
-    if gravcomp_value is None:
-        return
-    attrs = getattr(builder, "custom_attributes", None)
-    gravcomp = attrs.get("mujoco:gravcomp") if isinstance(attrs, dict) else None
-    if gravcomp is None:
-        return
-    if gravcomp.values is None:
-        gravcomp.values = {}
-    for body in range(int(body_start), int(body_end)):
-        gravcomp.values[body] = float(gravcomp_value)
-
-
-def _disable_link_shape_collisions(
-    builder: Any, entity_config: dict, *, body_start: int, body_end: int
-) -> None:
-    """Drop collision on named links of a freshly added articulation.
-
-    A bolted-down robot base often sits inside the convex hull of the table it is
-    mounted on. MuJoCo then fights that permanent deep penetration and everything
-    resting on the table slowly sinks; Genesis tolerates it, Newton does not.
-    """
-    names = entity_config.get("no_collide_links")
-    if not names:
-        return
-    wanted = {str(n) for n in names}
-    from newton import ShapeFlags
-
-    targets = set()
-    for body in range(int(body_start), int(body_end)):
-        label = str(builder.body_label[body]) if body < len(builder.body_label) else ""
-        if label in wanted or label.split("/")[-1] in wanted:
-            targets.add(body)
-    if not targets:
-        return
-    for shape in range(int(builder.shape_count)):
-        if int(builder.shape_body[shape]) in targets:
-            builder.shape_flags[shape] = int(builder.shape_flags[shape]) & ~int(
-                ShapeFlags.COLLIDE_SHAPES
-            )
-
-
-def _entity_is_kinematic(entity_config: dict) -> bool:
-    """Genesis ``fixed: true`` (and gravity-comp props) must not fall under Newton gravity."""
-    if bool(entity_config.get("fixed", False)):
-        return True
-    grav_comp = entity_config.get("gravity_compensation")
-    return grav_comp is not None and bool(grav_comp)
-
-
-def _hide_newton_shape_visuals(builder: Any, shape_indices: Any) -> None:
-    try:
-        from newton import ShapeFlags
-    except Exception:
-        return
-    for si in shape_indices or ():
-        idx = int(si)
-        if 0 <= idx < int(builder.shape_count):
-            builder.shape_flags[idx] = int(builder.shape_flags[idx]) & ~int(
-                ShapeFlags.VISIBLE
-            )
-
-
-def _convexify_new_mesh_shapes(builder: Any, shape_start: int) -> None:
-    """XPBD mesh–primitive contact needs a convex hull; keep the original as visual."""
-    shape_indices = list(range(int(shape_start), int(builder.shape_count)))
-    if not shape_indices:
-        return
-    try:
-        replaced = builder.approximate_meshes(
-            "convex_hull",
-            shape_indices=shape_indices,
-            raise_on_failure=False,
-            keep_visual_shapes=True,
-        )
-        _hide_newton_shape_visuals(builder, replaced)
-    except TypeError:
-        try:
-            builder.approximate_meshes(
-                "convex_hull",
-                shape_indices=shape_indices,
-                raise_on_failure=False,
-            )
-        except Exception:
-            pass
-    except Exception:
-        pass
+        cfg.has_shape_collision = False
+    return cfg
 
 
 def _pose_from_entity_config(entity_config: dict) -> Any:
@@ -304,101 +75,6 @@ def _pose_from_entity_config(entity_config: dict) -> Any:
         rot = entity_config.get("rotation") or [1.0, 0.0, 0.0, 0.0]
         q = (float(rot[0]), float(rot[1]), float(rot[2]), float(rot[3]))
     return wp.transform(p, wp.quat(q[1], q[2], q[3], q[0]))
-
-
-# Match Genesis Mesh morph for GLTF/GLB: file is Y-up → convert vertices to Z-up
-# (same linear part as genesis.utils.mesh.Y_UP_TRANSFORM.T).
-_GLTF_Y_UP_TO_Z_UP_R = np.asarray(
-    [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]], dtype=np.float64
-)
-
-
-def _mesh_path_is_gltf(path: str) -> bool:
-    lower = str(path).lower()
-    return lower.endswith(".glb") or lower.endswith(".gltf")
-
-
-def _trimesh_geoms_preserving_materials(path: str) -> list:
-    """Load mesh file as separate trimeshes so multi-material GLB keeps colors."""
-    import trimesh
-
-    loaded = trimesh.load(os.fspath(path), force="scene")
-    if isinstance(loaded, trimesh.Scene):
-        dumped = loaded.dump(concatenate=False)
-        return [g for g in dumped if hasattr(g, "vertices") and len(g.vertices) > 0]
-    if hasattr(loaded, "geometry"):
-        return list(loaded.geometry.values())
-    return [loaded]
-
-
-def _load_newton_meshes_for_entity(
-    path: str,
-    scale: Tuple[float, float, float],
-    maxhullvert: int,
-    *,
-    apply_gltf_y_up: bool,
-) -> list:
-    """Load Newton Meshes with per-submesh materials; optional glTF Y-up→Z-up."""
-    from newton._src.geometry.types import Mesh as NewtonMesh
-    from newton._src.utils.mesh import (
-        _extract_trimesh_material_params,
-        _extract_trimesh_texture,
-        compute_vertex_normals,
-        load_meshes_from_file,
-    )
-
-    path_s = os.fspath(path)
-    sc = np.asarray(scale, dtype=np.float64)
-    base_dir = os.path.dirname(path_s)
-
-    if not _mesh_path_is_gltf(path_s):
-        return list(
-            load_meshes_from_file(path_s, scale=sc, maxhullvert=int(maxhullvert))
-        )
-
-    out: list = []
-    r = _GLTF_Y_UP_TO_Z_UP_R if apply_gltf_y_up else None
-    for tri_mesh in _trimesh_geoms_preserving_materials(path_s):
-        vertices = np.asarray(tri_mesh.vertices, dtype=np.float64) * sc
-        if r is not None:
-            vertices = vertices @ r.T
-        faces = np.asarray(tri_mesh.faces, dtype=np.int32)
-        normals = None
-        if getattr(tri_mesh, "vertex_normals", None) is not None:
-            normals = np.asarray(tri_mesh.vertex_normals, dtype=np.float64)
-            if r is not None:
-                normals = normals @ r.T
-        if normals is None or not np.isfinite(normals).all() or np.allclose(normals, 0.0):
-            normals = compute_vertex_normals(vertices.astype(np.float32), faces)
-
-        uvs = None
-        if hasattr(tri_mesh, "visual") and getattr(tri_mesh.visual, "uv", None) is not None:
-            uvs = np.asarray(tri_mesh.visual.uv, dtype=np.float32)
-
-        material = getattr(getattr(tri_mesh, "visual", None), "material", None)
-        color = None
-        texture = _extract_trimesh_texture(material, base_dir) if material is not None else None
-        if texture is None and hasattr(tri_mesh, "visual"):
-            texture = _extract_trimesh_texture(tri_mesh.visual, base_dir)
-        if material is not None:
-            _roughness, _metallic, color = _extract_trimesh_material_params(material)
-        if texture is not None and color is None:
-            color = (1.0, 1.0, 1.0)
-
-        out.append(
-            NewtonMesh(
-                vertices=vertices.astype(np.float32),
-                indices=faces.astype(np.int32).reshape(-1),
-                normals=None if normals is None else normals.astype(np.float32),
-                uvs=uvs,
-                color=color,
-                texture=texture,
-                maxhullvert=int(maxhullvert),
-            )
-        )
-    return out if out else list(
-        load_meshes_from_file(path_s, scale=sc, maxhullvert=int(maxhullvert))
-    )
 
 
 def _read_body_pos_quat_wxyz(
@@ -515,10 +191,7 @@ class NewtonBackendBody:
     def apply_kinematic_pose_from_unisis(
         self, position: List[float], rotation_wxyz: List[float]
     ) -> None:
-        """Drive free-joint coordinates from Unisis pose (quaternion w,x,y,z).
-
-        Used for kinematic primitives and floating URDF/MJCF roots (teleop teleport).
-        """
+        """Drive kinematic free-joint coordinates from Unisis pose (quaternion w,x,y,z)."""
         import newton
 
         if (
@@ -527,8 +200,7 @@ class NewtonBackendBody:
             or self.kinematic_joint_q_start < 0
         ):
             return
-        scene = self._scene
-        m = scene.model
+        m = self._scene.model
         q0 = self.kinematic_joint_q_start
         px, py, pz = [float(x) for x in position[:3]]
         w, x, y, z = [float(x) for x in rotation_wxyz[:4]]
@@ -537,41 +209,9 @@ class NewtonBackendBody:
         # Free joint stores orientation quaternion in joint_q as (x, y, z, w).
         jq[q0 + 3 : q0 + 7] = (x, y, z, w)
         m.joint_q.assign(jq)
-        # Keep solver state in sync (MuJoCo path reads state.joint_q, not only body_q).
-        if scene.state_0 is not None and scene.state_0.joint_q is not None:
-            s0_jq = scene.state_0.joint_q.numpy()
-            s0_jq[: len(jq)] = jq[: len(s0_jq)]
-            scene.state_0.joint_q.assign(s0_jq)
-        if scene.state_1 is not None and scene.state_1.joint_q is not None:
-            s1_jq = scene.state_1.joint_q.numpy()
-            s1_jq[: len(jq)] = jq[: len(s1_jq)]
-            scene.state_1.joint_q.assign(s1_jq)
-        # Zero free-joint velocity so dynamics do not fight teleop teleport.
-        j_types = m.joint_type.numpy()
-        jqd_start = m.joint_qd_start.numpy()
-        jq_start = m.joint_q_start.numpy()
-        for j in range(int(m.joint_count)):
-            if int(jq_start[j]) != q0:
-                continue
-            if int(j_types[j]) != int(newton.JointType.FREE):
-                break
-            d0 = int(jqd_start[j])
-            d1 = int(jqd_start[j + 1]) if j + 1 < len(jqd_start) else d0 + 6
-            jqd = m.joint_qd.numpy()
-            jqd[d0:d1] = 0.0
-            m.joint_qd.assign(jqd)
-            if scene.state_0 is not None and scene.state_0.joint_qd is not None:
-                s0_jqd = scene.state_0.joint_qd.numpy()
-                s0_jqd[d0 : min(d1, len(s0_jqd))] = 0.0
-                scene.state_0.joint_qd.assign(s0_jqd)
-            if scene.state_1 is not None and scene.state_1.joint_qd is not None:
-                s1_jqd = scene.state_1.joint_qd.numpy()
-                s1_jqd[d0 : min(d1, len(s1_jqd))] = 0.0
-                scene.state_1.joint_qd.assign(s1_jqd)
-            break
-        newton.eval_fk(m, m.joint_q, m.joint_qd, scene.state_0)
-        if scene.state_1 is not None:
-            newton.eval_fk(m, m.joint_q, m.joint_qd, scene.state_1)
+        newton.eval_fk(m, m.joint_q, m.joint_qd, self._scene.state_0)
+        if self._scene.state_1 is not None:
+            newton.eval_fk(m, m.joint_q, m.joint_qd, self._scene.state_1)
 
 
 class NewtonScene:
@@ -593,11 +233,6 @@ class NewtonScene:
         mujoco_njmax: int = 1000,
         mujoco_nconmax: int = 50000,
         mujoco_use_cpu: bool = False,
-        mujoco_iterations: int = 100,
-        mujoco_ls_iterations: int = 50,
-        camera_pos: Optional[Tuple[float, float, float]] = None,
-        camera_lookat: Optional[Tuple[float, float, float]] = None,
-        camera_fov: Optional[float] = None,
     ):
         import newton
         import warp as wp
@@ -615,17 +250,6 @@ class NewtonScene:
         self.mujoco_njmax = max(1, int(mujoco_njmax))
         self.mujoco_nconmax = max(1, int(mujoco_nconmax))
         self.mujoco_use_cpu = bool(mujoco_use_cpu)
-        self.mujoco_iterations = max(1, int(mujoco_iterations))
-        self.mujoco_ls_iterations = max(1, int(mujoco_ls_iterations))
-        self.camera_pos = (
-            tuple(float(x) for x in camera_pos[:3]) if camera_pos is not None else None
-        )
-        self.camera_lookat = (
-            tuple(float(x) for x in camera_lookat[:3])
-            if camera_lookat is not None
-            else None
-        )
-        self.camera_fov = float(camera_fov) if camera_fov is not None else None
 
         # ModelBuilder defaults rigid_gap=0.1 m — fine for large characters, wrong for tabletop
         # manipulation (e.g. 4 cm cube + gripper): contacts feel like no touch / infinite slip.
@@ -638,11 +262,6 @@ class NewtonScene:
         self.entity_refs: List[NewtonBackendBody] = []
         self._entity_configs: List[dict] = []
         self._mjcf_attrs_registered = False
-        # newton_solver="mujoco" scenes may hold URDF robots; MuJoCo-only builder
-        # attributes (gravcomp, ...) must exist before any entity is added.
-        if self.newton_solver in ("mujoco", "solver_mujoco"):
-            newton.solvers.SolverMuJoCo.register_custom_attributes(self.builder)
-            self._mjcf_attrs_registered = True
 
         self.model = None
         self.solver = None
@@ -655,10 +274,10 @@ class NewtonScene:
         self.sim_time = 0.0
         self._use_mujoco_solver = False
         self._mujoco_step_contacts = False
-        self._collision_pipeline: Any = None
         self._joint_q_snapshot: Optional[np.ndarray] = None
         self._joint_qd_snapshot: Optional[np.ndarray] = None
         self._viewer: Any = None
+        self._scene_cameras: List[Any] = []
         # Unity ForceHandler: world-frame linear forces (N) keyed by global body index; applied after
         # clear_forces() each substep, cleared at end of step() and on restore_initial_joints.
         self._pending_body_forces: Dict[int, np.ndarray] = {}
@@ -671,7 +290,9 @@ class NewtonScene:
         if body_idx not in self._pending_body_forces:
             self._pending_body_forces[body_idx] = f.copy()
         else:
-            self._pending_body_forces[body_idx] = self._pending_body_forces[body_idx] + f
+            self._pending_body_forces[body_idx] = (
+                self._pending_body_forces[body_idx] + f
+            )
 
     def _apply_pending_external_forces_to_state(self) -> None:
         if not self._pending_body_forces or self.state_0 is None:
@@ -771,11 +392,6 @@ class NewtonScene:
         """Alias for Unity/command code that expects ``scene.entities`` (Genesis)."""
         return self.entity_refs
 
-    @property
-    def viewer(self) -> Any:
-        """OpenGL ViewerGL when ``show_viewer=True`` (same attribute name as Genesis scenes)."""
-        return self._viewer
-
     def add_entity_record(self, cfg: dict, be: NewtonBackendBody) -> None:
         self._entity_configs.append(dict(cfg))
         self.entity_refs.append(be)
@@ -814,9 +430,6 @@ class NewtonScene:
             self.model.set_gravity(
                 (float(self.gravity[0]), float(self.gravity[1]), float(self.gravity[2]))
             )
-            # Official Franka cable demos fill contact materials after finalize; soft
-            # ShapeConfig leftovers otherwise survive and make grasps penetrate/slip.
-            _stiffen_model_contact_materials(self.model)
             self._recreate_mujoco_solver_and_contacts()
         else:
             self.model = self.builder.finalize()
@@ -824,7 +437,6 @@ class NewtonScene:
                 self.model, iterations=self.xpbd_iterations
             )
             self.contacts = self.model.contacts()
-            _stiffen_model_contact_materials(self.model)
 
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
@@ -876,38 +488,18 @@ class NewtonScene:
                 njmax=self.mujoco_njmax,
                 nconmax=self.mujoco_nconmax,
                 use_mujoco_cpu=self.mujoco_use_cpu,
-                iterations=self.mujoco_iterations,
-                ls_iterations=self.mujoco_ls_iterations,
-                # Match newton.examples ik_cube_stacking: elliptic friction cone + high
-                # impratio is what lets a soft finger drive hold a rigid prop.
-                cone="elliptic",
-                impratio=1000.0,
-                # Newton's pipeline (below) owns collision here; MuJoCo's own contact
-                # generator rejects thin/planar mesh colliders such as the PCB board.
-                use_mujoco_contacts=False,
             )
-            # Default (Model.collide) pipeline: the "explicit" broad phase dropped
-            # table/prop pairs once a robot URDF pushed the scene past ~50 shapes.
-            self.contacts = self.model.contacts()
-            self._collision_pipeline = None
+            from newton._src.sim.collide import CollisionPipeline
+
+            collision_pipeline = CollisionPipeline(
+                self.model,
+                broad_phase="explicit",
+                rigid_contact_max=self.mujoco_nconmax,
+            )
+            self.contacts = self.model.contacts(collision_pipeline=collision_pipeline)
             self._mujoco_step_contacts = True
             return
         self.contacts = newton.Contacts(self.solver.get_max_contact_count(), 0)
-
-    def _apply_viewer_camera(self) -> None:
-        """Apply Unisis CameraConfig (pos/lookat/fov) to Newton ViewerGL."""
-        v = self._viewer
-        if v is None or not hasattr(v, "camera"):
-            return
-        cam = v.camera
-        if self.camera_pos is not None:
-            cam.pos = cam._as_vec3(self.camera_pos)
-        if self.camera_lookat is not None:
-            cam.look_at(self.camera_lookat)
-        elif self.camera_pos is not None and hasattr(cam, "sync_pivot_to_view"):
-            cam.sync_pivot_to_view()
-        if self.camera_fov is not None and hasattr(cam, "fov"):
-            cam.fov = float(self.camera_fov)
 
     def _init_newton_viewer(self) -> None:
         """OpenGL window via Newton's ViewerGL when create_scene(show_viewer=True)."""
@@ -920,7 +512,6 @@ class NewtonScene:
             self._viewer = ViewerGL(headless=False)
             self._viewer.set_model(self.model)
             self._viewer.vsync = True
-            self._apply_viewer_camera()
             # First full frame after eval_fk in build() — same as official (no draw before FK).
         except Exception as e:
             self._viewer = None
@@ -1232,22 +823,12 @@ class NewtonScene:
         Pass ``present=False`` when chaining multiple :meth:`step` calls per policy frame (same as
         multiple ``simulate()`` calls per ``Example.step``) so the GL viewer does one
         ``begin_frame`` / ``log_state`` / ``end_frame`` per policy step like ``Example.render``.
-
-        Pass ``physics=False`` to only refresh the viewer (CPU teleop: kinematic updates are
-        cheap; full SolverMuJoCo/XPBD steps are often 200ms+ on dual-hand scenes).
         """
         import newton
 
         if not self._built:
             self.build()
         present = bool(kwargs.get("present", True))
-        physics = bool(kwargs.get("physics", True))
-        if not physics:
-            if present:
-                self._viewer_present(self.sim_time)
-            elif self.show_viewer:
-                self._viewer_pump_events_only()
-            return
         pre_step_snapshot = self._snapshot_runtime_state()
         sim_dt = self.dt / self.substeps
         for _ in range(self.substeps):
@@ -1262,13 +843,6 @@ class NewtonScene:
                     except Exception:
                         pass
                 step_contacts = self.contacts if self._mujoco_step_contacts else None
-                if step_contacts is not None:
-                    # use_mujoco_contacts=False: MuJoCo consumes contacts we generate,
-                    # so this collide() is what keeps props from falling through.
-                    if self._collision_pipeline is not None:
-                        self._collision_pipeline.collide(self.state_0, step_contacts)
-                    else:
-                        self.model.collide(self.state_0, step_contacts)
                 self.solver.step(
                     self.state_0,
                     self.state_1,
@@ -1289,22 +863,20 @@ class NewtonScene:
                 )
                 self._viewer_pump_events_only()
                 self.state_0, self.state_1 = self.state_1, self.state_0
-                # eval_ik after every XPBD step is costly on CPU and unused by teleop.
-                if _env_flag("UNISIS_NEWTON_XPBD_EVAL_IK", default=False):
-                    if (
-                        self.state_0 is not None
-                        and self.state_0.joint_q is not None
-                        and self.state_0.joint_qd is not None
-                    ):
-                        try:
-                            newton.eval_ik(
-                                self.model,
-                                self.state_0,
-                                self.state_0.joint_q,
-                                self.state_0.joint_qd,
-                            )
-                        except Exception:
-                            pass
+                if (
+                    self.state_0 is not None
+                    and self.state_0.joint_q is not None
+                    and self.state_0.joint_qd is not None
+                ):
+                    try:
+                        newton.eval_ik(
+                            self.model,
+                            self.state_0,
+                            self.state_0.joint_q,
+                            self.state_0.joint_qd,
+                        )
+                    except Exception:
+                        pass
             if not self._runtime_is_finite():
                 if self.nan_recovery == "raise":
                     raise RuntimeError(
@@ -1325,13 +897,7 @@ class NewtonScene:
 
         self._clear_pending_external_forces_after_frame()
 
-        if (
-            self._use_mujoco_solver
-            and self.contacts is not None
-            and not self._mujoco_step_contacts
-        ):
-            # Only meaningful when MuJoCo generated the contacts itself; otherwise it
-            # would overwrite the pipeline contacts we just fed in with empty ones.
+        if self._use_mujoco_solver and self.contacts is not None:
             self.solver.update_contacts(self.contacts, self.state_0)
 
         if self._use_mujoco_solver and _env_flag(
@@ -1348,6 +914,9 @@ class NewtonScene:
             self._viewer_pump_events_only()
 
     def close(self) -> None:
+        for camera in self._scene_cameras:
+            camera.close()
+        self._scene_cameras.clear()
         if self._viewer is not None:
             try:
                 self._viewer.close()
@@ -1431,15 +1000,6 @@ class NewtonEngine(BaseEngine):
         mujoco_njmax = int(kwargs.get("mujoco_njmax", 1000))
         mujoco_nconmax = int(kwargs.get("mujoco_nconmax", 50000))
         mujoco_use_cpu = bool(kwargs.get("mujoco_use_cpu", False))
-        # RigidOptionsConfig.iterations / ls_iterations are the same knobs MuJoCo needs;
-        # the defaults (a handful) warn "solver iterations limit reached" on contact-rich
-        # tabletop scenes and let props sink into the table.
-        mujoco_iterations = int(kwargs.get("rigid_options_iterations", 100))
-        mujoco_ls_iterations = int(kwargs.get("rigid_options_ls_iterations", 50))
-
-        cam_pos = kwargs.get("camera_pos")
-        cam_lookat = kwargs.get("camera_lookat")
-        cam_fov = kwargs.get("camera_fov")
 
         return NewtonScene(
             device=dev,
@@ -1453,11 +1013,6 @@ class NewtonEngine(BaseEngine):
             mujoco_njmax=mujoco_njmax,
             mujoco_nconmax=mujoco_nconmax,
             mujoco_use_cpu=mujoco_use_cpu,
-            mujoco_iterations=mujoco_iterations,
-            mujoco_ls_iterations=mujoco_ls_iterations,
-            camera_pos=tuple(cam_pos) if cam_pos is not None else None,
-            camera_lookat=tuple(cam_lookat) if cam_lookat is not None else None,
-            camera_fov=float(cam_fov) if cam_fov is not None else None,
         )
 
     def create_entity(
@@ -1478,8 +1033,9 @@ class NewtonEngine(BaseEngine):
         start_b = b.body_count
         j0 = b.joint_count
         collide = _entity_collision_enabled(entity_config)
-        shape_cfg = _newton_shape_cfg(newton, collide, entity_config)
-        is_kinematic = _entity_is_kinematic(entity_config)
+        shape_cfg = _newton_shape_cfg(newton, collide)
+        grav_comp = entity_config.get("gravity_compensation")
+        is_kinematic = grav_comp is not None and bool(grav_comp)
 
         if et == "plane":
             xf = _pose_from_entity_config(entity_config)
@@ -1563,82 +1119,18 @@ class NewtonEngine(BaseEngine):
                 )
             if entity_config.get("ignore_inertial_definitions") is not False:
                 kwargs_u["ignore_inertial_definitions"] = True
-            if entity_config.get("scale") is not None:
-                kwargs_u["scale"] = float(entity_config["scale"])
-            shape_start = int(b.shape_count)
-            dof_start = int(b.joint_dof_count)
             b.add_urdf(os.fspath(path), **kwargs_u)
-            # Floating URDF root is a FREE joint (7 coords). Expose it so
-            # Unisis set_position/set_rotation can teleop the base (Genesis
-            # ``fixed`` morphs teleport the same way).
-            if bool(kwargs_u.get("floating", False)):
-                import newton as _newton_mod
-
-                for jf in range(j0, int(b.joint_count)):
-                    if int(b.joint_type[jf]) == int(_newton_mod.JointType.FREE):
-                        be.kinematic_joint_q_start = int(b.joint_q_start[jf])
-                        break
-            _apply_articulation_actuator_config(
-                b,
-                entity_config,
-                dof_start=dof_start,
-                body_start=start_b,
-                body_end=int(b.body_count),
-            )
             # Optional: convex_hull / coacd / … on mesh collision shapes (improves mesh–primitive contact).
             approx = entity_config.get("approximate_meshes")
             if approx:
-                shape_indices = list(range(shape_start, int(b.shape_count)))
                 try:
-                    # Scope to this URDF only — otherwise approximate_meshes remeshes
-                    # table/board already in the builder (wrong look / white hulls).
-                    replaced = b.approximate_meshes(
-                        str(approx),
-                        shape_indices=shape_indices,
-                        raise_on_failure=False,
-                        keep_visual_shapes=True,
-                    )
-                    _hide_newton_shape_visuals(b, replaced)
-                except TypeError:
-                    try:
-                        b.approximate_meshes(
-                            str(approx),
-                            shape_indices=shape_indices,
-                            raise_on_failure=False,
-                        )
-                    except Exception as e:
-                        warnings.warn(
-                            f"Newton URDF approximate_meshes({approx!r}) failed: {e}",
-                            UserWarning,
-                            stacklevel=2,
-                        )
+                    b.approximate_meshes(str(approx), raise_on_failure=False)
                 except Exception as e:
                     warnings.warn(
                         f"Newton URDF approximate_meshes({approx!r}) failed: {e}",
                         UserWarning,
                         stacklevel=2,
                     )
-            _disable_link_shape_collisions(
-                b, entity_config, body_start=start_b, body_end=int(b.body_count)
-            )
-            # Only stiffen named grasp links — never the whole arm/table scene.
-            finger_links = entity_config.get(
-                "grasp_contact_links",
-                ("fr3_leftfinger", "fr3_rightfinger", "fr3_hand"),
-            )
-            if finger_links:
-                _apply_link_shape_materials(
-                    b,
-                    body_start=start_b,
-                    body_end=int(b.body_count),
-                    link_names=tuple(finger_links),
-                    ke=float(entity_config.get("contact_ke", 1.0e4)),
-                    kd=float(entity_config.get("contact_kd", 1.0e-1)),
-                    kf=float(entity_config.get("contact_kf", 2.0e3)),
-                    mu=float(entity_config.get("mu", entity_config.get("friction", 1.5))),
-                    mu_rolling=float(entity_config.get("mu_rolling", 0.001)),
-                    mu_torsional=float(entity_config.get("mu_torsional", 0.02)),
-                )
         elif et == "usd":
             path = entity_config.get("file")
             if not path:
@@ -1697,33 +1189,54 @@ class NewtonEngine(BaseEngine):
             path = entity_config.get("file")
             if not path:
                 raise ValueError("mesh entity requires 'file'")
+            from newton._src.utils.mesh import load_meshes_from_file
+
             scale = entity_config.get("scale", [1.0, 1.0, 1.0])
             if isinstance(scale, (int, float)):
                 sc = (float(scale), float(scale), float(scale))
             else:
                 sc = (float(scale[0]), float(scale[1]), float(scale[2]))
-            maxhull = int(entity_config.get("maxhullvert", 64))
-            # glTF/GLB files are Y-up; Unisis/Newton scenes are Z-up (same as Genesis Mesh).
-            apply_y_up = _mesh_path_is_gltf(os.fspath(path)) and entity_config.get(
-                "gltf_y_up", True
-            )
-            meshes = _load_newton_meshes_for_entity(
+            maxhull = int(entity_config.get("maxhullvert", 128))
+            meshes = load_meshes_from_file(
                 os.fspath(path),
-                sc,
-                maxhull,
-                apply_gltf_y_up=bool(apply_y_up),
+                scale=np.array(sc, dtype=np.float64),
+                maxhullvert=int(entity_config.get("maxhullvert", 64)),
             )
             link = b.add_body(
                 xform=_pose_from_entity_config(entity_config),
-                mass=0.0 if is_kinematic else 1.0,
+                mass=1.0,
                 label=f"mesh_{eid}",
                 is_kinematic=is_kinematic,
             )
-            shape_start = int(b.shape_count)
+            surface_color = entity_config.get("surface_color")
+            if isinstance(surface_color, (list, tuple)) and len(surface_color) == 3:
+                try:
+                    surface_color = tuple(float(c) for c in surface_color)
+                except (TypeError, ValueError):
+                    surface_color = None
+            else:
+                surface_color = None
             for m in meshes:
+                if surface_color is not None:
+                    m.color = surface_color
+                    m.texture = None
+                elif m.texture is not None and m.color is None:
+                    # Trimesh packs multi-material GLBs into a texture atlas.
+                    # Its absent base factor means white, not Newton's palette
+                    # fallback (which would tint every material in the atlas).
+                    m.color = (1.0, 1.0, 1.0)
+                if (
+                    isinstance(m.texture, np.ndarray)
+                    and m.texture.dtype == np.uint8
+                    and m.texture.ndim == 3
+                    and m.texture.shape[2] == 3
+                ):
+                    # Newton 1.6's camera requests four texture channels even
+                    # for RGB images imported from GLB (including JPEGs).
+                    m.texture = np.pad(
+                        m.texture, ((0, 0), (0, 0), (0, 1)), constant_values=255
+                    )
                 b.add_shape_mesh(link, mesh=m, cfg=shape_cfg)
-            if collide and entity_config.get("convexify", True) is not False:
-                _convexify_new_mesh_shapes(b, shape_start)
             if is_kinematic:
                 be.is_kinematic_primitive = True
                 jf = b.joint_count - 1
@@ -1763,13 +1276,6 @@ class NewtonEngine(BaseEngine):
     ) -> Dict[str, Any]:
         out = dict(kwargs)
         out["show_viewer"] = show_viewer
-        if camera is not None:
-            if getattr(camera, "camera_pos", None) is not None:
-                out["camera_pos"] = tuple(camera.camera_pos)
-            if getattr(camera, "camera_lookat", None) is not None:
-                out["camera_lookat"] = tuple(camera.camera_lookat)
-            if getattr(camera, "camera_fov", None) is not None:
-                out["camera_fov"] = float(camera.camera_fov)
         if sim_options is not None:
             out["sim_options_dt"] = getattr(sim_options, "dt", 0.01)
             g = getattr(sim_options, "gravity", None)
@@ -1797,35 +1303,39 @@ class NewtonEngine(BaseEngine):
         return NewtonMeshCollector(project_root=project_root)
 
     def add_entity_sensor(self, scene: Any, entity: Any, config: Dict[str, Any]) -> Any:
-        from unisis.sensors.adapters import newton as newton_sensors
-
-        sensor_type = str(config.get("type", "camera")).strip().lower() or "camera"
+        sensor_type = config.get("type", "camera")
         if sensor_type == "tactile":
-            return newton_sensors.create_entity_tactile(scene, entity, config)
-        return newton_sensors.create_entity_camera(scene, entity, config)
+            raise RuntimeError(
+                "Newton backend: tactile sensors are not implemented; use backend='genesis' or remove tactile from YAML."
+            )
+        if sensor_type == "camera":
+            warnings.warn(
+                "Newton backend: entity-attached cameras are not implemented; "
+                "add_entity_sensor returns a no-op handle and get_sensor_output yields rgb=None, depth=None.",
+                UserWarning,
+                stacklevel=2,
+            )
+            return NewtonNoopEntityCameraSensor()
+        raise RuntimeError(
+            f"Newton backend: unsupported entity sensor type: {sensor_type!r}"
+        )
 
     def get_sensor_output(
         self, scene: Any, backend_sensor: Any, config: Dict[str, Any]
     ) -> Dict[str, Any]:
-        from unisis.sensors.adapters import newton as newton_sensors
-
-        del scene
-        if str(config.get("type", "")).strip().lower() == "tactile":
-            return newton_sensors.read_entity_tactile(backend_sensor, config)
-        return newton_sensors.read_entity_camera(backend_sensor, config)
+        return {"rgb": None, "depth": None}
 
     def add_scene_camera(self, scene: Any, config: Dict[str, Any]) -> Any:
-        from unisis.sensors.adapters import newton as newton_cameras
+        from unisis.engine.newton_camera import NewtonSceneCamera
 
-        return newton_cameras.create_scene_camera(scene, config)
+        camera = NewtonSceneCamera(scene, config)
+        scene._scene_cameras.append(camera)
+        return camera
 
     def get_scene_camera_output(
         self, scene: Any, backend_camera: Any, config: Dict[str, Any]
     ) -> Dict[str, Any]:
-        from unisis.sensors.adapters import newton as newton_cameras
-
-        del scene
-        return newton_cameras.read_scene_camera(backend_camera, config)
+        return backend_camera.render("depth" in (config.get("output") or ("rgb",)))
 
     def clear_scene_residual_state(self, scene: Any) -> None:
         # Newton: no-op. Official robot_policy never calls an extra clear_forces before

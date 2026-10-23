@@ -5,6 +5,10 @@ Train SmolVLA on a LeRobot LIBERO-style dataset with an explicit PyTorch loop.
 The defaults mirror the current lerobot-train command used for LIBERO finetuning,
 but this script keeps the data loading, preprocessing, loss, optimizer, and
 checkpoint steps visible for local modification.
+
+Run with the model-specific dependencies:
+    uv run --extra train --with 'lerobot[smolvla]>=0.6.1' python \
+        examples/synthesis/train/train_smolvla_lerobot.py [options]
 """
 
 from __future__ import annotations
@@ -318,9 +322,9 @@ def make_policy_with_local_mode(
 
     import torch
     from lerobot.configs.types import FeatureType
-    from lerobot.datasets.feature_utils import dataset_to_policy_features
     from lerobot.policies.factory import get_policy_class
     from lerobot.policies.utils import validate_visual_features_consistency
+    from lerobot.utils.feature_utils import dataset_to_policy_features
 
     features = dataset_to_policy_features(ds_meta.features)
     policy_cfg.output_features = {
@@ -503,15 +507,15 @@ def train(args: argparse.Namespace) -> None:
     set_hub_offline_if_needed(args.local_files_only)
 
     import torch
-    from lerobot.datasets.factory import make_dataset
-    from lerobot.datasets.sampler import EpisodeAwareSampler
-    from lerobot.optim.factory import make_optimizer_and_scheduler
-    from lerobot.utils.random_utils import set_seed
-    from lerobot.utils.train_utils import (
+    from lerobot.common.train_utils import (
         get_step_checkpoint_dir,
         save_checkpoint,
         update_last_checkpoint,
     )
+    from lerobot.datasets.factory import make_dataset
+    from lerobot.datasets.sampler import EpisodeAwareSampler
+    from lerobot.optim.factory import make_optimizer_and_scheduler
+    from lerobot.utils.random_utils import set_seed
 
     output_dir_guard(args)
 

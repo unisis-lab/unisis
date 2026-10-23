@@ -61,6 +61,7 @@ class TactileDisplacementPlot:
         title: str = "Tactile Displacement",
         scale_factor: float = 1.0,
         max_magnitude: float = 1.0e-4,
+        marker_size: float = 8.0,
     ):
         """
         Args:
@@ -69,6 +70,7 @@ class TactileDisplacementPlot:
             title: Window title.
             scale_factor: Scale for quiver arrows.
             max_magnitude: Upper bound for colorbar (meters).
+            marker_size: Scatter marker area in points squared.
         """
         self._positions = np.asarray(positions, dtype=np.float64)
         if self._positions.ndim == 3:
@@ -78,6 +80,7 @@ class TactileDisplacementPlot:
         self._title = title
         self._scale_factor = scale_factor
         self._max_magnitude = max_magnitude
+        self._marker_size = marker_size
         self._fig = None
         self._ax = None
         self._scatter = None
@@ -100,7 +103,7 @@ class TactileDisplacementPlot:
             scatter = ax.scatter(
                 xy[:, 0],
                 xy[:, 1],
-                s=8,
+                s=self._marker_size,
                 c=np.zeros(n),
                 cmap="plasma",
                 vmin=0,
@@ -189,6 +192,7 @@ class TactileDisplacementPlot:
         if disp.shape[0] != self._positions.shape[0]:
             return
         magnitudes = np.linalg.norm(disp, axis=-1)
+        self._ax.set_title(f"Max displacement: {magnitudes.max() * 1000:.3f} mm")
         xy, uv = _project_to_plane(self._normal, self._positions, disp)
         self._scatter.set_offsets(xy)
         self._scatter.set_array(magnitudes)

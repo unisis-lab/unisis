@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from types import SimpleNamespace
 
 from unisis.validation.scene_cache import (
     build_scene_manifest_payload,
@@ -21,7 +22,11 @@ class _FakeEntity:
 def test_build_and_export_scene_manifest():
     raw = {
         "offset": [1.0, 2.0, 3.0],
-        "unity": {"cache_profile": "test_env", "click_mode": "god_view"},
+        "unity": {
+            "cache_profile": "test_env",
+            "click_mode": "god_view",
+            "sync_port": 58001,
+        },
         "entities": [
             {
                 "id": "floor",
@@ -48,6 +53,7 @@ def test_build_and_export_scene_manifest():
             entities_by_id=entities,
         )
         assert payload["click_god_view"] == 1
+        assert payload["sync_port"] == 58001
         assert payload["scene_origin_active"] == 1
         assert len(payload["entities"]) == 2
         assert payload["entities"][0]["shape_type"] == "plane"
@@ -59,3 +65,25 @@ def test_build_and_export_scene_manifest():
         with open(path, encoding="utf-8") as f:
             loaded = json.load(f)
         assert loaded["profile"] == "test_env"
+        assert loaded["sync_port"] == 58001
+
+
+def test_export_without_sync_port_skips_manifest(tmp_path):
+    raw = {"unity": {"cache_profile": "test_env"}}
+
+    path = export_offline_scene_manifest(raw, {}, project_root=str(tmp_path))
+
+    assert path is None
+    assert not (tmp_path / "unity_mesh_data").exists()
+
+
+def test_export_uses_service_sync_port(tmp_path):
+    raw = {"unity": {"cache_profile": "test_env"}}
+    sim = SimpleNamespace(_service=SimpleNamespace(port=58002))
+
+    path = export_offline_scene_manifest(raw, {}, project_root=str(tmp_path), sim=sim)
+
+    assert path == scene_manifest_path(str(tmp_path), "test_env")
+    with open(path, encoding="utf-8") as f:
+        loaded = json.load(f)
+    assert loaded["sync_port"] == 58002

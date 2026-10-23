@@ -108,6 +108,16 @@ uv run python examples/synthesis/demo/franka_screw_to_nut_contact_demo.py
 
 > 已知问题：使用 `examples/lab/franka_bolt_nut.yaml` 实验室桌面场景时，首次插入并释放夹爪后，螺钉可能从螺母上倾倒，接触稳定性尚待处理。
 
+### `PCB_to_holder_demo.py`
+
+加载双 Franka、PCB 板和 PCB 板架场景。PCB 板堆放在两台机械臂之间，并由中央方块架空；demo 使用 `franka2` 抓取最上层 `PCB_2` 的近侧边缘，再沿世界坐标负 Y 方向向外拖动一小段距离。动作完成后持续运行物理与 Unity 同步。
+
+```bash
+uv run python examples/synthesis/demo/PCB_to_holder_demo.py
+```
+
+默认场景为 `assets/pcb/PCB/scene.yaml`。
+
 ## 测试脚本
 
 - `franka_alphabet_soup_basket_demo_test.py`：循环执行 alphabet soup 篮子任务，统计成功率并保存成功或失败录像。

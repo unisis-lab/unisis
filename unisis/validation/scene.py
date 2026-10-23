@@ -56,6 +56,28 @@ def _resolve_entity_mesh_file(bundle_dir: Path, rel: str) -> Path | None:
     return None
 
 
+_SURFACE_TEXTURE_FIELDS = (
+    "surface_texture",
+    "surface_normal_texture",
+    "surface_roughness_texture",
+    "surface_specular_texture",
+)
+
+
+def _resolve_entity_surface_texture_files(
+    bundle_dir: Path,
+    entity_config: dict[str, Any],
+) -> None:
+    """Resolve relative entity surface-texture paths against the scene YAML."""
+    for field in _SURFACE_TEXTURE_FIELDS:
+        texture_path = entity_config.get(field)
+        if not isinstance(texture_path, str):
+            continue
+        candidate = Path(texture_path).expanduser()
+        if not candidate.is_absolute():
+            entity_config[field] = str((bundle_dir / candidate).resolve())
+
+
 def materialize_scene(
     sim: Unisis,
     scene: SceneSpec,
@@ -77,7 +99,8 @@ def materialize_scene(
             ElastomerDisplacement, still call ``build_scene`` so the demo runs like ``franka_demo``.
         log_timing: If True, print green-highlighted phase timings to stderr (excludes render/Unity).
         bundle_path: Path to the loaded YAML file (e.g. ``ValidationEngine.source_path``).
-            Non-absolute entity ``file:`` paths are resolved relative to this file's parent directory.
+            Non-absolute entity mesh and surface-texture paths are resolved relative to this file's
+            parent directory.
         Optional ``scene.offset: [x, y, z]`` is applied only on the Unity sync client (root transform),
             not in the physics backend.
 
@@ -117,6 +140,8 @@ def materialize_scene(
                 resolved_file = _resolve_entity_mesh_file(bundle_dir, fp)
                 if resolved_file is not None:
                     cfg["file"] = str(resolved_file)
+        if bundle_dir is not None:
+            _resolve_entity_surface_texture_files(bundle_dir, cfg)
         et = str(cfg.get("type", "")).lower()
         if et in ("mjcf", "urdf") and "file" not in cfg and preset is None:
             raise ValueError(f"Entity {cfg.get('id')}: {et} needs file or file_preset")

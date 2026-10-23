@@ -16,7 +16,7 @@ LOCAL_FILES_ONLY="${LOCAL_FILES_ONLY:-0}"
 EXTRA_ARGS="${EXTRA_ARGS:-}"
 
 CMD=(
-  uv run python examples/synthesis/train/train_smolvla_lerobot.py
+  uv run --extra train --with "lerobot[smolvla]>=0.6.1" python examples/synthesis/train/train_smolvla_lerobot.py
   --dataset-repo-id "${DATASET_REPO_ID}"
   --policy-path "${POLICY_PATH}"
   --device "${DEVICE}"

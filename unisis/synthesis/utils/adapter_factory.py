@@ -13,6 +13,7 @@ def resolve_robot_adapter_class(
     from .adapter import (
         GenesisFrankaAdapter,
         GenesisR5aAdapter,
+        GenesisRealbot29Adapter,
         GenesisRizon4Adapter,
     )
 
@@ -32,6 +33,8 @@ def resolve_robot_adapter_class(
             return _genesis_only(GenesisFrankaAdapter, "Franka")
         if adapter_key in {"r5a", "genesis_r5a"}:
             return _genesis_only(GenesisR5aAdapter, "R5a")
+        if adapter_key in {"realbot29", "realbots29", "genesis_realbot29"}:
+            return _genesis_only(GenesisRealbot29Adapter, "Realbot29")
         if adapter_key in {"rizon", "rizon4", "genesis_rizon", "genesis_rizon4"}:
             return _genesis_only(GenesisRizon4Adapter, "Rizon4")
         raise ValueError(
@@ -47,6 +50,8 @@ def resolve_robot_adapter_class(
     ).lower()
     if "r5a" in asset_marker:
         return _genesis_only(GenesisR5aAdapter, "R5a")
+    if "realbot29" in asset_marker or "realbots29" in asset_marker:
+        return _genesis_only(GenesisRealbot29Adapter, "Realbot29")
     if "rizon4" in asset_marker or "rizon" in asset_marker:
         return _genesis_only(GenesisRizon4Adapter, "Rizon4")
     if "franka" in asset_marker or "panda" in asset_marker:
@@ -60,6 +65,8 @@ def resolve_robot_adapter_class(
     ).lower()
     if "r5a" in identity_marker:
         return _genesis_only(GenesisR5aAdapter, "R5a")
+    if "realbot29" in identity_marker or "realbots29" in identity_marker:
+        return _genesis_only(GenesisRealbot29Adapter, "Realbot29")
     if "rizon4" in identity_marker or "rizon" in identity_marker:
         return _genesis_only(GenesisRizon4Adapter, "Rizon4")
     if "franka" in identity_marker or "panda" in identity_marker:
@@ -67,8 +74,8 @@ def resolve_robot_adapter_class(
 
     raise ValueError(
         "robot entity requires a known adapter. "
-        "Set robot_adapter to franka, r5a, or rizon4, or use id/name/file containing "
-        "franka, panda, r5a, or rizon4."
+        "Set robot_adapter to franka, r5a, realbot29, or rizon4, or use "
+        "id/name/file containing a supported robot name."
     )
 
 
@@ -86,7 +93,10 @@ def is_robot_entity_config(config: dict[str, Any]) -> bool:
             str(config.get("file_preset", "")),
         ]
     ).lower()
-    return any(key in marker for key in ("franka", "panda", "r5a", "rizon"))
+    return any(
+        key in marker
+        for key in ("franka", "panda", "r5a", "realbot29", "realbots29", "rizon")
+    )
 
 
 def build_robot_adapters_from_yaml_entities(

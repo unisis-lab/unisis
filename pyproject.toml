@@ -15,24 +15,20 @@ dependencies = [
     "opencv-python>=4.13.0.92",
     "grpcio>=1.80.0",
     "openai>=2.37.0",
-    "genesis-world==1.0.0",
+    "genesis-world==1.4.3",
     "imgui-bundle>=1.92.601", # both genesis-plugin and newton
-    "lerobot>=0.6.1",
+    "lerobot[dataset,viz]>=0.6.1",
     "pytest>=9.0.3",
-    # MuJoCo teleop / Mink Franka IK (plain `uv sync` is enough for mujoco backend demos)
-    "mujoco>=3.1.0",
-    "mink>=0.0.5",
 ]
-
-[project.scripts]
-unisis = "unisis.cli.cli:main"
 
 [[tool.uv.index]]
 url = "https://mirrors.ustc.edu.cn/pypi/simple"
 default = true
 
 [project.optional-dependencies]
-anyteleop = ["dex-retargeting==0.5.0"]
+agentic-robotic = [
+    "laya-mlx==0.2.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
 dev = [
     "ruff>=0.14",
     "grpcio-tools>=1.80.0",
@@ -46,26 +42,20 @@ go2 = ["rsl-rl-lib==2.2.4"]
 # usd-core: pxr for Newton USD import (add_usd) and Genesis gs.morphs.USD
 # mujoco-warp + mujoco: required by Newton SolverMuJoCo (same as newton[sim])
 newton = [
-    "warp-lang>=1.16.0",
-    "newton>=1.5.1",
+    "warp-lang>=1.12.0",
+    "newton==1.6.0",
     "usd-core>=25.5",
-    "mujoco-warp>=3.11.0; python_version < '3.14'",
-    "mujoco>=3.11.0,<4; python_version < '3.14'",
+    "mujoco-warp~=3.12.0; python_version < '3.14'",
+    "mujoco~=3.12.0; python_version < '3.14'",
 ]
-train = ["rsl-rl-lib==2.2.4", "tensorboard>=2.20.0", "onnxruntime>=1.24.2", "lerobot[smolvla]>=0.3.2"]
+train = ["rsl-rl-lib==2.2.4", "tensorboard>=2.20.0", "onnxruntime>=1.24.2", "lerobot[training]>=0.6.1"]
 pybullet = ["pybullet"]
-# Standalone MuJoCo + Mink IK (also on main deps; extra kept for explicit `uv sync --extra mujoco`)
-mujoco = [
-    "mujoco>=3.1.0",
-    "mink>=0.0.5",
-]
 # Local LIBERO + X-VLA / SmolVLA benchmark scripts under LIBERO/benchmark_scripts/ (uses repo LIBERO/ on sys.path).
 # Install: `uv sync --extra libero` then `uv run --extra libero python LIBERO/benchmark_scripts/run_xvla_autopilot_task.py`
 libero = [
     # LIBERO in this repo targets robosuite 1.4.x (1.5 removed single_arm_env, etc.).
     "robosuite>=1.4.0,<1.5",
     "mujoco>=3.1.0",
-    "mink>=0.0.5",
     "bddl==1.0.1",
     "future>=0.18.2",
     "easydict>=1.9",
@@ -77,12 +67,11 @@ libero = [
     "huggingface-hub>=0.26.0",
 ]
 
+[tool.uv.sources]
+laya-mlx = { git = "ssh://git@github.com/embosys/laya-mlx.git", rev = "0a859518634112655cb97c745dbf04f5191aaf13" }
+
 [tool.setuptools.packages.find]
 include = ["unisis"]
-
-[tool.uv.sources]
-# Use the checked-out upstream implementation, not a rewritten optimizer.
-dex-retargeting = { path = "../Paper/24-ndgl-master/external/dex-retargeting", editable = true }
 
 [tool.setuptools.package-data]
 unisis = [

@@ -21,20 +21,10 @@ from unisis.engine.config import (
 )
 from unisis.engine.data.recording import (
     DefaultObservationCollector,
-    LegacyRecordingBackend,
     LeRobotDatasetBackend,
     RecorderController,
 )
 from unisis.engine.registry import SUPPORTED_ENGINES, get_engine_class, get_entity_class
-from unisis.engine.sensor_compat import (
-    UnisisNoopSensor,
-    backend_supports_physics_cameras,
-    backend_supports_tactile,
-    empty_camera_output,
-    empty_tactile_output,
-    is_noop_sensor,
-    log_backend_unsupported,
-)
 from unisis.engine.trajectory import TrajectoryConfig, TrajectoryRecorder
 from unisis.scene.entities import BaseEntity
 from unisis.scene.manager import EntityManager, SceneManager
@@ -554,18 +544,11 @@ class Unisis:
                 if be is None:
                     continue
                 _apply_robot_adapter_defaults(be, dict(entity.config))
-        # Write config["tags"] from add_entity to entity and sync to Unity.
-        # RobotScenePreviewUi requires an explicit "robot" tag when *any* tags are
-        # present (entity names are also sent as tags). Mark robot=True entities.
+        # Write config["tags"] from add_entity to entity and sync to Unity
         for entity in self._entity_manager.get_all_entities():
             t = entity.get_config_value("tags")
-            tag_list: list = []
             if t:
                 tag_list = list(t) if isinstance(t, (list, tuple)) else [t]
-            if entity.get_config_value("robot"):
-                if not any(str(x).lower() == "robot" for x in tag_list):
-                    tag_list = ["robot", *tag_list]
-            if tag_list:
                 entity.set_tags(tag_list)
                 if (
                     self._unity_plugin is not None
@@ -904,13 +887,12 @@ class Unisis:
 
     def register_recorder(
         self,
-        backend: str = "legacy",
+        backend: str = "lerobot",
         output_dir: str = "output",
         repo_id: Optional[str] = None,
         task: str = "",
         fps: int = 60,
         record_hz: Optional[float] = None,
-        record_clock: str = "sim",
         record_timing: str = "after",
         camera_configs: Optional[List[Dict[str, Any]]] = None,
         camera_handles: Optional[Dict[str, str]] = None,
@@ -924,34 +906,26 @@ class Unisis:
         """
         Register a recorder on this simulator instance.
 
-        For SmolVLA / LeRobotDataset v3 training data, prefer
-        ``unisis.engine.data.recording.register_standard_recorder`` with a
-        ``RecordingSpec`` (explicit features, camera short-keys, ``use_videos=True``).
-
         Args:
-            backend: Recording backend name: "legacy" or "lerobot".
+            backend: Recording backend name: "lerobot".
             output_dir: Root output directory for the dataset.
-            repo_id: Dataset repo-style name (e.g. "local/my_dataset").
+            repo_id: Dataset repo-style name (e.g. "user/my_dataset").
             task: Default task / language instruction.
-            fps: Dataset FPS used by backends that need it (SmolVLA: typically 30).
+            fps: Dataset FPS used by backends that need it.
             record_hz: Optional sampling frequency for recorder frames.
-            record_clock: ``sim`` = every N physics steps from dt; ``wall`` =
-                wall-clock Hz (needed for interactive teleop so LeRobot fps
-                matches what the human saw).
             record_timing: Hook timing, "before" or "after".
             camera_configs: Optional scene camera configs to create before build.
             camera_handles: Optional mapping of image_key -> existing sensor handle.
-                Keys must be short names (``top``, ``wrist``), not full
-                ``observation.images.*`` feature paths.
             camera_metadata: Optional mapping of image_key -> width/height/channels.
-            backend_config: Extra backend-specific kwargs (e.g. ``features``,
-                ``use_videos``, ``robot_type``, ``resume``).
+            backend_config: Extra backend-specific kwargs.
             collector: Optional custom collector instance.
             action_provider: Optional callable returning an action at sampled steps.
             observation_state_provider: Optional callable returning observation.state.
             align_action_with_previous_observation: Pair each provider action with the
                 preceding sampled observation instead of the current observation.
         """
+        if backend != "lerobot":
+            raise ValueError(f"Unsupported recorder backend: {backend}")
         if repo_id is None:
             raise ValueError("register_recorder requires repo_id")
         if self._recorder_controller is not None:
@@ -990,29 +964,13 @@ class Unisis:
                 observation_state_provider=observation_state_provider,
             )
 
-        if backend == "legacy":
-            recorder_backend = LegacyRecordingBackend(
-                output_dir=output_dir,
-                repo_id=repo_id,
-                language_instruction=task,
-                max_frames=backend_config.pop("max_frames", None),
-            )
-        elif backend == "lerobot":
-            # Prefer live camera_handles; avoid clashing with backend_config['image_keys'].
-            lerobot_kwargs = dict(backend_config)
-            image_keys = list(
-                lerobot_kwargs.pop("image_keys", None) or camera_handle_map.keys()
-            )
-            recorder_backend = LeRobotDatasetBackend(
-                output_dir=output_dir,
-                repo_id=repo_id,
-                fps=fps,
-                task=task,
-                image_keys=image_keys,
-                **lerobot_kwargs,
-            )
-        else:
-            raise ValueError(f"Unsupported recorder backend: {backend}")
+        recorder_backend = LeRobotDatasetBackend(
+            output_dir=output_dir,
+            repo_id=repo_id,
+            fps=fps,
+            task=task,
+            **backend_config,
+        )
 
         controller = RecorderController(
             sim=self,
@@ -1021,7 +979,6 @@ class Unisis:
             record_timing=record_timing,
             camera_configs=camera_config_map,
             record_hz=record_hz,
-            record_clock=record_clock,
             action_provider=action_provider,
             align_action_with_previous_observation=(
                 align_action_with_previous_observation
@@ -1061,16 +1018,6 @@ class Unisis:
                 "No recorder registered. Call register_recorder() first."
             )
         return self._recorder_controller.stop_episode()
-
-    def discard_recording_episode(self) -> None:
-        """Drop the in-progress episode without writing it (failed rollout)."""
-        if self._recorder_controller is None:
-            raise RuntimeError(
-                "No recorder registered. Call register_recorder() first."
-            )
-        discard = getattr(self._recorder_controller, "discard_episode", None)
-        if callable(discard):
-            discard()
 
     def finalize_recorder(self) -> str:
         if self._recorder_controller is None:
@@ -1195,13 +1142,10 @@ class Unisis:
         Camera: config type="camera", link=<link_name>, pos, lookat, res, fov, near, far,
         output=("rgb",) or ("rgb", "depth"). When Unity sync is enabled, shown as a sub-view on the left.
 
-        Tactile (Genesis physics): config type="tactile", link=<link_name>, layout="grid_on_plane"|"hemisphere"|"points".
+        Tactile (Genesis only): config type="tactile", link=<link_name>, layout="grid_on_plane"|"hemisphere"|"points".
         For grid_on_plane: grid_lo, grid_hi, normal, nx, ny. For hemisphere: radius, n_theta, n_phi.
         For points: probe_local_pos (N,3), optional probe_local_normal. Optional: probe_radius, dilate_coefficient,
         shear_coefficient, twist_coefficient, draw_debug. Use get_sensor_output(handle_id) to get {"displacement": (N,3), "n_probes": N}.
-
-        On backends without tactile / physics cameras, Unisis registers a no-op handle, logs an orange
-        English warning, and continues (cameras still sync to Unity for PiP views).
 
         Returns handle_id (str) for get_sensor_output(handle_id).
         """
@@ -1217,11 +1161,7 @@ class Unisis:
         cfg = dict(config)
         if not cfg.get("link"):
             raise ValueError("config['link'] (link name on entity) is required")
-        sensor_type = str(cfg.get("type", "camera")).strip().lower() or "camera"
-        cfg["type"] = sensor_type
-        backend_name = str(self._backend_name or "").strip().lower()
-
-        if sensor_type == "tactile" and cfg.get("track_entity_id") is not None:
+        if cfg.get("type") == "tactile" and cfg.get("track_entity_id") is not None:
             track_idxs: list[int] = []
             for entity_id in cfg["track_entity_id"]:
                 tracked = self.get_entity(str(entity_id))
@@ -1251,61 +1191,10 @@ class Unisis:
                 if isinstance(link_info, dict)
                 else getattr(link_info, "idx_local", None)
             )
-
-        backend_sensor: Any
-        if sensor_type == "tactile" and not backend_supports_tactile(backend_name):
-            log_backend_unsupported(
-                "Tactile / elastomer sensing",
-                backend_name,
-                detail=(
-                    "YAML tactile sensors are registered as no-ops; live displacement "
-                    "requires backend='genesis'. Scene load continues."
-                ),
-                once_key=f"{backend_name}:tactile",
-            )
-            backend_sensor = UnisisNoopSensor(
-                kind="tactile",
-                reason=f"unsupported on backend={backend_name}",
-            )
-        elif (
-            sensor_type == "camera"
-            and not backend_supports_physics_cameras(backend_name)
-        ):
-            log_backend_unsupported(
-                "Physics-engine entity cameras (RGB/depth)",
-                backend_name,
-                detail=(
-                    "Camera definitions are still registered for Unity PiP views; "
-                    "get_sensor_output(..., source=PHYSICS) returns empty frames. "
-                    "Use FrameSource.UNITY when the Unity client is connected."
-                ),
-                once_key=f"{backend_name}:entity_camera",
-            )
-            backend_sensor = UnisisNoopSensor(
-                kind="entity_camera",
-                reason=f"no physics camera on backend={backend_name}",
-            )
-        else:
-            try:
-                backend_sensor = self._backend.add_entity_sensor(scene, entity, cfg)
-            except (NotImplementedError, RuntimeError) as exc:
-                log_backend_unsupported(
-                    f"Entity sensor type={sensor_type!r}",
-                    backend_name,
-                    detail=(
-                        f"Backend refused sensor registration ({exc}). "
-                        "A no-op handle is used so YAML load can continue."
-                    ),
-                    once_key=f"{backend_name}:entity_sensor:{sensor_type}:fallback",
-                )
-                backend_sensor = UnisisNoopSensor(
-                    kind=sensor_type,
-                    reason=str(exc),
-                )
-
+        backend_sensor = self._backend.add_entity_sensor(scene, entity, cfg)
         self._sensor_counter += 1
         handle_id = f"sensor_{self._sensor_counter}"
-        kind = "tactile" if sensor_type == "tactile" else "entity_sensor"
+        kind = "tactile" if cfg.get("type") == "tactile" else "entity_sensor"
         self._sensor_handles[handle_id] = (
             backend_sensor,
             cfg,
@@ -1322,9 +1211,6 @@ class Unisis:
         pos/lookat: 3 values are simulation (Genesis) world frame (x, y, z). Not Unity coordinates; Unity converts internally.
         When Unity sync is enabled, this camera is also shown as a sub-view on the left in Unity.
         Returns handle_id for get_sensor_output(handle_id).
-
-        On backends without physics cameras, registers a no-op handle and logs an orange warning;
-        Unity camera-sensor sync still receives the definition.
         """
         if not self._scene_manager.is_open():
             raise RuntimeError(
@@ -1338,39 +1224,7 @@ class Unisis:
         if scene is None:
             raise RuntimeError("Scene is not available")
         cfg = dict(config)
-        backend_name = str(self._backend_name or "").strip().lower()
-        if not backend_supports_physics_cameras(backend_name):
-            log_backend_unsupported(
-                "Physics-engine scene cameras (RGB/depth)",
-                backend_name,
-                detail=(
-                    "Scene camera definitions are still registered for Unity PiP views; "
-                    "physics RGB/depth readback is unavailable. "
-                    "Use FrameSource.UNITY when the Unity client is connected."
-                ),
-                once_key=f"{backend_name}:scene_camera",
-            )
-            backend_camera: Any = UnisisNoopSensor(
-                kind="scene_camera",
-                reason=f"no physics scene camera on backend={backend_name}",
-            )
-        else:
-            try:
-                backend_camera = self._backend.add_scene_camera(scene, cfg)
-            except (NotImplementedError, RuntimeError) as exc:
-                log_backend_unsupported(
-                    "Physics-engine scene cameras (RGB/depth)",
-                    backend_name,
-                    detail=(
-                        f"Backend refused scene camera ({exc}). "
-                        "A no-op handle is registered so Unity sync / YAML load can continue."
-                    ),
-                    once_key=f"{backend_name}:scene_camera:fallback",
-                )
-                backend_camera = UnisisNoopSensor(
-                    kind="scene_camera",
-                    reason=str(exc),
-                )
+        backend_camera = self._backend.add_scene_camera(scene, cfg)
         self._sensor_counter += 1
         handle_id = f"scene_cam_{self._sensor_counter}"
         self._sensor_handles[handle_id] = (backend_camera, cfg, "scene_camera")
@@ -1551,83 +1405,9 @@ class Unisis:
         kind = stored[2] if len(stored) > 2 else "entity_sensor"
         if source == FrameSource.UNITY:
             return self._fetch_unity_camera_frame_blocking(handle_id, timeout_s)
-        if is_noop_sensor(backend_obj):
-            if kind == "tactile" or config.get("type") == "tactile":
-                return empty_tactile_output()
-            return empty_camera_output()
         if kind == "scene_camera":
             return self._backend.get_scene_camera_output(scene, backend_obj, config)
         return self._backend.get_sensor_output(scene, backend_obj, config)
-
-    def list_rgb_camera_handles(self) -> List[str]:
-        """Return handle_ids for RGB cameras (entity sensors and scene cameras, not tactile)."""
-        out: List[str] = []
-        for handle_id, stored in self._sensor_handles.items():
-            config = stored[1] if len(stored) > 1 else {}
-            kind = stored[2] if len(stored) > 2 else "entity_sensor"
-            if kind == "tactile" or str(config.get("type", "")).strip().lower() == "tactile":
-                continue
-            if kind in ("entity_sensor", "scene_camera"):
-                out.append(handle_id)
-                continue
-            if str(config.get("type", "camera")).strip().lower() == "camera":
-                out.append(handle_id)
-        return out
-
-    def list_tactile_handles(self) -> List[str]:
-        """Return handle_ids for tactile sensors."""
-        out: List[str] = []
-        for handle_id, stored in self._sensor_handles.items():
-            config = stored[1] if len(stored) > 1 else {}
-            kind = stored[2] if len(stored) > 2 else "entity_sensor"
-            if kind == "tactile" or str(config.get("type", "")).strip().lower() == "tactile":
-                out.append(handle_id)
-        return out
-
-    def collect_rgb_frames(
-        self,
-        handle_ids: Optional[List[str]] = None,
-        *,
-        source: FrameSource = FrameSource.PHYSICS,
-    ) -> Dict[str, Any]:
-        """Read RGB frames for multiple cameras.
-
-        Returns ``{handle_id: rgb_ndarray_or_None}``. When ``handle_ids`` is None,
-        uses :meth:`list_rgb_camera_handles`. Compatible with existing
-        ``get_sensor_output`` / DefaultCollector flows.
-        """
-        ids = (
-            list(handle_ids)
-            if handle_ids is not None
-            else self.list_rgb_camera_handles()
-        )
-        frames: Dict[str, Any] = {}
-        for handle_id in ids:
-            out = self.get_sensor_output(handle_id, source=source)
-            frames[handle_id] = out.get("rgb") if isinstance(out, dict) else None
-        return frames
-
-    def collect_tactile_outputs(
-        self,
-        handle_ids: Optional[List[str]] = None,
-        *,
-        source: FrameSource = FrameSource.PHYSICS,
-    ) -> Dict[str, Any]:
-        """Read tactile outputs for multiple sensors.
-
-        Returns ``{handle_id: {\"displacement\", \"n_probes\"}}``. When ``handle_ids``
-        is None, uses :meth:`list_tactile_handles`.
-        """
-        ids = (
-            list(handle_ids)
-            if handle_ids is not None
-            else self.list_tactile_handles()
-        )
-        outputs: Dict[str, Any] = {}
-        for handle_id in ids:
-            out = self.get_sensor_output(handle_id, source=source)
-            outputs[handle_id] = out if isinstance(out, dict) else {}
-        return outputs
 
     def get_sensor_output_async(
         self,
@@ -1651,88 +1431,6 @@ class Unisis:
         ex = self._ensure_sensor_io_executor()
         return ex.submit(self._fetch_unity_camera_frame_blocking, handle_id, timeout_s)
 
-    def apply_unity_camera_sensor_pose(self, cmd: Dict[str, Any]) -> bool:
-        """
-        Apply a live camera pose edit from Unity into this Unisis instance's sensor config.
-
-        Expected cmd keys: type=camera_sensor_pose, handle_id, pos[3], lookat[3], optional fov/up.
-        Mutates the same dict registered at add_scene_camera / add_entity_sensor so subsequent
-        dataset metadata and re-sync use the calibrated pose without restart.
-        """
-        if not isinstance(cmd, dict):
-            return False
-        handle_id = cmd.get("handle_id")
-        if not isinstance(handle_id, str) or not handle_id:
-            return False
-        if handle_id not in self._sensor_handles:
-            return False
-        stored = self._sensor_handles[handle_id]
-        config = stored[1] if len(stored) > 1 else None
-        if not isinstance(config, dict):
-            return False
-
-        pos = cmd.get("pos")
-        lookat = cmd.get("lookat")
-        if isinstance(pos, (list, tuple)) and len(pos) >= 3:
-            config["pos"] = [float(pos[0]), float(pos[1]), float(pos[2])]
-        if isinstance(lookat, (list, tuple)) and len(lookat) >= 3:
-            config["lookat"] = [float(lookat[0]), float(lookat[1]), float(lookat[2])]
-        if "fov" in cmd and cmd.get("fov") is not None:
-            try:
-                fov = float(cmd["fov"])
-                if fov > 1e-3:
-                    config["fov"] = fov
-            except (TypeError, ValueError):
-                pass
-        up = cmd.get("up")
-        if isinstance(up, (list, tuple)) and len(up) >= 3:
-            config["up"] = [float(up[0]), float(up[1]), float(up[2])]
-        unity_euler = cmd.get("unity_euler")
-        if isinstance(unity_euler, (list, tuple)) and len(unity_euler) >= 3:
-            config["unity_euler"] = [
-                float(unity_euler[0]),
-                float(unity_euler[1]),
-                float(unity_euler[2]),
-            ]
-
-        backend_obj = stored[0]
-        self._try_update_backend_camera_pose(backend_obj, config)
-        return True
-
-    @staticmethod
-    def _try_update_backend_camera_pose(backend_obj: Any, config: Dict[str, Any]) -> None:
-        """Best-effort: update Genesis/etc. camera pose when the backend object supports it."""
-        if backend_obj is None or is_noop_sensor(backend_obj):
-            return
-        pos = config.get("pos")
-        lookat = config.get("lookat")
-        if not (
-            isinstance(pos, (list, tuple))
-            and len(pos) >= 3
-            and isinstance(lookat, (list, tuple))
-            and len(lookat) >= 3
-        ):
-            return
-        up = config.get("up")
-        set_pose = getattr(backend_obj, "set_pose", None)
-        if not callable(set_pose):
-            return
-        try:
-            kwargs: Dict[str, Any] = {
-                "pos": tuple(float(x) for x in pos[:3]),
-                "lookat": tuple(float(x) for x in lookat[:3]),
-            }
-            if isinstance(up, (list, tuple)) and len(up) >= 3:
-                kwargs["up"] = tuple(float(x) for x in up[:3])
-            set_pose(**kwargs)
-        except TypeError:
-            try:
-                set_pose(tuple(pos[:3]), tuple(lookat[:3]))
-            except Exception:
-                pass
-        except Exception:
-            pass
-
     def _get_camera_sensors_for_sync(self) -> List[Dict[str, Any]]:
         """
         Build list of camera sensor descriptors for Unity sync (entity_sensor and scene_camera).
@@ -1747,70 +1445,44 @@ class Unisis:
                 continue
             pos = list(config.get("pos", (0.05, 0.0, 0.02)))[:3]
             lookat = list(config.get("lookat", (0.2, 0.0, 0.0)))[:3]
-            up_raw = config.get("up", (0.0, 0.0, 1.0))
-            if isinstance(up_raw, (list, tuple)) and len(up_raw) >= 3:
-                up = [float(up_raw[0]), float(up_raw[1]), float(up_raw[2])]
-            else:
-                up = [0.0, 0.0, 1.0]
-            unity_euler = None
-            ue_raw = config.get("unity_euler")
-            if isinstance(ue_raw, (list, tuple)) and len(ue_raw) >= 3:
-                unity_euler = [float(ue_raw[0]), float(ue_raw[1]), float(ue_raw[2])]
             res = config.get("res", (320, 240))
             if isinstance(res, (list, tuple)) and len(res) >= 2:
                 res = [int(res[0]), int(res[1])]
             else:
                 res = [320, 240]
             fov = float(config.get("fov", 60.0))
-            # Optional Unity PiP feeds; omit → Unity keeps legacy rgb+depth+segment.
-            outputs = config.get("outputs")
-            if isinstance(outputs, str):
-                outputs = [outputs]
-            if isinstance(outputs, (list, tuple)):
-                outputs = [
-                    str(x).strip().lower()
-                    for x in outputs
-                    if str(x).strip()
-                ]
-            else:
-                outputs = None
-
-            entry: Dict[str, Any]
             if kind == "scene_camera":
-                entry = {
-                    "kind": "scene_camera",
-                    "handle_id": handle_id,
-                    "entity_idx": -1,
-                    "link_idx_local": -1,
-                    "pos": pos,
-                    "lookat": lookat,
-                    "up": up,
-                    "res": res,
-                    "fov": fov,
-                }
+                out.append(
+                    {
+                        "kind": "scene_camera",
+                        "handle_id": handle_id,
+                        "entity_idx": -1,
+                        "link_idx_local": -1,
+                        "pos": pos,
+                        "lookat": lookat,
+                        "res": res,
+                        "fov": fov,
+                    }
+                )
             else:
                 entity_idx = stored[3] if len(stored) > 3 else None
                 link_idx_local = stored[4] if len(stored) > 4 else None
                 link_name = config.get("link", "")
-                entry = {
-                    "kind": "entity_sensor",
-                    "handle_id": handle_id,
-                    "entity_idx": entity_idx if entity_idx is not None else -1,
-                    "link_name": link_name,
-                    "link_idx_local": int(link_idx_local)
-                    if link_idx_local is not None
-                    else -1,
-                    "pos": pos,
-                    "lookat": lookat,
-                    "up": up,
-                    "res": res,
-                    "fov": fov,
-                }
-            if unity_euler is not None:
-                entry["unity_euler"] = unity_euler
-            if outputs:
-                entry["outputs"] = outputs
-            out.append(entry)
+                out.append(
+                    {
+                        "kind": "entity_sensor",
+                        "handle_id": handle_id,
+                        "entity_idx": entity_idx if entity_idx is not None else -1,
+                        "link_name": link_name,
+                        "link_idx_local": int(link_idx_local)
+                        if link_idx_local is not None
+                        else -1,
+                        "pos": pos,
+                        "lookat": lookat,
+                        "res": res,
+                        "fov": fov,
+                    }
+                )
         return out
 
     def _get_tactile_sensors_for_sync(self) -> List[Dict[str, Any]]:
@@ -1823,9 +1495,6 @@ class Unisis:
         for handle_id, stored in self._sensor_handles.items():
             kind = stored[2] if len(stored) > 2 else "entity_sensor"
             if kind != "tactile":
-                continue
-            if is_noop_sensor(stored[0]):
-                # No live probes on this backend — skip Unity tactile overlay.
                 continue
             config = stored[1]
             entity_idx = stored[3] if len(stored) > 3 else None

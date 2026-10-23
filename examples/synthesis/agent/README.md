@@ -32,7 +32,7 @@ uv run python examples/synthesis/agent/record_agent_dataset_batch.py \
   --camera-lookat 0.6007 -0.3237 0.9714 \
   --camera-fov 40.00
 
-CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=2 lerobot-train \
+CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=2 uv run --extra train --with 'lerobot[smolvla]>=0.6.1' lerobot-train \
   --dataset.repo_id=local/002_living_room \
   --dataset.root=/home/lky/unisis/output/agent_datasets/record_data/002_living_room \
   --dataset.use_imagenet_stats=false \
@@ -584,7 +584,7 @@ Replay 只使用数据集中的 7D action；数据集相机图像不参与控制
 ## Eval SmolVLA Agent
 
 ```bash
-uv run python examples/synthesis/eval/eval_smolvla_agent.py \
+uv run --with 'lerobot[smolvla]>=0.6.1' python examples/synthesis/eval/eval_smolvla_agent.py \
   --policy.path=<EXAMPLE_POLICY_PATH> \
   --policy.device=cpu \
   --policy.empty-cameras=1 \
@@ -672,7 +672,7 @@ uv run python examples/synthesis/eval/eval_smolvla_agent.py \
 该脚本不启动 Genesis，而是把数据集中的真实 frame 直接送入 checkpoint：
 
 ```bash
-uv run python examples/synthesis/agent/debug/debug_smolvla_gripper.py \
+uv run --with 'lerobot[smolvla]>=0.6.1' python examples/synthesis/agent/debug/debug_smolvla_gripper.py \
   --policy-path <EXAMPLE_POLICY_PATH> \
   --dataset-root <EXAMPLE_DATASET_ROOT> \
   --episode-index 0 \

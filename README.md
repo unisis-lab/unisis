@@ -17,38 +17,111 @@ Install the base requirements:
 uv sync
 ```
 
-### Optional: Genesis Backend
+### Genesis Backend
 
-If you want to use Genesis as the backend, install the additional dependencies:
+Genesis is included in the default dependencies:
 
 ```bash
-uv sync --extra genesis
+uv sync
 ```
 
 To verify the Genesis installation, you can run:
 
 ```bash
-uv run python examples/unisis_example_genesis.py
+uv run python -m examples.basic.record_lerobot_g --cpu
 ```
 
-### Optioal: Data Record
+### Newton scene cameras
 
-If you want to use LeRobot data type record, install the additional deps:
-```
-uv sync --extra record-lerobot
+Install Newton with `uv sync --extra newton`. Scene cameras render headlessly
+through Newton 1.6's
+[SensorTiledCamera](https://newton-physics.github.io/newton/1.6.0/api/_generated/newton.sensors.SensorTiledCamera.html),
+on the simulation device, without an OpenGL viewer or Unity:
+
+```python
+from unisis import Unisis
+from unisis.engine.config import Device
+
+sim = Unisis(backend="newton", device=Device.CPU, service=None)
+sim.initialize()
+sim.add_entity({"id": "box", "type": "box", "size": [0.5, 0.5, 0.5],
+                "position": [0, 0, 0.5]})
+sim.create_scene(auto_build=False, show_viewer=False, enable_unity_sync=False)
+try:
+    camera = sim.add_scene_camera({
+        "pos": [0, -3, 1], "lookat": [0, 0, 0.5], "up": [0, 0, 1],
+        "res": [320, 240], "fov": 60, "near": 0.05, "far": 100,
+        "output": ["rgb", "depth"],
+    })
+    sim.build_scene()
+    sim.step()
+    frame = sim.get_sensor_output(camera)
+finally:
+    sim.close_scene()
 ```
 
-And you can use Lerobot Viz to visualize the recorded dataset:
+Register cameras before `build_scene()`. `res` is `[width, height]`; `fov` is
+the vertical field of view in degrees. Frames contain NumPy RGB `uint8`
+arrays shaped `(height, width, 3)` and optional `float32` depth arrays shaped
+`(height, width)`. Depth is distance along the camera's forward axis in meters;
+background and far-clipped pixels have depth `far` and black RGB. Omitting
+`depth` from `output` returns `depth=None`. Frames reflect the current state,
+including after reset. The first read initializes the renderer and may compile
+Warp kernels. As with Genesis, `GUI=True` displays RGB and requested depth
+previews on each frame read when a display is available, independently of
+`show_viewer`. Scene closure releases the camera buffers and preview windows.
+`debug=True` labels the preview; Newton uses the same renderer for all cameras.
+Entity-attached Newton cameras remain unsupported.
+
+### Mesh colors and textures
+
+Mesh assets retain authored base colors and textures without backend-specific
+material-grouping options in the scene YAML. Use the declared Genesis 1.4.3
+dependency: older Genesis versions can collapse distinct GLB materials into the
+first material. The adapter preserves Genesis's source-node collision grouping;
+explicit grouping options still take precedence.
+
+Newton scene cameras enable imported textures. Textured meshes with no authored
+base-color factor use neutral white, and RGB textures receive an opaque alpha
+channel required by the Newton camera. Existing RGBA textures and base-color
+factors are preserved. `surface_color: [r, g, b]` explicitly replaces a mesh's
+imported colors and textures on both backends. Lighting and shading can differ
+between renderers; these rules preserve asset color inputs, not identical pixels.
+
+### Data recording
+
+LeRobot 0.6.1 dataset recording and visualization are included in `uv sync`.
+Recording writes directly through the official `LeRobotDataset` API; there is
+no separate export step.
+
+Run the Python API example:
+
+```bash
+uv run python examples/basic/record_lerobot_g.py
 ```
-python -m lerobot.scripts.lerobot_dataset_viz \
-  --repo-id user/my_dataset \
-  --root outputs/user/my_dataset \
+
+For synthesis workflows, use `UnisisBaseEnv.start_dataset_recording()` (see
+`examples/synthesis/recorder/record_cube_dataset.py`). The custom recorder,
+exporter, and `unisis` CLI have been removed.
+
+To visualize a recorded dataset:
+
+```bash
+uv run python -m lerobot.scripts.lerobot_dataset_viz \
+  --repo-id test/LerobotDataset \
+  --root outputs/test/LerobotDataset \
   --episode-index 0 \
   --mode local \
-  --num-workers 0 \
-  --tolerance-s 10 \
-  --display-compressed-images false
+  --num-workers 0
 ```
+
+Model-specific dependencies are installed only when running that model. For
+SmolVLA training:
+
+```bash
+uv run --extra train --with 'lerobot[smolvla]>=0.6.1' python examples/synthesis/train/train_smolvla_lerobot.py --help
+```
+
 ### All extras
 ```bash
 CFLAGS="-fno-define-target-os-macros" uv sync --all-extras
@@ -68,10 +141,11 @@ To deploy the code from `unisis/app/unity` to your Unity project, follow these s
 To start a scene with Unisis, you can use the following command:
 
 ```
-!uv run python examples/control_franka_with_plugin.py -v --unity-sync --cpu
+uv run python examples/robot/h1_walk_g.py -b g -c -v
 ```
 
-**Note:** Soon, we will provide a command-line interface based on unisis to launch the backend.
+Use the Python APIs and example scripts to launch simulations. See the
+[example index](examples/README.md) for the maintained entrypoints.
 
 ## Development
 Always run a formatter on your code before committing.
