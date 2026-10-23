@@ -6,9 +6,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from unisis.utils.realsense_frame_replay import PinholeIntrinsics, replay_rgbd_frame
-from unisis.utils.realsense_franka_stream import target_from_packet
-from unisis.utils.realsense_franka_retarget import FrankaTeleopCalibration, _matrix_from_quat_wxyz
+from unisis.teleop.devices.realsense.frame_replay import PinholeIntrinsics, replay_rgbd_frame
+from unisis.teleop.devices.realsense.stream_franka import target_from_packet
+from unisis.teleop.retarget.franka import FrankaTeleopCalibration, _matrix_from_quat_wxyz
 
 
 FIXTURES = Path(__file__).parent / "fixtures" / "franka_rgbd"

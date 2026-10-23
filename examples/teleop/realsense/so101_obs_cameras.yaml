@@ -1,0 +1,30 @@
+# Unity calib dump (Save poses → YAML). Loaded by so101_purple_die on start.
+# Roles: camera1=front scene, camera2=wrist entity, camera3=side scene.
+camera1:
+  kind: scene_camera
+  pos: [0.143555, 0.404061, 1.130527]
+  lookat: [0.103554, -0.322541, 0.766453]
+  up: [-0.015718, -0.44861, 0.893589]
+  unity_euler: [26.57908, 356.8489, 357.6873]
+  fov: 42
+  res: [640, 480]
+  outputs: [rgb]
+camera2:
+  kind: entity_sensor
+  link: gripper_link
+  pos: [0.003286, -0.049829, -0.020213]
+  lookat: [0.020369, 0.014139, -0.222191]
+  up: [0.077152, -0.95235, -0.295092]
+  unity_euler: [71.85049, 165.0477, 161.3213]
+  fov: 86
+  res: [640, 480]
+  outputs: [rgb]
+camera3:
+  kind: scene_camera
+  pos: [0.553122, -0.057987, 1.077622]
+  lookat: [-0.113976, 0.027116, 0.873561]
+  up: [0.296774, -0.038393, 0.954176]
+  unity_euler: [16.87957, 262.7299, 355.662]
+  fov: 42
+  res: [640, 480]
+  outputs: [rgb]

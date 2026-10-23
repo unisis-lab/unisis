@@ -133,11 +133,12 @@ class NewtonEntity(BaseEntity):
         return bool(getattr(sc, "_built", False)) and sc.model is not None
 
     def _apply_kinematic_pose_if_needed(self) -> None:
+        """Push Unisis pose into Newton free-joint coords (primitives + floating URDF)."""
         be = self._backend_entity
         if (
             be is not None
-            and getattr(be, "is_kinematic_primitive", False)
             and self._backend_built()
+            and int(getattr(be, "kinematic_joint_q_start", -1)) >= 0
         ):
             be.apply_kinematic_pose_from_unisis(self._position, self._rotation)
 
@@ -254,6 +255,76 @@ class NewtonEntity(BaseEntity):
         if be is None or not getattr(be, "expose_joints", False):
             return 0
         return len(getattr(be, "_global_dof_indices", []) or [])
+
+    def get_AABB(self) -> Optional[np.ndarray]:
+        """World AABB as ``(2, 3)`` ``[min, max]`` for EE aim-disc raycasts."""
+        be = self._backend_entity
+        cfg = self.config if isinstance(self.config, dict) else {}
+        et = str(self.type or cfg.get("type") or "").strip().lower()
+
+        # Primitives: cheap config extents around the live root pose.
+        if et == "cylinder":
+            pos = np.asarray(self.get_pos(), dtype=np.float64).reshape(3)
+            r = float(cfg.get("radius", 0.05))
+            h = float(cfg.get("height", 0.1))
+            half = 0.5 * h
+            return np.array(
+                [
+                    [pos[0] - r, pos[1] - r, pos[2] - half],
+                    [pos[0] + r, pos[1] + r, pos[2] + half],
+                ],
+                dtype=np.float64,
+            )
+        if et == "box":
+            pos = np.asarray(self.get_pos(), dtype=np.float64).reshape(3)
+            size = cfg.get("size") or cfg.get("extents") or [0.1, 0.1, 0.1]
+            hx, hy, hz = [0.5 * float(v) for v in list(size)[:3]]
+            return np.array(
+                [
+                    [pos[0] - hx, pos[1] - hy, pos[2] - hz],
+                    [pos[0] + hx, pos[1] + hy, pos[2] + hz],
+                ],
+                dtype=np.float64,
+            )
+        if et == "plane" or bool(getattr(be, "is_static_plane", False)):
+            pos = np.asarray(self.get_pos(), dtype=np.float64).reshape(3)
+            return np.array(
+                [
+                    [pos[0] - 50.0, pos[1] - 50.0, pos[2] - 0.02],
+                    [pos[0] + 50.0, pos[1] + 50.0, pos[2] + 0.02],
+                ],
+                dtype=np.float64,
+            )
+
+        # Mesh / robot: union Newton shape collision AABBs for this body span.
+        if be is None or be._scene is None or be._scene.model is None:
+            return None
+        if be.body_start >= be.body_end:
+            return None
+        model = be._scene.model
+        lower = getattr(model, "shape_collision_aabb_lower", None)
+        upper = getattr(model, "shape_collision_aabb_upper", None)
+        shape_body = getattr(model, "shape_body", None)
+        if lower is None or upper is None or shape_body is None:
+            return None
+        lo_np = lower.numpy()
+        up_np = upper.numpy()
+        body_np = shape_body.numpy()
+        mins: Optional[np.ndarray] = None
+        maxs: Optional[np.ndarray] = None
+        for si in range(int(getattr(model, "shape_count", 0) or len(body_np))):
+            bi = int(body_np[si])
+            if bi < be.body_start or bi >= be.body_end:
+                continue
+            lo = np.asarray(lo_np[si], dtype=np.float64).reshape(3)
+            up = np.asarray(up_np[si], dtype=np.float64).reshape(3)
+            if not np.all(np.isfinite(lo)) or not np.all(np.isfinite(up)):
+                continue
+            mins = lo.copy() if mins is None else np.minimum(mins, lo)
+            maxs = up.copy() if maxs is None else np.maximum(maxs, up)
+        if mins is None or maxs is None:
+            return None
+        return np.stack([mins, maxs], axis=0)
 
     def get_joint_names(self) -> List[str]:
         be = self._backend_entity
@@ -441,14 +512,19 @@ class NewtonEntity(BaseEntity):
         )
         m = be._scene.model
         ctl = be._scene.control
-        m_pos = m.joint_target_pos.numpy()
-        c_pos = ctl.joint_target_pos.numpy()
+        # Newton 1.5 renamed joint_target_pos/vel → joint_target_q/qd.
+        _pos = getattr(m, "joint_target_q", None) or m.joint_target_pos
+        _cpos = getattr(ctl, "joint_target_q", None) or ctl.joint_target_pos
+        _vel = getattr(m, "joint_target_qd", None) or m.joint_target_vel
+        _cvel = getattr(ctl, "joint_target_qd", None) or getattr(
+            ctl, "joint_target_vel", None
+        )
+        m_pos = _pos.numpy()
+        c_pos = _cpos.numpy()
         m_ke = m.joint_target_ke.numpy()
         m_kd = m.joint_target_kd.numpy()
-        m_vel = m.joint_target_vel.numpy()
-        c_vel = (
-            ctl.joint_target_vel.numpy() if ctl.joint_target_vel is not None else None
-        )
+        m_vel = _vel.numpy()
+        c_vel = _cvel.numpy() if _cvel is not None else None
         has_mode = m.joint_target_mode is not None
         if has_mode:
             m_mode = m.joint_target_mode.numpy()
@@ -475,13 +551,13 @@ class NewtonEntity(BaseEntity):
                 c_vel[g] = 0.0
             if m_mode is not None and g < len(m_mode):
                 m_mode[g] = _NEWTON_JOINT_TARGET_POSITION
-        m.joint_target_pos.assign(m_pos)
-        ctl.joint_target_pos.assign(c_pos)
+        _pos.assign(m_pos)
+        _cpos.assign(c_pos)
         m.joint_target_ke.assign(m_ke)
         m.joint_target_kd.assign(m_kd)
-        m.joint_target_vel.assign(m_vel)
-        if c_vel is not None:
-            ctl.joint_target_vel.assign(c_vel)
+        _vel.assign(m_vel)
+        if c_vel is not None and _cvel is not None:
+            _cvel.assign(c_vel)
         if m_mode is not None:
             m.joint_target_mode.assign(m_mode)
 
@@ -605,7 +681,9 @@ class NewtonEntity(BaseEntity):
             model=m,
             n_problems=1,
             objectives=objectives,
-            lambda_initial=0.1,
+            # Matches newton.examples franka_cable_ik_pick_place; 0.1 over-damps and
+            # leaves the arm short of the target (looks locked / fully extended).
+            lambda_initial=0.05,
             jacobian_mode=ik.IKJacobianType.ANALYTIC,
         )
         self._ik_work = wp.zeros((1, m.joint_coord_count), dtype=wp.float32, device=dev)
@@ -632,7 +710,8 @@ class NewtonEntity(BaseEntity):
             raise NotImplementedError(f"newton.ik is not available: {e}") from e
 
         return_error = bool(kwargs.pop("return_error", False))
-        max_iters = int(kwargs.pop("ik_iterations", kwargs.pop("max_iterations", 24)))
+        # 24 LM iterations per solve is what the official Newton Franka IK demos use.
+        max_iters = max(1, int(kwargs.pop("ik_iterations", kwargs.pop("max_iterations", 24))))
         init_qpos = kwargs.pop("init_qpos", None)
         link_off = kwargs.pop("link_offset", (0.0, 0.0, 0.0))
 
@@ -669,6 +748,21 @@ class NewtonEntity(BaseEntity):
         )
         self._ensure_newton_ik_solver(ee_body, use_rot, link_off_wp)
 
+        # Live pose after dynamics lives in state.joint_q; model.joint_q can lag.
+        # Seed / restore from state so IK matches what teleop actually sees.
+        st0 = scene.state_0
+        if st0 is not None and st0.joint_q is not None:
+            live_q = np.asarray(st0.joint_q.numpy(), dtype=np.float32).reshape(-1)
+            live_qd = (
+                np.asarray(st0.joint_qd.numpy(), dtype=np.float32).reshape(-1)
+                if st0.joint_qd is not None
+                else np.asarray(m.joint_qd.numpy(), dtype=np.float32).reshape(-1)
+            )
+            m.joint_q.assign(live_q.astype(m.joint_q.numpy().dtype, copy=False))
+            m.joint_qd.assign(live_qd.astype(m.joint_qd.numpy().dtype, copy=False))
+        jq_saved = np.asarray(m.joint_q.numpy(), dtype=np.float32).reshape(-1).copy()
+        qd_saved = np.asarray(m.joint_qd.numpy(), dtype=np.float32).reshape(-1).copy()
+
         newton.eval_fk(m, m.joint_q, m.joint_qd, scene.state_0)
 
         tp = wp.vec3(
@@ -679,10 +773,11 @@ class NewtonEntity(BaseEntity):
         assert self._ik_pos_obj is not None
         self._ik_pos_obj.set_target_position(0, tp)
         if use_rot and self._ik_rot_obj is not None:
+            # Unisis / teleop use wxyz; Newton IKObjectiveRotation expects xyzw.
             w, x, y, z = [float(v) for v in target_quat[:4]]  # type: ignore[index]
             self._ik_rot_obj.set_target_rotation(0, wp.vec4(x, y, z, w))
 
-        q_seed = np.asarray(m.joint_q.numpy(), dtype=np.float32).reshape(-1).copy()
+        q_seed = jq_saved.copy()
         if init_qpos is not None:
             init = np.asarray(init_qpos, dtype=np.float32).flatten()
             motor_local = self.get_joint_indices(None)
@@ -700,16 +795,15 @@ class NewtonEntity(BaseEntity):
         self._ik_solver.step(self._ik_work, self._ik_work, iterations=max_iters)
 
         out = self._ik_work.numpy()[0].copy()
-        q_prev = np.asarray(m.joint_q.numpy(), dtype=np.float32).reshape(-1)
         for i in range(len(out)):
             if i not in coord_keep:
-                out[i] = q_prev[i]
+                out[i] = jq_saved[i]
 
         jq_tgt_dtype = m.joint_q.numpy().dtype
         merged_jq = np.asarray(out, dtype=jq_tgt_dtype)
         m.joint_q.assign(merged_jq)
 
-        qd_np = np.asarray(m.joint_qd.numpy(), dtype=np.float32).copy()
+        qd_np = np.asarray(qd_saved, dtype=np.float32).copy()
         entity_dof = set(be._global_dof_indices)
         for d in range(len(qd_np)):
             if d in entity_dof:
@@ -717,21 +811,50 @@ class NewtonEntity(BaseEntity):
         m.joint_qd.assign(qd_np.astype(m.joint_qd.numpy().dtype, copy=False))
 
         newton.eval_fk(m, m.joint_q, m.joint_qd, scene.state_0)
+
+        # Read motor DOFs from the IK solution vector directly. ``get_dof_positions``
+        # reads ``state.joint_q``, which eval_fk does not update — returning the old
+        # pose made every teleop candidate look wrong and fight the mutated FK.
+        motor_local = self.get_joint_indices(None)
+        motor_q_list: List[float] = []
+        for li in motor_local:
+            if li < 0 or li >= len(be._global_q_coord_indices):
+                continue
+            qi = be._global_q_coord_indices[li]
+            motor_q_list.append(float(out[qi]) if qi < len(out) else 0.0)
+        motor_q = np.asarray(motor_q_list, dtype=np.float64).reshape(-1)
+
+        ee_err = None
+        if return_error:
+            row = scene.state_0.body_q.numpy()[ee_body]
+            ee_p = np.array(row[:3], dtype=np.float64)
+            ee_err = float(
+                np.linalg.norm(ee_p - np.asarray(target_pos[:3], dtype=np.float64))
+            )
+
+        # Restore pre-IK state so physics continues from the real pose.
+        m.joint_q.assign(np.asarray(jq_saved, dtype=jq_tgt_dtype))
+        m.joint_qd.assign(np.asarray(qd_saved, dtype=m.joint_qd.numpy().dtype))
+        # eval_fk updates body_q only; teleop reads state.joint_q — keep them in sync.
+        if scene.state_0 is not None and scene.state_0.joint_q is not None:
+            scene.state_0.joint_q.assign(np.asarray(jq_saved, dtype=jq_tgt_dtype))
+            if scene.state_0.joint_qd is not None:
+                scene.state_0.joint_qd.assign(
+                    np.asarray(qd_saved, dtype=m.joint_qd.numpy().dtype)
+                )
+        if scene.state_1 is not None and scene.state_1.joint_q is not None:
+            scene.state_1.joint_q.assign(np.asarray(jq_saved, dtype=jq_tgt_dtype))
+            if scene.state_1.joint_qd is not None:
+                scene.state_1.joint_qd.assign(
+                    np.asarray(qd_saved, dtype=m.joint_qd.numpy().dtype)
+                )
+        newton.eval_fk(m, m.joint_q, m.joint_qd, scene.state_0)
         if scene.state_1 is not None:
             newton.eval_fk(m, m.joint_q, m.joint_qd, scene.state_1)
 
-        motor_q = np.asarray(
-            self.get_dof_positions(self.get_joint_indices(None)),
-            dtype=np.float64,
-        ).reshape(-1)
-
         if not return_error:
             return (motor_q,)
-
-        row = scene.state_0.body_q.numpy()[ee_body]
-        ee_p = np.array(row[:3], dtype=np.float64)
-        err = float(np.linalg.norm(ee_p - np.asarray(target_pos[:3], dtype=np.float64)))
-        return (motor_q, err)
+        return (motor_q, float(ee_err if ee_err is not None else 0.0))
 
     def get_link(self, link_id: Union[int, str]) -> Optional[Any]:
         links = self.get_links()

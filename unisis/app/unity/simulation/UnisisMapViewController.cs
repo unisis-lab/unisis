@@ -6,8 +6,9 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 /// <summary>
-/// Global map camera: digit 0 = macro global, 1–9 = regions (connections.yaml map_views).
-/// ESC after scene focus returns to the active region, not necessarily global.
+/// Region overview camera: digits 1–9 fly to <c>map_views.regions</c> (connections.yaml).
+/// No top-level global panorama; startup defaults to the first region.
+/// ESC after scene focus returns to the active region overview.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class UnisisMapViewController : MonoBehaviour
@@ -17,7 +18,7 @@ public sealed class UnisisMapViewController : MonoBehaviour
     /// <summary>Fired after <see cref="ApplySettings"/> completes.</summary>
     public static event Action SettingsApplied;
 
-    /// <summary>Fired when the active map region key changes (0 = global, 1–9 = region).</summary>
+    /// <summary>Fired when the active map region key changes (1–9).</summary>
     public static event Action RegionViewChanged;
 
     [SerializeField] UnisisMapViewSettings settings = new UnisisMapViewSettings();
@@ -26,14 +27,14 @@ public sealed class UnisisMapViewController : MonoBehaviour
     bool _hasActiveRegion;
 
     public int ActiveRegionKey => _activeRegionKey;
-    public bool HasConfiguredViews => settings != null && settings.HasAnyPose;
-    public bool HasGlobalPanorama => settings != null && settings.HasGlobalPose;
+    public bool HasConfiguredViews => settings != null && settings.HasAnyRegion;
+    /// <summary>Legacy: global panorama is no longer used.</summary>
+    public bool HasGlobalPanorama => false;
 
-    /// <summary>God view at map_views.global (digit 0 / 大全景).</summary>
-    public bool IsGlobalPanoramaView =>
-        UnisisFocusModeInput.IsGodView && _hasActiveRegion && _activeRegionKey == 0;
+    /// <summary>Always false — global panorama removed.</summary>
+    public bool IsGlobalPanoramaView => false;
 
-    /// <summary>God view at a numbered region (digits 1–9).</summary>
+    /// <summary>Region overview (digits 1–9), not workstation focus.</summary>
     public bool IsRegionOverviewView =>
         UnisisFocusModeInput.IsGodView && _hasActiveRegion && _activeRegionKey >= 1;
 
@@ -43,6 +44,16 @@ public sealed class UnisisMapViewController : MonoBehaviour
         {
             CollectNavigableRegions(_regionScratch);
             return _regionScratch.Count > 0;
+        }
+    }
+
+    /// <summary>Count of digit-key regions (1–9) from map_views.</summary>
+    public int NavigableRegionCount
+    {
+        get
+        {
+            CollectNavigableRegions(_regionScratch);
+            return _regionScratch.Count;
         }
     }
 
@@ -65,16 +76,32 @@ public sealed class UnisisMapViewController : MonoBehaviour
             Instance = null;
     }
 
+    /// <summary>First valid region key in YAML order (sorted by key), or -1.</summary>
+    public int GetDefaultRegionKey()
+    {
+        CollectNavigableRegions(_regionScratch);
+        return _regionScratch.Count > 0 ? _regionScratch[0].key : -1;
+    }
+
     public void ApplySettings(UnisisMapViewSettings mapViews)
     {
         settings = mapViews ?? new UnisisMapViewSettings();
-        _activeRegionKey = 0;
-        _hasActiveRegion = settings.HasGlobalPose;
-
-        if (UnisisFocusModeInput.IsGodView && settings.HasGlobalPose)
-            RequestRegionView(0, forceFly: true);
+        int defaultKey = GetDefaultRegionKey();
+        if (defaultKey >= 1)
+        {
+            _activeRegionKey = defaultKey;
+            _hasActiveRegion = true;
+            if (UnisisFocusModeInput.IsGodView)
+                RequestRegionView(defaultKey, forceFly: true);
+            else
+                RegionViewChanged?.Invoke();
+        }
         else
+        {
+            _activeRegionKey = 0;
+            _hasActiveRegion = false;
             RegionViewChanged?.Invoke();
+        }
 
         SettingsApplied?.Invoke();
     }
@@ -106,12 +133,6 @@ public sealed class UnisisMapViewController : MonoBehaviour
         if (Keyboard.current == null)
             return;
 
-        if (Keyboard.current.digit0Key.wasPressedThisFrame)
-        {
-            RequestRegionView(0, forceFly: true);
-            return;
-        }
-
         for (int digit = 1; digit <= 9; digit++)
         {
             if (WasDigitPressed(digit))
@@ -124,12 +145,11 @@ public sealed class UnisisMapViewController : MonoBehaviour
 
     static bool WasDigitPressed(int digit)
     {
-        if (Keyboard.current == null || digit < 0 || digit > 9)
+        if (Keyboard.current == null || digit < 1 || digit > 9)
             return false;
 
         switch (digit)
         {
-            case 0: return Keyboard.current.digit0Key.wasPressedThisFrame;
             case 1: return Keyboard.current.digit1Key.wasPressedThisFrame;
             case 2: return Keyboard.current.digit2Key.wasPressedThisFrame;
             case 3: return Keyboard.current.digit3Key.wasPressedThisFrame;
@@ -170,7 +190,10 @@ public sealed class UnisisMapViewController : MonoBehaviour
 
     public bool RequestRegionView(int key, bool forceFly = false)
     {
-        if (settings == null || !settings.TryGetPose(key, out _, out _))
+        // Key 0 was global panorama; redirect to the default region instead.
+        if (key <= 0)
+            key = GetDefaultRegionKey();
+        if (key < 1 || settings == null || !settings.TryGetPose(key, out _, out _))
             return false;
 
         UnisisFocusModeInput.EnsureRegionOverviewMode(ResolveViewCamera());

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from unisis.utils.realsense_g1_upper_body_retarget import (
+from unisis.teleop.retarget.g1_upper_body import (
     G1UpperBodyRetargeter,
     LOCKED_WAIST,
     camera_point_to_g1_world,

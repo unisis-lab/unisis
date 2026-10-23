@@ -171,6 +171,13 @@ class LeRobotDatasetBackendTests(unittest.TestCase):
     def test_resume_uses_resume_constructor(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             FakeLeRobotDataset.resumed_kwargs = None
+            FakeLeRobotDataset.created_kwargs = None
+            root = os.path.join(tmpdir, "user", "test_dataset")
+            os.makedirs(os.path.join(root, "meta"), exist_ok=True)
+            with open(
+                os.path.join(root, "meta", "info.json"), "w", encoding="utf-8"
+            ) as fh:
+                fh.write("{}")
             backend = LeRobotDatasetBackend(
                 output_dir=tmpdir,
                 repo_id="user/test_dataset",
@@ -186,9 +193,36 @@ class LeRobotDatasetBackendTests(unittest.TestCase):
             )
 
             self.assertIsNotNone(FakeLeRobotDataset.resumed_kwargs)
+            self.assertIsNone(FakeLeRobotDataset.created_kwargs)
             self.assertEqual(
                 FakeLeRobotDataset.resumed_kwargs["repo_id"], "user/test_dataset"
             )
+
+    def test_existing_root_auto_resumes_instead_of_create(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            FakeLeRobotDataset.created_kwargs = None
+            FakeLeRobotDataset.resumed_kwargs = None
+            root = os.path.join(tmpdir, "user", "test_dataset")
+            os.makedirs(os.path.join(root, "meta"), exist_ok=True)
+            with open(os.path.join(root, "meta", "info.json"), "w", encoding="utf-8") as fh:
+                fh.write("{}")
+
+            backend = LeRobotDatasetBackend(
+                output_dir=tmpdir,
+                repo_id="user/test_dataset",
+                fps=30,
+                dataset_cls=FakeLeRobotDataset,
+                resume=False,
+            )
+            backend.start_episode(episode=0)
+            backend.record_step(
+                observation={"observation": {"state": [0.0], "images": {}}},
+                action=[1.0],
+            )
+
+            self.assertIsNone(FakeLeRobotDataset.created_kwargs)
+            self.assertIsNotNone(FakeLeRobotDataset.resumed_kwargs)
+            self.assertEqual(os.environ.get("HF_HUB_OFFLINE"), "1")
 
 
 if __name__ == "__main__":

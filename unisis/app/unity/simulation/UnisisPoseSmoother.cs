@@ -27,20 +27,30 @@ public sealed class UnisisPoseSmoother
         if (transform == null)
             return;
 
-        if (!Enabled || SmoothDurationSeconds <= 0f)
+        int id = transform.GetInstanceID();
+        // A settled/static streamed object must not dirty the render hierarchy every frame.
+        if (transform.localPosition.Equals(targetLocalPos) && transform.localRotation.Equals(targetLocalRot))
         {
-            transform.localPosition = targetLocalPos;
-            transform.localRotation = targetLocalRot;
+            _entries.Remove(id);
             return;
         }
-
-        int id = transform.GetInstanceID();
-        if (!_entries.TryGetValue(id, out Entry entry) || entry.Transform != transform)
+        if (!Enabled || SmoothDurationSeconds <= 0f)
+        {
+            if (!transform.localPosition.Equals(targetLocalPos)) transform.localPosition = targetLocalPos;
+            if (!transform.localRotation.Equals(targetLocalRot)) transform.localRotation = targetLocalRot;
+            _entries.Remove(id);
+            return;
+        }
+        bool existing = _entries.TryGetValue(id, out Entry entry) && entry.Transform == transform;
+        if (!existing)
         {
             entry = new Entry { Transform = transform };
             _entries[id] = entry;
         }
 
+        // Identical packets keep the existing deadline instead of restarting SmoothStep.
+        if (existing && entry.TargetLocalPos.Equals(targetLocalPos) && entry.TargetLocalRot.Equals(targetLocalRot))
+            return;
         entry.StartLocalPos = transform.localPosition;
         entry.StartLocalRot = transform.localRotation;
         entry.TargetLocalPos = targetLocalPos;
@@ -77,8 +87,11 @@ public sealed class UnisisPoseSmoother
 
             float t = Mathf.Clamp01((now - entry.StartTime) / duration);
             float u = Mathf.SmoothStep(0f, 1f, t);
-            entry.Transform.localPosition = Vector3.Lerp(entry.StartLocalPos, entry.TargetLocalPos, u);
-            entry.Transform.localRotation = Quaternion.Slerp(entry.StartLocalRot, entry.TargetLocalRot, u);
+            var position = Vector3.Lerp(entry.StartLocalPos, entry.TargetLocalPos, u);
+            var rotation = Quaternion.Slerp(entry.StartLocalRot, entry.TargetLocalRot, u);
+            if (!entry.Transform.localPosition.Equals(position)) entry.Transform.localPosition = position;
+            if (!entry.Transform.localRotation.Equals(rotation)) entry.Transform.localRotation = rotation;
+            if (t >= 1f) _staleIds.Add(kv.Key);
         }
 
         for (int i = 0; i < _staleIds.Count; i++)

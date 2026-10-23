@@ -84,32 +84,6 @@ class SimOptionsConfig:
 
 
 @dataclass
-class EntitySensorConfig:
-    """
-    Config for a sensor attached to an entity link (e.g. camera on robot mesh).
-    Used by add_entity_sensor(entity, config). link is the link name on the entity.
-
-    Coordinate system: pos and lookat are in simulation (Genesis) frame (x, y, z),
-    NOT Unity. For entity_sensor they are in link-local frame (relative to the link).
-    Unity converts to its convention (x, z, -y) when rendering the sub-view.
-    """
-
-    type: str = "camera"
-    link: str = ""
-    pos: Tuple[float, float, float] = (0.05, 0.0, 0.02)  # Genesis (x, y, z), link-local
-    lookat: Tuple[float, float, float] = (
-        0.2,
-        0.0,
-        0.0,
-    )  # Genesis (x, y, z), link-local
-    res: Tuple[int, int] = (320, 240)
-    fov: float = 60.0
-    near: float = 0.05  # Near clipping plane (passed to Genesis)
-    far: float = 100.0  # Far clipping plane (passed to Genesis)
-    output: Tuple[str, ...] = ("rgb",)  # ("rgb",) or ("rgb", "depth")
-
-
-@dataclass
 class RigidOptionsConfig:
     """Rigid/constraint solver options (e.g. Genesis RigidOptions). Optional, engine-specific."""
 
@@ -360,3 +334,8 @@ def load_default() -> Dict[str, Any]:
         "sim_options": _dict_to_sim_options_config(raw.get("sim_options")),
         "rigid_options": _dict_to_rigid_options_config(raw.get("rigid_options")),
     }
+
+
+# Backward-compatible alias: entity-attached RGB camera config.
+# Canonical type: unisis.sensors.camera.RGBCameraConfig (fov_deg / near_m / far_m).
+from unisis.sensors.camera import RGBCameraConfig as EntitySensorConfig  # noqa: E402

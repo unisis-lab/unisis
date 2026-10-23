@@ -1,13 +1,12 @@
 """
-LIBERO MuJoCo backend for Unisis.
+LIBERO MuJoCo adapter (legacy / not a registered Unisis physics backend).
 
-This backend does NOT reimplement MuJoCo. It adapts LIBERO's robosuite/MuJoCo env
-as a Unisis scene so users can run LIBERO tasks through Unisis' lifecycle.
+LIBERO is a benchmark suite. Do not use ``Unisis(backend="libero")`` — that name
+was removed from ``SUPPORTED_ENGINES``. Prefer ``backend="genesis"`` (and later
+mujoco) with LIBERO scene YAMLs under ``examples/synthesis/libero`` /
+``examples/teleop/realsense/LIBERO``.
 
-Minimal surface area:
-- create_scene(): build a LIBERO ControlEnv / OffScreenRenderEnv from bddl (suite+task_id supported)
-- scene.step(action=...): forwards to env.step(action)
-- scene.render(): returns agentview image for debug UI
+This module remains for optional direct use of the old robosuite/MuJoCo env wrapper.
 """
 
 from __future__ import annotations

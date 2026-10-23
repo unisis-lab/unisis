@@ -338,6 +338,14 @@ class UnitySyncPlugin:
             "unisis": unisis,
         }
         self.server.command_router.process_pending(context)
+        # Teleop / IK often sets arm targets before Unisis.step(); keep Unity joint
+        # overrides winning until their persist window expires.
+        try:
+            from unisis.engine.commands.handler.joint import JointHandler
+
+            JointHandler.reapply_pending_controls(entity_map)
+        except Exception:
+            pass
 
     def register_command_handler(self, handler):
         """

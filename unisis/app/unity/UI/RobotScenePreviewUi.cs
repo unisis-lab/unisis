@@ -436,6 +436,10 @@ public class RobotScenePreviewUi : MonoBehaviour
         string n = go.name;
         if (n.StartsWith("JointSphere_")) return true;
         if (n.Contains("TransformGizmo") || n.StartsWith("IKGizmo_")) return true;
+        if (n.Contains("CameraCalibMoveGizmo") || go.GetComponentInParent<CameraSensorCalibMoveGizmo>() != null)
+            return true;
+        if (go.GetComponentInParent<CameraSensorMarker>() != null)
+            return true;
         return false;
     }
 
@@ -461,6 +465,20 @@ public class RobotScenePreviewUi : MonoBehaviour
         if (top.GetComponentInParent<Button>() != null)
         {
             reason = $"pointer over button ({top.name})";
+            return true;
+        }
+
+        // InputField / Toggle / Slider etc. — must not steal click for scene focus.
+        if (top.GetComponentInParent<Selectable>() != null)
+        {
+            reason = $"pointer over selectable ui ({top.name})";
+            return true;
+        }
+
+        if (top.GetComponentInParent<CameraSensorCalibEditUi>() != null ||
+            (top.transform.root != null && top.transform.root.name == "CameraSensorCalibEditUi"))
+        {
+            reason = "pointer over camera calib editor";
             return true;
         }
 

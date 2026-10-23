@@ -1173,7 +1173,11 @@ class GenesisEntity(BaseEntity):
         return getattr(self._backend_entity, "n_dofs", 0)
 
     def _joint_index(self, name: str) -> int:
-        """Resolve name -> DOF index; cache. Prefer dof_start so indices match backend control API."""
+        """Resolve name -> entity-local DOF index; cache.
+
+        Prefer ``dofs_idx_local`` for control APIs. ``dof_start`` is scene-global and
+        must not be passed to ``control_dofs_position``.
+        """
         if self._joint_name_to_index is None:
             self._joint_name_to_index = {}
         if name in self._joint_name_to_index:
@@ -1181,16 +1185,12 @@ class GenesisEntity(BaseEntity):
         joint = self._backend_entity.get_joint(name) if self._backend_entity else None
         if joint is None:
             raise ValueError(f"Joint not found: {name}")
-        idx = (
-            int(joint.dof_start)
-            if hasattr(joint, "dof_start")
-            else (
-                int(joint.dofs_idx_local[0])
-                if getattr(joint, "dofs_idx_local", None)
-                else None
-            )
-        )
-        if idx is None:
+        local = getattr(joint, "dofs_idx_local", None)
+        if local is not None and len(local) > 0:
+            idx = int(local[0])
+        elif hasattr(joint, "dof_start"):
+            idx = int(joint.dof_start)
+        else:
             raise ValueError(f"Cannot get DOF index for joint: {name}")
         self._joint_name_to_index[name] = idx
         return idx
@@ -1359,6 +1359,72 @@ class GenesisEntity(BaseEntity):
             else:
                 raise
 
+    def _normalize_ik_init_qpos(self, init_qpos: Any) -> Any:
+        """Ensure Genesis IK ``init_qpos`` is shape ``(1, n_qs)`` and keeps caller seed.
+
+        Callers often pass dof-length vectors (or current dofs with a few joints
+        overwritten). Previously a length mismatch dropped the seed entirely and
+        fell back to raw ``get_qpos()``. Always merge into full ``n_qs`` instead.
+        """
+        import numpy as np
+
+        be = self._backend_entity
+        if be is None:
+            return None
+        n_qs = getattr(be, "n_qs", None)
+        n_dofs = getattr(be, "n_dofs", None)
+        if n_qs is None:
+            if init_qpos is None:
+                return None
+            flat = np.asarray(init_qpos, dtype=np.float64).reshape(-1)
+            return flat.reshape(1, -1)
+
+        def _current_qpos() -> np.ndarray | None:
+            if not hasattr(be, "get_qpos"):
+                return None
+            try:
+                q = be.get_qpos()
+                if hasattr(q, "cpu"):
+                    q = q.cpu().numpy()
+                q = np.asarray(q, dtype=np.float64).reshape(-1)
+                return q if q.size == int(n_qs) else None
+            except Exception:
+                return None
+
+        base = _current_qpos()
+        if init_qpos is None:
+            return None if base is None else base.reshape(1, -1)
+
+        flat = np.asarray(init_qpos, dtype=np.float64).reshape(-1)
+        if flat.size == int(n_qs) and np.all(np.isfinite(flat)):
+            return flat.reshape(1, -1)
+
+        # Dof-length seed: map into qpos via set_dofs_position, then read qpos back.
+        if (
+            base is not None
+            and n_dofs is not None
+            and flat.size == int(n_dofs)
+            and np.all(np.isfinite(flat))
+            and hasattr(be, "set_dofs_position")
+            and hasattr(be, "set_qpos")
+        ):
+            try:
+                be.set_dofs_position(flat, list(range(int(n_dofs))))
+                merged = _current_qpos()
+                be.set_qpos(base)
+                if merged is not None and merged.size == int(n_qs):
+                    return merged.reshape(1, -1)
+            except Exception:
+                try:
+                    be.set_qpos(base)
+                except Exception:
+                    pass
+
+        # Already a full qpos but wrong batch shape, or unusable seed → keep base.
+        if base is not None:
+            return base.reshape(1, -1)
+        return None
+
     def inverse_kinematics(
         self,
         target_pos: List[float],
@@ -1377,26 +1443,12 @@ class GenesisEntity(BaseEntity):
         import numpy as np
 
         return_error = kwargs.pop("return_error", False)
-        # Genesis IK expects init_qpos shape (n_envs, n_qs). If caller passed motor-only (e.g. 9), use current full qpos.
-        init_qpos = kwargs.get("init_qpos")
-        n_qs = getattr(self._backend_entity, "n_qs", None)
-        if init_qpos is not None and n_qs is not None:
-            flat = np.asarray(init_qpos).flatten()
-            if len(flat) != n_qs and hasattr(self._backend_entity, "get_qpos"):
-                try:
-                    full_qpos = self._backend_entity.get_qpos()
-                    if hasattr(full_qpos, "cpu"):
-                        full_qpos = full_qpos.cpu().numpy()
-                    full_qpos = np.asarray(full_qpos).flatten()
-                    if len(full_qpos) == n_qs:
-                        # Genesis expects (n_envs, n_qs) e.g. (1, n_qs)
-                        kwargs["init_qpos"] = full_qpos.reshape(1, -1)
-                    else:
-                        kwargs["init_qpos"] = None
-                except Exception:
-                    kwargs["init_qpos"] = None
-            elif len(flat) != n_qs:
-                kwargs["init_qpos"] = None
+        # Newton-only kwargs must not reach Genesis RigidEntity.inverse_kinematics.
+        kwargs.pop("ik_iterations", None)
+        kwargs.pop("max_iterations", None)
+        # Genesis IK broadcasts init_qpos to shape (n_envs, n_qs). Always normalize
+        # so a dof-length / arm seed is merged into full qpos — never dropped.
+        kwargs["init_qpos"] = self._normalize_ik_init_qpos(kwargs.get("init_qpos"))
 
         # Genesis IK returns full qpos (link poses, n_qs); control_dofs_position expects
         # joint angles (n_dofs). Convert by temporarily applying IK qpos and reading dofs.

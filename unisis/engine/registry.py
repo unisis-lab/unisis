@@ -1,6 +1,10 @@
 """
 Engine registry: supported backends and their classes.
 Decouples Unisis from concrete engine names; add new engines here.
+
+Primary backends (priority): genesis, newton, mujoco.
+``pybullet`` remains registered but is legacy / pending removal.
+LIBERO is a benchmark suite, not a physics engine — do not register it here.
 """
 
 from typing import Any, Dict, Optional, Type
@@ -14,21 +18,6 @@ SUPPORTED_ENGINES: Dict[str, Dict[str, Any]] = {
         "entity_module": "unisis.scene.entities.genesis_entity",
         "package": "genesis",
     },
-    "mujoco": {
-        "engine_class": "MuJoCoEngine",
-        "engine_module": "unisis.engine.mujoco_engine",
-        "entity_class": "MuJoCoEntity",
-        "entity_module": "unisis.scene.entities.mujoco_entity",
-        "package": "mujoco",
-    },
-    "pybullet": {
-        "engine_class": "PyBulletEngine",
-        "engine_module": "unisis.engine.pybullet_engine",
-        "entity_class": "PyBulletEntity",
-        "entity_module": "unisis.scene.entities.pybullet_entity",
-        "package": "pybullet",
-        "uv_extra": "pybullet",
-    },
     "newton": {
         "engine_class": "NewtonEngine",
         "engine_module": "unisis.engine.newton_engine",
@@ -37,14 +26,21 @@ SUPPORTED_ENGINES: Dict[str, Dict[str, Any]] = {
         "package": "newton",
         "uv_extra": "newton",
     },
-    # LIBERO (robosuite + MuJoCo) as a backend adapter. This is NOT raw MuJoCo.
-    "libero": {
-        "engine_class": "LiberoMuJoCoEngine",
-        "engine_module": "unisis.engine.libero_mujoco_engine",
-        # No entity support (single env scene); reuse MuJoCoEntity placeholder.
+    "mujoco": {
+        "engine_class": "MuJoCoEngine",
+        "engine_module": "unisis.engine.mujoco_engine",
         "entity_class": "MuJoCoEntity",
         "entity_module": "unisis.scene.entities.mujoco_entity",
-        "package": "libero",
+        "package": "mujoco",
+    },
+    # Legacy: thin coverage; planned for removal once mujoco path is primary.
+    "pybullet": {
+        "engine_class": "PyBulletEngine",
+        "engine_module": "unisis.engine.pybullet_engine",
+        "entity_class": "PyBulletEntity",
+        "entity_module": "unisis.scene.entities.pybullet_entity",
+        "package": "pybullet",
+        "uv_extra": "pybullet",
     },
 }
 

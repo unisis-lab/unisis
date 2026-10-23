@@ -17,6 +17,10 @@ public partial class Sync
     /// <summary>Per-sync UI/material refresh (no global scene scans or disk export).</summary>
     public void FlushDeferredPresentationSideEffects()
     {
+        // Always resnap poses after wake — presentation flag may be false on cache wake path,
+        // which previously left entities at identity until a rare later SceneState.
+        EnsurePosesAppliedAfterGeometryReady();
+
         if (!_presentationSideEffectsPending)
             return;
 
@@ -27,9 +31,12 @@ public partial class Sync
             RefreshRobotTelemetry();
 
         TryApplyStoredMaterialOverrides();
+        CameraSensorMarker.RebuildAll(this, storedCameraSensorsForReapply);
         ReapplyStoredCameraSensors("presentation flush");
         ReapplyStoredTactileSensors("presentation flush");
         NotifyRobotPreviewUiRefresh();
+        TryEnsureHdrpPlanarReflections();
+        EnsureRuntimeInteractionStack();
         MarkMirageDirty();
     }
 
@@ -40,11 +47,13 @@ public partial class Sync
 
     void RunEndMeshBuildPresentationSideEffects(int entityIdx)
     {
+        SnapPosesFromCachedSceneState();
         ReapplyStoredCameraSensors($"after mesh load for entity {entityIdx}");
         ReapplyStoredTactileSensors($"after mesh load for entity {entityIdx}");
         NotifyRobotPreviewUiRefresh();
         TryApplyStoredMaterialOverrides();
         ReflectiveSurface.RefreshAllInScene();
+        TryEnsureHdrpPlanarReflections();
         MarkMirageDirty();
         TryExportClientSceneCacheIfReady();
     }

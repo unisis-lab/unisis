@@ -15,7 +15,7 @@ public class JointVisualizer : MonoBehaviour
     
     [Header("Visualization Settings")]
     [Tooltip("Joint sphere radius")]
-    public float jointSphereRadius = 0.0167f; // Reduced by one-third, approximately 0.05/3
+    public float jointSphereRadius = 0.028f;
     
     [Tooltip("Joint sphere color (unselected)")]
     public Color jointNormalColor = new Color(0.8f, 0.8f, 0.9f, 0.8f); // Silver, translucent
@@ -27,10 +27,10 @@ public class JointVisualizer : MonoBehaviour
     public Color jointHoverColor = new Color(1f, 0.8f, 0f, 1f); // Yellow, opaque
     
     [Tooltip("Skeleton line width")]
-    public float skeletonLineWidth = 0.01f;
+    public float skeletonLineWidth = 0.0035f;
     
-    [Tooltip("Skeleton line color")]
-    public Color skeletonLineColor = new Color(0f, 0.5f, 1f, 1f); // Blue
+    [Tooltip("Skeleton line color (keep dark — HDRP bloom turns bright lines into neon)")]
+    public Color skeletonLineColor = new Color(0.14f, 0.34f, 0.5f, 1f);
     
     [Header("Interaction Settings")]
     [Tooltip("Clickable layers")]
@@ -46,14 +46,12 @@ public class JointVisualizer : MonoBehaviour
     [Tooltip("Translucent material color")]
     public Color selectedLinkColor = new Color(1f, 1f, 1f, 0.3f);
 
-    [Tooltip("Whether to show wireframe")]
-    public bool showWireframe = true;
+    [Tooltip("Selected-link outer outline color.")]
+    public Color outlineColor = new Color(0.15f, 0.75f, 1f, 1f);
 
-    [Tooltip("Wireframe color")]
-    public Color wireframeColor = new Color(0.2f, 0.4f, 0.8f, 1f); // Tech deep blue
-
-    [Tooltip("Wireframe width")]
-    public float wireframeWidth = 0.001f;
+    [Tooltip("Outline shell scale vs original mesh (larger = thicker rim).")]
+    [Range(1.01f, 1.12f)]
+    public float outlineScale = 1.06f;
 
     [Header("Debug")]
     public bool showDebugLog = true;
@@ -62,8 +60,8 @@ public class JointVisualizer : MonoBehaviour
     [Tooltip("Whether to show picture-in-picture for selected mesh")]
     public bool showPictureInPicture = true;
 
-    [Tooltip("Picture-in-picture size (pixels, relative to 640x480 reference resolution)")]
-    public Vector2 pictureInPictureSize = new Vector2(480, 360); // Relative to 640x480 reference, will display larger
+    [Tooltip("Picture-in-picture size (screen pixels)")]
+    public Vector2 pictureInPictureSize = new Vector2(200, 150);
 
     [Tooltip("Picture-in-picture position anchor (0,0 = bottom-left, 1,1 = top-right)")]
     public Vector2 pictureInPictureAnchor = new Vector2(1, 0); // Bottom-right corner
@@ -72,7 +70,7 @@ public class JointVisualizer : MonoBehaviour
     public Vector2 pictureInPictureOffset = new Vector2(-10, 10);
 
     [Tooltip("Picture-in-picture background color")]
-    public Color pictureInPictureBackgroundColor = new Color(0.1f, 0.1f, 0.1f, 0.8f);
+    public Color pictureInPictureBackgroundColor = Color.black;
 
     [Tooltip("Mesh transparency in picture-in-picture")]
     public float pipMeshTransparency = 0.4f;
@@ -93,6 +91,7 @@ public class JointVisualizer : MonoBehaviour
     
     // Currently displayed joint spheres
     private List<GameObject> jointSpheres = new List<GameObject>();
+    private readonly List<GameObject> jointHelperGos = new List<GameObject>();
     
     // Currently hovered joint sphere
     private GameObject hoveredJointSphere = null;
@@ -137,8 +136,9 @@ public class JointVisualizer : MonoBehaviour
     private GameObject rotationAxisLine = null; // Rotation axis visualization line (straight line, shows rotation axis direction)
     private LineRenderer rotationAxisRenderer = null;
     private GameObject rotationRing = null; // Rotation ring (circular, around joint sphere)
-    private ParticleSystem rotationRingParticles = null;
     private bool isDraggingAxis = false; // Whether currently dragging rotation axis
+    Vector2 _lastDragScreenPos;
+    bool _loggedFirstDragCommand;
     private Vector3 lastMouseWorldPos; // Mouse world coordinates position from last frame
     
     // Electron input state tracking
@@ -148,10 +148,14 @@ public class JointVisualizer : MonoBehaviour
     // Picture-in-picture related
     private Canvas pictureInPictureCanvas = null;
     private RawImage pictureInPictureRawImage = null;
+    private Text pictureInPictureTitleText = null;
+    private Text pictureInPictureSubtitleText = null;
+    private RectTransform pictureInPicturePanelRect = null;
     private GameObject pictureInPictureSceneRoot = null;
     private Camera pictureInPictureCamera = null;
     private RenderTexture pictureInPictureRenderTexture = null;
     private Light pictureInPictureLight = null; // Independent light for picture-in-picture scene
+    private GameObject pictureInPictureExposureVolume = null;
     
     // Picture-in-picture rotation (3D viewer style)
     private bool isRotatingPictureInPicture = false;
@@ -284,54 +288,36 @@ public class JointVisualizer : MonoBehaviour
     
     void Update()
     {
-        // Check Unity Input System (for manual Unity testing)
         bool unityLeftPressed = Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
         bool unityLeftHeld = Mouse.current != null && Mouse.current.leftButton.isPressed;
-        bool unityLeftReleased = Mouse.current != null && Mouse.current.leftButton.wasReleasedThisFrame;
-        bool hasElectronMouseInput =
-            electronLeftButtonDown ||
-            (ElectronEventManager.Instance != null && ElectronEventManager.LastMousePosition != Vector2.zero);
-        
-        // Handle Unity Input System clicks (if not using Electron input)
-        if (unityLeftPressed && !electronLeftButtonDown && !hasElectronMouseInput)
-        {
+
+        // Only skip Unity click when Electron actually owns this press.
+        // (Old LastMousePosition!=0 check permanently blocked Editor Play clicks after any Electron move.)
+        if (unityLeftPressed && !electronLeftButtonDown)
             HandleMouseClick();
-        }
-        
-        // Handle dragging - check both Unity Input System and Electron input
+
         if (isDraggingAxis)
         {
-            // Update Electron mouse position during drag
-            if (electronLeftButtonDown && ElectronEventManager.Instance != null && 
+            if (electronLeftButtonDown && ElectronEventManager.Instance != null &&
                 ElectronEventManager.LastMousePosition != Vector2.zero)
             {
                 electronMousePosition = ElectronEventManager.LastMousePosition;
             }
-            
+
             if (unityLeftHeld || electronLeftButtonDown)
-            {
                 HandleAxisDrag();
-            }
-            else if (unityLeftReleased || !electronLeftButtonDown)
-            {
+            else
                 isDraggingAxis = false;
-            }
         }
-        
+
         UpdateJointSpheres();
-        
         UpdateSkeletonLine();
-        
+
         if (rotationAxisRenderer != null)
-        {
             UpdateRotationAxis();
-        }
-        
-        if (rotationRingParticles != null)
-        {
+        if (rotationRing != null)
             UpdateRotationRing();
-        }
-        
+
         HandleMouseHover();
         HandlePictureInPictureRotation();
         HandlePictureInPictureZoom();
@@ -373,42 +359,124 @@ public class JointVisualizer : MonoBehaviour
             $"| Screen={Screen.width}x{Screen.height} pick={UnisisScreenPick.DescribePick(mousePos)} pickCam={pickCamera.name} pickPixelRect={pickCamera.pixelRect}");
 
         Ray ray = rawImageRay ? rawRay : pickCamera.ScreenPointToRay(rayInputPos);
-        RaycastHit hit;
-        
-        if (Physics.Raycast(ray, out hit, Mathf.Infinity, hitLayer))
+
+        // Prefer gizmo hits (ring / joint spheres). A single Raycast often hits robot MeshColliders
+        // in front of the ring's trigger SphereCollider — SelectLink then no-ops on the same link
+        // and drag never starts.
+        RaycastHit[] hits = Physics.RaycastAll(ray, Mathf.Infinity, hitLayer, QueryTriggerInteraction.Collide);
+        if (hits != null && hits.Length > 1)
+            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+
+        RaycastHit? ringHit = null;
+        RaycastHit? sphereHit = null;
+        RaycastHit? linkHit = null;
+        if (hits != null)
         {
-            GameObject hitObject = hit.collider.gameObject;
-            
-            // Check if clicked on rotation ring
-            if (rotationRing != null && hitObject == rotationRing)
+            for (int i = 0; i < hits.Length; i++)
             {
-                // Clicked rotation ring, start dragging
-                isDraggingAxis = true;
-                lastMouseWorldPos = hit.point;
-                if (showDebugLog)
+                GameObject go = hits[i].collider != null ? hits[i].collider.gameObject : null;
+                if (go == null)
+                    continue;
+                if (rotationRing != null && go == rotationRing)
                 {
-                    Debug.Log("[JointVisualizer] Clicked rotation ring, start dragging");
+                    if (ringHit == null)
+                        ringHit = hits[i];
+                    continue;
                 }
-                return;
+                if (IsJointSphere(go))
+                {
+                    if (sphereHit == null)
+                        sphereHit = hits[i];
+                    continue;
+                }
+                if (linkHit == null && FindLinkInfo(go) != null)
+                    linkHit = hits[i];
             }
-            
-            if (IsJointSphere(hitObject))
+        }
+
+        // Switching joints/links must beat ring drag — the selected ring plane is a huge
+        // disc and otherwise steals clicks meant for Joint3 while Joint4 is selected.
+        if (sphereHit.HasValue)
+        {
+            GameObject hitSphere = sphereHit.Value.collider.gameObject;
+            if (hitSphere != selectedJointSphere)
             {
-                SelectJointSphere(hitObject);
+                SelectJointSphere(hitSphere);
                 return;
             }
-            
-            LinkInfo linkInfo = FindLinkInfo(hitObject);
-            if (linkInfo != null)
+        }
+
+        if (linkHit.HasValue)
+        {
+            LinkInfo linkInfo = FindLinkInfo(linkHit.Value.collider.gameObject);
+            if (linkInfo != null
+                && (linkInfo.entityIdx != selectedEntityIdx || linkInfo.linkIdxLocal != selectedLinkIdxLocal))
             {
                 SelectLink(linkInfo.entityIdx, linkInfo.linkIdxLocal, linkInfo.linkGo);
                 return;
             }
         }
 
-        Debug.Log($"[JointVisualizer] Click raycast missed. pick={UnisisScreenPick.DescribePick(mousePos)} layerMask={hitLayer.value}");
-        
+        if (ringHit.HasValue)
+        {
+            isDraggingAxis = true;
+            _loggedFirstDragCommand = false;
+            lastMouseWorldPos = ringHit.Value.point;
+            _lastDragScreenPos = mousePos;
+            Debug.Log("[JointVisualizer] Ring collider drag START");
+            return;
+        }
+
+        // Geometric ring pick: click near the visible circle even if mesh occludes collider.
+        if (TryBeginAxisDragFromRingPlane(ray))
+            return;
+
+        if (sphereHit.HasValue)
+        {
+            SelectJointSphere(sphereHit.Value.collider.gameObject);
+            return;
+        }
+
+        if (showDebugLog)
+            Debug.Log($"[JointVisualizer] Click raycast missed. pick={UnisisScreenPick.DescribePick(mousePos)} layerMask={hitLayer.value}");
+
         ClearSelection();
+    }
+
+    /// <summary>
+    /// Start axis drag when the ray hits the joint ring plane within the particle ring band.
+    /// </summary>
+    bool TryBeginAxisDragFromRingPlane(Ray ray)
+    {
+        if (rotationRing == null || selectedJointInfo == null || selectedJointSphere == null)
+            return false;
+
+        Vector3 spherePos = selectedJointSphere.transform.position;
+        Vector3 axisDir = selectedJointInfo.anchorAxis;
+        if (axisDir.sqrMagnitude < 1e-8f)
+            return false;
+        axisDir.Normalize();
+
+        Plane ringPlane = new Plane(axisDir, spherePos);
+        if (!ringPlane.Raycast(ray, out float enter))
+            return false;
+
+        Vector3 hitPoint = ray.GetPoint(enter);
+        float radial = Vector3.ProjectOnPlane(hitPoint - spherePos, axisDir).magnitude;
+        // Keep band close to the visible torus so it does not swallow nearby joint picks.
+        float outer = Mathf.Max(rotationRingRadius * 1.35f, 0.09f);
+        float inner = Mathf.Max(0f, rotationRingRadius * 0.55f);
+        if (radial > outer || radial < inner)
+            return false;
+
+        isDraggingAxis = true;
+        _loggedFirstDragCommand = false;
+        lastMouseWorldPos = hitPoint;
+        _lastDragScreenPos = Mouse.current != null
+            ? Mouse.current.position.ReadValue()
+            : Vector2.zero;
+        Debug.Log($"[JointVisualizer] Ring-plane drag START radial={radial:F3}");
+        return true;
     }
 
     /// <summary>
@@ -1390,7 +1458,7 @@ public class JointVisualizer : MonoBehaviour
             selectedJointSphere = sphere;
             selectedJointInfo = jointInfo;
             SetSphereColor(selectedJointSphere, jointSelectedColor);
-            
+            RefreshPictureInPictureTitle();
 
             RequestJointInfo(jointInfo.entityIdx, jointInfo.linkIdxLocal, jointInfo.isParentJoint);
         }
@@ -1419,7 +1487,15 @@ public class JointVisualizer : MonoBehaviour
                     deltaAngle = -deltaAngle; // Camera below, rotate upward (negative increment)
                 }
                 
-                // Send joint control command (direct control, no info request)
+                // Optimistic local angle so PiP title tracks clicks (not only get_joint_info).
+                if (selectedJointInfo != null)
+                {
+                    float next = selectedJointInfo.currentPosition + deltaAngle;
+                    if (selectedJointInfo.upperLimit > selectedJointInfo.lowerLimit)
+                        next = Mathf.Clamp(next, selectedJointInfo.lowerLimit, selectedJointInfo.upperLimit);
+                    selectedJointInfo.currentPosition = next;
+                    RefreshPictureInPictureTitle();
+                }
                 SendJointControlCommand(jointInfo.entityIdx, jointInfo.linkIdxLocal, jointInfo.isParentJoint, deltaAngle);
                 
                 if (showDebugLog)
@@ -1465,6 +1541,7 @@ public class JointVisualizer : MonoBehaviour
                 entity_idx = entityIdx,
                 link_idx_local = linkIdxLocal,
                 is_parent_joint = isParentJoint,
+                joint_name = selectedJointInfo != null ? selectedJointInfo.jointName : null,
                 control_type = "delta",  // Use delta control
                 delta_value = deltaAngle  // Angle increment (radians)
             };
@@ -1494,6 +1571,7 @@ public class JointVisualizer : MonoBehaviour
         public int entity_idx;
         public int link_idx_local;
         public bool is_parent_joint;
+        public string joint_name; // From get_joint_info — preferred by Python over remapping
         public string control_type;  // "delta", "position", "velocity", "force"
         public float target_value;  // Target value (for position/velocity/force control)
         public float delta_value;  // Delta value (for delta control)
@@ -1513,11 +1591,13 @@ public class JointVisualizer : MonoBehaviour
         
 
         RestoreLinkVisibility();
-        
- 
+
+        // Drop joint gizmo (ring / spheres) before building the new link selection.
+        selectedJointSphere = null;
+        selectedJointInfo = null;
+        ClearRotationAxis();
         ClearJointSpheres();
         ClearSkeletonLine();
-        
 
         selectedEntityIdx = entityIdx;
         selectedLinkIdxLocal = linkIdxLocal;
@@ -1531,6 +1611,21 @@ public class JointVisualizer : MonoBehaviour
         CreateSkeletonLine();
 
         CreatePictureInPicture(entityIdx, linkIdxLocal, linkGo);
+
+        // Auto-focus parent joint so PiP title gets joint_name without a second click.
+        for (int i = 0; i < jointInfos.Count; i++)
+        {
+            JointInfo ji = jointInfos[i];
+            if (ji == null || !ji.isParentJoint)
+                continue;
+            selectedJointInfo = ji;
+            selectedJointSphere = ji.sphere;
+            if (ji.sphere != null)
+                SetSphereColor(ji.sphere, jointSelectedColor);
+            break;
+        }
+        RefreshPictureInPictureTitle();
+        RequestJointInfo(entityIdx, linkIdxLocal, isParentJoint: true);
     }
     
     void RequestJointInfo(int entityIdx, int linkIdxLocal, bool isParentJoint)
@@ -1651,25 +1746,46 @@ public class JointVisualizer : MonoBehaviour
                 return;
             }
             
-            selectedJointInfo.anchorPosition = new Vector3(
-                response.anchor_position[0],     
-                response.anchor_position[2],      // Z -> Y
-                -response.anchor_position[1]     // -Y -> Z
-            );
-            
-            selectedJointInfo.anchorAxis = new Vector3(
-                response.anchor_axis[0],          
-                response.anchor_axis[2],          // Z -> Y
-                -response.anchor_axis[1]          // -Y -> Z
-            ).normalized;
+            // Genesis world → same local space as entity/link poses under UnisisSceneRoot
+            // (root has scale.x=-1 + scene offset). MUST NOT treat this as Unity world.
+            Vector3 anchorLocal = GenesisToUnitySceneLocal(response.anchor_position);
+            Vector3 axisLocal = GenesisToUnitySceneLocal(response.anchor_axis).normalized;
+            selectedJointInfo.anchorPosition = SceneLocalToWorldPoint(anchorLocal);
+            selectedJointInfo.anchorAxis = SceneLocalToWorldDirection(axisLocal);
             
             selectedJointInfo.lowerLimit = response.lower_limit;
             selectedJointInfo.upperLimit = response.upper_limit;
             selectedJointInfo.currentPosition = response.current_position;
             selectedJointInfo.jointName = response.joint_name ?? "unknown";
+
+            // Keep the handle on the joint — prefer link frame if Python anchor is still far.
+            Vector3 handlePos = selectedJointInfo.anchorPosition;
+            Transform linkTf = selectedJointInfo.targetTransform != null
+                ? selectedJointInfo.targetTransform
+                : (selectedLinkGo != null ? selectedLinkGo.transform : null);
+            if (linkTf != null)
+            {
+                float drift = Vector3.Distance(handlePos, linkTf.position);
+                if (drift > 0.35f)
+                {
+                    if (showDebugLog)
+                        Debug.LogWarning(
+                            $"[JointVisualizer] Anchor {drift:F2}m from link frame — using link position.");
+                    handlePos = linkTf.position;
+                    selectedJointInfo.anchorPosition = handlePos;
+                }
+            }
+
+            GameObject anchorGo = new GameObject("JointAnchor");
+            anchorGo.transform.position = handlePos;
+            jointHelperGos.Add(anchorGo);
+            selectedJointInfo.targetTransform = anchorGo.transform;
+            if (selectedJointSphere != null)
+                selectedJointSphere.transform.position = handlePos;
             
             // Create rotation axis visualization
             CreateRotationAxis();
+            RefreshPictureInPictureTitle();
             
             if (showDebugLog)
             {
@@ -1696,6 +1812,35 @@ public class JointVisualizer : MonoBehaviour
         public float upper_limit = 0f;
         public float current_position = 0f;
     }
+
+    static Vector3 GenesisToUnitySceneLocal(float[] v)
+    {
+        if (v == null || v.Length < 3)
+            return Vector3.zero;
+        return new Vector3(v[0], v[2], -v[1]);
+    }
+
+    Transform GetSyncSceneRoot()
+    {
+        if (genesisSync == null)
+            genesisSync = Sync.ResolveCommandSync(null);
+        if (genesisSync == null)
+            return null;
+        GameObject root = genesisSync.GetOrCreateUnisisSceneRoot();
+        return root != null ? root.transform : null;
+    }
+
+    Vector3 SceneLocalToWorldPoint(Vector3 local)
+    {
+        Transform root = GetSyncSceneRoot();
+        return root != null ? root.TransformPoint(local) : local;
+    }
+
+    Vector3 SceneLocalToWorldDirection(Vector3 localDir)
+    {
+        Transform root = GetSyncSceneRoot();
+        return root != null ? root.TransformDirection(localDir).normalized : localDir.normalized;
+    }
     
     void CreateRotationAxis()
     {
@@ -1704,11 +1849,11 @@ public class JointVisualizer : MonoBehaviour
             Debug.Log("[JointVisualizer] CreateRotationAxis called");
         }
         
-        if (selectedJointInfo == null)
+        if (selectedJointInfo == null || selectedJointSphere == null)
         {
             if (showDebugLog)
             {
-                Debug.LogWarning("[JointVisualizer] CreateRotationAxis: selectedJointInfo is null");
+                Debug.LogWarning("[JointVisualizer] CreateRotationAxis: no selected joint sphere");
             }
             return;
         }
@@ -1733,158 +1878,101 @@ public class JointVisualizer : MonoBehaviour
     void CreateRotationRing()
     {
         if (selectedJointInfo == null)
-        {
             return;
-        }
 
         ClearRotationRing();
 
         rotationRing = new GameObject("RotationRing");
         rotationRing.transform.SetParent(null);
 
-        // Add Collider for click detection (using SphereCollider, radius slightly larger than rotation ring)
         SphereCollider ringCollider = rotationRing.AddComponent<SphereCollider>();
-        ringCollider.radius = rotationRingRadius * 1.2f; // Slightly larger for easier clicking
-        ringCollider.isTrigger = true; // Set as trigger to avoid affecting physics
+        ringCollider.radius = rotationRingRadius * 1.35f;
+        ringCollider.isTrigger = true;
 
-        // Add ParticleSystem component
-        rotationRingParticles = rotationRing.AddComponent<ParticleSystem>();
-
-        if (rotationRingParticles == null)
-        {
-            Debug.LogError("[JointVisualizer] Cannot add ParticleSystem component to rotation ring!");
-            Destroy(rotationRing);
-            rotationRing = null;
-            return;
-        }
-
-        ConfigureParticleSystem();
+        // Solid torus mesh (not LineRenderer) — bright LineRenderer + scene Bloom = neon ring.
+        float tubeR = Mathf.Clamp(jointSphereRadius * 0.12f, 0.0012f, 0.0032f);
+        Mesh torus = CreateTorusMesh(rotationRingRadius, tubeR, Mathf.Max(24, rotationRingSegments), 10);
+        MeshFilter mf = rotationRing.AddComponent<MeshFilter>();
+        mf.sharedMesh = torus;
+        MeshRenderer mr = rotationRing.AddComponent<MeshRenderer>();
+        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        mr.receiveShadows = false;
+        // Lighter matte blue (still LDR — keep peak channel under bloom threshold).
+        Material ringMat = CreateMatteGizmoMaterial(new Color(0.42f, 0.62f, 0.82f, 1f));
+        if (ringMat != null)
+            mr.sharedMaterial = ringMat;
 
         UpdateRotationRing();
     }
 
-    void ConfigureParticleSystem()
+    static Mesh CreateTorusMesh(float majorRadius, float minorRadius, int majorSegments, int minorSegments)
     {
-        if (rotationRingParticles == null)
-            return;
+        var mesh = new Mesh { name = "JointRotationTorus" };
+        int vCount = majorSegments * minorSegments;
+        var verts = new Vector3[vCount];
+        var norms = new Vector3[vCount];
+        var tris = new int[majorSegments * minorSegments * 6];
 
-        var main = rotationRingParticles.main;
-        var emission = rotationRingParticles.emission;
-        var shape = rotationRingParticles.shape;
-        var renderer = rotationRingParticles.GetComponent<ParticleSystemRenderer>();
-
-
-        main.loop = true;
-        main.prewarm = false;
-        main.playOnAwake = true;
-        main.startLifetime = Mathf.Infinity; // Permanent existence
-        main.startSpeed = 0f; // Stationary particles
-        main.startSize = new ParticleSystem.MinMaxCurve(0.003f, 0.008f);
-        main.startColor = new ParticleSystem.MinMaxGradient(
-            new Color(0.1f, 0.3f, 1.0f, 1.0f), 
-            new Color(1.0f, 0.6f, 0.2f, 1.0f)
-        ); 
-
-        emission.enabled = true;
-        emission.rateOverTime = rotationRingSegments * 2f;
-        emission.SetBursts(new ParticleSystem.Burst[0]); 
-
-
-        shape.enabled = true;
-        shape.shapeType = ParticleSystemShapeType.Circle;
-        shape.radius = rotationRingRadius;
-        shape.radiusThickness = 0f; 
-        shape.arc = 360f; 
-        shape.position = Vector3.zero;
-        shape.rotation = Vector3.zero;
-        shape.scale = Vector3.one;
-
-        shape.arcSpeed = new ParticleSystem.MinMaxCurve(30f, 60f); // Rotate 30-60 degrees per second
-
-        renderer.renderMode = ParticleSystemRenderMode.Billboard;
-        renderer.material = CreateParticleMaterial();
-        renderer.sortingOrder = 10; // Ensure rendered in front
-
-        var colorOverLifetime = rotationRingParticles.colorOverLifetime;
-        colorOverLifetime.enabled = false;
-
-
-        var sizeOverLifetime = rotationRingParticles.sizeOverLifetime;
-        sizeOverLifetime.enabled = true;
-        sizeOverLifetime.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
-            new Keyframe(0f, 0.8f),
-            new Keyframe(0.5f, 1.2f),
-            new Keyframe(1f, 0.8f)
-        ));
-
-
-        var rotationOverLifetime = rotationRingParticles.rotationOverLifetime;
-        rotationOverLifetime.enabled = true;
-        rotationOverLifetime.separateAxes = false;
-        rotationOverLifetime.z = new ParticleSystem.MinMaxCurve(0f, 360f * 3f); // Self-rotate 3 circles
-
-        var velocityOverLifetime = rotationRingParticles.velocityOverLifetime;
-        velocityOverLifetime.enabled = true;
-        velocityOverLifetime.orbitalX = new ParticleSystem.MinMaxCurve(0f, 0f);
-        velocityOverLifetime.orbitalY = new ParticleSystem.MinMaxCurve(0f, 0f);
-        velocityOverLifetime.orbitalZ = new ParticleSystem.MinMaxCurve(-10f, 10f); // Orbital rotation
-    }
-
-    Material CreateParticleMaterial()
-    {
-        Shader particleShader = Shader.Find("Sprites/Default");
-        if (particleShader == null)
+        for (int i = 0; i < majorSegments; i++)
         {
-            particleShader = Shader.Find("Particles/Standard Unlit");
-        }
-        if (particleShader == null)
-        {
-            particleShader = Shader.Find("Unlit/Color");
+            float u = (i / (float)majorSegments) * Mathf.PI * 2f;
+            float cu = Mathf.Cos(u);
+            float su = Mathf.Sin(u);
+            for (int j = 0; j < minorSegments; j++)
+            {
+                float v = (j / (float)minorSegments) * Mathf.PI * 2f;
+                float cv = Mathf.Cos(v);
+                float sv = Mathf.Sin(v);
+                Vector3 center = new Vector3(cu * majorRadius, su * majorRadius, 0f);
+                Vector3 normal = new Vector3(cu * cv, su * cv, sv);
+                int idx = i * minorSegments + j;
+                verts[idx] = center + normal * minorRadius;
+                norms[idx] = normal;
+            }
         }
 
-        Material particleMat = new Material(particleShader);
-        particleMat.color = new Color(0.3f, 0.7f, 1.0f, 0.8f); // Tech blue
+        int t = 0;
+        for (int i = 0; i < majorSegments; i++)
+        {
+            int i2 = (i + 1) % majorSegments;
+            for (int j = 0; j < minorSegments; j++)
+            {
+                int j2 = (j + 1) % minorSegments;
+                int a = i * minorSegments + j;
+                int b = i2 * minorSegments + j;
+                int c = i2 * minorSegments + j2;
+                int d = i * minorSegments + j2;
+                tris[t++] = a;
+                tris[t++] = b;
+                tris[t++] = c;
+                tris[t++] = a;
+                tris[t++] = c;
+                tris[t++] = d;
+            }
+        }
 
-        return particleMat;
+        mesh.vertices = verts;
+        mesh.normals = norms;
+        mesh.triangles = tris;
+        mesh.RecalculateBounds();
+        return mesh;
     }
     
     void UpdateRotationRing()
     {
-        if (rotationRingParticles == null || selectedJointInfo == null || selectedJointSphere == null)
-        {
+        if (rotationRing == null || selectedJointInfo == null || selectedJointSphere == null)
             return;
-        }
 
         Vector3 spherePos = selectedJointSphere.transform.position;
-        Vector3 axisDir = selectedJointInfo.anchorAxis.normalized;
-
-        if (axisDir.magnitude < 0.001f)
-        {
+        Vector3 axisDir = selectedJointInfo.anchorAxis;
+        if (axisDir.sqrMagnitude < 1e-6f)
             axisDir = Vector3.up;
-        }
+        else
+            axisDir.Normalize();
 
-        if (rotationRing != null)
-        {
-            rotationRing.transform.position = spherePos;
-            rotationRing.transform.rotation = Quaternion.LookRotation(axisDir);
-
-            if (!rotationRingParticles.isPlaying)
-            {
-                rotationRingParticles.Play();
-            }
-        }
-
-
-        if (rotationRing != null)
-        {
-            SphereCollider collider = rotationRing.GetComponent<SphereCollider>();
-            if (collider != null)
-            {
-                collider.center = Vector3.zero;
-                rotationRing.transform.position = spherePos;
-            }
-        }
-
+        rotationRing.transform.position = spherePos;
+        // Torus lies in plane perpendicular to joint axis.
+        rotationRing.transform.rotation = Quaternion.LookRotation(axisDir);
     }
 
     
@@ -1894,7 +1982,6 @@ public class JointVisualizer : MonoBehaviour
         {
             Destroy(rotationRing);
             rotationRing = null;
-            rotationRingParticles = null;
         }
     }
     
@@ -1993,9 +2080,7 @@ public class JointVisualizer : MonoBehaviour
     void HandleAxisDrag()
     {
         if (selectedJointInfo == null || selectedJointSphere == null)
-        {
             return;
-        }
 
         Vector2 mousePos;
         bool fromElectronInput = false;
@@ -2009,129 +2094,132 @@ public class JointVisualizer : MonoBehaviour
             mousePos = Mouse.current.position.ReadValue();
         }
         else
-        {
             return;
-        }
-        
+
         Camera pickCamera = UnisisScreenPick.GetCameraForScreenPoint(mousePos);
         if (pickCamera == null)
             pickCamera = Camera.main;
         if (pickCamera == null)
             pickCamera = FindObjectOfType<Camera>();
-
         if (pickCamera == null)
-        {
             return;
-        }
 
         Vector2 rayInputPos = ConvertElectronScreenPointToRayInput(pickCamera, mousePos, fromElectronInput);
         Ray ray = pickCamera.ScreenPointToRay(rayInputPos);
         Vector3 spherePos = selectedJointSphere.transform.position;
-        Vector3 axisDir = selectedJointInfo.anchorAxis.normalized;
-        
-        Vector3 up = Vector3.up;
-        if (Vector3.Dot(axisDir, up) > 0.9f)
-        {
-            up = Vector3.forward;
-        }
+        Vector3 axisDir = selectedJointInfo.anchorAxis;
+        if (axisDir.sqrMagnitude < 1e-8f)
+            return;
+        axisDir.Normalize();
+
+        Vector3 up = Mathf.Abs(Vector3.Dot(axisDir, Vector3.up)) > 0.9f ? Vector3.forward : Vector3.up;
         Vector3 right = Vector3.Cross(axisDir, up).normalized;
         Vector3 forward = Vector3.Cross(right, axisDir).normalized;
-        
+
+        float angleDelta = 0f;
+        bool gotDelta = false;
         Plane ringPlane = new Plane(axisDir, spherePos);
-        float enter;
-        if (ringPlane.Raycast(ray, out enter))
+        if (ringPlane.Raycast(ray, out float enter))
         {
             Vector3 hitPoint = ray.GetPoint(enter);
-            Vector3 toHit = hitPoint - spherePos;
-            
-            Vector3 projectedPoint = spherePos + Vector3.ProjectOnPlane(toHit, axisDir);
-            Vector3 toProjected = projectedPoint - spherePos;
-            
-            if (toProjected.magnitude > 0.001f)
+            Vector3 toProjected = Vector3.ProjectOnPlane(hitPoint - spherePos, axisDir);
+            if (toProjected.sqrMagnitude > 1e-6f)
             {
                 float currentAngle = Mathf.Atan2(Vector3.Dot(toProjected, forward), Vector3.Dot(toProjected, right));
-                
-                if (!isDraggingAxis)
+                Vector3 toLast = Vector3.ProjectOnPlane(lastMouseWorldPos - spherePos, axisDir);
+                if (toLast.sqrMagnitude > 1e-6f)
                 {
-                    lastMouseWorldPos = hitPoint;
-                    isDraggingAxis = true;
-                    return;
+                    float lastAngle = Mathf.Atan2(Vector3.Dot(toLast, forward), Vector3.Dot(toLast, right));
+                    // Match visual drag on the ring (previous leading '-' felt inverted).
+                    angleDelta = currentAngle - lastAngle;
+                    if (angleDelta > Mathf.PI) angleDelta -= 2f * Mathf.PI;
+                    else if (angleDelta < -Mathf.PI) angleDelta += 2f * Mathf.PI;
+                    gotDelta = true;
                 }
-                
-                Vector3 toLast = lastMouseWorldPos - spherePos;
-                Vector3 projectedLast = spherePos + Vector3.ProjectOnPlane(toLast, axisDir);
-                Vector3 toProjectedLast = projectedLast - spherePos;
-                float lastAngle = 0f;
-                if (toProjectedLast.magnitude > 0.001f)
-                {
-                    lastAngle = Mathf.Atan2(Vector3.Dot(toProjectedLast, forward), Vector3.Dot(toProjectedLast, right));
-                }
-                
-                float angleDelta = -(currentAngle - lastAngle);
-                
-                if (angleDelta > Mathf.PI)
-                {
-                    angleDelta -= 2f * Mathf.PI;
-                }
-                else if (angleDelta < -Mathf.PI)
-                {
-                    angleDelta += 2f * Mathf.PI;
-                }
-                
-                angleDelta = Mathf.Clamp(angleDelta, -0.2f, 0.2f);
-                
-                float newTargetAngle = selectedJointInfo.currentPosition + angleDelta;
-                
-                newTargetAngle = Mathf.Clamp(newTargetAngle, selectedJointInfo.lowerLimit, selectedJointInfo.upperLimit);
-                
-                SendJointPositionCommand(selectedJointInfo.entityIdx, selectedJointInfo.linkIdxLocal, selectedJointInfo.isParentJoint, newTargetAngle);
-                
-                selectedJointInfo.currentPosition = newTargetAngle;
-                
                 lastMouseWorldPos = hitPoint;
-                
-                if (showDebugLog && Time.frameCount % 10 == 0)
-                {
-                    Debug.Log($"[JointVisualizer] Dragging rotation ring: angle={newTargetAngle:.3f}, limits=[{selectedJointInfo.lowerLimit:.3f}, {selectedJointInfo.upperLimit:.3f}]");
-                }
             }
         }
+
+        // Edge-on ring / plane miss: screen X drag still turns the joint.
+        if (!gotDelta)
+        {
+            Vector2 screenDelta = mousePos - _lastDragScreenPos;
+            if (screenDelta.sqrMagnitude > 0.25f)
+            {
+                angleDelta = screenDelta.x * 0.01f;
+                gotDelta = true;
+            }
+        }
+        _lastDragScreenPos = mousePos;
+
+        if (!gotDelta)
+            return;
+
+        angleDelta = Mathf.Clamp(angleDelta, -0.25f, 0.25f);
+        if (Mathf.Abs(angleDelta) < 1e-5f)
+            return;
+
+        float newTarget = Mathf.Clamp(
+            selectedJointInfo.currentPosition + angleDelta,
+            selectedJointInfo.lowerLimit,
+            selectedJointInfo.upperLimit);
+        float appliedDelta = newTarget - selectedJointInfo.currentPosition;
+        if (Mathf.Abs(appliedDelta) < 1e-6f)
+            return;
+
+        selectedJointInfo.currentPosition = newTarget;
+        RefreshPictureInPictureTitle();
+        SendJointDeltaCommand(
+            selectedJointInfo.entityIdx,
+            selectedJointInfo.linkIdxLocal,
+            selectedJointInfo.isParentJoint,
+            appliedDelta,
+            newTarget);
     }
-    
-    void SendJointPositionCommand(int entityIdx, int linkIdxLocal, bool isParentJoint, float targetAngle)
+
+    void SendJointDeltaCommand(int entityIdx, int linkIdxLocal, bool isParentJoint, float delta, float targetAngle)
     {
+        if (genesisSync == null)
+            genesisSync = Sync.ResolveCommandSync(null);
         if (genesisSync == null || !genesisSync.IsConnected())
         {
+            Debug.LogWarning("[JointVisualizer] Cannot send joint_control — Sync not connected");
             return;
         }
 
         System.Net.Sockets.NetworkStream stream = genesisSync.GetStream();
         if (stream == null)
-        {
             return;
-        }
 
         try
         {
+            // Send both delta and absolute — Python prefers position, falls back to delta.
             JointControlCommand cmd = new JointControlCommand
             {
                 command_type = "joint_control",
                 entity_idx = entityIdx,
                 link_idx_local = linkIdxLocal,
                 is_parent_joint = isParentJoint,
-                control_type = "position", 
-                target_value = targetAngle 
+                joint_name = selectedJointInfo != null ? selectedJointInfo.jointName : null,
+                control_type = "position",
+                target_value = targetAngle,
+                delta_value = delta,
             };
 
             string json = JsonUtility.ToJson(cmd);
             byte[] data = System.Text.Encoding.UTF8.GetBytes(json + "\n");
-
             stream.Write(data, 0, data.Length);
             stream.Flush();
+
+            if (!_loggedFirstDragCommand)
+            {
+                _loggedFirstDragCommand = true;
+                Debug.Log($"[JointVisualizer] joint_control SENT {json}");
+            }
         }
         catch (System.Exception e)
         {
-            Debug.LogError($"[JointVisualizer] Failed to send joint position control command: {e.Message}");
+            Debug.LogError($"[JointVisualizer] Failed to send joint_control: {e.Message}");
         }
     }
     
@@ -2148,11 +2236,12 @@ public class JointVisualizer : MonoBehaviour
         selectedLinkIdxLocal = -1;
         selectedLinkGo = null;
         selectedJointSphere = null;
+        selectedJointInfo = null;
         hoveredJointSphere = null;
 
+        ClearRotationAxis();
         ClearJointSpheres();
         ClearSkeletonLine();
-        ClearRotationAxis();
         ClearPictureInPicture();
     }
 
@@ -2167,86 +2256,114 @@ public class JointVisualizer : MonoBehaviour
     void CreateJointSpheres(int entityIdx, int linkIdxLocal, GameObject linkGo)
     {
         if (linkGo == null)
-        {
             return;
-        }
-        
-        Transform parentJointTransform = linkGo.transform;
-        
-        CreateJointSphere(entityIdx, linkIdxLocal, true, parentJointTransform, "ParentJoint");
-        
+
+        // Parent handle at this link's frame (joint attaching this link).
+        CreateJointSphere(entityIdx, linkIdxLocal, true, linkGo.transform, "ParentJoint");
+
+        // Child handle: next link if pose looks sane; otherwise a short local tip.
+        // Old path used GameObject.Find("Entity_N_") (exact) + tag "Untagged" → often failed,
+        // then fell back to a tip from bad bounds / a link stuck at identity → kilometre blue line.
+        Transform childTarget = ResolveChildJointTarget(entityIdx, linkIdxLocal, linkGo);
+        if (childTarget != null)
+            CreateJointSphere(entityIdx, linkIdxLocal, false, childTarget, "ChildJoint");
+    }
+
+    Transform ResolveChildJointTarget(int entityIdx, int linkIdxLocal, GameObject linkGo)
+    {
         GameObject childLinkGo = FindChildLink(entityIdx, linkIdxLocal + 1);
         if (childLinkGo != null)
         {
-            CreateJointSphere(entityIdx, linkIdxLocal, false, childLinkGo.transform, "ChildJoint");
-        }
-        else
-        {
-            Transform linkTransform = linkGo.transform;
-            for (int i = 0; i < linkTransform.childCount; i++)
+            float dist = Vector3.Distance(linkGo.transform.position, childLinkGo.transform.position);
+            float maxSeg = Mathf.Clamp(EstimateLinkVisualLength(linkGo) * 5f, 0.35f, 1.25f);
+            if (dist > 1e-4f && dist <= maxSeg)
+                return childLinkGo.transform;
+
+            if (showDebugLog)
             {
-                Transform child = linkTransform.GetChild(i);
-                
-                if (child.name.StartsWith("Link_"))
-                {
-                    CreateJointSphere(entityIdx, linkIdxLocal, false, child, "ChildJoint");
-                    break;
-                }
-            }
-            
-            if (jointInfos.Count == 1)
-            {
-                Renderer renderer = linkGo.GetComponentInChildren<Renderer>();
-                if (renderer != null)
-                {
-                    Bounds bounds = renderer.bounds;
-                    Vector3 endWorldPosition = bounds.center + (bounds.max - bounds.center).normalized * bounds.size.magnitude * 0.5f;
-                    
-                    GameObject tempEnd = new GameObject("TempJointEnd");
-                    tempEnd.transform.SetParent(linkGo.transform);
-                    tempEnd.transform.localPosition = linkGo.transform.InverseTransformPoint(endWorldPosition);
-                    tempEnd.transform.localRotation = Quaternion.identity;
-                    
-                    CreateJointSphere(entityIdx, linkIdxLocal, false, tempEnd.transform, "ChildJoint");
-                }
+                Debug.LogWarning(
+                    $"[JointVisualizer] Next link {linkIdxLocal + 1} is {dist:F2}m away " +
+                    $"(max {maxSeg:F2}m) — likely bad pose; using local tip instead.");
             }
         }
+
+        return CreateLocalJointTip(linkGo);
     }
-    
+
+    float EstimateLinkVisualLength(GameObject linkGo)
+    {
+        Bounds b = CalculateLinkMeshBounds(linkGo);
+        float m = b.extents.magnitude;
+        return m > 1e-4f ? m : 0.08f;
+    }
+
+    Bounds CalculateLinkMeshBounds(GameObject linkGo)
+    {
+        Bounds bounds = new Bounds(linkGo.transform.position, Vector3.zero);
+        bool any = false;
+        MeshRenderer[] renderers = linkGo.GetComponentsInChildren<MeshRenderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            MeshRenderer r = renderers[i];
+            if (r == null || !r.enabled)
+                continue;
+            string n = r.gameObject.name;
+            if (n.StartsWith("Outline_") || n.StartsWith("JointSphere_") || n.StartsWith("JointTip"))
+                continue;
+            if (!any)
+            {
+                bounds = r.bounds;
+                any = true;
+            }
+            else
+            {
+                bounds.Encapsulate(r.bounds);
+            }
+        }
+        return bounds;
+    }
+
+    Transform CreateLocalJointTip(GameObject linkGo)
+    {
+        Bounds b = CalculateLinkMeshBounds(linkGo);
+        Vector3 origin = linkGo.transform.position;
+        Vector3 dir = b.center - origin;
+        if (dir.sqrMagnitude < 1e-6f)
+            dir = linkGo.transform.up;
+        dir.Normalize();
+        float len = Mathf.Clamp(b.extents.magnitude * 0.85f, 0.04f, 0.28f);
+        Vector3 tipWorld = origin + dir * len;
+
+        GameObject tipGo = new GameObject("JointTip");
+        tipGo.transform.SetParent(linkGo.transform, false);
+        tipGo.transform.position = tipWorld;
+        tipGo.transform.rotation = Quaternion.identity;
+        jointHelperGos.Add(tipGo);
+        return tipGo.transform;
+    }
+
     GameObject FindChildLink(int entityIdx, int childLinkIdxLocal)
     {
-        if (genesisSync == null)
+        if (genesisSync != null)
         {
-            return null;
-        }
-        GameObject entityRoot = GameObject.Find($"Entity_{entityIdx}_");
-        if (entityRoot == null)
-        {
-            GameObject[] entities = GameObject.FindGameObjectsWithTag("Untagged");
-            foreach (GameObject entity in entities)
+            GameObject fromMap = genesisSync.GetLinkGameObject(entityIdx, childLinkIdxLocal);
+            if (fromMap != null)
+                return fromMap;
+
+            GameObject entityRoot = genesisSync.GetEntityGameObject(entityIdx);
+            if (entityRoot != null)
             {
-                if (entity.name.StartsWith($"Entity_{entityIdx}_"))
+                string prefix = $"Link_{childLinkIdxLocal}_";
+                Transform et = entityRoot.transform;
+                for (int i = 0; i < et.childCount; i++)
                 {
-                    entityRoot = entity;
-                    break;
+                    Transform child = et.GetChild(i);
+                    if (child != null && child.name.StartsWith(prefix))
+                        return child.gameObject;
                 }
             }
         }
-        
-        if (entityRoot == null)
-        {
-            return null;
-        }
-        Transform entityTransform = entityRoot.transform;
-        for (int i = 0; i < entityTransform.childCount; i++)
-        {
-            Transform child = entityTransform.GetChild(i);
-            if (child.name.StartsWith($"Link_{childLinkIdxLocal}_"))
-            {
-                return child.gameObject;
-            }
-        }
-        
+
         return null;
     }
     
@@ -2261,24 +2378,9 @@ public class JointVisualizer : MonoBehaviour
         Renderer renderer = sphere.GetComponent<Renderer>();
         if (renderer != null)
         {
-            Material mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-            if (mat == null)
-            {
-                mat = new Material(Shader.Find("Standard"));
-            }
-            mat.color = jointNormalColor;
-            renderer.material = mat;
-            
-            // Set to transparent (if color has alpha)
-            if (jointNormalColor.a < 1f)
-            {
-                mat.SetFloat("_Surface", 1); // Transparent
-                mat.SetFloat("_Blend", 0); // Alpha
-                mat.SetFloat("_SrcBlend", 5); // SrcAlpha
-                mat.SetFloat("_DstBlend", 10); // OneMinusSrcAlpha
-                mat.SetFloat("_ZWrite", 0); // Off
-                mat.renderQueue = 3000; // Transparent queue
-            }
+            Material mat = CreatePipelinePlasticMaterial(jointNormalColor);
+            if (mat != null)
+                renderer.sharedMaterial = mat;
         }
         
         Collider collider = sphere.GetComponent<Collider>();
@@ -2327,12 +2429,17 @@ public class JointVisualizer : MonoBehaviour
         foreach (GameObject sphere in jointSpheres)
         {
             if (sphere != null)
-            {
                 Destroy(sphere);
-            }
         }
         jointSpheres.Clear();
         jointInfos.Clear();
+
+        for (int i = 0; i < jointHelperGos.Count; i++)
+        {
+            if (jointHelperGos[i] != null)
+                Destroy(jointHelperGos[i]);
+        }
+        jointHelperGos.Clear();
     }
     
     void SetSphereColor(GameObject sphere, Color color)
@@ -2343,18 +2450,11 @@ public class JointVisualizer : MonoBehaviour
         }
         
         Renderer renderer = sphere.GetComponent<Renderer>();
-        if (renderer != null && renderer.material != null)
+        if (renderer != null)
         {
-            renderer.material.color = color;
-            if (color.a < 1f)
-            {
-                renderer.material.SetFloat("_Surface", 1);
-                renderer.material.SetFloat("_Blend", 0);
-                renderer.material.SetFloat("_SrcBlend", 5);
-                renderer.material.SetFloat("_DstBlend", 10);
-                renderer.material.SetFloat("_ZWrite", 0);
-                renderer.material.renderQueue = 3000;
-            }
+            Material mat = CreatePipelinePlasticMaterial(color);
+            if (mat != null)
+                renderer.material = mat;
         }
     }
     
@@ -2440,38 +2540,76 @@ public class JointVisualizer : MonoBehaviour
     void HideLinkMesh(GameObject linkGo)
     {
         if (linkGo == null)
-        {
             return;
-        }
 
-        Renderer[] renderers = linkGo.GetComponentsInChildren<Renderer>(true);
-        foreach (Renderer renderer in renderers)
+        // Keep solid mesh; only add a thin outer outline shell (no dense wireframe fill).
+        MeshRenderer[] renderers = linkGo.GetComponentsInChildren<MeshRenderer>(true);
+        foreach (MeshRenderer renderer in renderers)
         {
-            if (renderer != null && renderer is MeshRenderer)
+            if (renderer == null)
+                continue;
+            // Skip gizmo spheres / outline shells we create.
+            if (renderer.gameObject.name.StartsWith("JointSphere_")
+                || renderer.gameObject.name.StartsWith("Outline_"))
+                continue;
+
+            HiddenRendererInfo info = new HiddenRendererInfo
             {
-                HiddenRendererInfo info = new HiddenRendererInfo
-                {
-                    renderer = renderer,
-                    originalMaterial = renderer.material,
-                    wasEnabled = renderer.enabled,
-                    wireframeObject = null
-                };
-
-                renderer.enabled = false;
-
-                if (showWireframe)
-                {
-                    info.wireframeObject = CreateWireframeObject(renderer as MeshRenderer);
-                }
-
-                hiddenRendererInfos.Add(info);
-            }
+                renderer = renderer,
+                originalMaterial = renderer.sharedMaterial,
+                wasEnabled = renderer.enabled,
+                wireframeObject = CreateOutlineShell(renderer),
+            };
+            hiddenRendererInfos.Add(info);
         }
 
         if (showDebugLog)
-        {
-            Debug.Log($"[JointVisualizer] Set translucent display for {hiddenRendererInfos.Count} renderers");
-        }
+            Debug.Log($"[JointVisualizer] Outline highlight on {hiddenRendererInfos.Count} mesh renderer(s)");
+    }
+
+    /// <summary>
+    /// Inverted-hull outline: slightly larger mesh, front-face culled, HDRP/URP Unlit.
+    /// </summary>
+    GameObject CreateOutlineShell(MeshRenderer source)
+    {
+        if (source == null)
+            return null;
+        MeshFilter mf = source.GetComponent<MeshFilter>();
+        if (mf == null || mf.sharedMesh == null)
+            return null;
+
+        GameObject outlineGo = new GameObject("Outline_" + source.gameObject.name);
+        outlineGo.transform.SetParent(source.transform, false);
+        outlineGo.transform.localPosition = Vector3.zero;
+        outlineGo.transform.localRotation = Quaternion.identity;
+        outlineGo.transform.localScale = Vector3.one * outlineScale;
+        outlineGo.layer = source.gameObject.layer;
+
+        MeshFilter omf = outlineGo.AddComponent<MeshFilter>();
+        omf.sharedMesh = mf.sharedMesh;
+        MeshRenderer omr = outlineGo.AddComponent<MeshRenderer>();
+        omr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        omr.receiveShadows = false;
+        omr.sharedMaterial = CreateOutlineMaterial(outlineColor);
+
+        // No collider — outline is visual only.
+        return outlineGo;
+    }
+
+    Material CreateOutlineMaterial(Color c)
+    {
+        Material mat = CreatePipelineGizmoMaterial(c);
+        if (mat == null)
+            return null;
+        // Cull front faces so only the expanded backfaces draw as a rim.
+        if (mat.HasProperty("_CullMode"))
+            mat.SetFloat("_CullMode", (float)UnityEngine.Rendering.CullMode.Front);
+        if (mat.HasProperty("_CullModeForward"))
+            mat.SetFloat("_CullModeForward", (float)UnityEngine.Rendering.CullMode.Front);
+        if (mat.HasProperty("_OpaqueCullMode"))
+            mat.SetFloat("_OpaqueCullMode", (float)UnityEngine.Rendering.CullMode.Front);
+        mat.doubleSidedGI = false;
+        return mat;
     }
 
     Material CreateTransparentMaterial(Material originalMaterial)
@@ -2491,88 +2629,6 @@ public class JointVisualizer : MonoBehaviour
         return transparentMat;
     }
 
-    GameObject CreateWireframeObject(MeshRenderer meshRenderer)
-    {
-        if (meshRenderer == null)
-            return null;
-
-        MeshFilter meshFilter = meshRenderer.GetComponent<MeshFilter>();
-        if (meshFilter == null || meshFilter.sharedMesh == null)
-            return null;
-
- 
-        GameObject wireframeObj = new GameObject("Wireframe_" + meshRenderer.gameObject.name);
-        wireframeObj.transform.SetParent(meshRenderer.transform);
-        wireframeObj.transform.localPosition = Vector3.zero;
-        wireframeObj.transform.localRotation = Quaternion.identity;
-        wireframeObj.transform.localScale = Vector3.one;
-
-
-        LineRenderer lineRenderer = wireframeObj.AddComponent<LineRenderer>();
-
-
-        Shader lineShader = Shader.Find("Sprites/Default");
-        if (lineShader == null)
-            lineShader = Shader.Find("Unlit/Color");
-        if (lineShader != null)
-        {
-            lineRenderer.material = new Material(lineShader);
-            lineRenderer.material.color = wireframeColor;
-        }
-
-        lineRenderer.startColor = wireframeColor;
-        lineRenderer.endColor = wireframeColor;
-        lineRenderer.startWidth = wireframeWidth;
-        lineRenderer.endWidth = wireframeWidth;
-        lineRenderer.useWorldSpace = false; 
-        lineRenderer.loop = false;
-
-        
-        Mesh mesh = meshFilter.sharedMesh;
-        Vector3[] vertices = mesh.vertices;
-        int[] triangles = mesh.triangles;
-
-        
-        List<Vector3> lines = new List<Vector3>();
-
-        
-        HashSet<string> edgeSet = new HashSet<string>();
-
-        for (int i = 0; i < triangles.Length; i += 3)
-        {
-            int v0 = triangles[i];
-            int v1 = triangles[i + 1];
-            int v2 = triangles[i + 2];
-
-            
-            AddEdge(lines, edgeSet, vertices[v0], vertices[v1]);
-            AddEdge(lines, edgeSet, vertices[v1], vertices[v2]);
-            AddEdge(lines, edgeSet, vertices[v2], vertices[v0]);
-        }
-
-        lineRenderer.positionCount = lines.Count;
-        for (int i = 0; i < lines.Count; i++)
-        {
-            lineRenderer.SetPosition(i, lines[i]);
-        }
-
-        return wireframeObj;
-    }
-
-    void AddEdge(List<Vector3> lines, HashSet<string> edgeSet, Vector3 v1, Vector3 v2)
-    {
-        string edgeKey = v1.x < v2.x || (v1.x == v2.x && v1.y < v2.y) || (v1.x == v2.x && v1.y == v2.y && v1.z < v2.z)
-            ? $"{v1.x:F6},{v1.y:F6},{v1.z:F6}-{v2.x:F6},{v2.y:F6},{v2.z:F6}"
-            : $"{v2.x:F6},{v2.y:F6},{v2.z:F6}-{v1.x:F6},{v1.y:F6},{v1.z:F6}";
-
-        if (!edgeSet.Contains(edgeKey))
-        {
-            edgeSet.Add(edgeKey);
-            lines.Add(v1);
-            lines.Add(v2);
-        }
-    }
-    
     void RestoreLinkVisibility()
     {
         foreach (HiddenRendererInfo info in hiddenRendererInfos)
@@ -2621,19 +2677,21 @@ public class JointVisualizer : MonoBehaviour
         skeletonLineGo = new GameObject("SkeletonLine");
         skeletonLineRenderer = skeletonLineGo.AddComponent<LineRenderer>();
         
-        skeletonLineRenderer.material = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
-        if (skeletonLineRenderer.material == null)
-        {
-            skeletonLineRenderer.material = new Material(Shader.Find("Unlit/Color"));
-        }
-        skeletonLineRenderer.material.color = skeletonLineColor;
+        // Dark matte Unlit — bright LineRenderer colors bloom into neon under HDRP.
+        Color lineColor = ClampLdrGizmoColor(skeletonLineColor);
+        Material lineMat = CreateMatteGizmoMaterial(lineColor);
+        if (lineMat != null)
+            skeletonLineRenderer.sharedMaterial = lineMat;
         
         skeletonLineRenderer.startWidth = skeletonLineWidth;
         skeletonLineRenderer.endWidth = skeletonLineWidth;
+        skeletonLineRenderer.startColor = lineColor;
+        skeletonLineRenderer.endColor = lineColor;
         skeletonLineRenderer.positionCount = 2;
         skeletonLineRenderer.useWorldSpace = true;
         skeletonLineRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         skeletonLineRenderer.receiveShadows = false;
+        skeletonLineRenderer.allowOcclusionWhenDynamic = false;
         
         UpdateSkeletonLine();
         
@@ -2793,6 +2851,8 @@ public class JointVisualizer : MonoBehaviour
         panelObj.transform.SetParent(canvasObj.transform, false);
 
         Image backgroundImage = panelObj.AddComponent<Image>();
+        // Match robot-preview clear (near-black); pure white panel was reading as "broken".
+        pictureInPictureBackgroundColor = new Color(0.08f, 0.08f, 0.09f, 1f);
         backgroundImage.color = pictureInPictureBackgroundColor;
 
         RectTransform panelRect = panelObj.GetComponent<RectTransform>();
@@ -2800,12 +2860,68 @@ public class JointVisualizer : MonoBehaviour
         panelRect.anchorMax = pictureInPictureAnchor;
         panelRect.pivot = new Vector2(1, 0); // Bottom-right pivot
         panelRect.anchoredPosition = pictureInPictureOffset;
-        panelRect.sizeDelta = pictureInPictureSize;
+        // Header strip: joint name + angle/limits + entity/link (not one crammed line).
+        const float titleStripH = 58f;
+        panelRect.sizeDelta = new Vector2(pictureInPictureSize.x, pictureInPictureSize.y + titleStripH);
+        pictureInPicturePanelRect = panelRect;
         
         if (showDebugLog)
         {
             Debug.Log($"[JointVisualizer] Picture-in-picture size set to: {pictureInPictureSize}, actual sizeDelta: {panelRect.sizeDelta}");
         }
+
+        GameObject headerObj = new GameObject("PictureInPictureHeader");
+        headerObj.transform.SetParent(panelObj.transform, false);
+        Image headerBg = headerObj.AddComponent<Image>();
+        headerBg.color = new Color(0.05f, 0.055f, 0.06f, 0.96f);
+        headerBg.raycastTarget = false;
+        RectTransform headerRect = headerObj.GetComponent<RectTransform>();
+        headerRect.anchorMin = new Vector2(0f, 1f);
+        headerRect.anchorMax = new Vector2(1f, 1f);
+        headerRect.pivot = new Vector2(0.5f, 1f);
+        headerRect.anchoredPosition = Vector2.zero;
+        headerRect.sizeDelta = new Vector2(0f, titleStripH);
+        headerRect.offsetMin = new Vector2(0f, -titleStripH);
+        headerRect.offsetMax = Vector2.zero;
+
+        Font uiFont = ResolveBuiltinUiFont();
+
+        GameObject titleObj = new GameObject("PictureInPictureTitle");
+        titleObj.transform.SetParent(headerObj.transform, false);
+        pictureInPictureTitleText = titleObj.AddComponent<Text>();
+        pictureInPictureTitleText.font = uiFont;
+        pictureInPictureTitleText.fontSize = 13;
+        pictureInPictureTitleText.fontStyle = FontStyle.Bold;
+        pictureInPictureTitleText.alignment = TextAnchor.MiddleLeft;
+        pictureInPictureTitleText.color = new Color(0.95f, 0.96f, 0.98f, 1f);
+        pictureInPictureTitleText.horizontalOverflow = HorizontalWrapMode.Overflow;
+        pictureInPictureTitleText.verticalOverflow = VerticalWrapMode.Truncate;
+        pictureInPictureTitleText.raycastTarget = false;
+        pictureInPictureTitleText.text = "Joint —";
+        RectTransform titleRect = titleObj.GetComponent<RectTransform>();
+        titleRect.anchorMin = new Vector2(0f, 0.52f);
+        titleRect.anchorMax = new Vector2(1f, 1f);
+        titleRect.offsetMin = new Vector2(8f, 0f);
+        titleRect.offsetMax = new Vector2(-8f, -4f);
+
+        GameObject subObj = new GameObject("PictureInPictureSubtitle");
+        subObj.transform.SetParent(headerObj.transform, false);
+        pictureInPictureSubtitleText = subObj.AddComponent<Text>();
+        pictureInPictureSubtitleText.font = uiFont;
+        pictureInPictureSubtitleText.fontSize = 10;
+        pictureInPictureSubtitleText.fontStyle = FontStyle.Normal;
+        pictureInPictureSubtitleText.alignment = TextAnchor.UpperLeft;
+        pictureInPictureSubtitleText.color = new Color(0.72f, 0.76f, 0.80f, 1f);
+        pictureInPictureSubtitleText.horizontalOverflow = HorizontalWrapMode.Wrap;
+        pictureInPictureSubtitleText.verticalOverflow = VerticalWrapMode.Truncate;
+        pictureInPictureSubtitleText.raycastTarget = false;
+        pictureInPictureSubtitleText.lineSpacing = 1.05f;
+        pictureInPictureSubtitleText.text = "Angle  —\nEntity  —";
+        RectTransform subRect = subObj.GetComponent<RectTransform>();
+        subRect.anchorMin = new Vector2(0f, 0f);
+        subRect.anchorMax = new Vector2(1f, 0.52f);
+        subRect.offsetMin = new Vector2(8f, 4f);
+        subRect.offsetMax = new Vector2(-8f, 0f);
 
         // Create raw image for render texture
         GameObject rawImageObj = new GameObject("PictureInPictureImage");
@@ -2819,7 +2935,105 @@ public class JointVisualizer : MonoBehaviour
         rawImageRect.anchorMin = Vector2.zero;
         rawImageRect.anchorMax = Vector2.one;
         rawImageRect.offsetMin = new Vector2(5, 5); // Small margin
-        rawImageRect.offsetMax = new Vector2(-5, -5);
+        rawImageRect.offsetMax = new Vector2(-5, -titleStripH - 2f); // Leave room for title
+    }
+
+    static Font ResolveBuiltinUiFont()
+    {
+        Font f = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        if (f != null)
+            return f;
+        try
+        {
+            f = Resources.GetBuiltinResource<Font>("Arial.ttf");
+            if (f != null)
+                return f;
+        }
+        catch (System.ArgumentException)
+        {
+            // Unity 2022+ removed Arial.ttf as a built-in font.
+        }
+        return Font.CreateDynamicFontFromOSFont("Arial", 12);
+    }
+
+    void RefreshPictureInPictureTitle()
+    {
+        if (pictureInPictureTitleText == null)
+            return;
+
+        string entityName = ResolveSelectedEntityDisplayName() ?? $"entity {selectedEntityIdx}";
+        string linkName = ResolveSelectedLinkDisplayName() ?? $"link {selectedLinkIdxLocal}";
+        string jointName = "—";
+        if (selectedJointInfo != null && !string.IsNullOrEmpty(selectedJointInfo.jointName)
+            && selectedJointInfo.jointName != "unknown")
+            jointName = selectedJointInfo.jointName;
+
+        pictureInPictureTitleText.text = jointName != "—" ? jointName : "Joint —";
+
+        if (pictureInPictureSubtitleText == null)
+            return;
+
+        if (selectedJointInfo != null && jointName != "—")
+        {
+            float deg = selectedJointInfo.currentPosition * Mathf.Rad2Deg;
+            float lo = selectedJointInfo.lowerLimit * Mathf.Rad2Deg;
+            float hi = selectedJointInfo.upperLimit * Mathf.Rad2Deg;
+            pictureInPictureSubtitleText.text =
+                $"Angle   {deg:0.0}°     Limits   [{lo:0.0}°, {hi:0.0}°]\n" +
+                $"Entity  {entityName}     Link  {linkName}";
+            return;
+        }
+
+        pictureInPictureSubtitleText.text =
+            $"Angle   —     Limits   —\n" +
+            $"Entity  {entityName}     Link  {linkName}";
+    }
+
+    string ResolveSelectedEntityDisplayName()
+    {
+        if (selectedEntityIdx < 0)
+            return null;
+        GameObject entityGo = null;
+        if (genesisSync != null)
+            entityGo = genesisSync.GetEntityGameObject(selectedEntityIdx);
+        if (entityGo == null && selectedLinkGo != null)
+        {
+            Transform t = selectedLinkGo.transform;
+            while (t != null && !t.name.StartsWith("Entity_"))
+                t = t.parent;
+            if (t != null)
+                entityGo = t.gameObject;
+        }
+        if (entityGo == null)
+            return $"entity {selectedEntityIdx}";
+
+        string n = entityGo.name;
+        // Entity_{idx}_{name}
+        if (n.StartsWith("Entity_"))
+        {
+            int first = n.IndexOf('_');
+            int second = first >= 0 ? n.IndexOf('_', first + 1) : -1;
+            if (second > 0 && second + 1 < n.Length)
+                return n.Substring(second + 1);
+        }
+        return n;
+    }
+
+    string ResolveSelectedLinkDisplayName()
+    {
+        if (selectedLinkGo == null)
+            return selectedLinkIdxLocal >= 0 ? $"link {selectedLinkIdxLocal}" : null;
+        string n = selectedLinkGo.name;
+        // Link_{idx}_{name} or Link_{idx}
+        if (n.StartsWith("Link_"))
+        {
+            int first = n.IndexOf('_');
+            int second = first >= 0 ? n.IndexOf('_', first + 1) : -1;
+            if (second > 0 && second + 1 < n.Length)
+                return n.Substring(second + 1);
+            return n;
+        }
+        return n;
     }
 
     /// <summary>
@@ -2831,15 +3045,20 @@ public class JointVisualizer : MonoBehaviour
         pictureInPictureSceneRoot = new GameObject("PictureInPictureScene");
         pictureInPictureSceneRoot.layer = pictureInPictureLayer;
 
-        // Create mesh preview in isolated 3D scene
+        // Mesh only — skip bone cylinders (Standard shader + zero anchors = flat junk on HDRP).
         CreateMeshPreviewInPictureInPicture(linkGo);
+        CreatePictureInPictureLighting();
+        SetLayerRecursively(pictureInPictureSceneRoot, pictureInPictureLayer);
+    }
 
-        // Create link preview (cylinders for bones) in isolated 3D scene
-        CreateLinkPreviewInPictureInPicture(entityIdx, linkIdxLocal, linkGo);
-        
-        // Create independent lighting for picture-in-picture scene to enhance shadows and contrast
-        // DISABLED: Commented out to test if lighting causes glow issue
-        // CreatePictureInPictureLighting();
+    static void SetLayerRecursively(GameObject go, int layer)
+    {
+        if (go == null)
+            return;
+        go.layer = layer;
+        Transform t = go.transform;
+        for (int i = 0; i < t.childCount; i++)
+            SetLayerRecursively(t.GetChild(i).gameObject, layer);
     }
     
     /// <summary>
@@ -2848,63 +3067,37 @@ public class JointVisualizer : MonoBehaviour
     void CreatePictureInPictureLighting()
     {
         if (pictureInPictureSceneRoot == null)
-        {
             return;
-        }
-        
-        // Create main directional light
-        GameObject lightObj = new GameObject("PictureInPictureDirectionalLight");
-        lightObj.transform.SetParent(pictureInPictureSceneRoot.transform, false);
-        lightObj.layer = pictureInPictureLayer;
-        
-        // Position light above and to the side for better shadow definition
-        // Calculate bounds to position light relative to scene
+
+        // Same recipe as RobotScenePreviewUi (which already looks correct in this HDRP app).
+        // Shadows OFF — only one directional may cast cascades in the project.
         Bounds sceneBounds = CalculateSceneBounds(pictureInPictureSceneRoot);
-        Vector3 sceneCenter = sceneBounds.center;
-        float sceneSize = sceneBounds.extents.magnitude;
-        
-        // Position light at a sharper angle for better shadow contrast (more dramatic lighting)
-        // Use a steeper angle to create more pronounced shadows
-        lightObj.transform.position = sceneCenter + new Vector3(sceneSize * 2f, sceneSize * 3f, -sceneSize * 2f);
-        Vector3 lightDirection = (sceneCenter - lightObj.transform.position).normalized;
-        lightObj.transform.rotation = Quaternion.LookRotation(lightDirection);
-        
-        pictureInPictureLight = lightObj.AddComponent<Light>();
+        Vector3 center = sceneBounds.center;
+        float radius = Mathf.Max(sceneBounds.extents.magnitude, 0.05f);
+
+        GameObject keyGo = new GameObject("PictureInPictureKeyLight");
+        keyGo.transform.SetParent(pictureInPictureSceneRoot.transform, false);
+        keyGo.layer = pictureInPictureLayer;
+        keyGo.transform.position = center + new Vector3(radius * 1.4f, radius * 2.2f, -radius * 1.6f);
+        keyGo.transform.rotation = Quaternion.LookRotation((center - keyGo.transform.position).normalized, Vector3.up);
+        pictureInPictureLight = keyGo.AddComponent<Light>();
         pictureInPictureLight.type = LightType.Directional;
         pictureInPictureLight.color = Color.white;
-        pictureInPictureLight.intensity = 1.0f; // Normal intensity - just for shadows, NOT for making things glow
-        pictureInPictureLight.shadows = LightShadows.Soft; // Soft shadows for better quality
-        pictureInPictureLight.shadowStrength = 0.8f; // Good shadow strength
-        pictureInPictureLight.shadowBias = 0.05f;
-        pictureInPictureLight.shadowNormalBias = 0.4f;
-        pictureInPictureLight.shadowNearPlane = 0.1f;
-        pictureInPictureLight.cullingMask = 1 << pictureInPictureLayer; // Only affect picture-in-picture layer
-        
-        // Note: Shadow resolution is controlled by Quality Settings in Unity
-        // The high intensity and soft shadows should provide good quality
-        
-        // Create fill light for better illumination (weaker, opposite side)
-        GameObject fillLightObj = new GameObject("PictureInPictureFillLight");
-        fillLightObj.transform.SetParent(pictureInPictureSceneRoot.transform, false);
-        fillLightObj.layer = pictureInPictureLayer;
-        fillLightObj.transform.position = sceneCenter + new Vector3(-sceneSize * 1.5f, sceneSize * 1f, sceneSize * 1.5f);
-        fillLightObj.transform.rotation = Quaternion.LookRotation((sceneCenter - fillLightObj.transform.position).normalized);
-        
-        Light fillLight = fillLightObj.AddComponent<Light>();
-        fillLight.type = LightType.Directional;
-        fillLight.color = new Color(0.7f, 0.75f, 0.8f);
-        fillLight.intensity = 0.2f; // Very weak fill light - just to reduce harsh shadows, NOT to make things glow
-        fillLight.shadows = LightShadows.None; // No shadows from fill light
-        fillLight.cullingMask = 1 << pictureInPictureLayer;
-        
-        // Store original ambient settings to restore later
-        // Note: We'll use very strong directional light instead of modifying global ambient
-        // This ensures only picture-in-picture scene is affected
-        
-        if (showDebugLog)
-        {
-            Debug.Log("[JointVisualizer] Created independent lighting for picture-in-picture scene");
-        }
+        pictureInPictureLight.intensity = 1.05f;
+        pictureInPictureLight.shadows = LightShadows.None;
+        pictureInPictureLight.cullingMask = 1 << pictureInPictureLayer;
+
+        GameObject fillGo = new GameObject("PictureInPictureFillLight");
+        fillGo.transform.SetParent(pictureInPictureSceneRoot.transform, false);
+        fillGo.layer = pictureInPictureLayer;
+        fillGo.transform.position = center + new Vector3(-radius * 1.2f, radius * 0.8f, radius * 1.4f);
+        fillGo.transform.rotation = Quaternion.LookRotation((center - fillGo.transform.position).normalized, Vector3.up);
+        Light fill = fillGo.AddComponent<Light>();
+        fill.type = LightType.Directional;
+        fill.color = new Color(0.75f, 0.8f, 0.9f, 1f);
+        fill.intensity = 0.28f;
+        fill.shadows = LightShadows.None;
+        fill.cullingMask = 1 << pictureInPictureLayer;
     }
 
     /// <summary>
@@ -2912,130 +3105,109 @@ public class JointVisualizer : MonoBehaviour
     /// </summary>
     void CreateMeshPreviewInPictureInPicture(GameObject linkGo)
     {
-        if (linkGo == null)
-        {
+        if (linkGo == null || pictureInPictureSceneRoot == null)
             return;
+
+        var sources = new System.Collections.Generic.List<MeshRenderer>();
+        MeshRenderer[] renderers = linkGo.GetComponentsInChildren<MeshRenderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            MeshRenderer mr = renderers[i];
+            if (mr == null)
+                continue;
+            string n = mr.gameObject.name;
+            if (n.StartsWith("Outline_") || n.StartsWith("JointSphere_"))
+                continue;
+            MeshFilter mf = mr.GetComponent<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null)
+                continue;
+            sources.Add(mr);
         }
 
-        // Find all renderers in the link
-        Renderer[] renderers = linkGo.GetComponentsInChildren<Renderer>();
-        foreach (Renderer renderer in renderers)
-        {
-            if (renderer is MeshRenderer meshRenderer)
-            {
-                // Create mesh preview with same 3D rendering as main scene
-                CreateMeshPreviewForPictureInPicture(meshRenderer);
-            }
-        }
+        if (sources.Count == 0)
+            return;
+
+        // Recenter like RobotScenePreviewUi so framing/lights match a local preview scene.
+        Bounds srcBounds = sources[0].bounds;
+        for (int i = 1; i < sources.Count; i++)
+            srcBounds.Encapsulate(sources[i].bounds);
+        Vector3 center = srcBounds.center;
+
+        for (int i = 0; i < sources.Count; i++)
+            CloneMeshForPictureInPicture(sources[i], center);
     }
 
     /// <summary>
-    /// Create mesh preview for picture-in-picture using same 3D rendering as main scene
+    /// Clone mesh + real HDRP Lit material. Exposure is controlled by PiP Fixed-Exposure Volume
+    /// (scene Auto Exposure was washing white robots to a solid blob).
     /// </summary>
-    void CreateMeshPreviewForPictureInPicture(MeshRenderer originalRenderer)
+    void CloneMeshForPictureInPicture(MeshRenderer source, Vector3 boundsCenter)
     {
-        GameObject meshPreviewObj = new GameObject("MeshPreview");
-        meshPreviewObj.transform.SetParent(pictureInPictureSceneRoot.transform, false);
-        meshPreviewObj.layer = pictureInPictureLayer; // Set to isolated layer
-        meshPreviewObj.transform.position = originalRenderer.transform.position;
-        meshPreviewObj.transform.rotation = originalRenderer.transform.rotation;
-        meshPreviewObj.transform.localScale = originalRenderer.transform.localScale;
+        MeshFilter srcFilter = source.GetComponent<MeshFilter>();
+        if (srcFilter == null || srcFilter.sharedMesh == null)
+            return;
 
-        MeshFilter meshFilter = originalRenderer.GetComponent<MeshFilter>();
-        if (meshFilter != null && meshFilter.sharedMesh != null)
+        GameObject clone = new GameObject("PipMesh_" + source.name);
+        clone.transform.SetParent(pictureInPictureSceneRoot.transform, false);
+        clone.layer = pictureInPictureLayer;
+        clone.transform.position = source.transform.position - boundsCenter;
+        clone.transform.rotation = source.transform.rotation;
+        clone.transform.localScale = source.transform.lossyScale;
+
+        MeshFilter mf = clone.AddComponent<MeshFilter>();
+        mf.sharedMesh = srcFilter.sharedMesh;
+
+        MeshRenderer mr = clone.AddComponent<MeshRenderer>();
+        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        mr.receiveShadows = false;
+
+        Material srcMat = source.sharedMaterial != null ? source.sharedMaterial : source.material;
+        Material previewMat = srcMat != null
+            ? new Material(srcMat)
+            : CreatePipelinePlasticMaterial(new Color(0.75f, 0.75f, 0.78f, 1f));
+        StripPreviewEmission(previewMat);
+        SoftenPipAlbedo(previewMat);
+        mr.sharedMaterial = previewMat;
+
+        MeshCollider col = clone.AddComponent<MeshCollider>();
+        col.sharedMesh = srcFilter.sharedMesh;
+        col.convex = false;
+    }
+
+    static void SoftenPipAlbedo(Material mat)
+    {
+        if (mat == null)
+            return;
+        Color c = mat.HasProperty("_BaseColor") ? mat.GetColor("_BaseColor")
+            : mat.HasProperty("_Color") ? mat.GetColor("_Color") : mat.color;
+        float peak = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
+        if (peak > 0.82f && peak > 1e-4f)
         {
-            // Use original mesh (same as main scene)
-            Mesh previewMesh = Object.Instantiate(meshFilter.sharedMesh);
-            previewMesh.name = "Preview_" + meshFilter.sharedMesh.name;
-
-            MeshFilter previewFilter = meshPreviewObj.AddComponent<MeshFilter>();
-            previewFilter.sharedMesh = previewMesh;
-
-            MeshRenderer previewRenderer = meshPreviewObj.AddComponent<MeshRenderer>();
-            
-            // Enable shadows for better 3D rendering quality
-            previewRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-            previewRenderer.receiveShadows = true;
-
-            // Use same material as original renderer (same 3D rendering effect as main scene)
-            // Clone the material to avoid affecting the original
-            Material previewMaterial = null;
-            if (originalRenderer.material != null)
-            {
-                previewMaterial = new Material(originalRenderer.material);
-            }
-            else if (originalRenderer.sharedMaterial != null)
-            {
-                // Fallback to sharedMaterial if material is null
-                previewMaterial = new Material(originalRenderer.sharedMaterial);
-            }
-            else
-            {
-                // Final fallback: use standard lit shader (same as main scene)
-                Shader litShader = Shader.Find("Universal Render Pipeline/Lit");
-                if (litShader == null)
-                {
-                    litShader = Shader.Find("Standard");
-                }
-                if (litShader != null)
-                {
-                    previewMaterial = new Material(litShader);
-                }
-            }
-            
-            if (previewMaterial != null)
-            {
-                // FORCE DISABLE ALL EMISSION/GLOW - NO SELF-ILLUMINATION
-                // Disable emission keyword first
-                if (previewMaterial.IsKeywordEnabled("_EMISSION"))
-                {
-                    previewMaterial.DisableKeyword("_EMISSION");
-                }
-                
-                // Set all emission-related properties to zero/black
-                if (previewMaterial.HasProperty("_EmissionColor"))
-                {
-                    previewMaterial.SetColor("_EmissionColor", Color.black);
-                }
-                if (previewMaterial.HasProperty("_Emission"))
-                {
-                    previewMaterial.SetFloat("_Emission", 0f);
-                }
-                if (previewMaterial.HasProperty("_EmissionMap"))
-                {
-                    previewMaterial.SetTexture("_EmissionMap", null);
-                }
-                
-                // For URP/Built-in renderer, ensure emission is completely off
-                // Try different property names that might exist
-                string[] emissionProps = { "_EmissionColor", "_Emission", "_EmissionMap", "_EmissionScale", "_EmissionPower" };
-                foreach (string prop in emissionProps)
-                {
-                    if (previewMaterial.HasProperty(prop))
-                    {
-                        if (prop.Contains("Color"))
-                        {
-                            previewMaterial.SetColor(prop, Color.black);
-                        }
-                        else if (prop.Contains("Map"))
-                        {
-                            previewMaterial.SetTexture(prop, null);
-                        }
-                        else
-                        {
-                            previewMaterial.SetFloat(prop, 0f);
-                        }
-                    }
-                }
-                
-                previewRenderer.material = previewMaterial;
-            }
-
-            // Add collider for click detection in picture-in-picture
-            MeshCollider collider = meshPreviewObj.AddComponent<MeshCollider>();
-            collider.sharedMesh = previewMesh;
-            collider.convex = false; // Use non-convex for accurate mesh collision
+            c *= 0.82f / peak;
+            c.a = 1f;
+            if (mat.HasProperty("_BaseColor"))
+                mat.SetColor("_BaseColor", c);
+            if (mat.HasProperty("_Color"))
+                mat.SetColor("_Color", c);
         }
+    }
+
+    static void StripPreviewEmission(Material mat)
+    {
+        if (mat == null)
+            return;
+        if (mat.IsKeywordEnabled("_EMISSION"))
+            mat.DisableKeyword("_EMISSION");
+        if (mat.IsKeywordEnabled("_EMISSIVE_COLOR"))
+            mat.DisableKeyword("_EMISSIVE_COLOR");
+        if (mat.HasProperty("_EmissiveColor"))
+            mat.SetColor("_EmissiveColor", Color.black);
+        if (mat.HasProperty("_EmissionColor"))
+            mat.SetColor("_EmissionColor", Color.black);
+        if (mat.HasProperty("_EmissiveIntensity"))
+            mat.SetFloat("_EmissiveIntensity", 0f);
+        if (mat.HasProperty("_EmissiveColorMap"))
+            mat.SetTexture("_EmissiveColorMap", null);
     }
 
     /// <summary>
@@ -3186,41 +3358,26 @@ public class JointVisualizer : MonoBehaviour
     void CreatePictureInPictureCamera()
     {
         GameObject cameraObj = new GameObject("PictureInPictureCamera");
-        // This camera is independent and only renders the picture-in-picture layer
         cameraObj.transform.SetParent(transform, false);
 
         pictureInPictureCamera = cameraObj.AddComponent<Camera>();
-        pictureInPictureCamera.clearFlags = CameraClearFlags.SolidColor;
-        pictureInPictureCamera.backgroundColor = new Color(0.05f, 0.05f, 0.05f, 1f); // Dark background
-        pictureInPictureCamera.fieldOfView = 60f;
+        pictureInPictureCamera.fieldOfView = 32f;
         pictureInPictureCamera.nearClipPlane = 0.01f;
         pictureInPictureCamera.farClipPlane = 100f;
-        pictureInPictureCamera.depth = 0; // Render before main camera
-
-        // CRITICAL: Only render the picture-in-picture layer, nothing from main scene
+        pictureInPictureCamera.depth = 0;
         pictureInPictureCamera.cullingMask = 1 << pictureInPictureLayer;
-        
-        // Enable shadows for better 3D rendering quality
-        pictureInPictureCamera.allowHDR = false; // Disable HDR for consistent rendering
-        // Shadows are automatically enabled if lights have shadows enabled
+        pictureInPictureCamera.allowHDR = false;
+        ConfigurePipCameraWithFixedExposure(pictureInPictureCamera);
 
-        // Position camera to view the isolated 3D scene
         if (pictureInPictureSceneRoot != null)
         {
             Bounds sceneBounds = CalculateSceneBounds(pictureInPictureSceneRoot);
-            
-            // Set rotation center to the center of the mesh bounds
             pictureInPictureRotationCenter = sceneBounds.center;
-            
-            // Calculate initial camera distance based on bounds size
-            float radius = sceneBounds.extents.magnitude;
-            pictureInPictureCameraDistance = radius * 2f; // Start at 2x radius distance
-            
-            // Initialize rotation angles (start from front view)
+            float radius = Mathf.Max(sceneBounds.extents.magnitude, 0.05f);
+            float halfFov = pictureInPictureCamera.fieldOfView * 0.5f * Mathf.Deg2Rad;
+            pictureInPictureCameraDistance = Mathf.Max(radius / Mathf.Max(Mathf.Sin(halfFov), 0.01f), radius * 1.2f);
             pictureInPictureRotationX = 0f;
-            pictureInPictureRotationY = 20f; // Slight angle down for better view
-            
-            // Set initial camera position
+            pictureInPictureRotationY = 18f;
             UpdatePictureInPictureCameraPosition();
         }
     }
@@ -3287,9 +3444,16 @@ public class JointVisualizer : MonoBehaviour
 
         pictureInPictureRenderTexture = new RenderTexture(width, height, 24);
         pictureInPictureRenderTexture.name = "PictureInPictureRT";
+        pictureInPictureRenderTexture.Create();
+
+        RenderTexture prev = RenderTexture.active;
+        RenderTexture.active = pictureInPictureRenderTexture;
+        GL.Clear(true, true, new Color(0.08f, 0.08f, 0.09f, 1f));
+        RenderTexture.active = prev;
 
         pictureInPictureCamera.targetTexture = pictureInPictureRenderTexture;
         pictureInPictureRawImage.texture = pictureInPictureRenderTexture;
+        pictureInPictureRawImage.color = Color.white;
         
         if (showDebugLog)
         {
@@ -3329,6 +3493,9 @@ public class JointVisualizer : MonoBehaviour
             Destroy(pictureInPictureCanvas.gameObject);
             pictureInPictureCanvas = null;
             pictureInPictureRawImage = null;
+            pictureInPictureTitleText = null;
+            pictureInPictureSubtitleText = null;
+            pictureInPicturePanelRect = null;
         }
 
         // Clear lighting (lights are children of scene root, so they'll be destroyed with it)
@@ -3338,6 +3505,12 @@ public class JointVisualizer : MonoBehaviour
         {
             Destroy(pictureInPictureSceneRoot);
             pictureInPictureSceneRoot = null;
+        }
+
+        if (pictureInPictureExposureVolume != null)
+        {
+            Destroy(pictureInPictureExposureVolume);
+            pictureInPictureExposureVolume = null;
         }
 
         if (pictureInPictureCamera != null)
@@ -3405,6 +3578,281 @@ public class JointVisualizer : MonoBehaviour
         RadarPulseEffect radarEffect = radarEffectObj.AddComponent<RadarPulseEffect>();
         radarEffect.Initialize(cameraDirection);
     }
+
+    /// <summary>HDRP/URP-safe unlit material (URP Lit alone → null shader on HDRP).</summary>
+    static Material CreatePipelineGizmoMaterial(Color c)
+    {
+        Shader shader = FindPipelineGizmoShader();
+        if (shader == null)
+        {
+            Debug.LogError("[JointVisualizer] No HDRP/URP Unlit shader for joint gizmo.");
+            return null;
+        }
+
+        var mat = new Material(shader);
+        ApplyMaterialColor(mat, c);
+        if (c.a < 1f)
+            ApplyTransparentSurface(mat);
+        return mat;
+    }
+
+    /// <summary>Lit plastic look for joint pull-rod spheres / skeleton line.</summary>
+    static Material CreatePipelinePlasticMaterial(Color c)
+    {
+        Shader shader = FindPipelineLitShader() ?? FindPipelineGizmoShader();
+        if (shader == null)
+        {
+            Debug.LogError("[JointVisualizer] No Lit/Unlit shader for joint plastic gizmo.");
+            return null;
+        }
+
+        var mat = new Material(shader);
+        ApplyMaterialColor(mat, c);
+        if (mat.HasProperty("_Smoothness"))
+            mat.SetFloat("_Smoothness", 0.55f);
+        if (mat.HasProperty("_Metallic"))
+            mat.SetFloat("_Metallic", 0.08f);
+        if (mat.HasProperty("_MetallicRemapMin"))
+            mat.SetFloat("_MetallicRemapMin", 0f);
+        if (mat.HasProperty("_MetallicRemapMax"))
+            mat.SetFloat("_MetallicRemapMax", 0.08f);
+        if (mat.HasProperty("_CoatMask"))
+            mat.SetFloat("_CoatMask", 0.15f);
+        if (c.a < 1f)
+            ApplyTransparentSurface(mat);
+        return mat;
+    }
+
+    static void ApplyMaterialColor(Material mat, Color c)
+    {
+        if (mat == null)
+            return;
+        if (mat.HasProperty("_UnlitColor"))
+            mat.SetColor("_UnlitColor", c);
+        if (mat.HasProperty("_BaseColor"))
+            mat.SetColor("_BaseColor", c);
+        if (mat.HasProperty("_Color"))
+            mat.SetColor("_Color", c);
+        mat.color = c;
+    }
+
+    static void ApplyTransparentSurface(Material mat)
+    {
+        if (mat == null)
+            return;
+        if (mat.HasProperty("_SurfaceType"))
+            mat.SetFloat("_SurfaceType", 1f);
+        if (mat.HasProperty("_Surface"))
+            mat.SetFloat("_Surface", 1f);
+        if (mat.HasProperty("_ZWrite"))
+            mat.SetFloat("_ZWrite", 0f);
+        mat.renderQueue = 3000;
+    }
+
+    /// <summary>
+    /// PiP camera: dark clear + ONLY our Fixed-Exposure volume (ignores scene Auto Exposure
+    /// that turns white robot meshes into a solid white blob on a black RT).
+    /// </summary>
+    void ConfigurePipCameraWithFixedExposure(Camera cam)
+    {
+        if (cam == null)
+            return;
+        Color clear = new Color(0.08f, 0.08f, 0.09f, 1f);
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = clear;
+        cam.allowHDR = false;
+
+        System.Type hdType = System.Type.GetType(
+            "UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData, Unity.RenderPipelines.HighDefinition.Runtime");
+        if (hdType == null)
+            return;
+
+        Component hd = cam.GetComponent(hdType);
+        if (hd == null)
+            hd = cam.gameObject.AddComponent(hdType);
+        if (hd == null)
+            return;
+
+        System.Type clearModeType = hdType.GetNestedType("ClearColorMode");
+        if (clearModeType != null)
+            hdType.GetField("clearColorMode")?.SetValue(hd, System.Enum.ToObject(clearModeType, 1));
+        hdType.GetField("backgroundColorHDR")?.SetValue(hd, clear);
+        hdType.GetField("clearDepth")?.SetValue(hd, true);
+        // Only see PiP-layer volumes — blocks the scene's Auto Exposure / Bloom.
+        hdType.GetField("volumeLayerMask")?.SetValue(hd, (LayerMask)(1 << pictureInPictureLayer));
+        hdType.GetField("probeLayerMask")?.SetValue(hd, (LayerMask)0);
+        hdType.GetField("customRenderingSettings")?.SetValue(hd, false);
+
+        EnsurePipFixedExposureVolume(cam);
+    }
+
+    void EnsurePipFixedExposureVolume(Camera cam)
+    {
+        if (cam == null)
+            return;
+        if (pictureInPictureExposureVolume != null)
+            Destroy(pictureInPictureExposureVolume);
+
+        System.Type volumeType = System.Type.GetType(
+            "UnityEngine.Rendering.Volume, Unity.RenderPipelines.Core.Runtime");
+        System.Type profileType = System.Type.GetType(
+            "UnityEngine.Rendering.VolumeProfile, Unity.RenderPipelines.Core.Runtime");
+        System.Type exposureType = System.Type.GetType(
+            "UnityEngine.Rendering.HighDefinition.Exposure, Unity.RenderPipelines.HighDefinition.Runtime");
+        System.Type exposureModeType = System.Type.GetType(
+            "UnityEngine.Rendering.HighDefinition.ExposureMode, Unity.RenderPipelines.HighDefinition.Runtime");
+        if (volumeType == null || profileType == null || exposureType == null || exposureModeType == null)
+        {
+            Debug.LogWarning("[JointVisualizer] HDRP Exposure types missing — PiP may wash out.");
+            return;
+        }
+
+        pictureInPictureExposureVolume = new GameObject("PipFixedExposureVolume");
+        pictureInPictureExposureVolume.transform.SetParent(cam.transform, false);
+        pictureInPictureExposureVolume.layer = pictureInPictureLayer;
+
+        Component volume = pictureInPictureExposureVolume.AddComponent(volumeType);
+        var isGlobalField = volumeType.GetField("isGlobal");
+        if (isGlobalField != null)
+            isGlobalField.SetValue(volume, true);
+        else
+        {
+            var isGlobalProp = volumeType.GetProperty("isGlobal");
+            if (isGlobalProp != null && isGlobalProp.CanWrite)
+                isGlobalProp.SetValue(volume, true);
+        }
+
+        var priority = volumeType.GetProperty("priority");
+        if (priority != null && priority.CanWrite)
+            priority.SetValue(volume, 100f);
+        else
+            volumeType.GetField("priority")?.SetValue(volume, 100f);
+
+        ScriptableObject profile = ScriptableObject.CreateInstance(profileType);
+        profile.hideFlags = HideFlags.HideAndDontSave;
+        var sharedProfile = volumeType.GetProperty("sharedProfile");
+        if (sharedProfile != null && sharedProfile.CanWrite)
+            sharedProfile.SetValue(volume, profile);
+        else
+            volumeType.GetField("sharedProfile")?.SetValue(volume, profile);
+
+        var add = profileType.GetMethod("Add", new[] { typeof(System.Type), typeof(bool) });
+        if (add == null)
+            return;
+        object exposure = add.Invoke(profile, new object[] { exposureType, true });
+        if (exposure == null)
+            return;
+
+        // ExposureMode.Fixed = 0 — higher fixedExposure EV → darker (stops washing white plastic).
+        object fixedMode = System.Enum.ToObject(exposureModeType, 0);
+        OverrideVolumeParam(exposureType.GetField("mode")?.GetValue(exposure), fixedMode);
+        OverrideVolumeParam(exposureType.GetField("fixedExposure")?.GetValue(exposure), 12.5f);
+
+        if (showDebugLog)
+            Debug.Log("[JointVisualizer] PiP Fixed Exposure volume ready (EV 12.5)");
+    }
+
+    static void OverrideVolumeParam(object param, object value)
+    {
+        if (param == null || value == null)
+            return;
+        System.Type t = param.GetType();
+        var overrideState = t.GetProperty("overrideState");
+        if (overrideState != null && overrideState.CanWrite)
+            overrideState.SetValue(param, true);
+        var valueProp = t.GetProperty("value");
+        if (valueProp != null && valueProp.CanWrite)
+            valueProp.SetValue(param, value);
+    }
+
+    static void ConfigureSolidClearBackground(Camera cam, Color color)
+    {
+        if (cam == null)
+            return;
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = color;
+        System.Type hdType = System.Type.GetType(
+            "UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData, Unity.RenderPipelines.HighDefinition.Runtime");
+        if (hdType == null)
+            return;
+        Component hd = cam.GetComponent(hdType);
+        if (hd == null)
+            hd = cam.gameObject.AddComponent(hdType);
+        if (hd == null)
+            return;
+        System.Type clearModeType = hdType.GetNestedType("ClearColorMode");
+        if (clearModeType != null)
+            hdType.GetField("clearColorMode")?.SetValue(hd, System.Enum.ToObject(clearModeType, 1));
+        hdType.GetField("backgroundColorHDR")?.SetValue(hd, new Color(color.r, color.g, color.b, 1f));
+    }
+
+    static Color ClampLdrGizmoColor(Color c)
+    {
+        float peak = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
+        if (peak > 0.42f && peak > 1e-4f)
+            c *= 0.42f / peak;
+        c.a = 1f;
+        return c;
+    }
+
+    /// <summary>Matte Unlit gizmo — no Lit specular, LDR color so scene Bloom won't neon it.</summary>
+    static Material CreateMatteGizmoMaterial(Color c)
+    {
+        Color ldr = ClampLdrGizmoColor(c);
+        Material mat = CreatePipelineGizmoMaterial(ldr);
+        if (mat == null)
+            return null;
+        StripPreviewEmission(mat);
+        // HDRP Unlit can still treat bright _UnlitColor as HDR; force LDR again.
+        ApplyMaterialColor(mat, ldr);
+        return mat;
+    }
+
+    static Shader FindPipelineGizmoShader()
+    {
+        var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+        if (rp != null)
+        {
+            string n = rp.GetType().Name;
+            if (n.IndexOf("HighDefinition", System.StringComparison.Ordinal) >= 0
+                || n.IndexOf("HDRenderPipeline", System.StringComparison.Ordinal) >= 0)
+            {
+                return Shader.Find("HDRP/Unlit") ?? Shader.Find("HDRP/Lit");
+            }
+
+            if (n.IndexOf("Universal", System.StringComparison.Ordinal) >= 0)
+            {
+                return Shader.Find("Universal Render Pipeline/Unlit")
+                    ?? Shader.Find("Universal Render Pipeline/Lit");
+            }
+        }
+
+        return Shader.Find("Unlit/Color")
+            ?? Shader.Find("Standard")
+            ?? Shader.Find("Sprites/Default");
+    }
+
+    static Shader FindPipelineLitShader()
+    {
+        var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+        if (rp != null)
+        {
+            string n = rp.GetType().Name;
+            if (n.IndexOf("HighDefinition", System.StringComparison.Ordinal) >= 0
+                || n.IndexOf("HDRenderPipeline", System.StringComparison.Ordinal) >= 0)
+            {
+                return Shader.Find("HDRP/Lit");
+            }
+
+            if (n.IndexOf("Universal", System.StringComparison.Ordinal) >= 0)
+            {
+                return Shader.Find("Universal Render Pipeline/Lit")
+                    ?? Shader.Find("Universal Render Pipeline/Simple Lit");
+            }
+        }
+
+        return Shader.Find("Standard");
+    }
     
     void OnDestroy()
     {
@@ -3413,6 +3861,9 @@ public class JointVisualizer : MonoBehaviour
         ElectronEventManager.OnLeftMouseUp -= HandleElectronLeftMouseUp;
         
         RestoreLinkVisibility();
+        selectedJointInfo = null;
+        selectedJointSphere = null;
+        ClearRotationAxis();
         ClearJointSpheres();
         ClearSkeletonLine();
         ClearPictureInPicture();
@@ -3673,7 +4124,7 @@ public class RadarPulseEffect : MonoBehaviour
             }
         }
     }
-    
+
     void OnDestroy()
     {
         foreach (Material mat in ringMaterials)

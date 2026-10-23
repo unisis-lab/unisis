@@ -215,6 +215,22 @@ public static class SyncRuntimeConfig
 
     static IEnumerable<string> CollectCandidates(string fileName)
     {
+        // User-editable config belongs OUTSIDE the .app / next to the exe — never require
+        // editing files inside the bundle. Prefer beside-app / cwd first.
+        if (Application.platform == RuntimePlatform.OSXPlayer
+            && !string.IsNullOrEmpty(Application.dataPath))
+        {
+            string data = Application.dataPath.Replace('\\', '/');
+            int appIdx = data.IndexOf(".app/", StringComparison.OrdinalIgnoreCase);
+            if (appIdx > 0)
+            {
+                string appBundle = data.Substring(0, appIdx + 4);
+                string besideApp = Path.GetDirectoryName(appBundle);
+                if (!string.IsNullOrEmpty(besideApp))
+                    yield return Path.Combine(besideApp, fileName);
+            }
+        }
+
         string cwd = Directory.GetCurrentDirectory();
         if (!string.IsNullOrEmpty(cwd))
             yield return Path.Combine(cwd, fileName);
@@ -222,20 +238,15 @@ public static class SyncRuntimeConfig
         if (string.IsNullOrEmpty(Application.dataPath))
             yield break;
 
-        yield return Path.Combine(Application.dataPath, fileName);
-        yield return Path.Combine(Application.dataPath, "MacOS", fileName);
-
-        string parent = Path.GetDirectoryName(Application.dataPath);
-        if (!string.IsNullOrEmpty(parent))
+        // Fallbacks inside/near the player (dev / legacy). Still after beside-app.
+        string dir = Application.dataPath;
+        for (int i = 0; i < 6 && !string.IsNullOrEmpty(dir); i++)
         {
-            yield return Path.Combine(parent, fileName);
-
-            if (Application.platform == RuntimePlatform.OSXPlayer)
-            {
-                string grandParent = Path.GetDirectoryName(parent);
-                if (!string.IsNullOrEmpty(grandParent))
-                    yield return Path.Combine(grandParent, fileName);
-            }
+            yield return Path.Combine(dir, fileName);
+            string parent = Path.GetDirectoryName(dir);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, dir, StringComparison.Ordinal))
+                break;
+            dir = parent;
         }
     }
 
@@ -435,9 +446,10 @@ public static class SyncRuntimeConfig
                 value = (TEnum)(object)InteractionControlMode.Joint;
                 return true;
             }
+            // Legacy primary "force" → Interaction (apply-force is secondary ApplyForce).
             if (raw == "force")
             {
-                value = (TEnum)(object)InteractionControlMode.Force;
+                value = (TEnum)(object)InteractionControlMode.Interaction;
                 return true;
             }
         }

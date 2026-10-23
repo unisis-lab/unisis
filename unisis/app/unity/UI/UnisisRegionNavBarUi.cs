@@ -4,8 +4,8 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 /// <summary>
-/// Full-screen god-view region shortcuts: bottom-center buttons from map_views.regions labels.
-/// Hidden while a scene is focused; click flies the camera like digit keys 1–9.
+/// Full-screen region overview shortcuts: bottom-center buttons from map_views.regions labels.
+/// Hidden while a workstation is focused; click flies the camera like digit keys 1–9.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class UnisisRegionNavBarUi : MonoBehaviour
@@ -136,7 +136,7 @@ public sealed class UnisisRegionNavBarUi : MonoBehaviour
         }
 
         map.CollectNavigableRegions(_regions);
-        if (_regions.Count == 0 && !map.HasGlobalPanorama)
+        if (_regions.Count == 0)
         {
             RefreshVisibility();
             return;
@@ -144,9 +144,6 @@ public sealed class UnisisRegionNavBarUi : MonoBehaviour
 
         if (_font == null)
             _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-
-        if (map.HasGlobalPanorama)
-            _buttons.Add(CreateRegionButton("大全景", 0));
 
         for (int i = 0; i < _regions.Count; i++)
         {
@@ -247,12 +244,13 @@ public sealed class UnisisRegionNavBarUi : MonoBehaviour
         if (mgr == null || mgr.autoLayoutViewports || !mgr.useFullScreenViewport)
             return false;
         UnisisMapViewController map = UnisisMapViewController.Instance;
-        return map != null && (map.HasNavigableRegions || map.HasGlobalPanorama);
+        // One region only: nothing to switch — hide the bar.
+        return map != null && map.HasNavigableRegions && map.NavigableRegionCount > 1;
     }
 
     void RefreshVisibility()
     {
-        bool show = IsEligible() && UnisisFocusModeInput.IsGodView && _buttons.Count > 0;
+        bool show = IsEligible() && UnisisFocusModeInput.IsGodView && _buttons.Count > 1;
         if (_canvas != null)
             _canvas.enabled = show;
         if (_barRoot != null)

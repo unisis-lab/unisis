@@ -154,6 +154,11 @@ class GenesisStateCollector(IStateCollector):
             shape_type = type_info["shape_type_str"]
             shape_params = type_info["shape_params"]
 
+            # Free Mesh: Unity gets geom-local verts + identity init_*. Send visual pose
+            # (COM ∘ geom init) so dice match Genesis (principal-axis cancel).
+            if shape_type == "mesh":
+                pos_list, quat_list = self._mesh_visual_pose(entity, pos_list, quat_list)
+
             display_name = (
                 (entity_names_map.get(entity.idx) if entity_names_map else None)
                 or getattr(entity, "id", None)
@@ -201,6 +206,79 @@ class GenesisStateCollector(IStateCollector):
             raise EntityStateError(
                 f"Failed to get entity state: {e}", entity_idx=entity.idx
             ) from e
+
+    @staticmethod
+    def _mesh_visual_pose(
+        entity, pos_list: List[float], quat_list: List[float]
+    ) -> tuple:
+        """COM pose ∘ first-vgeom init → visual world pose for free Mesh entities."""
+        try:
+            links = getattr(entity, "links", None) or []
+            if not links:
+                return pos_list, quat_list
+            vgeoms = getattr(links[0], "vgeoms", None) or []
+            if not vgeoms:
+                return pos_list, quat_list
+            vg = vgeoms[0]
+            ip = getattr(vg, "init_pos", None)
+            iq = getattr(vg, "init_quat", None)
+            if ip is None or iq is None:
+                return pos_list, quat_list
+            if isinstance(ip, torch.Tensor):
+                ip = ip.cpu().numpy()
+            if isinstance(iq, torch.Tensor):
+                iq = iq.cpu().numpy()
+            ip = np.asarray(ip, dtype=np.float64).reshape(-1)[:3]
+            iq = np.asarray(iq, dtype=np.float64).reshape(-1)[:4]
+            # Near-identity init — nothing to compose.
+            if np.allclose(ip, 0.0, atol=1e-8) and np.allclose(
+                iq, np.array([1.0, 0.0, 0.0, 0.0]), atol=1e-6
+            ):
+                return pos_list, quat_list
+
+            eq = np.asarray(quat_list[:4], dtype=np.float64)
+            ep = np.asarray(pos_list[:3], dtype=np.float64)
+            # q_vis = q_com * q_init (Genesis wxyz)
+            w1, x1, y1, z1 = eq
+            w2, x2, y2, z2 = iq
+            q_vis = np.array(
+                [
+                    w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+                    w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+                    w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+                    w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+                ],
+                dtype=np.float64,
+            )
+            n = np.linalg.norm(q_vis)
+            if n > 1e-12:
+                q_vis = q_vis / n
+            # p_vis = p_com + R(q_com) * p_init
+            w, x, y, z = eq
+            rot = np.array(
+                [
+                    [
+                        1 - 2 * (y * y + z * z),
+                        2 * (x * y - z * w),
+                        2 * (x * z + y * w),
+                    ],
+                    [
+                        2 * (x * y + z * w),
+                        1 - 2 * (x * x + z * z),
+                        2 * (y * z - x * w),
+                    ],
+                    [
+                        2 * (x * z - y * w),
+                        2 * (y * z + x * w),
+                        1 - 2 * (x * x + y * y),
+                    ],
+                ],
+                dtype=np.float64,
+            )
+            p_vis = ep + rot @ ip
+            return [float(v) for v in p_vis], [float(v) for v in q_vis]
+        except Exception:
+            return pos_list, quat_list
 
     def _extract_entity_color(self, entity) -> Optional[List[float]]:
         """

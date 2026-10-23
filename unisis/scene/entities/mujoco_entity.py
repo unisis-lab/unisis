@@ -39,6 +39,18 @@ class MuJoCoEntity(BaseEntity):
         self._body_id: int = -1
         self._joint_kp: Optional[np.ndarray] = None
         self._joint_kv: Optional[np.ndarray] = None
+        self._mink_ik = None
+        self._mink_configuration = None
+        self._scene_ref = None  # optional scene wrapper for data adoption
+
+    def _mj(self) -> "MuJoCoEntity":
+        """Prefer the bound backend MuJoCoEntity when this instance is the Unisis wrapper."""
+        if self._model is not None and self._data is not None:
+            return self
+        be = self._backend_entity
+        if isinstance(be, MuJoCoEntity) and be._model is not None:
+            return be
+        return self
 
     def _bind_mujoco(
         self,
@@ -47,12 +59,26 @@ class MuJoCoEntity(BaseEntity):
         actuator_indices: Optional[List[int]] = None,
         qpos_slice: Optional[tuple] = None,
         body_id: int = -1,
+        mink_configuration: Any = None,
+        scene_ref: Any = None,
     ) -> None:
         self._model = model
         self._data = data
         self._actuator_indices = actuator_indices or []
         self._qpos_slice = qpos_slice
         self._body_id = body_id
+        self._mink_configuration = mink_configuration
+        self._scene_ref = scene_ref
+        if mink_configuration is not None and self._mink_ik is None:
+            try:
+                from unisis.engine.mujoco_ik import FrankaMinkIK
+
+                self._mink_ik = FrankaMinkIK(
+                    configuration=mink_configuration,
+                    eef_frame="hand",
+                )
+            except Exception:
+                self._mink_ik = None
 
     def _set_idx(self, idx: int) -> None:
         self._idx = idx
@@ -65,22 +91,48 @@ class MuJoCoEntity(BaseEntity):
         """Backend index for sync (entity_refs order)."""
         return self._idx if self._idx is not None else -1
 
+    def _ensure_mink_ik(self, ee_link_name: str = "hand") -> Any:
+        if self._model is None or self._data is None:
+            raise RuntimeError("MuJoCo entity is not bound to model/data")
+        ee = str(ee_link_name or "hand")
+        if self._mink_ik is not None:
+            if getattr(self._mink_ik, "eef_frame", None) != ee:
+                from unisis.engine.mujoco_ik import FrankaMinkIK
+
+                self._mink_ik = FrankaMinkIK(
+                    configuration=self._mink_ik.configuration,
+                    eef_frame=ee,
+                )
+            return self._mink_ik
+        from unisis.engine.mujoco_ik import FrankaMinkIK
+
+        if self._mink_configuration is not None:
+            self._mink_ik = FrankaMinkIK(
+                configuration=self._mink_configuration,
+                eef_frame=ee,
+            )
+        else:
+            # Create Mink Configuration (owns new MjData) and adopt it as scene state.
+            self._mink_ik = FrankaMinkIK(
+                model=self._model,
+                eef_frame=ee,
+            )
+            self._mink_ik.adopt_qpos(np.asarray(self._data.qpos, dtype=float).copy())
+            self._data = self._mink_ik.data
+            self._mink_configuration = self._mink_ik.configuration
+            if self._scene_ref is not None:
+                self._scene_ref.data = self._data
+                self._scene_ref._mink_configuration = self._mink_configuration
+        return self._mink_ik
+
     def _sync_position_to_backend(self, position: List[float]) -> None:
         if self._data is None or self._model is None:
             return
         if self._body_id >= 0:
             try:
-                import mujoco
-
                 body_id = self._body_id
                 qpos_addr = self._model.body_jntadr[body_id]
                 if qpos_addr >= 0:
-                    nq = (
-                        self._model.jnt_dofadr[qpos_addr + 1]
-                        - self._model.jnt_dofadr[qpos_addr]
-                        if qpos_addr + 1 < self._model.njnt
-                        else self._model.nq - self._model.jnt_dofadr[qpos_addr]
-                    )
                     dof = self._model.jnt_dofadr[qpos_addr]
                     self._data.qpos[dof : dof + 3] = position[:3]
             except Exception:
@@ -95,8 +147,6 @@ class MuJoCoEntity(BaseEntity):
             return
         if self._body_id >= 0:
             try:
-                import mujoco
-
                 body_id = self._body_id
                 qpos_addr = self._model.body_jntadr[body_id]
                 if qpos_addr >= 0:
@@ -130,7 +180,6 @@ class MuJoCoEntity(BaseEntity):
         try:
             if self._body_id >= 0:
                 body_id = self._body_id
-                dof_addr = self._model.body_dofadr[body_id]
                 qpos_addr = self._model.body_jntadr[body_id]
                 if qpos_addr >= 0:
                     dof = self._model.jnt_dofadr[qpos_addr]
@@ -143,32 +192,66 @@ class MuJoCoEntity(BaseEntity):
                         self._position = self._data.qpos[dof : dof + 3].tolist()
                     if nq >= 7:
                         self._rotation = self._data.qpos[dof + 3 : dof + 7].tolist()
+                else:
+                    # Fixed body: use xpos / xquat.
+                    self._position = self._data.xpos[body_id].tolist()
+                    self._rotation = self._data.xquat[body_id].tolist()
             elif self._qpos_slice is not None:
-                s, e = self._qpos_slice
-                if e > s and s + 3 <= self._data.qpos.size:
-                    self._position = self._data.qpos[s : s + 3].tolist()
-                if e > s + 4 and s + 7 <= self._data.qpos.size:
-                    self._rotation = self._data.qpos[s + 3 : s + 7].tolist()
+                # Articulated robot root: prefer link0 / panda body pose if present.
+                import mujoco
+
+                for name in ("link0", "panda_link0", "base", "world"):
+                    bid = mujoco.mj_name2id(
+                        self._model, mujoco.mjtObj.mjOBJ_BODY, name
+                    )
+                    if bid >= 0:
+                        self._position = self._data.xpos[bid].tolist()
+                        self._rotation = self._data.xquat[bid].tolist()
+                        break
         except Exception:
             pass
 
     def _get_links_impl(self) -> List[Dict[str, Any]]:
-        return []
+        ent = self._mj()
+        if ent is not self:
+            return ent._get_links_impl()
+        if self._model is None or self._data is None:
+            return []
+        import mujoco
+
+        out: List[Dict[str, Any]] = []
+        for body_id in range(self._model.nbody):
+            name = mujoco.mj_id2name(self._model, mujoco.mjtObj.mjOBJ_BODY, body_id)
+            if not name:
+                continue
+            out.append(
+                {
+                    "index_local": body_id,
+                    "name": name,
+                    "position": self._data.xpos[body_id].tolist(),
+                    "rotation": self._data.xquat[body_id].tolist(),
+                }
+            )
+        return out
 
     def _get_joints_impl(self) -> List[Dict[str, Any]]:
-        if self._model is None or self._actuator_indices is None:
+        if self._model is None or self._data is None:
             return []
-        out = []
-        for i, act_id in enumerate(self._actuator_indices):
-            try:
-                name = self._model.actuator(act_id).name
-            except Exception:
-                name = f"act_{act_id}"
-            ctrl = self._data.ctrl
-            qpos_val = (
-                float(ctrl[act_id]) if ctrl is not None and act_id < len(ctrl) else 0.0
+        import mujoco
+
+        out: List[Dict[str, Any]] = []
+        for jnt_id in range(self._model.njnt):
+            name = mujoco.mj_id2name(self._model, mujoco.mjtObj.mjOBJ_JOINT, jnt_id)
+            if not name:
+                name = f"joint_{jnt_id}"
+            qadr = int(self._model.jnt_qposadr[jnt_id])
+            out.append(
+                {
+                    "name": name,
+                    "dof_index": jnt_id,
+                    "position": float(self._data.qpos[qadr]),
+                }
             )
-            out.append({"name": name, "dof_index": act_id, "position": qpos_val})
         return out
 
     def _sync_links_to_backend(self) -> None:
@@ -178,32 +261,105 @@ class MuJoCoEntity(BaseEntity):
         pass
 
     def get_joint_count(self) -> int:
-        if self._backend_entity is not None and hasattr(
-            self._backend_entity, "get_joint_count"
-        ):
-            return self._backend_entity.get_joint_count()
-        if self._actuator_indices is None:
+        if self._model is None:
             return 0
-        return len(self._actuator_indices)
+        return int(self._model.njnt)
+
+    def _resolve_joint_id(self, name: str) -> int:
+        ent = self._mj()
+        if ent is not self:
+            return ent._resolve_joint_id(name)
+        import mujoco
+
+        jnt_id = mujoco.mj_name2id(self._model, mujoco.mjtObj.mjOBJ_JOINT, name)
+        if jnt_id < 0 and not name.startswith("panda_"):
+            jnt_id = mujoco.mj_name2id(
+                self._model, mujoco.mjtObj.mjOBJ_JOINT, "panda_" + name
+            )
+        return int(jnt_id)
 
     def get_joint_indices(self, joint_names: Optional[List[str]] = None) -> List[int]:
-        if self._actuator_indices is None:
+        """Return MuJoCo joint ids (not actuator ids) for named hinge/slide joints."""
+        ent = self._mj()
+        if ent is not self:
+            return ent.get_joint_indices(joint_names)
+        if self._model is None:
             return []
         if joint_names is None:
-            return list(self._actuator_indices)
-        if len(joint_names) == len(self._actuator_indices):
-            return list(self._actuator_indices)
-        out = []
+            return list(range(int(self._model.njnt)))
+        out: List[int] = []
         for name in joint_names:
-            for i, act_id in enumerate(self._actuator_indices):
-                try:
-                    aname = self._model.actuator(act_id).name
-                except Exception:
-                    aname = f"act_{i}"
-                if aname == name:
-                    out.append(act_id)
+            jnt_id = self._resolve_joint_id(str(name))
+            if jnt_id >= 0:
+                out.append(jnt_id)
+        return out
+
+    def get_dof_positions(self, joint_indices: Optional[List[int]] = None) -> Any:
+        ent = self._mj()
+        if ent is not self:
+            return ent.get_dof_positions(joint_indices)
+        if self._data is None or self._model is None:
+            return np.zeros(0, dtype=float)
+        if joint_indices is None:
+            return np.asarray(self._data.qpos, dtype=float).copy()
+        vals = []
+        for jnt_id in joint_indices:
+            jnt_id = int(jnt_id)
+            if jnt_id < 0 or jnt_id >= self._model.njnt:
+                vals.append(0.0)
+                continue
+            qadr = int(self._model.jnt_qposadr[jnt_id])
+            vals.append(float(self._data.qpos[qadr]))
+        return np.asarray(vals, dtype=float)
+
+    def get_dof_velocities(self, joint_indices: Optional[List[int]] = None) -> Any:
+        ent = self._mj()
+        if ent is not self:
+            return ent.get_dof_velocities(joint_indices)
+        if self._data is None or self._model is None:
+            return np.zeros(0, dtype=float)
+        if joint_indices is None:
+            return np.asarray(self._data.qvel, dtype=float).copy()
+        vals = []
+        for jnt_id in joint_indices:
+            jnt_id = int(jnt_id)
+            if jnt_id < 0 or jnt_id >= self._model.njnt:
+                vals.append(0.0)
+                continue
+            dadr = int(self._model.jnt_dofadr[jnt_id])
+            vals.append(float(self._data.qvel[dadr]) if dadr < self._model.nv else 0.0)
+        return np.asarray(vals, dtype=float)
+
+    def set_dofs_position(
+        self,
+        position: Any,
+        joint_indices: Optional[List[int]] = None,
+    ) -> None:
+        ent = self._mj()
+        if ent is not self:
+            return ent.set_dofs_position(position, joint_indices)
+        if self._data is None or self._model is None:
+            return
+        import mujoco
+
+        q = np.asarray(position, dtype=float).reshape(-1)
+        if joint_indices is None:
+            n = min(len(q), int(self._model.nq))
+            self._data.qpos[:n] = q[:n]
+        else:
+            for i, jnt_id in enumerate(joint_indices):
+                if i >= len(q):
                     break
-        return out if out else list(self._actuator_indices)
+                jnt_id = int(jnt_id)
+                if jnt_id < 0 or jnt_id >= self._model.njnt:
+                    continue
+                qadr = int(self._model.jnt_qposadr[jnt_id])
+                self._data.qpos[qadr] = float(q[i])
+                dadr = int(self._model.jnt_dofadr[jnt_id])
+                if dadr < self._model.nv:
+                    self._data.qvel[dadr] = 0.0
+        mujoco.mj_forward(self._model, self._data)
+        self._sync_actuators_from_qpos(joint_indices)
 
     def set_joint_gains(
         self,
@@ -211,7 +367,10 @@ class MuJoCoEntity(BaseEntity):
         kv: Any,
         joint_indices_or_names: Optional[Any] = None,
     ) -> None:
-        """存 kp/kv，control_joint_positions 时用 PD 算 ctrl（MuJoCo 里很多 actuator 是 motor，ctrl=力不是目标位置）。"""
+        """Store kp/kv; used when actuators are force-driven motors."""
+        ent = self._mj()
+        if ent is not self:
+            return ent.set_joint_gains(kp, kv, joint_indices_or_names)
         self._joint_kp = np.asarray(kp).flatten()
         self._joint_kv = np.asarray(kv).flatten()
 
@@ -229,7 +388,7 @@ class MuJoCoEntity(BaseEntity):
         joint_indices: Optional[List[int]] = None,
         joint_names: Optional[List[str]] = None,
     ) -> None:
-        """用 MuJoCo 官方 API：mj_name2id(mjOBJ_JOINT, name) + jnt_qposadr 写 qpos，再 mj_forward。"""
+        """Write qpos by joint name or joint id, then mj_forward."""
         if self._data is None or self._model is None:
             return
         import mujoco
@@ -240,15 +399,10 @@ class MuJoCoEntity(BaseEntity):
         nq, nv, njnt = model.nq, model.nv, model.njnt
         written = 0
         if joint_names:
-            # Official method: query qpos address by joint name (mj_name2id + jnt_qposadr)
             for i, jname in enumerate(joint_names):
                 if i >= len(q):
                     break
-                jnt_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, jname)
-                if jnt_id < 0 and not (jname.startswith("panda_") or "panda_" in jname):
-                    jnt_id = mujoco.mj_name2id(
-                        model, mujoco.mjtObj.mjOBJ_JOINT, "panda_" + jname
-                    )
+                jnt_id = self._resolve_joint_id(str(jname))
                 if jnt_id < 0:
                     continue
                 qpos_adr = int(model.jnt_qposadr[jnt_id])
@@ -257,24 +411,16 @@ class MuJoCoEntity(BaseEntity):
                     data.qpos[qpos_adr] = float(q[i])
                     written += 1
                 if dof_adr < nv:
-                    ndof = (
-                        int(model.jnt_dofadr[jnt_id + 1] - model.jnt_dofadr[jnt_id])
-                        if (jnt_id + 1) < njnt
-                        else max(1, nv - dof_adr)
-                    )
-                    for k in range(min(ndof, nv - dof_adr)):
-                        data.qvel[dof_adr + k] = 0.0
+                    data.qvel[dof_adr] = 0.0
             if not getattr(self, "_set_joint_positions_logged", False):
                 self._set_joint_positions_logged = True
                 print(
-                    f"[MuJoCo] set_joint_positions: 按关节名写入 {written} 个关节 (nq={nq} nv={nv})"
+                    f"[MuJoCo] set_joint_positions: wrote {written} joints (nq={nq} nv={nv})"
                 )
-                if written == 0 and joint_names:
-                    print(
-                        "[MuJoCo] 未匹配到任何关节名，请检查 XML 中 joint name 是否与 JOINTS_NAME 一致（或带 panda_ 前缀）"
-                    )
+        elif joint_indices is not None:
+            self.set_dofs_position(q, joint_indices)
+            return
         else:
-            # Guess by layout when no joint_names
             n_j = min(len(q), 9)
             if nq <= 9 and nv <= 9:
                 for i in range(min(n_j, nq)):
@@ -290,12 +436,102 @@ class MuJoCoEntity(BaseEntity):
                     data.qvel[6 + i] = 0.0
         mujoco.mj_forward(model, data)
 
+    def _actuator_for_joint(self, jnt_id: int) -> int:
+        """Return actuator id that transmits to ``jnt_id``, or -1."""
+        model = self._model
+        if model is None:
+            return -1
+        for act_id in range(int(model.nu)):
+            try:
+                trnid = model.actuator_trnid
+                if trnid.ndim == 2:
+                    c0, c1 = int(trnid[act_id, 0]), int(trnid[act_id, 1])
+                else:
+                    c0 = int(trnid[act_id * 2])
+                    c1 = int(trnid[act_id * 2 + 1])
+                # joint transmission uses trntype; joint id is usually c0
+                if c0 == jnt_id or c1 == jnt_id:
+                    return act_id
+            except Exception:
+                continue
+        return -1
+
+    def _sync_actuators_from_qpos(
+        self, joint_indices: Optional[List[int]] = None
+    ) -> None:
+        """Mirror joint targets into position actuators (and Panda gripper tendon)."""
+        if self._data is None or self._model is None:
+            return
+        import mujoco
+
+        model, data = self._model, self._data
+        finger_vals: list[float] = []
+        indices = (
+            list(joint_indices)
+            if joint_indices is not None
+            else list(range(int(model.njnt)))
+        )
+        for jnt_id in indices:
+            jnt_id = int(jnt_id)
+            if jnt_id < 0 or jnt_id >= model.njnt:
+                continue
+            name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, jnt_id) or ""
+            qadr = int(model.jnt_qposadr[jnt_id])
+            target = float(data.qpos[qadr])
+            if "finger" in name:
+                finger_vals.append(target)
+                continue
+            act_id = self._actuator_for_joint(jnt_id)
+            if act_id >= 0:
+                data.ctrl[act_id] = target
+        if finger_vals and model.nu >= 8:
+            # Menagerie actuator8: ctrlrange 0..255 maps to open gripper.
+            width = float(np.mean(finger_vals))
+            data.ctrl[7] = float(np.clip(width / 0.04, 0.0, 1.0) * 255.0)
+
     def control_joint_positions(
         self, q: Any, joint_indices: Optional[List[int]] = None
     ) -> None:
+        ent = self._mj()
+        if ent is not self:
+            return ent.control_joint_positions(q, joint_indices)
         if self._data is None or self._model is None:
             return
         q = np.asarray(q).flatten()
+        # Prefer joint-id control (teleop / Franka). Fall back to actuator indices.
+        if joint_indices is not None and len(joint_indices) > 0:
+            max_idx = max(int(x) for x in joint_indices)
+            if max_idx < int(self._model.njnt):
+                import mujoco
+
+                finger_targets: list[float] = []
+                for i, jnt_id in enumerate(joint_indices):
+                    if i >= len(q):
+                        break
+                    jnt_id = int(jnt_id)
+                    if jnt_id < 0:
+                        continue
+                    name = (
+                        mujoco.mj_id2name(
+                            self._model, mujoco.mjtObj.mjOBJ_JOINT, jnt_id
+                        )
+                        or ""
+                    )
+                    if "finger" in name:
+                        finger_targets.append(float(q[i]))
+                        continue
+                    qadr = int(self._model.jnt_qposadr[jnt_id])
+                    self._data.qpos[qadr] = float(q[i])
+                    dadr = int(self._model.jnt_dofadr[jnt_id])
+                    if dadr < self._model.nv:
+                        self._data.qvel[dadr] = 0.0
+                # Fingers: drive tendon actuator only (no qpos teleport → visible close).
+                if finger_targets and self._model.nu >= 8:
+                    width = float(np.mean(finger_targets))
+                    self._data.ctrl[7] = float(np.clip(width / 0.04, 0.0, 1.0) * 255.0)
+                elif not finger_targets:
+                    self._sync_actuators_from_qpos(list(joint_indices))
+                return
         acts = joint_indices if joint_indices is not None else self._actuator_indices
         if not acts:
             return
@@ -316,7 +552,6 @@ class MuJoCoEntity(BaseEntity):
             if i >= len(q) or act_id < 0 or act_id >= nu:
                 continue
             target = float(q[i])
-            # Most Franka MJCF use position type actuator: ctrl = target position(rad), model does PD internally. Handle as position first.
             use_position_ctrl = True
             try:
                 act = model.actuator(act_id)
@@ -328,9 +563,7 @@ class MuJoCoEntity(BaseEntity):
                     and len(fr) >= 2
                     and (float(fr[1]) - float(fr[0])) > 1e-6
                 ):
-                    use_position_ctrl = (
-                        False  # Clear force range, use motor with PD output
-                    )
+                    use_position_ctrl = False
             except Exception:
                 pass
             if use_position_ctrl:
@@ -380,6 +613,44 @@ class MuJoCoEntity(BaseEntity):
             else:
                 data.ctrl[act_id] = target
 
+    def control_joint_forces(
+        self, f: Any, joint_indices: Optional[List[int]] = None
+    ) -> None:
+        """Best-effort force command; for Panda fingers, bias gripper actuator."""
+        ent = self._mj()
+        if ent is not self:
+            return ent.control_joint_forces(f, joint_indices)
+        if self._data is None or self._model is None:
+            return
+        forces = np.asarray(f, dtype=float).reshape(-1)
+        if forces.size == 0:
+            return
+        # Closing force: drive tendon actuator toward closed (ctrl→0).
+        if float(np.mean(forces)) < 0.0 and self._model.nu >= 8:
+            self._data.ctrl[7] = 0.0
+
+    def get_link_pose(self, link_id) -> tuple:
+        ent = self._mj()
+        if ent is not self:
+            return ent.get_link_pose(link_id)
+        if self._model is None or self._data is None:
+            raise ValueError(f"Link {link_id!r} not found (unbound)")
+        import mujoco
+
+        if isinstance(link_id, int):
+            body_id = int(link_id)
+        else:
+            body_id = mujoco.mj_name2id(
+                self._model, mujoco.mjtObj.mjOBJ_BODY, str(link_id)
+            )
+        if body_id < 0:
+            raise ValueError(f"Link {link_id!r} not found")
+        mujoco.mj_forward(self._model, self._data)
+        return (
+            np.asarray(self._data.xpos[body_id], dtype=float).copy(),
+            np.asarray(self._data.xquat[body_id], dtype=float).copy(),
+        )
+
     def inverse_kinematics(
         self,
         target_pos: List[float],
@@ -387,12 +658,68 @@ class MuJoCoEntity(BaseEntity):
         target_quat: Optional[List[float]] = None,
         **kwargs: Any,
     ) -> tuple:
-        raise NotImplementedError("MuJoCo IK not implemented in this backend")
+        """Solve Mink IK for the bound MuJoCo model; writes into shared MjData."""
+        ent = self._mj()
+        if ent is not self:
+            return ent.inverse_kinematics(target_pos, ee_link_name, target_quat, **kwargs)
+        solver = self._ensure_mink_ik(str(ee_link_name or "hand"))
+        init_qpos = kwargs.get("init_qpos")
+        if init_qpos is not None:
+            init = np.asarray(init_qpos, dtype=float).reshape(-1)
+            if init.size == self._model.nq:
+                seed = init
+            else:
+                seed = np.asarray(self._data.qpos, dtype=float).copy()
+                # Seed named arm joints when a short motor vector is provided.
+                n = min(init.size, 9, int(self._model.njnt))
+                for i in range(n):
+                    qadr = int(self._model.jnt_qposadr[i])
+                    seed[qadr] = float(init[i])
+        else:
+            seed = np.asarray(self._data.qpos, dtype=float).copy()
+        qpos, err, _converged = solver.solve_pose_wxyz(
+            np.asarray(target_pos, dtype=float),
+            None if target_quat is None else np.asarray(target_quat, dtype=float),
+            init_qpos=seed,
+        )
+        # Keep entity/scene data identical to Mink configuration data.
+        self._data = solver.data
+        if self._scene_ref is not None:
+            self._scene_ref.data = self._data
+        # Sync position actuators so the next mj_step holds the IK solution.
+        self._sync_actuators_from_qpos(list(range(min(9, int(self._model.njnt)))))
+        q = np.asarray(qpos, dtype=float).copy()
+        if kwargs.get("return_error"):
+            return (q, np.asarray([err], dtype=float))
+        return (q,)
 
     def get_link(self, link_name: str) -> Optional[Any]:
-        return None
+        ent = self._mj()
+        if ent is not self:
+            return ent.get_link(link_name)
+        if self._model is None or self._data is None:
+            return None
+        import mujoco
+
+        if isinstance(link_name, int):
+            body_id = int(link_name)
+        else:
+            body_id = mujoco.mj_name2id(
+                self._model, mujoco.mjtObj.mjOBJ_BODY, str(link_name)
+            )
+        if body_id < 0:
+            return None
+        return {
+            "index_local": body_id,
+            "name": link_name,
+            "position": self._data.xpos[body_id].tolist(),
+            "rotation": self._data.xquat[body_id].tolist(),
+        }
 
     def zero_all_dofs_velocity(self, **kwargs: Any) -> None:
+        ent = self._mj()
+        if ent is not self:
+            return ent.zero_all_dofs_velocity(**kwargs)
         if self._data is None or self._model is None:
             return
         if self._body_id >= 0:
@@ -401,8 +728,14 @@ class MuJoCoEntity(BaseEntity):
             ndof = self._model.body_dofnum[body_id]
             self._data.qvel[dof_addr : dof_addr + ndof] = 0
         elif self._qpos_slice is not None:
-            s, e = self._qpos_slice
-            nv = self._model.nv
-            # qpos and qvel are different; we zero qvel for free joint
-            if self._model.nq >= 7 and nv >= 6:
-                self._data.qvel[:6] = 0
+            # Zero articulated robot joint velocities; leave free-body DOFs alone.
+            import mujoco
+
+            for jnt_id in range(self._model.njnt):
+                if self._model.jnt_type[jnt_id] == mujoco.mjtJoint.mjJNT_FREE:
+                    continue
+                dadr = int(self._model.jnt_dofadr[jnt_id])
+                if self._model.jnt_type[jnt_id] == mujoco.mjtJoint.mjJNT_BALL:
+                    self._data.qvel[dadr : dadr + 3] = 0.0
+                else:
+                    self._data.qvel[dadr] = 0.0

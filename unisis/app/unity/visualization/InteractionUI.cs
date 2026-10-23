@@ -12,11 +12,12 @@ using UnityEngine.InputSystem;
 /// </summary>
 public class InteractionUI : MonoBehaviour
 {
+    /// <summary>Secondary tools under primary InteractionControlMode.Interaction.</summary>
     public enum InteractionMode
     {
-        ApplyForce,    // Apply external force
-        DragObject,    // Drag objects
-        RemoveObject   // Remove objects
+        ApplyForce = 0,   // Click to apply external force (ForceSender)
+        DragObject = 1,   // Move / spring-drag objects (runtime default)
+        RemoveObject = 2  // Remove objects
     }
 
     [Header("Connection Settings")]
@@ -364,6 +365,9 @@ public class InteractionUI : MonoBehaviour
         }
     }
     
+    /// <summary>Public entry for runtime tool strip / auto-wired Sync stack.</summary>
+    public void SetSecondaryMode(InteractionMode mode) => SetMode(mode);
+
     /// <summary>
     /// Set current mode
     /// </summary>

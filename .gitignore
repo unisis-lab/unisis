@@ -240,3 +240,6 @@ unisis/unity_mesh_data
 
 TODO.md
 .worktrees/
+
+# Local LeRobot / SmolVLA datasets from --auto recording
+datasets/

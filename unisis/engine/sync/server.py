@@ -65,9 +65,11 @@ class _ReuseAddressHTTPServer(HTTPServer):
 
 from unisis.engine.commands.handler import (
     ActionHandler,
+    CameraSensorPoseHandler,
     EntityHandler,
     ForceHandler,
     JointHandler,
+    TeleopKeyHandler,
 )
 from unisis.engine.commands.handler.reset_scene import ResetSceneHandler
 from unisis.engine.commands.handler.spring_drag import SpringDragHandler
@@ -308,8 +310,11 @@ class UnitySyncServer:
         self.mesh_sent_map = {}  # Per entity_idx: TCP mesh path delivered to current Unity connection
         self.mesh_sending_map = {}  # Track whether mesh data is being sent per backend entity index
         self._resync_after_connect = (
-            False  # Set on Unity connect; flushed on next sim step (main thread)
+            False  # Set on Unity connect; flushed after forced state bursts
         )
+        # Unity wake/mesh settle often misses the first forced SceneState; keep forcing
+        # for several steps so poses are not lost to one-shot + throttle.
+        self._resync_force_remaining = 0
         self.entities_for_mesh = []  # Store entity references that need mesh data sent
         self.mesh_send_lock = threading.Lock()  # Lock for mesh sending
         self.entity_tags = {}  # entity_idx -> list of tag strings, sent to Unity as EntityState.tags
@@ -369,6 +374,8 @@ class UnitySyncServer:
         self.command_router.register_handler(
             JointHandler()
         )  # Joint control has high priority
+        self.command_router.register_handler(CameraSensorPoseHandler())
+        self.command_router.register_handler(TeleopKeyHandler())
         self.command_router.register_handler(ActionHandler())
         self.command_router.register_handler(ResetSceneHandler())
         self.command_router.register_handler(EntityHandler())
@@ -480,6 +487,10 @@ class UnitySyncServer:
             )
         self.mesh_sent_map.clear()
         self._resync_after_connect = True
+        self._resync_force_remaining = 12
+        # Allow forced resync even if poses look unchanged vs last TCP send.
+        self._last_sent_pose_snapshot = None
+        self._last_sent_tactile_snapshot = None
 
         pending = sum(
             1
@@ -888,7 +899,11 @@ class UnitySyncServer:
             return False
 
         now = time.monotonic()
-        force = force or self._resync_after_connect
+        force = (
+            force
+            or self._resync_after_connect
+            or int(getattr(self, "_resync_force_remaining", 0) or 0) > 0
+        )
         if (
             not force
             and self._last_state_send_time > 0.0
@@ -967,6 +982,9 @@ class UnitySyncServer:
             self._last_sent_pose_snapshot = snapshot
             self._last_sent_tactile_snapshot = tactile_snapshot
             self._resync_after_connect = False
+            remaining = int(getattr(self, "_resync_force_remaining", 0) or 0)
+            if remaining > 0:
+                self._resync_force_remaining = remaining - 1
 
             # Only serialize and send in background thread (no scene/backend access)
             threading.Thread(

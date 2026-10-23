@@ -47,6 +47,8 @@ entities:
     type: mjcf
     file: ../../../../../assets/libero/assets/scenes/living_room_table/living_room_table_unisis_visual.xml
     position: [0.0, 0.0, 0.1]
+    # Optional HDRP planar mirror (Unity Sync.HdrpPlanar).
+    tags: [planar_reflect]
 
   - id: living_room_background
     type: mjcf

@@ -17,13 +17,9 @@ layout:
   label_font_size: 9
   label_screen_size: 0.025
 
-# Global map camera (digit 0 = macro; 1–9 = regions). ESC after scene focus returns to the last region.
-# rotation: Unity euler (X pitch, Y yaw, Z roll). When set, overrides look_at for camera angle.
+# Region overview cameras (digits 1–9). App starts on the first region; no global panorama.
+# ESC after workstation focus returns to the active region. rotation: Unity euler.
 map_views:
-  global:
-    camera_position: [0, 35, -30]
-    look_at: [0, 0, 0]
-    rotation: [50, 0, 0]
   regions:
     - key: 1
       label: ZoneWest

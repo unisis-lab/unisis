@@ -33,11 +33,16 @@ public enum ConnectionMode
 /// <summary>
 /// High-level interaction mode: controls which helper scripts are active (mutually exclusive).
 /// </summary>
+/// <summary>
+/// Primary interaction mode (mutually exclusive). Apply-force is NOT primary —
+/// it is a secondary button under <see cref="Interaction"/> (InteractionUI.ApplyForce).
+/// </summary>
 public enum InteractionControlMode
 {
-    Force,        // Enable ForceSender only (click to apply external force)
-    Joint,        // Enable JointVisualizer only (joint debug / selection)
-    Interaction   // Enable InteractionUI only (drag / IK / UI interactions)
+    /// <summary>Mouse scene tools: move / apply force / remove (+ IK toggles). Default.</summary>
+    Interaction = 0,
+    /// <summary>Joint-axis pick / rotate (JointVisualizer only).</summary>
+    Joint = 1,
 }
 
 /// <summary>
@@ -86,7 +91,7 @@ public partial class Sync : MonoBehaviour
     public bool showFPS = true;
 
     [Header("Interaction Mode")]
-    [Tooltip("High-level interaction mode: only one of ForceSender, JointVisualizer, InteractionUI is active at a time.")]
+    [Tooltip("Primary mode: Interaction (Physics Dragging / Apply Force) or Joint (Hand Guiding).")]
     public InteractionControlMode interactionControlMode = InteractionControlMode.Interaction;
 
     /// <summary>Current interaction mode (read-only for UI helpers).</summary>
@@ -101,6 +106,21 @@ public partial class Sync : MonoBehaviour
     [Header("Material Settings")]
     [Tooltip("Optional: assign a material from your scene's pipeline (URP/HDRP/custom). Synced meshes (robots, imported mesh) will clone this so they match your scene style. Leave empty to auto-detect pipeline and use built-in shader fallbacks.")]
     public Material defaultMeshMaterial;
+
+    [Header("HDRP planar reflection (HDRP app only)")]
+    [Tooltip("PlanarReflectionProbe multiplier. Used by Sync.HdrpPlanar.cs in UnisisHDRPApp.")]
+    [Range(0.1f, 8f)]
+    public float planarReflectMultiplier = 5f;
+    [Tooltip("Tabletop smoothness after planar fit (HDRP Lit). Higher = sharper mirror and tighter light highlights.")]
+    [Range(0.05f, 0.98f)]
+    public float planarReflectSmoothness = 0.88f;
+    bool _hdrpPlanarFitSucceeded;
+
+    /// <summary>Implemented in Sync.HdrpPlanar.cs (HDRP only). No-op in URP UnisisApp.</summary>
+    partial void FitHdrpPlanarReflectionImpl(GameObject probeGo, GameObject entityRoot);
+
+    /// <summary>Spawn/fit HDRP PlanarReflectionProbe on entities tagged planar_reflect.</summary>
+    partial void TryEnsureHdrpPlanarReflections();
     [Tooltip("Optional: material for grid lines and debug lines. Leave empty to use pipeline auto-detect for Unlit shader.")]
     public Material defaultLineMaterial;
     [Tooltip("Optional: use this material (cloned) for robot meshes to get metallic look. Leave empty to use default mesh material for robots too.")]
@@ -200,7 +220,8 @@ public partial class Sync : MonoBehaviour
     string _asyncConnectHost;
     int _asyncConnectPort;
 
-    // ---- Public read-only status helpers (for serialized connection queue) ----
+    // ---- Public read-only status helpers (for serialized connection queue / overlay HUD) ----
+    public float CurrentDisplayFps => fpsAccum;
     public float CurrentTrafficMbPerSecond => displayMbPerSecond;
     public bool HasReceivedAnySceneState => _hasReceivedAnySceneState || offlineSceneActive;
     public bool HasPendingMeshOrAssetWork
@@ -232,6 +253,13 @@ public partial class Sync : MonoBehaviour
     static bool s_globalSyncStartupInitialized;
     static AudioListener s_globalKeptAudioListener;
     const int MaxMeshFileMessagesPerFrame = 16;
+    string _logTagCache = "[Sync]";
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void CaptureMainThreadIdEarly()
+    {
+        s_mainThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
+    }
 
     private string LogTag()
     {
@@ -243,9 +271,19 @@ public partial class Sync : MonoBehaviour
     /// <summary>Safe for TCP receive thread — never touches UnityEngine objects off the main thread.</summary>
     private string LogTagSafe()
     {
-        if (s_mainThreadId >= 0 && System.Threading.Thread.CurrentThread.ManagedThreadId != s_mainThreadId)
-            return "[Sync]";
-        return LogTag();
+        int tid = System.Threading.Thread.CurrentThread.ManagedThreadId;
+        // s_mainThreadId == -1: treat as off-main (receive can start before Start()).
+        if (s_mainThreadId < 0 || tid != s_mainThreadId)
+            return _logTagCache;
+        try
+        {
+            _logTagCache = LogTag();
+            return _logTagCache;
+        }
+        catch
+        {
+            return _logTagCache;
+        }
     }
 
     static bool TryParseUiLogLineMessage(string json, out string time, out string text, out string color)
@@ -1042,6 +1080,9 @@ public partial class Sync : MonoBehaviour
     {
         public float timestamp;
         public int frame_id;
+        public string presentation_stage;
+        public string qc_result;
+        public float presentation_progress;
         public EntityState[] entities; // JsonUtility requires array instead of List
         // Flat: from Python scene.offset (JsonUtility cannot parse nested visual_scene_origin reliably)
         public int scene_origin_active;
@@ -1117,8 +1158,20 @@ public partial class Sync : MonoBehaviour
         public int link_idx_local;    // -1 if N/A
         public float[] pos;
         public float[] lookat;
+        /// <summary>Optional camera up in the same frame as pos/lookat (Genesis/link-local).</summary>
+        public float[] up;
+        /// <summary>
+        /// Unity localEulerAngles (degrees) at save time. Preferred for Unity rebuild —
+        /// LookRotation(pos/lookat/up) alone can lose roll when up is missing on the wire.
+        /// </summary>
+        public float[] unity_euler;
         public int[] res;
         public float fov;
+        /// <summary>
+        /// Optional PiP feeds: "rgb", "depth", "segment", "tactile".
+        /// Null/empty → legacy default rgb+depth+segment (remote backends unchanged).
+        /// </summary>
+        public string[] outputs;
     }
     
     [System.Serializable]
@@ -1266,6 +1319,56 @@ public partial class Sync : MonoBehaviour
             interactionUiInitiallyEnabled = cachedInteractionUI.enabled;
     }
 
+    /// <summary>
+    /// Empty SyncInstance / HDRP: auto-add ForceSender, InteractionUI, spring drag, JointVisualizer.
+    /// </summary>
+    public void EnsureRuntimeInteractionStack()
+    {
+        if (cachedInteractionUI == null)
+            cachedInteractionUI = GetComponent<InteractionUI>();
+        if (cachedInteractionUI == null)
+            cachedInteractionUI = gameObject.AddComponent<InteractionUI>();
+        cachedInteractionUI.genesisSync = this;
+        interactionUiInitiallyEnabled = true;
+
+        if (cachedForceSender == null)
+            cachedForceSender = GetComponent<ForceSender>();
+        if (cachedForceSender == null)
+            cachedForceSender = gameObject.AddComponent<ForceSender>();
+        cachedForceSender.BindSync(this);
+        forceSenderInitiallyEnabled = true;
+
+        MouseSpringDrag springDrag = GetComponent<MouseSpringDrag>();
+        if (springDrag == null)
+            springDrag = gameObject.AddComponent<MouseSpringDrag>();
+        springDrag.genesisSync = this;
+        springDrag.interactionUI = cachedInteractionUI;
+        cachedInteractionUI.mouseSpringDrag = springDrag;
+
+        if (cachedJointVisualizer == null)
+            cachedJointVisualizer = GetComponent<JointVisualizer>();
+        if (cachedJointVisualizer == null)
+            cachedJointVisualizer = gameObject.AddComponent<JointVisualizer>();
+        cachedJointVisualizer.genesisSync = this;
+        jointVisualizerInitiallyEnabled = true;
+
+        BindLocalHelperSyncReferences();
+        ApplyInteractionControlMode(force: true);
+    }
+
+    public void SetInteractionControlMode(InteractionControlMode mode)
+    {
+        interactionControlMode = mode;
+        ApplyInteractionControlMode(force: true);
+    }
+
+    public void SetInteractionSecondaryMode(InteractionUI.InteractionMode mode)
+    {
+        EnsureRuntimeInteractionStack();
+        if (cachedInteractionUI != null)
+            cachedInteractionUI.SetSecondaryMode(mode);
+    }
+
     CameraSensorViewUi ResolveCameraSensorViewUi()
     {
         return CameraSensorViewUi.ResolveDisplayHost();
@@ -1275,6 +1378,7 @@ public partial class Sync : MonoBehaviour
     {
         if (storedCameraSensorsForReapply == null)
             return;
+        CameraSensorMarker.RebuildAll(this, storedCameraSensorsForReapply);
         CameraSensorViewUi.ReceiveCameraSensors(storedCameraSensorsForReapply, this);
         if (showDebugLog && (string.IsNullOrEmpty(logContext) || logContext.IndexOf("after mesh load", StringComparison.OrdinalIgnoreCase) < 0))
             Debug.Log($"[Sync] Re-applied camera sensors {logContext}");
@@ -1323,8 +1427,8 @@ public partial class Sync : MonoBehaviour
     }
 
     /// <summary>
-    /// Enable/disable ForceSender, JointVisualizer, InteractionUI according to interactionControlMode.
-    /// Only one of them is active at a time (mutually exclusive).
+    /// Enable helpers for the primary mode. ForceSender stays with Interaction
+    /// (secondary ApplyForce gates clicks inside ForceSender).
     /// </summary>
     private void ApplyInteractionControlMode(bool force)
     {
@@ -1335,14 +1439,13 @@ public partial class Sync : MonoBehaviour
             return;
         }
 
-        bool enableForce = interactionControlMode == InteractionControlMode.Force;
         bool enableJoint = interactionControlMode == InteractionControlMode.Joint;
         bool enableInteraction = interactionControlMode == InteractionControlMode.Interaction;
 
         if (cachedForceSender != null)
         {
             if (forceSenderInitiallyEnabled != false)
-                cachedForceSender.enabled = enableForce;
+                cachedForceSender.enabled = enableInteraction;
         }
         if (cachedJointVisualizer != null)
         {
@@ -1355,6 +1458,10 @@ public partial class Sync : MonoBehaviour
                 cachedInteractionUI.enabled = enableInteraction;
         }
 
+        MouseSpringDrag springDrag = GetComponent<MouseSpringDrag>();
+        if (springDrag != null)
+            springDrag.enabled = enableInteraction;
+
         lastAppliedInteractionControlMode = interactionControlMode;
     }
 
@@ -1362,6 +1469,7 @@ public partial class Sync : MonoBehaviour
     {
         if (s_mainThreadId < 0)
             s_mainThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
+        try { _logTagCache = LogTag(); } catch { /* keep default */ }
 
         if (!managedByConnectionManager)
             SyncRuntimeConfig.TryApplyTo(this);
@@ -1382,9 +1490,8 @@ public partial class Sync : MonoBehaviour
         if (managedByConnectionManager && UnisisConnectionLoadGate.IsInitialQueueActive)
             return;
 
-        // Cache interaction helper scripts and apply initial interaction mode
-        CacheInteractionHelpers();
-        ApplyInteractionControlMode(force: true);
+        // Cache / auto-wire interaction helpers and apply initial interaction mode
+        EnsureRuntimeInteractionStack();
 
         // Try Python first; offline manifest only if still disconnected after a short wait.
         offlineFallbackAttempted = false;
@@ -1565,6 +1672,22 @@ public partial class Sync : MonoBehaviour
 
     void Update()
     {
+        // FPS/traffic must sample every frame — including load-gate early returns.
+        if (showFPS)
+        {
+            float dt = Time.unscaledDeltaTime;
+            float instantFps = dt > 0.0001f ? (1f / dt) : 0f;
+            fpsAccum = Mathf.Lerp(fpsAccum, instantFps, 0.15f);
+            float tFps = Time.realtimeSinceStartup;
+            if (lastTrafficUpdateTime < 0) lastTrafficUpdateTime = tFps;
+            if (tFps - lastTrafficUpdateTime >= 1f)
+            {
+                long b = System.Threading.Interlocked.Exchange(ref bytesReceivedThisSecond, 0);
+                displayMbPerSecond = (float)(b / (1024.0 * 1024.0));
+                lastTrafficUpdateTime = tFps;
+            }
+        }
+
         if (managedByConnectionManager && UnisisConnectionLoadGate.IsInitialQueueActive)
         {
             if (!UnisisConnectionLoadGate.MayRunHeavyAssetWork(this))
@@ -1575,23 +1698,6 @@ public partial class Sync : MonoBehaviour
 
         TickDeferredSceneSync();
         TickAsyncConnect();
-
-        // Update FPS for display (smooth over frames)
-        if (showFPS)
-        {
-            float dt = Time.unscaledDeltaTime;
-            float instantFps = dt > 0.0001f ? (1f / dt) : 0f;
-            fpsAccum = Mathf.Lerp(fpsAccum, instantFps, 0.15f);
-            // Update traffic rate every 1s (MB/s)
-            float t = Time.realtimeSinceStartup;
-            if (lastTrafficUpdateTime < 0) lastTrafficUpdateTime = t;
-            if (t - lastTrafficUpdateTime >= 1f)
-            {
-                long b = System.Threading.Interlocked.Exchange(ref bytesReceivedThisSecond, 0);
-                displayMbPerSecond = (float)(b / (1024.0 * 1024.0));
-                lastTrafficUpdateTime = t;
-            }
-        }
 
         // Detect interaction mode changes from Inspector / runtime and apply script enabling
         if (interactionControlMode != lastAppliedInteractionControlMode)
@@ -1626,9 +1732,9 @@ public partial class Sync : MonoBehaviour
                     }
                     if (!string.IsNullOrEmpty(lastDisconnectReason))
                     {
-                        string lostMsg = $"{LogTag()} Disconnected: {lastDisconnectReason}";
-                        Debug.LogError(lostMsg);
-                        UnisisLogScrollUi.AppendLocal(lostMsg, "red");
+                        // Expected when Python exits / remote closes — do not Error-spam Console.
+                        if (showDebugLog)
+                            Debug.Log($"{LogTag()} Disconnected: {lastDisconnectReason}");
                     }
                     TryExportClientSceneCacheIfReady();
                     ScheduleReconnect(lastDisconnectReason ?? "disconnected");
@@ -1808,6 +1914,7 @@ public partial class Sync : MonoBehaviour
         if (cameraSensorsMsg != null)
         {
             storedCameraSensorsForReapply = cameraSensorsMsg; // re-apply after mesh load so link GameObjects exist
+            CameraSensorMarker.RebuildAll(this, cameraSensorsMsg);
             CameraSensorViewUi.ReceiveCameraSensors(cameraSensorsMsg, this);
             if (CameraSensorViewUi.ResolveDisplayHost() == null && showDebugLog)
                 Debug.LogWarning("[Sync] No CameraSensorViewUi with View Slots bound on Canvas");
@@ -2218,7 +2325,7 @@ public partial class Sync : MonoBehaviour
         return null;
     }
 
-    public void ConnectToGenesis()
+    public void ConnectToGenesis(bool resetMeshDeliveryForResync = true)
     {
         if (_asyncConnectPending)
             return;
@@ -2249,8 +2356,12 @@ public partial class Sync : MonoBehaviour
 
         connectedHost = host;
         connectedPort = port;
-        ResetClientSceneCacheTracking();
-        ResetMeshDeliveryStateForResync();
+        // Soft pose resync keeps meshDataReceived; full reconnect clears so Python mesh paths are accepted again.
+        if (resetMeshDeliveryForResync)
+        {
+            ResetClientSceneCacheTracking();
+            ResetMeshDeliveryStateForResync();
+        }
 
         _asyncConnectHost = host;
         _asyncConnectPort = port;
@@ -2262,7 +2373,8 @@ public partial class Sync : MonoBehaviour
         _asyncConnectPending = true;
         isConnecting = true;
         shouldStop = false;
-        UnisisLoadQueueLog.Connect(gameObject.name, $"TCP connect start {host}:{port}");
+        UnisisLoadQueueLog.Connect(gameObject.name,
+            $"TCP connect start {host}:{port} resetMesh={resetMeshDeliveryForResync}");
 
         Thread connectThread = new Thread(() =>
         {
@@ -2376,6 +2488,47 @@ public partial class Sync : MonoBehaviour
     }
 
     public void Disconnect() => Disconnect(waitForReceiveThread: true);
+
+    /// <summary>
+    /// Soft recovery: drop TCP only (keep meshes). Prefer
+    /// <see cref="UnisisConnectionManager.ResyncAllPoseStreams"/> which delays reconnect
+    /// so the Python TCP server can observe the old socket death.
+    /// </summary>
+    public void DropPoseStreamForResync(string reason = "manual")
+    {
+        keepSceneOnDisconnect = true;
+        autoReconnect = false;
+        string msg = $"{LogTag()} Pose stream drop ({reason}) — keep meshes, wait for reconnect";
+        Debug.Log(msg);
+        UnisisLogScrollUi.AppendLocal(msg, "yellow");
+
+        Disconnect(waitForReceiveThread: false);
+        _deferManagerStartupConnect = false;
+        shouldStop = false;
+        isConnecting = false;
+        currentReconnectDelaySeconds = 0f;
+        nextReconnectAttemptTime = 0f;
+        lastDisconnectReason = null;
+        networkCleanupRequested = false;
+    }
+
+    /// <summary>Reconnect TCP without clearing mesh delivery state (after <see cref="DropPoseStreamForResync"/>).</summary>
+    public void ReconnectPoseStreamKeepMeshes()
+    {
+        autoReconnect = true;
+        shouldStop = false;
+        isConnecting = false;
+        currentReconnectDelaySeconds = 0f;
+        nextReconnectAttemptTime = 0f;
+        ConnectToGenesis(resetMeshDeliveryForResync: false);
+    }
+
+    /// <summary>Disconnect + reconnect in one call (prefer manager coroutine for soft R).</summary>
+    public void RequestPoseStreamResync(string reason = "manual")
+    {
+        DropPoseStreamForResync(reason);
+        ReconnectPoseStreamKeepMeshes();
+    }
 
     public void Disconnect(bool waitForReceiveThread)
     {
@@ -2558,7 +2711,10 @@ public partial class Sync : MonoBehaviour
                                                     if (tactileDataEarly != null)
                                                         latestTactileData = tactileDataEarly;
                                                 }
-                                                UnisisLoadQueueLog.Scene(LogTagSafe(),
+                                                // Pose stream hits this every frame — LogTagSafe must not
+                                                // touch Unity objects; Scene() itself is rate-limited.
+                                                UnisisLoadQueueLog.Scene(
+                                                    _logTagCache,
                                                     $"TCP SceneState frame={sceneStateEarly.frame_id} " +
                                                     $"entities={sceneStateEarly.entities?.Length ?? 0}");
                                             }
@@ -3097,8 +3253,14 @@ public partial class Sync : MonoBehaviour
         return sb.ToString();
     }
 
+    public string PresentationStage { get; private set; }
+    public float PresentationProgress { get; private set; }
+    public string PresentationQualityResult { get; private set; }
     void UpdateGameObjects(SceneState state)
     {
+        PresentationStage=state.presentation_stage;
+        PresentationQualityResult=state.qc_result;
+        PresentationProgress=state.presentation_progress;
         CaptureSceneStateSnapshot(state);
         // YAML scene.offset: read once before/at root creation; never overwrite Position every frame.
         if (!_unisisSceneRootYamlPositionApplied && state.scene_origin_active != 0)
@@ -3135,7 +3297,11 @@ public partial class Sync : MonoBehaviour
         }
 
         if (UnisisConnectionLoadGate.IsInitialQueueActive)
+        {
+            // Snapshot kept; poses applied after wake/mesh settle.
+            _poseSyncDeferred = true;
             return;
+        }
         
         foreach (EntityState entityState in state.entities)
         {
@@ -3170,7 +3336,12 @@ public partial class Sync : MonoBehaviour
                 // mesh_data builds per-geom materials (textures, tints). tagMaterialOverrides apply to ALL
                 // child Renderers — if we run that after mesh sync, every tick of SceneState overwrites arm
                 // meshes with one grey template (URP Base Map tint 128, etc.).
-                bool hasMeshHierarchy = meshDataReceived.ContainsKey(entityState.idx) && meshDataReceived[entityState.idx];
+                // A streamed mesh already owns per-geom materials while its build is in progress.
+                // Waiting for EndMeshBuildJob lets intervening SceneState messages repaint
+                // completed geoms with the entity-wide color (e.g. all-white Franka).
+                bool hasMeshHierarchy =
+                    (meshDataReceived.ContainsKey(entityState.idx) && meshDataReceived[entityState.idx]) ||
+                    (currentMeshBuildMessage != null && currentMeshBuildMessage.entity_idx == entityState.idx);
                 bool hasMaterialOverride = syncHasMaterialOverrides &&
                     UnisisMaterialOverrideStore.EntityHasMaterialOverride(go, this);
                 if (!hasMeshHierarchy && !hasMaterialOverride)
@@ -3192,6 +3363,12 @@ public partial class Sync : MonoBehaviour
 
         if (UnisisConnectionLoadGate.MayApplyPoseUpdates(this))
             ApplyPosesFromSceneState(state);
+        else
+            // Mesh still building / gate closed — must resnap when ready or robots stay at identity.
+            _poseSyncDeferred = true;
+
+        if (!_hdrpPlanarFitSucceeded)
+            TryEnsureHdrpPlanarReflections();
     }
     
     void ProcessMeshDataFromFile(MeshDataFileMessage fileMsg, bool isRetry = false)
@@ -3235,8 +3412,6 @@ public partial class Sync : MonoBehaviour
         if (!string.IsNullOrEmpty(fileMsg.project_root))
             _meshProjectRoot = fileMsg.project_root.Replace('\\', '/');
 
-        PrepareEntityForMeshReload(fileMsg.entity_idx);
-
         if (meshDataReceived.TryGetValue(fileMsg.entity_idx, out bool alreadyLoaded) && alreadyLoaded)
         {
             string meshCacheKeyEarly = UnisisAssetDiskCache.NormalizeMeshCacheKey(
@@ -3255,15 +3430,9 @@ public partial class Sync : MonoBehaviour
                     Debug.Log($"{LogTag()} Mesh already loaded for entity {fileMsg.entity_idx} (cache key + content hash unchanged), skip file");
                 return;
             }
-            if (cacheKeyUnchanged && !contentHashUnchanged)
-            {
-                RememberEntityMeshContentHash(fileMsg.entity_idx, fileMsg.content_hash);
-                if (showDebugLog)
-                    Debug.Log($"{LogTag()} Mesh wire hash updated for entity {fileMsg.entity_idx}, keeping built mesh");
-                return;
-            }
             if (showDebugLog)
                 Debug.Log($"{LogTag()} Mesh changed for entity {fileMsg.entity_idx}, reloading (key={cacheKeyUnchanged}, hash={contentHashUnchanged})");
+            PrepareEntityForMeshReload(fileMsg.entity_idx);
             ClearMeshBuildPending(fileMsg.entity_idx);
             meshDataReceived[fileMsg.entity_idx] = false;
             ClearHttpTextureCache();
@@ -3481,6 +3650,9 @@ public partial class Sync : MonoBehaviour
 
     void ClearHttpTextureCache()
     {
+        // Only drop dictionary refs — textures live in UnisisSharedAssetPool and are
+        // Destroy'd when that pool is cleared (Play Mode exit). Destroying here would
+        // double-free shared instances still referenced by live MeshRenderers.
         _httpTextureCache.Clear();
     }
 
@@ -3534,10 +3706,10 @@ public partial class Sync : MonoBehaviour
         Material mat = CreateOrCloneMeshMaterial(entityIdx);
         ApplyDoubleSidedToMaterial(mat);
         bool hasExplicitColor = geomData.color != null && geomData.color.Length >= 3;
-        bool neutralGreyTint = hasExplicitColor &&
-            IsNeutralGreyAlbedoRgb(geomData.color[0], geomData.color[1], geomData.color[2]);
-        if (entityShapeTypeMap.TryGetValue(entityIdx, out string shapePre) && shapePre == "robot" &&
-            defaultRobotMaterial != null && (!hasExplicitColor || neutralGreyTint))
+        bool isRobotGeom = entityShapeTypeMap.TryGetValue(entityIdx, out string shapePre) && shapePre == "robot";
+        // Only fall back to white robot mat when backend sent no per-geom color.
+        // Do not treat mid-grey / dark servo RGBA as "missing" (SO101 black STS3215).
+        if (isRobotGeom && defaultRobotMaterial != null && !hasExplicitColor)
             ApplyLitAlbedoTint(mat, Color.white);
         bool textureLoaded = false;
         if (!string.IsNullOrEmpty(geomData.texture_path))
@@ -3561,10 +3733,11 @@ public partial class Sync : MonoBehaviour
             // When a texture is present, URP Lit multiplies it by BaseColor (BaseMap tint).
             // MuJoCo geom_rgba is often non-white (e.g. dark wood), which makes textured meshes look too dark in Unity.
             // So we default to white tint when texture loaded; keep alpha behavior (plane translucency etc.).
+            // Robots: never promote backend colors (black servos / milky shells) to white.
             Color colorValue;
             if (textureLoaded)
                 colorValue = new Color(1f, 1f, 1f, a);
-            else if (!isPlane && IsNeutralGreyAlbedoRgb(r, g, b))
+            else if (!isPlane && !isRobotGeom && IsNeutralGreyAlbedoRgb(r, g, b))
                 colorValue = new Color(1f, 1f, 1f, a);
             else
                 colorValue = new Color(r, g, b, a);
@@ -3622,6 +3795,13 @@ public partial class Sync : MonoBehaviour
         meshRenderer.sharedMaterial = mat;
         reflective.ApplyMaterials();
         return true;
+    }
+
+    /// <summary>Optional HDRP material touch-up after planar fit. Safe no-op when unused.</summary>
+    void ValidateHdrpMaterialIfNeeded(Material mat)
+    {
+        if (mat == null)
+            return;
     }
 
     /// <summary>
@@ -3755,10 +3935,8 @@ public partial class Sync : MonoBehaviour
                     Material mat = CreateOrCloneMeshMaterial(entityIdx);
                     ApplyDoubleSidedToMaterial(mat);
                     bool hasExplicitColor2 = geomData.color != null && geomData.color.Length >= 3;
-                    bool neutralGreyTint2 = hasExplicitColor2 &&
-                        IsNeutralGreyAlbedoRgb(geomData.color[0], geomData.color[1], geomData.color[2]);
-                    if (entityShapeTypeMap.TryGetValue(entityIdx, out string shapePre2) && shapePre2 == "robot" &&
-                        defaultRobotMaterial != null && (!hasExplicitColor2 || neutralGreyTint2))
+                    bool isRobotGeom2 = entityShapeTypeMap.TryGetValue(entityIdx, out string shapePre2) && shapePre2 == "robot";
+                    if (isRobotGeom2 && defaultRobotMaterial != null && !hasExplicitColor2)
                         ApplyLitAlbedoTint(mat, Color.white);
 
                     bool textureLoaded = false;
@@ -3802,10 +3980,11 @@ public partial class Sync : MonoBehaviour
                         float a = isPlane ? 0.1f : (geomData.color.Length >= 4 ? geomData.color[3] : 1.0f);
 
                         // If we have a texture, avoid darkening by non-white MuJoCo geom_rgba.
+                        // Robots: keep backend colors (black servos / milky shells).
                         Color colorValue;
                         if (textureLoaded)
                             colorValue = new Color(1f, 1f, 1f, a);
-                        else if (!isPlane && IsNeutralGreyAlbedoRgb(r, g, b))
+                        else if (!isPlane && !isRobotGeom2 && IsNeutralGreyAlbedoRgb(r, g, b))
                             colorValue = new Color(1f, 1f, 1f, a);
                         else
                             colorValue = new Color(r, g, b, a);
@@ -3918,6 +4097,10 @@ public partial class Sync : MonoBehaviour
         
         
         entityRoot.SetActive(true);
+
+        // Links are created at identity; apply last SceneState now or robot stays collapsed until
+        // the next pose packet (e.g. user nudges something in Unisis).
+        SnapPosesFromCachedSceneState();
         
         ReapplyStoredCameraSensors($"after mesh load for entity {entityIdx}");
         ReapplyStoredTactileSensors($"after mesh load for entity {entityIdx}");
@@ -5100,15 +5283,15 @@ public partial class Sync : MonoBehaviour
             sceneRootGo.SetActive(true);
 
         Transform mirageMounts = FindDirectChild(transform, SyncMirageRenderer.MountsRootName);
-        if (mirageMounts == null)
-            return;
-
-        mirageMounts.gameObject.SetActive(true);
-        for (int i = 0; i < mirageMounts.childCount; i++)
+        if (mirageMounts != null)
         {
-            Transform mount = mirageMounts.GetChild(i);
-            if (mount != null)
-                mount.gameObject.SetActive(true);
+            mirageMounts.gameObject.SetActive(true);
+            for (int i = 0; i < mirageMounts.childCount; i++)
+            {
+                Transform mount = mirageMounts.GetChild(i);
+                if (mount != null)
+                    mount.gameObject.SetActive(true);
+            }
         }
     }
 
@@ -5779,51 +5962,65 @@ public partial class Sync : MonoBehaviour
         }
     }
 
+    // Compact FPS / traffic / mode (bottom-left). Only HUD — no world-space duplicate.
     void OnGUI()
     {
-        if (!showFPS) return;
+        if (!showFPS)
+            return;
+        if (Event.current == null || Event.current.type != EventType.Repaint)
+            return;
+        if (GUI.skin == null)
+            return;
+
         float fps = Mathf.Round(fpsAccum);
-        int fontSize = Mathf.Clamp(Screen.height / 30, 12, 28);
-        GUIStyle style = new GUIStyle(GUI.skin.label);
-        style.fontSize = fontSize;
-        style.alignment = TextAnchor.UpperRight;
-        style.normal.textColor = Color.white;
-        style.hover.textColor = Color.white;
-        GUIStyle shadow = new GUIStyle(style);
-        shadow.normal.textColor = new Color(0f, 0f, 0f, 0.8f);
-        float padding = 10f;
-        float gap = 16f;
-        float h = fontSize + 12f;
+        string mode = interactionControlMode.ToString();
+        if (interactionControlMode == InteractionControlMode.Joint)
+            mode = "Hand Guiding";
+        else if (interactionControlMode == InteractionControlMode.Interaction)
+        {
+            InteractionUI ui = cachedInteractionUI != null
+                ? cachedInteractionUI
+                : GetComponent<InteractionUI>();
+            if (ui != null)
+            {
+                if (ui.currentMode == InteractionUI.InteractionMode.ApplyForce)
+                    mode = "Apply Force";
+                else
+                    mode = "Physics Dragging";
+            }
+            else
+                mode = "Physics Dragging";
+        }
 
-        // FPS (rightmost)
-        string fpsText = $"FPS: {fps}";
-        float fpsW = 100f;
-        Rect fpsRect = new Rect(Screen.width - fpsW - padding, padding, fpsW, h);
-        Rect fpsShadowRect = new Rect(fpsRect.x + 1, fpsRect.y + 1, fpsRect.width, fpsRect.height);
-        GUI.Label(fpsShadowRect, fpsText, shadow);
-        GUI.Label(fpsRect, fpsText, style);
-
-        // Traffic MB/s (to the left of FPS); always show unit even when 0 (rect must be wide enough or right-align clips " MB/s")
-        string trafficText = displayMbPerSecond.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " MB/s";
-        float trafficW = 160f; // wide enough for "0.00 MB/s" with right-align so unit is not clipped
-        Rect trafficRect = new Rect(fpsRect.x - trafficW - gap, padding, trafficW, h);
-        Rect trafficShadowRect = new Rect(trafficRect.x + 1, trafficRect.y + 1, trafficRect.width, trafficRect.height);
-        GUI.Label(trafficShadowRect, trafficText, shadow);
-        GUI.Label(trafficRect, trafficText, style);
-
-        // Interaction mode (to the left of traffic)
-        string modeLabel = interactionControlMode.ToString();
-        string modeText = $"Mode: {modeLabel}";
-        float modeW = 160f;
-        Rect modeRect = new Rect(trafficRect.x - modeW - gap, padding, modeW, h);
-        Rect modeShadowRect = new Rect(modeRect.x + 1, modeRect.y + 1, modeRect.width, modeRect.height);
-        GUI.Label(modeShadowRect, modeText, shadow);
-        GUI.Label(modeRect, modeText, style);
+        int fontSize = Mathf.Clamp(Screen.height / 40, 14, 22);
+        var style = new GUIStyle(GUI.skin.label)
+        {
+            fontSize = fontSize,
+            fontStyle = FontStyle.Bold,
+            alignment = TextAnchor.LowerLeft,
+        };
+        style.normal.textColor = new Color(1f, 0.92f, 0.15f, 1f);
+        string line = string.Format(
+            System.Globalization.CultureInfo.InvariantCulture,
+            "FPS {0:0}   {1:0.00} MB/s   {2}",
+            fps,
+            displayMbPerSecond,
+            mode);
+        const float pad = 12f;
+        float h = fontSize + 14f;
+        float w = Mathf.Max(420f, style.CalcSize(new GUIContent(line)).x + 28f);
+        var rect = new Rect(pad, Screen.height - h - pad, w, h);
+        Color prev = GUI.color;
+        GUI.color = new Color(0f, 0f, 0f, 0.72f);
+        GUI.DrawTexture(rect, Texture2D.whiteTexture);
+        GUI.color = prev;
+        GUI.Label(new Rect(rect.x + 10f, rect.y + 2f, rect.width - 12f, rect.height), line, style);
     }
 
     void OnDestroy()
     {
         // Removed: Camera cleanup - no longer create automatic cameras
+        ClearHttpTextureCache();
         Disconnect();
     }
 

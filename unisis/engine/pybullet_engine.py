@@ -481,9 +481,12 @@ class PyBulletEngine(BaseEngine):
         return PyBulletMeshCollector(project_root=project_root)
 
     def add_entity_sensor(self, scene: Any, entity: Any, config: Dict[str, Any]) -> Any:
+        from unisis.engine.sensor_compat import UnisisNoopSensor
+
         if config.get("type") == "tactile":
-            raise NotImplementedError(
-                "Tactile sensor (type='tactile') is only supported with Genesis backend. Use backend='genesis'."
+            # Soft no-op: Unisis warns at the façade; do not raise mid-load.
+            return UnisisNoopSensor(
+                kind="tactile", reason="pybullet tactile unsupported"
             )
         return {
             "kind": "entity",

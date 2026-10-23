@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from examples.teleop.realsense_shadow_hand_genesis import apply_target, packet_to_target, shadow_joint_indices
-from unisis.utils.realsense_shadow_retarget import SHADOW_FINGER_JOINTS, ShadowHandTarget
+from examples.teleop.realsense.realsense_shadow_hand_genesis import apply_target, packet_to_target, shadow_joint_indices
+from unisis.teleop.retarget.shadow import SHADOW_FINGER_JOINTS, ShadowHandTarget
 
 
 def test_genesis_demo_only_accepts_measured_depth_hand_packets() -> None:

@@ -461,7 +461,11 @@ public partial class Sync
         if (string.IsNullOrEmpty(reason) || reason == _clientSceneCacheSkipLogKey)
             return;
         _clientSceneCacheSkipLogKey = reason;
-        Debug.LogWarning($"{LogTag()} Client scene cache not written yet: {reason}");
+        // Expected for connections without a cache profile — not actionable, do not spam Console.
+        if (reason == "no_cache_profile")
+            return;
+        if (showDebugLog)
+            Debug.Log($"{LogTag()} Client scene cache not written yet: {reason}");
     }
 
     static bool IsMeshShape(string shapeType)

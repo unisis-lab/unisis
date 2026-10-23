@@ -215,19 +215,11 @@ class TCP(Transport):
             try:
                 client, addr = self.socket.accept()
                 if self.client is not None:
-                    if self._client_socket_alive():
-                        try:
-                            client.close()
-                        except Exception:
-                            pass
-                        print(
-                            f"[TCP] Rejected extra Unity connection from {addr}: "
-                            f"only one client per port (this server is {self.host}:{self.port}). "
-                            f"If running multiple Unity instances, give each Sync a unique port matching each Python --unity-port."
-                        )
-                        continue
+                    # Newest client wins. Soft Unity resync (disconnect+reconnect) often
+                    # arrives while the old socket still looks "alive" briefly — rejecting
+                    # the new socket leaves Unity stuck with no pose stream.
                     print(
-                        f"[TCP] Replacing stale Unity connection with new client from {addr}"
+                        f"[TCP] Replacing existing Unity connection with new client from {addr}"
                     )
                     try:
                         self.client.close()
@@ -235,7 +227,10 @@ class TCP(Transport):
                         pass
                     self.client = None
                     if self.disconnected_callback:
-                        self.disconnected_callback()
+                        try:
+                            self.disconnected_callback()
+                        except Exception as e:
+                            print(f"[TCP] disconnected_callback error: {e}")
                 self.client = client
                 self.client.settimeout(
                     120.0

@@ -3,7 +3,8 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Camera poses for global overview (key 0) and numbered map regions (keys 1–9), from connections.yaml.
+/// Camera poses for numbered map regions (keys 1–9) from connections.yaml.
+/// Global panorama (key 0) is unused; keep <see cref="UnisisMapViewSettings.global"/> only for optional shuffle flag parsing.
 /// Valid when camera_position is set and either rotation or look_at is set.
 /// </summary>
 [Serializable]
@@ -47,7 +48,7 @@ public sealed class UnisisMapViewSettings
         }
     }
 
-    public bool HasAnyPose => HasGlobalPose || HasAnyRegion;
+    public bool HasAnyPose => HasAnyRegion;
 
     public bool TryGetPose(int key, out Vector3 cameraPosition, out Quaternion cameraRotation)
     {

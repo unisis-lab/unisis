@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from unisis.utils.realsense_shadow_retarget import RelativeShadowPose, ShadowHandCalibration, StableShadowPose, _matrix_from_quat_wxyz, apply_shadow_vertical_offset, retarget_shadow_hand
+from unisis.teleop.retarget.shadow import RelativeShadowPose, ShadowHandCalibration, StableShadowPose, _matrix_from_quat_wxyz, apply_shadow_vertical_offset, retarget_shadow_hand
 
 
 def measured_hand() -> np.ndarray:

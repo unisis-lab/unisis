@@ -128,20 +128,24 @@ public static class MeshDataLoader
         if (!TryParseMeshJson(json, out meshData))
             return false;
 
-        // Local JSON is authoritative. TCP content_hash can drift across reconnects even when
-        // geometry is unchanged; never delete a valid disk cache for wire-only mismatch.
+        // Prefer embedded JSON content_hash (authored with the geometry). If the wire hash
+        // disagrees, this key was reused for different geometry (e.g. entity_5 prop → Franka) —
+        // drop the stale cache so the caller reloads from the server path/URL.
+        string localHash = null;
+        if (TryExtractEmbeddedContentHash(json, out string embedded))
+            localHash = embedded;
+        else if (UnisisAssetDiskCache.TryReadMeshHashMeta(cacheKey, out string metaHash))
+            localHash = metaHash;
+
         if (!string.IsNullOrEmpty(expectedContentHash) &&
-            UnisisAssetDiskCache.TryReadMeshHashMeta(cacheKey, out string metaHash) &&
-            !string.Equals(metaHash, expectedContentHash, StringComparison.Ordinal))
+            !string.IsNullOrEmpty(localHash) &&
+            !string.Equals(localHash, expectedContentHash, StringComparison.Ordinal))
         {
-            LogHashMismatchOnce(cacheKey, metaHash, expectedContentHash);
-        }
-        else if (!string.IsNullOrEmpty(expectedContentHash) &&
-                 !UnisisAssetDiskCache.TryReadMeshHashMeta(cacheKey, out _) &&
-                 TryExtractEmbeddedContentHash(json, out string embedded) &&
-                 !string.Equals(embedded, expectedContentHash, StringComparison.Ordinal))
-        {
-            LogHashMismatchOnce(cacheKey, embedded, expectedContentHash);
+            LogHashMismatchOnce(cacheKey, localHash, expectedContentHash);
+            UnisisAssetDiskCache.TryDeleteMeshJson(cacheKey);
+            UnisisSharedAssetPool.InvalidateMeshData(cacheKey);
+            meshData = null;
+            return false;
         }
 
         if (!string.IsNullOrEmpty(expectedContentHash))
@@ -156,7 +160,7 @@ public static class MeshDataLoader
         if (!s_loggedHashMismatchKeys.Add(cacheKey ?? localHash ?? expected))
             return;
         Debug.LogWarning(
-            $"[MeshDataLoader] Wire content_hash differs from disk cache for {cacheKey}; keeping local JSON (local={localHash}, wire={expected}).");
+            $"[MeshDataLoader] Wire content_hash differs from disk cache for {cacheKey}; invalidating stale JSON (local={localHash}, wire={expected}).");
     }
 
     public static bool TryParseMeshJson(string jsonContent, out Sync.MeshDataMessage meshData)

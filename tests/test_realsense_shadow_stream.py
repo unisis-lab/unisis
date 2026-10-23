@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from unisis.utils.realsense_shadow_retarget import ShadowHandCalibration
-from unisis.utils.realsense_shadow_stream import target_from_packet
+from unisis.teleop.retarget.shadow import ShadowHandCalibration
+from unisis.teleop.devices.realsense.stream_shadow import target_from_packet
 
 
 def _packet(source: str = "realsense-depth") -> dict:

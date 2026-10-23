@@ -2,29 +2,34 @@ using System;
 using System.Net.Sockets;
 using System.Text;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// Force sender script - Detect mouse clicks and send force commands to Genesis
+/// Detect mouse clicks in ApplyForce secondary mode and send force commands to Genesis.
 /// </summary>
 public class ForceSender : MonoBehaviour
 {
     [Header("Connection Settings")]
     public string host = "127.0.0.1";
-    public int port = 8888;  // Use the same port as Sync (bidirectional communication)
+    public int port = 8888;
     public bool autoConnect = true;
 
     [Header("Force Settings")]
-    public float forceMagnitude = 500.0f;  // Force magnitude
-    public LayerMask hitLayer = -1;  // Clickable layers
+    [Tooltip("Impulse strength in newtons. Keep low for LIBERO tabletop objects or Genesis NaNs.")]
+    public float forceMagnitude = 40f;
+    [Tooltip("Hard cap sent to the backend (also clamped server-side).")]
+    public float maxForceMagnitude = 120f;
+    public LayerMask hitLayer = -1;
+    [Tooltip("Minimum seconds between force commands.")]
+    public float minIntervalSeconds = 0.35f;
 
     [Header("Debug")]
     public bool showDebugLog = true;
 
-    // Reference Sync to reuse the same connection
     [SerializeField] private Sync genesisSync;
-    // Reference InteractionUI to get current mode
     private InteractionUI interactionUI;
+    float _lastSendTime = -999f;
 
     void Start()
     {
@@ -32,19 +37,27 @@ public class ForceSender : MonoBehaviour
             genesisSync = GetComponentInParent<Sync>();
         if (genesisSync == null)
             genesisSync = FindObjectOfType<Sync>();
-        if (genesisSync == null)
-        {
-            Debug.LogWarning("[ForceSender] Sync component not found, cannot send force commands");
-        }
-
-        interactionUI = GetComponentInParent<InteractionUI>();
-        if (interactionUI == null)
-            interactionUI = FindObjectOfType<InteractionUI>();
+        ResolveInteractionUI();
     }
 
     public void BindSync(Sync sync)
     {
         genesisSync = sync;
+        ResolveInteractionUI();
+    }
+
+    void ResolveInteractionUI()
+    {
+        if (genesisSync != null)
+        {
+            interactionUI = genesisSync.GetComponent<InteractionUI>();
+            if (interactionUI == null)
+                interactionUI = genesisSync.GetComponentInChildren<InteractionUI>(true);
+        }
+        if (interactionUI == null)
+            interactionUI = GetComponentInParent<InteractionUI>();
+        if (interactionUI == null)
+            interactionUI = FindObjectOfType<InteractionUI>();
     }
 
     void Update()
@@ -52,7 +65,17 @@ public class ForceSender : MonoBehaviour
         if (Mouse.current == null || !Mouse.current.leftButton.wasPressedThisFrame)
             return;
 
-        if (interactionUI != null && interactionUI.currentMode != InteractionUI.InteractionMode.ApplyForce)
+        if (interactionUI == null)
+            ResolveInteractionUI();
+
+        // Fail closed: never push force unless secondary mode is ApplyForce.
+        if (interactionUI == null || interactionUI.currentMode != InteractionUI.InteractionMode.ApplyForce)
+            return;
+
+        if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+            return;
+
+        if (Time.unscaledTime - _lastSendTime < minIntervalSeconds)
             return;
 
         HandleMouseClick();
@@ -60,169 +83,107 @@ public class ForceSender : MonoBehaviour
 
     void HandleMouseClick()
     {
-        // Cast ray from camera
         Camera mainCamera = Camera.main;
         if (mainCamera == null)
-        {
             mainCamera = FindObjectOfType<Camera>();
-        }
-
         if (mainCamera == null)
         {
             if (showDebugLog)
-            {
                 Debug.LogWarning("[ForceSender] Camera not found");
-            }
             return;
         }
 
         Vector2 mousePos = Mouse.current.position.ReadValue();
         Ray ray = mainCamera.ScreenPointToRay(mousePos);
-        RaycastHit hit;
+        if (!Physics.Raycast(ray, out RaycastHit hit, Mathf.Infinity, hitLayer))
+            return;
 
-        // Detect raycast hit
-        if (Physics.Raycast(ray, out hit, Mathf.Infinity, hitLayer))
+        GameObject hitObject = hit.collider.gameObject;
+        if (genesisSync != null && genesisSync.IsPlaneEntity(hitObject))
         {
-            GameObject hitObject = hit.collider.gameObject;
-            
-            // Check if it's a plane, if so don't send force command (planes cannot be pushed)
-            if (genesisSync != null && genesisSync.IsPlaneEntity(hitObject))
-            {
-                if (showDebugLog)
-                {
-                    Debug.Log($"[ForceSender] Clicked object is a plane, not sending force command: {hitObject.name}");
-                }
-                return;
-            }
-            
-            // Find corresponding entity ID (via GameObject name or parent object)
-            int entityIdx = FindEntityIndex(hitObject);
-            
-            if (entityIdx >= 0)
-            {
-                // Calculate force direction: from camera position to hit point
-                Vector3 cameraPos = mainCamera.transform.position;
-                Vector3 hitPoint = hit.point;
-                // Force direction: from camera to hit point (normalized)
-                Vector3 forceDirection = (hitPoint - cameraPos).normalized;
-
-                if (showDebugLog)
-                {
-                    Debug.Log($"[ForceSender] Camera position: {cameraPos}, hit point: {hitPoint}, force direction: {forceDirection}");
-                }
-
-                // Send force command
-                SendForceCommand(entityIdx, forceDirection, forceMagnitude);
-
-                if (showDebugLog)
-                {
-                    Debug.Log($"[ForceSender] Clicked entity {entityIdx}, force direction: {forceDirection}, magnitude: {forceMagnitude}");
-                }
-            }
-            else
-            {
-                if (showDebugLog)
-                {
-                    Debug.LogWarning($"[ForceSender] Cannot find entity ID for clicked object: {hitObject.name}");
-                }
-            }
+            if (showDebugLog)
+                Debug.Log($"[ForceSender] Clicked plane, skip: {hitObject.name}");
+            return;
         }
+
+        int entityIdx = FindEntityIndex(hitObject);
+        if (entityIdx < 0)
+        {
+            if (showDebugLog)
+                Debug.LogWarning($"[ForceSender] No entity for: {hitObject.name}");
+            return;
+        }
+
+        Vector3 forceDirection = (hit.point - mainCamera.transform.position).normalized;
+        float mag = Mathf.Clamp(forceMagnitude, 0f, maxForceMagnitude);
+        SendForceCommand(entityIdx, forceDirection, mag);
+        _lastSendTime = Time.unscaledTime;
+
+        if (showDebugLog)
+            Debug.Log($"[ForceSender] entity {entityIdx} mag={mag:0.#}N dir={forceDirection}");
     }
 
     int FindEntityIndex(GameObject go)
     {
-        // Method 1: Find via Sync's entity mapping
-        if (genesisSync != null)
-        {
-            // Sync's entityMap is private, we need to parse via GameObject name
-            // GameObject name format: "Entity_{idx}_{name}"
-            string name = go.name;
-            if (name.StartsWith("Entity_"))
-            {
-                string[] parts = name.Split('_');
-                if (parts.Length >= 2 && int.TryParse(parts[1], out int idx))
-                {
-                    return idx;
-                }
-            }
+        if (go == null)
+            return -1;
 
-            // If it's a child object (shape object), find parent object
-            Transform parent = go.transform.parent;
-            if (parent != null)
-            {
-                return FindEntityIndex(parent.gameObject);
-            }
+        string name = go.name;
+        if (name.StartsWith("Entity_"))
+        {
+            string[] parts = name.Split('_');
+            if (parts.Length >= 2 && int.TryParse(parts[1], out int idx))
+                return idx;
         }
 
-        return -1;
+        Transform parent = go.transform.parent;
+        return parent != null ? FindEntityIndex(parent.gameObject) : -1;
     }
 
     void SendForceCommand(int entityIdx, Vector3 forceDirection, float magnitude)
     {
-        // Use Sync's connection
         if (genesisSync == null || !genesisSync.IsConnected())
         {
             if (showDebugLog)
-            {
-                Debug.LogWarning("[ForceSender] Sync not connected, cannot send force command");
-            }
+                Debug.LogWarning("[ForceSender] Sync not connected");
             return;
         }
 
         NetworkStream stream = genesisSync.GetStream();
         if (stream == null)
-        {
-            if (showDebugLog)
-            {
-                Debug.LogWarning("[ForceSender] Cannot get network stream");
-            }
             return;
-        }
 
         try
         {
-            // Build force command JSON. Same physical direction in world:
-            // Unity: X right, Y up, Z forward. Genesis: X right, Y forward, Z up.
-            // So Genesis force = (Unity.x, Unity.z, Unity.y) — no negation on horizontal axes.
+            // Unity: X right, Y up, Z forward → Genesis: X right, Y forward, Z up.
             ForceCommand cmd = new ForceCommand
             {
                 entity_idx = entityIdx,
                 force = new float[]
                 {
-                    -forceDirection.x,   // X: same
-                    -forceDirection.z,   // Unity Z (forward) -> Genesis Y (forward)
-                    forceDirection.y   // Unity Y (up) -> Genesis Z (up)
+                    -forceDirection.x,
+                    -forceDirection.z,
+                    forceDirection.y
                 },
                 magnitude = magnitude
             };
 
-            // Serialize to JSON
             string json = JsonUtility.ToJson(cmd);
             byte[] data = Encoding.UTF8.GetBytes(json + "\n");
-
-            // Send data (using Sync's stream)
             stream.Write(data, 0, data.Length);
             stream.Flush();
-
-            if (showDebugLog)
-            {
-                Debug.Log($"[ForceSender] Force command sent: {json}");
-            }
         }
         catch (Exception e)
         {
-            Debug.LogError($"[ForceSender] Failed to send force command: {e.Message}");
+            Debug.LogError($"[ForceSender] Failed to send force: {e.Message}");
         }
     }
 
-    // No longer need separate connection method, use Sync's connection
-
-    // Force command data structure (must be marked as Serializable to use JsonUtility)
-    [System.Serializable]
+    [Serializable]
     public class ForceCommand
     {
         public int entity_idx;
-        public float[] force;  // [x, y, z] force direction (converted to Genesis coordinate system)
-        public float magnitude;  // Force magnitude
+        public float[] force;
+        public float magnitude;
     }
 }

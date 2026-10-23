@@ -173,20 +173,15 @@ def materialize_scene(
                 tactile_aliases[str(alias)] = hid
         except RuntimeError as e:
             err = str(e)
-            el = err.lower()
             if (
                 tactile_fallback
                 and cfg.get("type") == "tactile"
-                and (
-                    "Tactile" in err
-                    or "Elastomer" in err
-                    or "newton backend: tactile" in el
-                    or "tactile sensors are not implemented" in el
-                )
+                and ("Tactile" in err or "Elastomer" in err)
             ):
                 warnings.warn(
-                    "Tactile sensors skipped (Genesis: no ElastomerDisplacement in build, or Newton: tactile not implemented). "
-                    "Scene still builds; use backend='genesis' with tactile support for full tactile validation.",
+                    "Tactile sensors skipped (Genesis build has no ElastomerDisplacement). "
+                    "Scene still builds; use a Genesis build with tactile support for full "
+                    "tactile validation.",
                     UserWarning,
                     stacklevel=2,
                 )

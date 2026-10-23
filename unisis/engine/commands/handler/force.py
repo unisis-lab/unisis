@@ -10,9 +10,10 @@ import numpy as np
 
 from unisis.engine.commands.handler.handler import Handler
 
-# Upper bound to avoid rigid solver NaN (constraint forces blow up)
-MAX_FORCE_MAGNITUDE = 2000.0
+# Upper bound to avoid rigid solver NaN (tabletop / LIBERO objects blow up above ~100–200 N)
+MAX_FORCE_MAGNITUDE = 120.0
 MIN_DIRECTION_NORM = 1e-6
+DEFAULT_FORCE_MAGNITUDE = 40.0
 
 
 class ForceHandler(Handler):
@@ -46,7 +47,7 @@ class ForceHandler(Handler):
 
         try:
             raw_dir = cmd.get("force", [0, 0, 0])
-            magnitude = float(cmd.get("magnitude", 500.0))
+            magnitude = float(cmd.get("magnitude", DEFAULT_FORCE_MAGNITUDE))
 
             dir_arr = np.asarray(raw_dir, dtype=np.float64).reshape(3)
             if not np.isfinite(dir_arr).all() or not np.isfinite(magnitude):

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from examples.teleop.realsense_franka_genesis_libero_kitchen_scene6 import (
+from examples.teleop.realsense.LIBERO.realsense_franka_genesis_libero_kitchen_scene6 import (
     FRANKA_BASE_POS,
     LIBERO_TABLETOP_Z,
     libero_kitchen_scene6_object_configs,

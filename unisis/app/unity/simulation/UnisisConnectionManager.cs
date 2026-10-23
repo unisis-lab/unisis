@@ -49,6 +49,7 @@ public class UnisisConnectionManager : MonoBehaviour
     Coroutine _loadQueueRoutine;
     SyncPresentationSnapshot _presentationSnapshot;
     bool _prefabPresentationCached;
+    UnisisMapViewSettings _loadedMapViews;
 
     void Awake()
     {
@@ -67,6 +68,7 @@ public class UnisisConnectionManager : MonoBehaviour
     {
         if (Instance != this)
             return;
+        EnsureSharedViewCameraController();
         StartCoroutine(DeferredRebuildInstances());
     }
 
@@ -75,6 +77,7 @@ public class UnisisConnectionManager : MonoBehaviour
         // Let Unity finish first paint + audio init before spawning many Sync instances.
         yield return null;
         yield return null;
+        EnsureSharedViewCameraController();
         RebuildInstances();
     }
 
@@ -128,10 +131,67 @@ public class UnisisConnectionManager : MonoBehaviour
 
     void Update()
     {
-        if (Input.GetKeyDown(KeyCode.N))
+        if (Input.GetKeyDown(KeyCode.N) || UnisisRemoteHotkeyBus.WasPressedThisFrame("n"))
             UnisisConnectionSceneLabels.ToggleLabelsVisible();
 
+        if (WasPoseResyncHotkeyPressedThisFrame())
+            ResyncAllPoseStreams();
+
         TryHandleFocusHotkeys();
+    }
+
+    Coroutine _poseResyncRoutine;
+
+    /// <summary>
+    /// Soft-recover all Sync TCP links (keep meshes). Hotkey: R. Also via remote press_key key=r.
+    /// Disconnects first, waits briefly, then reconnects without wiping mesh delivery state.
+    /// </summary>
+    public void ResyncAllPoseStreams()
+    {
+        if (_poseResyncRoutine != null)
+            StopCoroutine(_poseResyncRoutine);
+        _poseResyncRoutine = StartCoroutine(ResyncAllPoseStreamsRoutine());
+    }
+
+    IEnumerator ResyncAllPoseStreamsRoutine()
+    {
+        var targets = new List<Sync>();
+        for (int i = 0; i < _spawned.Count; i++)
+        {
+            GameObject go = _spawned[i];
+            if (go == null)
+                continue;
+            Sync sync = go.GetComponent<Sync>();
+            if (sync != null)
+                targets.Add(sync);
+        }
+
+        Debug.Log($"[UnisisConnectionManager] Pose stream resync: drop {targets.Count} TCP link(s)");
+        for (int i = 0; i < targets.Count; i++)
+            targets[i].DropPoseStreamForResync("hotkey-r");
+
+        // Let Python observe closed sockets before Unity dials again.
+        yield return new WaitForSecondsRealtime(0.25f);
+
+        Debug.Log($"[UnisisConnectionManager] Pose stream resync: reconnect {targets.Count} (keep meshes)");
+        for (int i = 0; i < targets.Count; i++)
+        {
+            if (targets[i] != null)
+                targets[i].ReconnectPoseStreamKeepMeshes();
+        }
+
+        _poseResyncRoutine = null;
+    }
+
+    static bool WasPoseResyncHotkeyPressedThisFrame()
+    {
+        if (IsUiTextInputFocused())
+            return false;
+        if (UnisisRemoteHotkeyBus.WasPressedThisFrame("r"))
+            return true;
+        if (Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
+            return true;
+        return Input.GetKeyDown(KeyCode.R);
     }
 
     void TryHandleFocusHotkeys()
@@ -192,6 +252,9 @@ public class UnisisConnectionManager : MonoBehaviour
             return false;
 
         string token = hotkey.Trim();
+        if (UnisisRemoteHotkeyBus.WasPressedThisFrame(token))
+            return true;
+
         if (Keyboard.current != null && TryMatchInputSystemKey(token, out bool pressed) && pressed)
             return true;
 
@@ -310,6 +373,7 @@ public class UnisisConnectionManager : MonoBehaviour
             sync.showDebugLog = false;
 
             sync.ConfigureFromConnectionEntry(entry, managedInstance: true);
+            sync.EnsureRuntimeInteractionStack();
             sync.BindLocalHelperSyncReferences();
             bool isBackground = UnisisConnectionSceneLabels.IsBackgroundConnection(entry);
             if (!isBackground)
@@ -464,6 +528,15 @@ public class UnisisConnectionManager : MonoBehaviour
             if (!anyPending)
                 break;
             yield return null;
+        }
+
+        // Geometry settle: force pose snap before UI (fixes identity robots when SceneState
+        // arrived while HasPendingMeshOrAssetWork blocked MayApplyPoseUpdates).
+        for (int i = 0; i < waking.Count; i++)
+        {
+            Sync sync = waking[i];
+            if (sync != null)
+                sync.EnsurePosesAppliedAfterGeometryReady();
         }
 
         yield return null;
@@ -707,14 +780,19 @@ public class UnisisConnectionManager : MonoBehaviour
 
             if (!sync.IsOfflineSceneActive && !sync.IsConnected())
             {
-                string timeoutMsg =
-                    $"[UnisisConnectionManager] {queueTag} SKIP {go.name} (connect timeout {ConnectTimeoutSeconds:F1}s)";
-                Debug.LogError(timeoutMsg);
-                UnisisLogScrollUi.AppendLocal(timeoutMsg, "red");
-                UnisisLoadQueueLog.Connect(go.name, $"SKIP connect timeout {ConnectTimeoutSeconds:F1}s");
-                sync.autoReconnect = false;
-                sync.Disconnect();
-                sync.enabled = false;
+                // Unity-first / Python-later: do NOT permanently kill Sync.
+                // Park + mark succeeded so Wake → ResumeAfterLoadQueueComplete keeps auto-reconnect.
+                string deferMsg =
+                    $"[UnisisConnectionManager] {queueTag} DEFER {go.name} " +
+                    $"(no backend in {ConnectTimeoutSeconds:F1}s) — will auto-reconnect when Python starts";
+                Debug.LogWarning(deferMsg);
+                UnisisLogScrollUi.AppendLocal(deferMsg, "yellow");
+                UnisisLoadQueueLog.Connect(go.name, $"DEFER connect timeout {ConnectTimeoutSeconds:F1}s → retry after wake");
+                _loadQueueSucceeded.Add(sync);
+                yield return null;
+                ParkInstanceForLoadQueue(go, sync);
+                UnisisConnectionLoadGate.ClearHeavyLoadOwner(sync);
+                yield return null;
                 continue;
             }
 
@@ -752,10 +830,9 @@ public class UnisisConnectionManager : MonoBehaviour
 
                 if (!sync.IsOfflineSceneActive && !sync.IsConnected())
                 {
-                    string lostMsg =
-                        $"[UnisisConnectionManager] {queueTag} SKIP {go.name} (disconnected during load)";
-                    Debug.LogError(lostMsg);
-                    UnisisLogScrollUi.AppendLocal(lostMsg, "red");
+                    // Common when Python is still starting / reconnecting — not an Error-spam event.
+                    Debug.Log(
+                        $"[UnisisConnectionManager] {queueTag} SKIP {go.name} (disconnected during load)");
                     UnisisLoadQueueLog.Connect(go.name, "SKIP disconnected during load");
                     break;
                 }
@@ -839,6 +916,7 @@ public class UnisisConnectionManager : MonoBehaviour
 
     void ApplyMapViewSettings(UnisisMapViewSettings mapViews)
     {
+        _loadedMapViews = mapViews;
         if (mapViews == null || !mapViews.HasAnyPose)
             return;
 
@@ -979,6 +1057,183 @@ public class UnisisConnectionManager : MonoBehaviour
     }
 
     /// <summary>
+    /// Attach Unisis view-camera scripts to an active scene camera.
+    /// If the demo robot MainCamera is disabled, spawn a dedicated UnisisViewCamera.
+    /// </summary>
+    void EnsureSharedViewCameraController()
+    {
+        CameraController existing = FindSharedSceneCameraController();
+        if (existing != null)
+        {
+            Camera existingCam = existing.GetComponent<Camera>() ?? existing.GetComponentInChildren<Camera>(true);
+            if (existingCam != null)
+            {
+                if (!existingCam.gameObject.activeInHierarchy)
+                    existingCam.gameObject.SetActive(true);
+                existingCam.enabled = true;
+                EnsurePipelineCameraData(existingCam);
+                if (existing.GetComponent<UnisisObservationCameraFly>() == null)
+                {
+                    UnisisObservationCameraFly fly = existing.gameObject.AddComponent<UnisisObservationCameraFly>();
+                    fly.rigCamera = existingCam;
+                }
+            }
+            return;
+        }
+
+        Camera cam = ResolveSharedViewCamera();
+        if (cam == null)
+            cam = CreateDedicatedViewCamera();
+        if (cam == null)
+        {
+            if (showDebugLog)
+                Debug.LogWarning("[UnisisConnectionManager] Failed to create UnisisViewCamera.");
+            return;
+        }
+
+        EnsurePipelineCameraData(cam);
+
+        CameraController controller = cam.GetComponent<CameraController>();
+        if (controller == null)
+            controller = cam.gameObject.AddComponent<CameraController>();
+
+        UnisisObservationCameraFly flyRig = controller.GetComponent<UnisisObservationCameraFly>();
+        if (flyRig == null)
+            flyRig = controller.gameObject.AddComponent<UnisisObservationCameraFly>();
+        flyRig.rigCamera = cam;
+
+        if (showDebugLog)
+            Debug.Log($"[UnisisConnectionManager] Auto-attached CameraController + ObservationCameraFly on '{cam.name}'.");
+    }
+
+    Camera CreateDedicatedViewCamera()
+    {
+        const string cameraName = "UnisisViewCamera";
+        GameObject existingGo = GameObject.Find(cameraName);
+        if (existingGo != null)
+        {
+            Camera reused = existingGo.GetComponent<Camera>();
+            if (reused != null)
+            {
+                existingGo.SetActive(true);
+                reused.enabled = true;
+                return reused;
+            }
+        }
+
+        ResolveInitialViewPose(out Vector3 pos, out Quaternion rot);
+
+        var go = new GameObject(cameraName);
+        go.tag = "MainCamera";
+        go.transform.SetPositionAndRotation(pos, rot);
+
+        Camera cam = go.AddComponent<Camera>();
+        cam.enabled = true;
+        cam.nearClipPlane = 0.05f;
+        cam.farClipPlane = 2000f;
+        cam.fieldOfView = 60f;
+        cam.depth = 0f;
+
+        AudioListener listener = go.GetComponent<AudioListener>();
+        if (listener == null)
+            go.AddComponent<AudioListener>();
+
+        if (showDebugLog)
+            Debug.Log($"[UnisisConnectionManager] Created {cameraName} at {pos} (demo MainCamera was off).");
+
+        return cam;
+    }
+
+    void ResolveInitialViewPose(out Vector3 position, out Quaternion rotation)
+    {
+        position = new Vector3(0f, 8f, -6f);
+        rotation = Quaternion.Euler(45f, 0f, 0f);
+
+        if (_loadedMapViews != null && _loadedMapViews.TryGetPose(1, out position, out rotation))
+            return;
+
+        if (connections == null || connections.Count == 0)
+            return;
+
+        for (int i = 0; i < connections.Count; i++)
+        {
+            UnisisConnectionEntry entry = connections[i];
+            if (entry == null || UnisisConnectionSceneLabels.IsBackgroundConnection(entry))
+                continue;
+            Vector3 lookAt = entry.sceneOffset;
+            position = lookAt + new Vector3(0f, 8f, -6f);
+            Vector3 forward = lookAt - position;
+            if (forward.sqrMagnitude < 1e-6f)
+                rotation = Quaternion.Euler(45f, 0f, 0f);
+            else
+                rotation = Quaternion.LookRotation(forward.normalized, Vector3.up);
+            return;
+        }
+    }
+
+    static Camera ResolveSharedViewCamera()
+    {
+        Camera main = Camera.main;
+        if (main != null
+            && main.enabled
+            && main.gameObject.activeInHierarchy
+            && main.GetComponentInParent<Sync>() == null
+            && !IsUtilityCamera(main))
+            return main;
+
+        Camera[] all = Object.FindObjectsOfType<Camera>(true);
+        Camera best = null;
+        float bestDepth = float.NegativeInfinity;
+        for (int i = 0; i < all.Length; i++)
+        {
+            Camera cam = all[i];
+            if (cam == null || !cam.enabled || !cam.gameObject.activeInHierarchy)
+                continue;
+            if (cam.GetComponentInParent<Sync>() == null)
+            {
+                // ok
+            }
+            else
+                continue;
+            if (IsUtilityCamera(cam))
+                continue;
+            if (cam.depth >= bestDepth)
+            {
+                bestDepth = cam.depth;
+                best = cam;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>Add URP/HDRP additional camera data when the active pipeline needs it.</summary>
+    static void EnsurePipelineCameraData(Camera camera)
+    {
+        if (camera == null || UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline == null)
+            return;
+
+        string rpName = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline.GetType().Name;
+        if (rpName.IndexOf("HighDefinition", System.StringComparison.Ordinal) >= 0
+            || rpName.IndexOf("HDRenderPipeline", System.StringComparison.Ordinal) >= 0)
+        {
+            System.Type hdType = System.Type.GetType(
+                "UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData, Unity.RenderPipelines.HighDefinition.Runtime");
+            if (hdType != null && camera.GetComponent(hdType) == null)
+                camera.gameObject.AddComponent(hdType);
+            return;
+        }
+
+        if (rpName.IndexOf("Universal", System.StringComparison.Ordinal) < 0)
+            return;
+        System.Type urpType = System.Type.GetType(
+            "UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
+        if (urpType == null || camera.GetComponent(urpType) != null)
+            return;
+        camera.gameObject.AddComponent(urpType);
+    }
+
+    /// <summary>
     /// When the scene has a shared <see cref="CameraController"/> outside any <see cref="Sync"/>,
     /// disable extra display cameras on spawned instances (keep RT / preview utility cams).
     /// </summary>
@@ -1077,17 +1332,14 @@ public class UnisisConnectionManager : MonoBehaviour
         {
             var go = new GameObject("UnisisEventSystem");
             keep = go.AddComponent<EventSystem>();
-            go.AddComponent<StandaloneInputModule>();
         }
-        else if (keep.GetComponent<StandaloneInputModule>() == null)
-        {
-            keep.gameObject.AddComponent<StandaloneInputModule>();
-        }
+
+        UnisisUiEventSystem.Ensure();
 
         for (int i = 0; i < all.Length; i++)
         {
             EventSystem es = all[i];
-            if (es == null || es == keep)
+            if (es == null || es == keep || es == EventSystem.current)
                 continue;
             Object.Destroy(es.gameObject);
         }

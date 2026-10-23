@@ -176,9 +176,20 @@ class GenesisAdapter(RobotAdapter):
         return self.get_backend_robot().get_link(self.get_ee_link_name())
 
     def get_ee_pose(self) -> tuple[np.ndarray, np.ndarray]:
+        if hasattr(self.robot_entity, "get_link_pose"):
+            pos, quat = self.robot_entity.get_link_pose(self.get_ee_link_name())
+            return (
+                to_numpy(pos).reshape(-1),
+                to_numpy(quat).reshape(-1),
+            )
         ee_link = self.get_ee_link()
         if ee_link is None:
             raise ValueError(f"Link '{self.get_ee_link_name()}' not found")
+        if isinstance(ee_link, dict):
+            return (
+                to_numpy(ee_link.get("position")).reshape(-1),
+                to_numpy(ee_link.get("rotation")).reshape(-1),
+            )
         return (
             to_numpy(ee_link.get_pos()).reshape(-1),
             to_numpy(ee_link.get_quat()).reshape(-1),
@@ -259,14 +270,27 @@ class GenesisAdapter(RobotAdapter):
         fingers_dof = self._require_fingers_dof()
         self.release_grasp_force()
         target_pos = np.full(len(fingers_dof), finger_qpos, dtype=np.float32)
-        self.get_backend_robot().control_dofs_position(target_pos, fingers_dof)
+        self._control_finger_positions(target_pos, fingers_dof)
 
     def close_gripper(self, width: float | None = None) -> None:
         opening_width = 0.0 if width is None else float(width)
         finger_qpos = self.opening_width_to_finger_qpos(opening_width)
         fingers_dof = self._require_fingers_dof()
         target_pos = np.full(len(fingers_dof), finger_qpos, dtype=np.float32)
-        self.get_backend_robot().control_dofs_position(target_pos, fingers_dof)
+        self._control_finger_positions(target_pos, fingers_dof)
+
+    def _control_finger_positions(
+        self, target_pos: Any, fingers_dof: list[int]
+    ) -> None:
+        backend = self.get_backend_robot()
+        if hasattr(backend, "control_dofs_position"):
+            backend.control_dofs_position(target_pos, fingers_dof)
+            return
+        # Newton Unisis entity: position targets via joint indices, not Genesis DOF API.
+        self.robot_entity.control_joint_positions(
+            np.asarray(target_pos, dtype=float).tolist(),
+            joint_indices=list(fingers_dof),
+        )
 
     def apply_grasp_force(self, grasp_force: Any | None = None) -> None:
         fingers_dof = self._require_fingers_dof()
@@ -280,14 +304,33 @@ class GenesisAdapter(RobotAdapter):
             if grasp_force is None
             else np.asarray(grasp_force, dtype=np.float32)
         )
-        self.get_backend_robot().control_dofs_force(force, fingers_dof)
+        self._control_finger_forces(force, fingers_dof)
 
     def release_grasp_force(self) -> None:
         fingers_dof = self._require_fingers_dof()
-        self.get_backend_robot().control_dofs_force(
+        self._control_finger_forces(
             np.zeros(len(fingers_dof), dtype=np.float32),
             fingers_dof,
         )
+
+    def _control_finger_forces(self, force: Any, fingers_dof: list[int]) -> None:
+        backend = self.get_backend_robot()
+        if hasattr(backend, "control_dofs_force"):
+            backend.control_dofs_force(force, fingers_dof)
+            return
+        # Newton has no Genesis DOF force API. Zero release must not switch joints
+        # into limp FORCE mode — teleop fingers stay on position targets.
+        fv = np.asarray(force, dtype=float).reshape(-1)
+        if not np.any(np.abs(fv) > 1e-9):
+            return
+        if hasattr(self.robot_entity, "control_joint_forces"):
+            try:
+                self.robot_entity.control_joint_forces(
+                    fv.tolist(),
+                    joint_indices=list(fingers_dof),
+                )
+            except Exception:
+                pass
 
     def bind_object_to_gripper(self, object_entity: Any) -> None:
         """Weld the object's base link to the end-effector after the scene is built."""
@@ -323,6 +366,21 @@ class GenesisAdapter(RobotAdapter):
 
     def _resolve_single_joint_index(self, joint_name: str) -> int:
         backend_robot = self.get_backend_robot()
+        # Unisis MuJoCo / Newton entities resolve by joint name → joint id.
+        if hasattr(backend_robot, "get_joint_indices") and hasattr(
+            backend_robot, "_bind_mujoco"
+        ):
+            idxs = backend_robot.get_joint_indices([joint_name])
+            if idxs:
+                return int(idxs[0])
+            raise ValueError(f"MuJoCo joint '{joint_name}' not found.")
+        if hasattr(backend_robot, "get_joint_indices") and not hasattr(
+            backend_robot, "get_joint"
+        ):
+            idxs = backend_robot.get_joint_indices([joint_name])
+            if idxs:
+                return int(idxs[0])
+            raise ValueError(f"Joint '{joint_name}' not found.")
         if not hasattr(backend_robot, "get_joint"):
             try:
                 return self.joint_names.index(joint_name)
@@ -331,6 +389,11 @@ class GenesisAdapter(RobotAdapter):
 
         joint = backend_robot.get_joint(joint_name)
         if joint is None:
+            # Fall back for Unisis entities whose get_joint returns dicts without DOF attrs.
+            if hasattr(self.robot_entity, "get_joint_indices"):
+                idxs = self.robot_entity.get_joint_indices([joint_name])
+                if idxs:
+                    return int(idxs[0])
             raise ValueError(f"Genesis joint '{joint_name}' not found.")
 
         dofs_idx_local = getattr(joint, "dofs_idx_local", None)
@@ -340,6 +403,11 @@ class GenesisAdapter(RobotAdapter):
         dof_idx_local = getattr(joint, "dof_idx_local", None)
         if dof_idx_local is not None:
             return int(dof_idx_local)
+
+        if hasattr(self.robot_entity, "get_joint_indices"):
+            idxs = self.robot_entity.get_joint_indices([joint_name])
+            if idxs:
+                return int(idxs[0])
 
         raise ValueError(
             f"Genesis joint '{joint_name}' does not expose a local DOF index."

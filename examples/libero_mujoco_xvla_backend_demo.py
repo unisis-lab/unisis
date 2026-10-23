@@ -43,6 +43,12 @@ from unisis.engine.config import Device, ServiceConfig, load_default
 
 
 def main() -> None:
+    raise SystemExit(
+        "Unisis(backend='libero') was removed from the engine registry: "
+        "LIBERO is a benchmark suite, not a physics backend. "
+        "Use backend='genesis' (or later mujoco) with examples/synthesis/libero "
+        "and examples/teleop/realsense/LIBERO instead."
+    )
     parser = argparse.ArgumentParser(description="Unisis LIBERO + X-VLA (LeRobot) demo.")
     parser.add_argument(
         "--no-client",

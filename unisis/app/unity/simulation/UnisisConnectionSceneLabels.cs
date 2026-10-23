@@ -148,7 +148,14 @@ public class UnisisConnectionSceneLabels : MonoBehaviour
         _connectionLabel = string.IsNullOrWhiteSpace(entry.label) ? "" : entry.label.Trim();
         _connectionTask = string.IsNullOrWhiteSpace(entry.task) ? "" : entry.task.Trim();
 
-        EnsureResources();
+        if (!EnsureResources())
+        {
+            Debug.LogWarning(
+                "[UnisisConnectionSceneLabels] No Lit shader (URP/HDRP) — skipping scene labels so Sync can still spawn.");
+            enabled = false;
+            return;
+        }
+
         EnsureLabelsRoot();
         _mainMarker = CreateMarker(
             _connectionLabel,
@@ -458,17 +465,48 @@ public class UnisisConnectionSceneLabels : MonoBehaviour
         _labelsRoot.SetParent(transform, false);
     }
 
-    void EnsureResources()
+    /// <returns>false when no usable shader — caller must skip labels without throwing.</returns>
+    bool EnsureResources()
     {
         if (_boardMaterial == null)
         {
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            Shader shader = FindLabelBoardShader();
+            if (shader == null)
+                return false;
+
             _boardMaterial = new Material(shader);
-            _boardMaterial.color = boardColor;
+            if (_boardMaterial.HasProperty("_BaseColor"))
+                _boardMaterial.SetColor("_BaseColor", boardColor);
+            if (_boardMaterial.HasProperty("_Color"))
+                _boardMaterial.SetColor("_Color", boardColor);
+            if (_boardMaterial.HasProperty("_UnlitColor"))
+                _boardMaterial.SetColor("_UnlitColor", boardColor);
         }
 
         if (_labelFont == null)
             _labelFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        return _boardMaterial != null;
+    }
+
+    static Shader FindLabelBoardShader()
+    {
+        var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+        if (rp != null)
+        {
+            string n = rp.GetType().Name;
+            if (n.IndexOf("HighDefinition", System.StringComparison.Ordinal) >= 0
+                || n.IndexOf("HDRenderPipeline", System.StringComparison.Ordinal) >= 0)
+            {
+                Shader hdrp = Shader.Find("HDRP/Lit") ?? Shader.Find("HDRP/Unlit");
+                if (hdrp != null)
+                    return hdrp;
+            }
+        }
+
+        return Shader.Find("Universal Render Pipeline/Lit")
+            ?? Shader.Find("Universal Render Pipeline/Unlit")
+            ?? Shader.Find("Standard")
+            ?? Shader.Find("Unlit/Color");
     }
 
     void ClearAll()

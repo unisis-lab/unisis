@@ -20,11 +20,18 @@ public sealed class UnisisAirMouseNav : MonoBehaviour
 
     public static UnisisAirMouseNav Instance { get; private set; }
 
-    /// <summary>True while right-click is reserved for air-mouse nav (skip camera look-orbit).</summary>
-    public static bool SuppressRightLook { get; private set; }
+    /// <summary>Always false — hold-drag camera look must never be blocked.</summary>
+    public static bool SuppressRightLook => false;
 
-    /// <summary>True this frame after air-mouse consumed right-click.</summary>
-    public static bool RightClickConsumedThisFrame => SuppressRightLook;
+    /// <summary>Deprecated alias; always false.</summary>
+    public static bool RightClickConsumedThisFrame => false;
+
+    const float ClickMaxMovePixels = 10f;
+    const float ClickMaxSeconds = 0.4f;
+
+    bool _rmbTracking;
+    Vector2 _rmbDownPos;
+    float _rmbDownTime;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void EnsureHost()
@@ -55,17 +62,29 @@ public sealed class UnisisAirMouseNav : MonoBehaviour
 
     void Update()
     {
-        if (SuppressRightLook && !IsRightMouseHeld())
-            SuppressRightLook = false;
-
+        // Typing in InputField (camera calib editor, etc.): never steal Left/Right for
+        // region / workstation cycling — that was blanking the whole view.
         if (IsUiTextInputFocused())
+        {
+            _rmbTracking = false;
             return;
+        }
 
+        // Short click (press+release, little move) → focus/ESC.
+        // Hold + move → CameraController rotates; we never suppress that.
         if (WasRightClickPressedThisFrame())
         {
-            SuppressRightLook = true;
-            HandleRightClick();
-            return;
+            _rmbTracking = true;
+            _rmbDownPos = ReadPointerScreen();
+            _rmbDownTime = Time.unscaledTime;
+        }
+        else if (_rmbTracking && WasRightClickReleasedThisFrame())
+        {
+            _rmbTracking = false;
+            float moved = Vector2.Distance(ReadPointerScreen(), _rmbDownPos);
+            float held = Time.unscaledTime - _rmbDownTime;
+            if (moved <= ClickMaxMovePixels && held <= ClickMaxSeconds)
+                HandleRightClick();
         }
 
         int arrow = ReadHorizontalArrowThisFrame();
@@ -78,11 +97,18 @@ public sealed class UnisisAirMouseNav : MonoBehaviour
             CycleFocusRow(arrow);
     }
 
-    static bool IsRightMouseHeld()
+    static Vector2 ReadPointerScreen()
     {
-        if (Mouse.current != null && Mouse.current.rightButton.isPressed)
+        if (Mouse.current != null)
+            return Mouse.current.position.ReadValue();
+        return Input.mousePosition;
+    }
+
+    static bool WasRightClickReleasedThisFrame()
+    {
+        if (Mouse.current != null && Mouse.current.rightButton.wasReleasedThisFrame)
             return true;
-        if (Input.GetMouseButton(1))
+        if (Input.GetMouseButtonUp(1))
             return true;
         return false;
     }
@@ -240,6 +266,12 @@ public sealed class UnisisAirMouseNav : MonoBehaviour
 
     static int ReadHorizontalArrowThisFrame()
     {
+        // Remote PAD pulses (pan_left / pan_right) share the same path as real arrows.
+        if (UnisisRemoteHotkeyBus.WasLeftArrowThisFrame())
+            return -1;
+        if (UnisisRemoteHotkeyBus.WasRightArrowThisFrame())
+            return 1;
+
         if (Keyboard.current != null)
         {
             if (Keyboard.current.leftArrowKey.wasPressedThisFrame)
@@ -269,6 +301,13 @@ public sealed class UnisisAirMouseNav : MonoBehaviour
         EventSystem es = EventSystem.current;
         if (es == null || es.currentSelectedGameObject == null)
             return false;
-        return es.currentSelectedGameObject.GetComponent<InputField>() != null;
+        GameObject go = es.currentSelectedGameObject;
+        if (go.GetComponent<InputField>() != null || go.GetComponentInParent<InputField>() != null)
+            return true;
+        // TMPro if present in project.
+        var tmpType = System.Type.GetType("TMPro.TMP_InputField, Unity.TextMeshPro");
+        if (tmpType != null && (go.GetComponent(tmpType) != null || go.GetComponentInParent(tmpType) != null))
+            return true;
+        return false;
     }
 }

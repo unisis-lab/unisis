@@ -3,9 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-import examples.teleop.realsense_franka_genesis as franka_demo
+import examples.teleop.realsense.realsense_franka_genesis as franka_demo
 
-from examples.teleop.realsense_franka_genesis import (
+from examples.teleop.realsense.realsense_franka_genesis import (
     DEFAULT_CONTROL_HAND,
     FRANKA_ARM_JOINTS,
     FRANKA_FINGER_JOINTS,
@@ -31,7 +31,7 @@ from examples.teleop.realsense_franka_genesis import (
     runtime_control_target,
 )
 from unisis.utils.franka_grasp_primitive import GraspPhase, GraspPrimitive, GraspableObject, PrimitiveCommand
-from unisis.utils.realsense_franka_retarget import FrankaHandTarget, FrankaTeleopCalibration
+from unisis.teleop.retarget.franka import FrankaHandTarget, FrankaTeleopCalibration
 from unisis.synthesis.utils.engines.grasp.geometry import quat_to_rotmat_wxyz
 from unisis.utils.franka_bbox_grasp import BBoxGraspPlan
 
@@ -138,7 +138,7 @@ def test_tabletop_is_fixed_and_libero_objects_spawn_above_its_surface() -> None:
     assert all(item["position"][2] > table_top for item in objects)
 
 
-def test_receiver_explicitly_disables_unrelated_unity_sync() -> None:
+def test_make_simulation_enables_unity_sync_by_default() -> None:
     received = {}
 
     def factory(**kwargs):
@@ -146,6 +146,19 @@ def test_receiver_explicitly_disables_unrelated_unity_sync() -> None:
         return object()
 
     make_simulation(factory)
+
+    assert received["backend"] == "genesis"
+    assert "service" not in received
+
+
+def test_make_simulation_can_disable_unity_sync() -> None:
+    received = {}
+
+    def factory(**kwargs):
+        received.update(kwargs)
+        return object()
+
+    make_simulation(factory, enable_unity_sync=False)
 
     assert received["backend"] == "genesis"
     assert received["service"] is None

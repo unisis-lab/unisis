@@ -16,7 +16,9 @@ public class MouseSpringDrag : MonoBehaviour
     [Header("Spring (Genesis defaults)")]
     public float springConst = 1000f;
     public Color gizmoColor = new Color(0.1f, 0.6f, 0.8f, 0.6f);
-    public float planeVisualSize = 1.0f;
+    [Tooltip("Legacy: large Quad used to visualize the spring drag plane. Off by default — fills the Game view when the camera is close.")]
+    public bool showDragPlane = false;
+    public float planeVisualSize = 0.25f;
     public float scrollRotateRadians = 0.1f;
 
     [Header("Debug")]
@@ -457,15 +459,19 @@ public class MouseSpringDrag : MonoBehaviour
         _linkLine = lineGo.AddComponent<LineRenderer>();
         SetupLine(_linkLine, 0.005f);
 
-        var planeGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
-        planeGo.name = "DragPlane";
-        planeGo.transform.SetParent(_dragVisualRoot.transform);
-        planeGo.transform.localScale = new Vector3(planeVisualSize, planeVisualSize, 1f);
-        Destroy(planeGo.GetComponent<Collider>());
-        _dragPlane = planeGo.GetComponent<MeshRenderer>();
-        Color planeColor = gizmoColor;
-        planeColor.a *= 0.5f;
-        SetMaterial(_dragPlane, planeColor);
+        // Optional drag-plane Quad (was a huge cyan/magenta slab in close-up Game view).
+        if (showDragPlane)
+        {
+            var planeGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            planeGo.name = "DragPlane";
+            planeGo.transform.SetParent(_dragVisualRoot.transform);
+            planeGo.transform.localScale = new Vector3(planeVisualSize, planeVisualSize, 1f);
+            Destroy(planeGo.GetComponent<Collider>());
+            _dragPlane = planeGo.GetComponent<MeshRenderer>();
+            Color planeColor = gizmoColor;
+            planeColor.a *= 0.35f;
+            SetMaterial(_dragPlane, planeColor);
+        }
     }
 
     static void SetupLine(LineRenderer lr, float width)
@@ -474,21 +480,68 @@ public class MouseSpringDrag : MonoBehaviour
         lr.useWorldSpace = true;
         lr.startWidth = width;
         lr.endWidth = width;
-        lr.material = new Material(Shader.Find("Sprites/Default"));
+        lr.material = CreateGizmoMaterial(new Color(0.1f, 0.6f, 0.8f, 0.9f));
     }
 
     static void SetMaterial(MeshRenderer mr, Color c)
     {
         if (mr == null)
             return;
-        var mat = new Material(Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard"));
-        mat.SetFloat("_Surface", 1);
-        mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-        mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-        mat.SetInt("_ZWrite", 0);
+        mr.sharedMaterial = CreateGizmoMaterial(c);
+    }
+
+    /// <summary>
+    /// HDRP/URP-safe unlit gizmo material. Old URP Lit / Sprites/Default → magenta error in HDRP.
+    /// </summary>
+    static Material CreateGizmoMaterial(Color c)
+    {
+        Shader shader = FindGizmoShader();
+        if (shader == null)
+        {
+            Debug.LogError("[MouseSpringDrag] No usable shader for drag visuals (HDRP/URP Unlit).");
+            return null;
+        }
+
+        var mat = new Material(shader);
+        if (mat.HasProperty("_UnlitColor"))
+            mat.SetColor("_UnlitColor", c);
+        if (mat.HasProperty("_BaseColor"))
+            mat.SetColor("_BaseColor", c);
+        if (mat.HasProperty("_Color"))
+            mat.SetColor("_Color", c);
+        // Soft transparent when the pipeline exposes surface type (HDRP/URP).
+        if (mat.HasProperty("_SurfaceType"))
+            mat.SetFloat("_SurfaceType", 1f);
+        if (mat.HasProperty("_Surface"))
+            mat.SetFloat("_Surface", 1f);
+        if (mat.HasProperty("_ZWrite"))
+            mat.SetFloat("_ZWrite", 0f);
         mat.renderQueue = 3000;
-        mat.color = c;
-        mr.material = mat;
+        return mat;
+    }
+
+    static Shader FindGizmoShader()
+    {
+        var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+        if (rp != null)
+        {
+            string n = rp.GetType().Name;
+            if (n.IndexOf("HighDefinition", StringComparison.Ordinal) >= 0
+                || n.IndexOf("HDRenderPipeline", StringComparison.Ordinal) >= 0)
+            {
+                return Shader.Find("HDRP/Unlit") ?? Shader.Find("HDRP/Lit");
+            }
+
+            if (n.IndexOf("Universal", StringComparison.Ordinal) >= 0)
+            {
+                return Shader.Find("Universal Render Pipeline/Unlit")
+                    ?? Shader.Find("Universal Render Pipeline/Lit");
+            }
+        }
+
+        return Shader.Find("Unlit/Color")
+            ?? Shader.Find("Sprites/Default")
+            ?? Shader.Find("Standard");
     }
 
     void SetHoverArrowActive(bool on)

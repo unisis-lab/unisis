@@ -14,7 +14,7 @@ from typing import Any, Dict, Optional, Tuple
 
 _MESH_CACHE_PREFIX = "mesh_"
 _META_SUFFIX = ".meta.json"
-MESH_CACHE_SCHEMA_VERSION = 5
+MESH_CACHE_SCHEMA_VERSION = 6
 
 # Bright red, bold — easy to spot in terminal logs.
 _RED = "\033[91m"

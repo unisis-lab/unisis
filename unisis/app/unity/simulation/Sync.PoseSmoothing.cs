@@ -48,7 +48,7 @@ public partial class Sync
             {
                 _poseSyncDeferred = false;
                 if (_sceneStateSnapshot != null)
-                    ApplyPosesFromSceneState(_sceneStateSnapshot);
+                    SnapPosesFromCachedSceneState();
             }
 
             TickPoseSmoothing();
@@ -68,6 +68,19 @@ public partial class Sync
         ApplyPosesFromSceneState(_sceneStateSnapshot);
         enablePoseSmoothing = prevSmooth;
         _poseSyncDeferred = false;
+    }
+
+    /// <summary>
+    /// After load-queue wake / mesh settle: apply cached poses now, or on the next gate open.
+    /// </summary>
+    public void EnsurePosesAppliedAfterGeometryReady()
+    {
+        _poseSyncDeferred = true;
+        if (_sceneStateSnapshot == null)
+            return;
+        if (!UnisisConnectionLoadGate.MayApplyPoseUpdates(this))
+            return;
+        SnapPosesFromCachedSceneState();
     }
 
     void ApplyPosesFromSceneState(SceneState state)
@@ -90,7 +103,10 @@ public partial class Sync
 
             ApplySmoothLocalPose(go.transform, pos, rot);
 
-            if (entityState.shape_type != "robot" || entityState.links == null ||
+            // Articulated props (e.g. folding cardboard) also carry independently posed links.
+            // Keep ordinary single-link meshes on the existing entity-only path.
+            if (entityState.links == null ||
+                (entityState.shape_type != "robot" && entityState.links.Length <= 1) ||
                 !linkMap.ContainsKey(entityState.idx))
                 continue;
 

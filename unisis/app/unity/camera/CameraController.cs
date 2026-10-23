@@ -14,10 +14,10 @@ public class CameraController : MonoBehaviour
 
     [Header("Movement Settings")]
     [Tooltip("Movement Speed")]
-    public float moveSpeed = 10.0f;
+    public float moveSpeed = 1.67f;
     
     [Tooltip("Fast Movement Speed (when holding Shift)")]
-    public float fastMoveSpeed = 20.0f;
+    public float fastMoveSpeed = 3.33f;
 
     [Header("Rotation Settings")]
     [Tooltip("Mouse Rotation Sensitivity")]
@@ -167,6 +167,16 @@ public class CameraController : MonoBehaviour
         if (!PointerInsideOurView(GetPointerScreen()))
             return;
 
+        // Do not pan while editing text fields (arrow keys move the caret).
+        if (UnityEngine.EventSystems.EventSystem.current != null)
+        {
+            GameObject sel = UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject;
+            if (sel != null &&
+                (sel.GetComponent<UnityEngine.UI.InputField>() != null ||
+                 sel.GetComponentInParent<UnityEngine.UI.InputField>() != null))
+                return;
+        }
+
         // Check if keyboard is available
         if (Keyboard.current == null && ElectronEventManager.Instance == null)
             return;
@@ -235,11 +245,7 @@ public class CameraController : MonoBehaviour
         bool electronRightPressed = ElectronEventManager.Instance != null && 
                                     ElectronEventManager.Instance.IsRightMouseButtonDown();
         bool unityRightPressed = Mouse.current != null && Mouse.current.rightButton.isPressed;
-        if (UnisisAirMouseNav.SuppressRightLook)
-        {
-            unityRightPressed = false;
-            electronRightPressed = false;
-        }
+        // Do not gate on UnisisAirMouseNav — short click focus is press+release; hold+drag must look.
         bool pressed = electronRightPressed || unityRightPressed;
 
         // Enter rotation mode only for this viewport (avoids all cameras moving together in multi-view).

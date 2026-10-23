@@ -3,17 +3,96 @@ MuJoCo backend: one MjModel/MjData per scene, entities bound after build.
 """
 
 import os
+import platform
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from unisis.engine.base_engine import BaseEngine
 from unisis.engine.config import Device
 from unisis.engine.data.collectors.mujoco_mesh import MuJoCoMeshCollector
 from unisis.engine.data.collectors.mujoco_state import MuJoCoStateCollector
+
+
+def ensure_mjpython_macos() -> None:
+    """On macOS, re-exec under ``mjpython`` so ``launch_passive`` can open a window.
+
+    Plain ``python`` / ``uv run python`` cannot host MuJoCo's Cocoa viewer.
+    uv venvs also need the *resolved* CPython binary (not ``.venv/bin/python``)
+    so ``libpython`` resolves next to that interpreter.
+
+    No-op when already running under mjpython, or when not on Darwin.
+    """
+    if platform.system() != "Darwin":
+        return
+    try:
+        import mujoco
+        import mujoco.viewer as mjviewer
+    except ImportError:
+        return
+    if getattr(mjviewer, "_MJPYTHON", None) is not None:
+        return
+
+    candidates: list[Path] = []
+    exe_dir = Path(sys.executable).resolve().parent
+    candidates.append(exe_dir / "mjpython")
+    venv = os.environ.get("VIRTUAL_ENV")
+    if venv:
+        candidates.append(Path(venv) / "bin" / "mjpython")
+    site_packages = Path(mujoco.__file__).resolve().parent.parent
+    for parent in site_packages.parents:
+        cand = parent / "bin" / "mjpython"
+        if cand.is_file():
+            candidates.append(cand)
+            break
+    which = shutil.which("mjpython")
+    if which:
+        candidates.append(Path(which))
+
+    mjpython = next((p for p in candidates if p.is_file()), None)
+    if mjpython is None:
+        raise RuntimeError(
+            "MuJoCo viewer on macOS needs mjpython. "
+            "From the repo: uv run python examples/teleop/realsense/"
+            "realsense_franka_mujoco_cube.py"
+        )
+
+    # uv: .venv/bin/python is a shim; mjpython must dlopen the real CPython.
+    real_py = Path(os.path.realpath(sys.executable))
+    if not real_py.is_file():
+        raise RuntimeError(f"Cannot resolve real Python for mjpython: {sys.executable}")
+
+    env = os.environ.copy()
+    # Editable installs need the repo root; .pth finders are not applied via
+    # a raw PYTHONPATH entry the same way as site-packages.
+    repo_root = Path(__file__).resolve().parents[2]
+    path_parts = [str(repo_root), str(site_packages)]
+    if env.get("PYTHONPATH"):
+        path_parts.append(env["PYTHONPATH"])
+    env["PYTHONPATH"] = ":".join(path_parts)
+    lib_dir = real_py.parent.parent / "lib"
+    if lib_dir.is_dir():
+        fb = env.get("DYLD_FALLBACK_LIBRARY_PATH", "")
+        env["DYLD_FALLBACK_LIBRARY_PATH"] = (
+            f"{lib_dir}:{fb}" if fb else str(lib_dir)
+        )
+    # Prefer the venv that owns site-packages.
+    for parent in site_packages.parents:
+        if (parent / "bin" / "python").exists() or (parent / "pyvenv.cfg").exists():
+            env["VIRTUAL_ENV"] = str(parent)
+            break
+
+    print(f"[MuJoCo] macOS: re-exec via {real_py} + {mjpython}", flush=True)
+    os.execve(
+        str(real_py),
+        [str(real_py), str(mjpython), *sys.argv],
+        env,
+    )
 
 
 def _ensure_mujoco() -> bool:
@@ -74,7 +153,7 @@ def _read_mjcf_with_includes(path: str, base_dir: Optional[str] = None) -> str:
 class _MuJoCoSceneWrapper:
     """Holds entity configs, builds one MjModel/MjData, step() runs mj_step."""
 
-    def __init__(self, show_viewer: bool = False):
+    def __init__(self, show_viewer: bool = False, key_callback=None):
         self.entity_configs: List[Dict[str, Any]] = []
         self.entity_refs: List[Any] = []  # MuJoCoEntity placeholders
         self.model = None
@@ -83,10 +162,123 @@ class _MuJoCoSceneWrapper:
         self._show_viewer = show_viewer
         self._viewer = None
         self._step_count = 0
+        self._mink_configuration = None
+        self._key_callback = key_callback
+        # Teleop key flags filled by launch_passive key_callback (SPACE/X/V/Z…).
+        self.key_down: Dict[str, bool] = {}
 
     def add_entity_config(self, config: dict, backend_entity: Any) -> None:
         self.entity_configs.append(config)
         self.entity_refs.append(backend_entity)
+
+    def is_key_down(self, name: str) -> bool:
+        return bool(self.key_down.get(str(name).lower(), False))
+
+    def _make_key_callback(self):
+        user_cb = self._key_callback
+
+        def _cb(key: int) -> None:
+            # GLFW key codes used by mujoco.viewer key_callback.
+            mapping = {
+                32: "space",  # GLFW_KEY_SPACE
+                90: "z",
+                88: "x",
+                86: "v",
+                71: "g",
+                85: "u",
+                70: "f",
+                66: "b",
+                73: "i",
+                74: "j",
+                75: "k",
+                76: "l",
+                79: "o",
+            }
+            name = mapping.get(int(key))
+            if name is not None:
+                # Toggle-style: treat callback fires as press edges; hold via sticky.
+                self.key_down[name] = not self.key_down.get(name, False)
+                if name == "space":
+                    # Hold semantics: callback often fires on press only; keep True until
+                    # a second press releases (viewer has no key-up in all builds).
+                    pass
+            if user_cb is not None:
+                try:
+                    user_cb(key)
+                except Exception:
+                    pass
+
+        return _cb
+
+    def _launch_viewer(self) -> None:
+        if not self._show_viewer or self.model is None or self.data is None:
+            return
+        ensure_mjpython_macos()
+        try:
+            import mujoco.viewer as mjviewer
+
+            self._viewer = mjviewer.launch_passive(
+                self.model,
+                self.data,
+                key_callback=self._make_key_callback(),
+            )
+        except Exception as e:
+            raise RuntimeError(
+                f"MuJoCo viewer failed to open: {e}. "
+                "On macOS use: uv run mjpython <script.py>"
+            ) from e
+
+    def _bind_robot_entity(self) -> None:
+        import mujoco
+
+        nu = self.model.nu
+        nq = self.model.nq
+        if not self.entity_refs:
+            return
+        robot_idx = 0
+        for i, cfg in enumerate(self.entity_configs):
+            if cfg.get("type") == "mjcf":
+                robot_idx = i
+                break
+        for i, be in enumerate(self.entity_refs):
+            if hasattr(be, "_set_idx"):
+                be._set_idx(i)
+            if not hasattr(be, "_bind_mujoco"):
+                continue
+            cfg = self.entity_configs[i] if i < len(self.entity_configs) else {}
+            etype = cfg.get("type")
+            if i == robot_idx and etype == "mjcf":
+                be._bind_mujoco(
+                    self.model,
+                    self.data,
+                    actuator_indices=list(range(nu)) if nu > 0 else [],
+                    qpos_slice=(0, nq),
+                    mink_configuration=self._mink_configuration,
+                    scene_ref=self,
+                )
+                continue
+            body_name = cfg.get("mujoco_body") or cfg.get("id")
+            if not body_name:
+                continue
+            body_id = mujoco.mj_name2id(
+                self.model, mujoco.mjtObj.mjOBJ_BODY, str(body_name)
+            )
+            if body_id < 0:
+                continue
+            be._bind_mujoco(self.model, self.data, body_id=int(body_id))
+
+    def _init_mink_data(self) -> None:
+        """Prefer Mink Configuration.data so IK and mj_step share one MjData."""
+        import mujoco
+
+        try:
+            import mink
+        except ImportError:
+            self.data = mujoco.MjData(self.model)
+            self._mink_configuration = None
+            return
+        self._mink_configuration = mink.Configuration(self.model)
+        self.data = self._mink_configuration.data
 
     def _build_single_mjcf_direct(self, path: str) -> None:
         """Read a single MJCF (e.g. Franka) directly, inject floor only, no multi-entity merge. Do not inline includes to avoid nested mujoco and XML_ERROR_MISMATCHED_ELEMENT."""
@@ -95,14 +287,19 @@ class _MuJoCoSceneWrapper:
         mjcf_dir = os.path.dirname(os.path.abspath(path))
         with open(path, "r") as f:
             raw = f.read()
-        # Inject floor only; do not call _read_mjcf_with_includes, or inlined child files with full <mujoco> would nest and cause XML_ERROR_MISMATCHED_ELEMENT
-        wb = re.search(r"<\s*worldbody[^>]*>", raw, re.IGNORECASE)
-        if wb:
-            raw = (
-                raw[: wb.end()]
-                + '\n    <geom name="floor" type="plane" size="10 10 0.1"/>'
-                + raw[wb.end() :]
-            )
+        # Skip injecting a second floor when the MJCF already declares one.
+        has_floor = bool(
+            re.search(r'name="floor"', raw, re.IGNORECASE)
+            or re.search(r'type="plane"', raw, re.IGNORECASE)
+        )
+        if not has_floor:
+            wb = re.search(r"<\s*worldbody[^>]*>", raw, re.IGNORECASE)
+            if wb:
+                raw = (
+                    raw[: wb.end()]
+                    + '\n    <geom name="floor" type="plane" size="10 10 0.1"/>'
+                    + raw[wb.end() :]
+                )
 
         if mjcf_dir and os.path.isdir(mjcf_dir):
             fd, main_path = tempfile.mkstemp(
@@ -120,48 +317,29 @@ class _MuJoCoSceneWrapper:
             except OSError:
                 pass
 
-        self.data = mujoco.MjData(self.model)
+        self._init_mink_data()
         self._built = True
-
-        if self._show_viewer:
-            try:
-                import mujoco.viewer as mjviewer
-
-                self._viewer = mjviewer.launch_passive(self.model, self.data)
-            except Exception as e:
-                print(f"[MuJoCo] Viewer launch failed: {e}")
+        self._launch_viewer()
 
         def _sync_viewer() -> None:
             if getattr(self, "_viewer", None) is not None and self._viewer.is_running():
                 self._viewer.sync()
 
         self.sync_viewer = _sync_viewer
-        nu = self.model.nu
-        nq = self.model.nq
-        if self.entity_refs:
-            be = self.entity_refs[0]
-            if hasattr(be, "_set_idx"):
-                be._set_idx(0)
-            if hasattr(be, "_bind_mujoco"):
-                # Bind _model/_data even when nu==0 so that mesh collector can work
-                be._bind_mujoco(
-                    self.model,
-                    self.data,
-                    actuator_indices=list(range(nu)) if nu > 0 else [],
-                    qpos_slice=(0, nq),
-                )
+        self._bind_robot_entity()
 
     def build(self, **kwargs: Any) -> None:
         if self._built:
             return
         import mujoco
 
-        # Single MJCF path (e.g. franka_demo): no multi-entity merge, read one XML and inject floor only
-        if (
-            len(self.entity_configs) == 1
-            and self.entity_configs[0].get("type") == "mjcf"
-        ):
-            path = self.entity_configs[0].get("file")
+        # Single MJCF (+ optional body_ref entities for freejoint props in that XML).
+        mjcf_cfgs = [c for c in self.entity_configs if c.get("type") == "mjcf"]
+        other_ok = all(
+            c.get("type") in ("mjcf", "body_ref") for c in self.entity_configs
+        )
+        if len(mjcf_cfgs) == 1 and other_ok and self.entity_configs:
+            path = mjcf_cfgs[0].get("file")
             if path and os.path.isfile(path):
                 self._build_single_mjcf_direct(path)
                 return
@@ -515,18 +693,9 @@ class _MuJoCoSceneWrapper:
                 print(
                     f"[MuJoCo] model.nu={getattr(self.model, 'nu', None)}, nq={getattr(self.model, 'nq', None)}"
                 )
-        self.data = mujoco.MjData(self.model)
+        self._init_mink_data()
         self._built = True
-
-        if self._show_viewer:
-            try:
-                import mujoco.viewer as mjviewer
-
-                self._viewer = mjviewer.launch_passive(self.model, self.data)
-            except Exception as e:
-                print(
-                    f"[MuJoCo] Viewer launch failed: {e} (on macOS try: mjpython -m examples.unisis_example.franka_demo ...)"
-                )
+        self._launch_viewer()
 
         def _sync_viewer() -> None:
             if getattr(self, "_viewer", None) is not None and self._viewer.is_running():
@@ -547,12 +716,13 @@ class _MuJoCoSceneWrapper:
                 be._set_idx(i)
             if hasattr(be, "_bind_mujoco"):
                 if i == robot_idx:
-                    # Bind _model/_data even when nu==0 so that mesh collector can work
                     be._bind_mujoco(
                         self.model,
                         self.data,
                         actuator_indices=list(range(nu)) if nu > 0 else [],
                         qpos_slice=(0, nq),
+                        mink_configuration=self._mink_configuration,
+                        scene_ref=self,
                     )
                 else:
                     body_name = (
@@ -574,6 +744,21 @@ class _MuJoCoSceneWrapper:
             return
         import mujoco
 
+        # Keep articulated arm joints under position/IK control while free objects
+        # and the gripper tendon actuator integrate normally.
+        for joint_id in range(self.model.njnt):
+            if self.model.jnt_type[joint_id] == mujoco.mjtJoint.mjJNT_FREE:
+                continue
+            jname = mujoco.mj_id2name(self.model, mujoco.mjtObj.mjOBJ_JOINT, joint_id) or ""
+            if "finger" in jname:
+                continue
+            address = int(self.model.jnt_dofadr[joint_id])
+            width = (
+                3
+                if self.model.jnt_type[joint_id] == mujoco.mjtJoint.mjJNT_BALL
+                else 1
+            )
+            self.data.qvel[address : address + width] = 0.0
         mujoco.mj_step(self.model, self.data)
         self._step_count = getattr(self, "_step_count", 0) + 1
         if self._viewer is not None and self._viewer.is_running():
@@ -588,6 +773,7 @@ class _MuJoCoSceneWrapper:
             self._viewer = None
         self.model = None
         self.data = None
+        self._mink_configuration = None
         self._built = False
 
 
@@ -620,7 +806,10 @@ class MuJoCoEngine(BaseEngine):
 
     def create_scene(self, **kwargs) -> Any:
         show_viewer = kwargs.get("show_viewer", False)
-        return _MuJoCoSceneWrapper(show_viewer=show_viewer)
+        key_callback = kwargs.get("key_callback")
+        return _MuJoCoSceneWrapper(
+            show_viewer=show_viewer, key_callback=key_callback
+        )
 
     def create_entity(
         self, scene: Any, entity_config: dict, set_pose: bool = True
@@ -661,3 +850,34 @@ class MuJoCoEngine(BaseEngine):
 
     def get_mesh_collector(self, project_root: Optional[str] = None) -> Optional[Any]:
         return MuJoCoMeshCollector(project_root=project_root)
+
+    def add_entity_sensor(self, scene: Any, entity: Any, config: Dict[str, Any]) -> Any:
+        from unisis.sensors.adapters import mujoco as mujoco_sensors
+
+        sensor_type = str(config.get("type", "camera")).strip().lower() or "camera"
+        if sensor_type == "tactile":
+            return mujoco_sensors.create_entity_tactile(scene, entity, config)
+        return mujoco_sensors.create_entity_camera(scene, entity, config)
+
+    def get_sensor_output(
+        self, scene: Any, backend_sensor: Any, config: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        from unisis.sensors.adapters import mujoco as mujoco_sensors
+
+        del scene
+        if str(config.get("type", "")).strip().lower() == "tactile":
+            return mujoco_sensors.read_entity_tactile(backend_sensor, config)
+        return mujoco_sensors.read_entity_camera(backend_sensor, config)
+
+    def add_scene_camera(self, scene: Any, config: Dict[str, Any]) -> Any:
+        from unisis.sensors.adapters import mujoco as mujoco_cameras
+
+        return mujoco_cameras.create_scene_camera(scene, config)
+
+    def get_scene_camera_output(
+        self, scene: Any, backend_camera: Any, config: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        from unisis.sensors.adapters import mujoco as mujoco_cameras
+
+        del scene
+        return mujoco_cameras.read_scene_camera(backend_camera, config)

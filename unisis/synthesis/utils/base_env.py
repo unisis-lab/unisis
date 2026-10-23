@@ -473,9 +473,6 @@ class UnisisBaseEnv:
             enable_unity_sync=yaml_enable_unity,
             **create_kwargs,
         )
-<<<<<<< HEAD
-        # self._recording_camera_handle = self._try_add_recording_camera()
-=======
         add_recording_camera = (
             self.config.add_recording_camera
             if create_recording_camera is None
@@ -486,7 +483,6 @@ class UnisisBaseEnv:
         else:
             self._recording_camera_handle = None
             self._recording_camera_config = None
->>>>>>> a9adbf92f73e73389187e58d864db4c571734730
         self._scene_created = True
         self._step_dt_seconds = float(sim_options.dt)
 
@@ -512,21 +508,16 @@ class UnisisBaseEnv:
                 handle = self.sim.add_entity_sensor(entity, cfg)
             except RuntimeError as exc:
                 err = str(exc)
-                err_lower = err.lower()
+                # Genesis elastomer builds may still raise; Unisis soft-handles Newton/PyBullet.
                 if (
                     self.config.tactile_fallback
                     and cfg.get("type") == "tactile"
-                    and (
-                        "Tactile" in err
-                        or "Elastomer" in err
-                        or "newton backend: tactile" in err_lower
-                        or "tactile sensors are not implemented" in err_lower
-                    )
+                    and ("Tactile" in err or "Elastomer" in err)
                 ):
                     warnings.warn(
-                        "Tactile sensors skipped (Genesis: no ElastomerDisplacement in build, "
-                        "or Newton: tactile not implemented). Scene still builds; install a "
-                        "Genesis build with FLOT/elastomer tactile support for live tactile UI.",
+                        "Tactile sensors skipped (Genesis build has no ElastomerDisplacement). "
+                        "Scene still builds; install a Genesis build with FLOT/elastomer tactile "
+                        "support for live tactile UI.",
                         UserWarning,
                         stacklevel=2,
                     )

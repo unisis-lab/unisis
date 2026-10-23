@@ -26,9 +26,46 @@ class JointHandler(Handler):
     }
     """
 
-    # Class variable: track recently controlled joints to avoid being overwritten by action_manager
+    # Class variable: track recently controlled joints to avoid being overwritten by teleop/IK
     # {entity_idx: {dof_idx: (target_pos, remaining_steps)}}
     _recent_joint_controls = {}
+
+    @classmethod
+    def reapply_pending_controls(cls, entity_map) -> None:
+        """Re-assert Unity joint targets each step so teleop IK cannot wipe them."""
+        if not cls._recent_joint_controls or not entity_map:
+            return
+        dead_entities = []
+        for entity_idx, dofs in cls._recent_joint_controls.items():
+            entity = entity_map.get(entity_idx)
+            if entity is None:
+                dead_entities.append(entity_idx)
+                continue
+            dead_dofs = []
+            for dof_idx, (target_pos, remaining) in list(dofs.items()):
+                if remaining <= 0:
+                    dead_dofs.append(dof_idx)
+                    continue
+                try:
+                    tgt = np.array([float(target_pos)], dtype=np.float64)
+                    di = [int(dof_idx)]
+                    # Soft PD target every step (wins over teleop IK that ran before Unisis.step).
+                    entity.control_dofs_position(tgt, di)
+                    # Also kinematic-write when available so Unity pose sync shows motion immediately.
+                    set_pos = getattr(entity, "set_dofs_position", None)
+                    if callable(set_pos):
+                        set_pos(tgt, di)
+                except Exception as e:
+                    print(
+                        f"[JointHandler] reapply failed entity={entity_idx} dof={dof_idx}: {e}"
+                    )
+                dofs[dof_idx] = (target_pos, int(remaining) - 1)
+            for d in dead_dofs:
+                dofs.pop(d, None)
+            if not dofs:
+                dead_entities.append(entity_idx)
+        for eidx in dead_entities:
+            cls._recent_joint_controls.pop(eidx, None)
 
     def can_handle(self, cmd: dict) -> bool:
         """Check if this is a joint control command or joint info request"""
@@ -74,10 +111,12 @@ class JointHandler(Handler):
             target_value = cmd.get("target_value", 0.0)
             delta_value = cmd.get("delta_value", 0.0)
 
-            # Find the corresponding joint
-            # For parent joint: located at the start of current link, joint_name is usually the joint corresponding to the link
-            # For child joint: located at the start of next link, joint_name is the joint corresponding to the next link
-            joint_name = self._find_joint_name(entity, link_idx_local, is_parent_joint)
+            # Prefer explicit joint_name from Unity (from get_joint_info) to avoid remapping drift.
+            joint_name = cmd.get("joint_name") or None
+            if isinstance(joint_name, str):
+                joint_name = joint_name.strip() or None
+            if joint_name is None:
+                joint_name = self._find_joint_name(entity, link_idx_local, is_parent_joint)
 
             if joint_name is None:
                 print(
@@ -124,19 +163,26 @@ class JointHandler(Handler):
 
             elif control_type == "position":
                 # Position control: directly set target position
+                tgt = np.array([float(target_value)], dtype=np.float64)
+                di = [int(dof_idx)]
                 if unisis_entity is not None:
                     unisis_entity.control_joint_positions(
-                        [float(target_value)], joint_indices=[dof_idx]
+                        [float(target_value)], joint_indices=di
                     )
                 else:
-                    entity.control_dofs_position(np.array([target_value]), [dof_idx])
+                    entity.control_dofs_position(tgt, di)
+                set_pos = getattr(entity, "set_dofs_position", None)
+                if callable(set_pos):
+                    try:
+                        set_pos(tgt, di)
+                    except Exception:
+                        pass
 
-                # Record this control for a period of time (avoid being overwritten by action_manager)
-                # Persist for 500 steps (about 5 seconds, assuming dt=0.01), ensure enough time to see the effect
+                # Persist so teleop IK (runs before Unisis.step) cannot wipe this next frames.
                 if entity_idx not in JointHandler._recent_joint_controls:
                     JointHandler._recent_joint_controls[entity_idx] = {}
                 JointHandler._recent_joint_controls[entity_idx][dof_idx] = (
-                    target_value,
+                    float(target_value),
                     500,
                 )
 
@@ -175,86 +221,60 @@ class JointHandler(Handler):
         self, entity, link_idx_local: int, is_parent_joint: bool
     ) -> str:
         """
-        Find the corresponding joint name based on link_idx_local and is_parent_joint
+        Map Unity (link_idx_local, is_parent_joint) → Genesis joint name.
 
-        Args:
-            entity: Robot entity
-            link_idx_local: Local index of the link
-            is_parent_joint: Whether it is a parent joint
+        Topology (Franka-style): joint K's child link is link K (1-based joint names).
+        - Parent joint of link L: joint whose child is L  → usually ``joint{L}``
+        - Child joint of link L: joint whose child is L+1 → usually ``joint{L+1}``
 
-        Returns:
-            Joint name, returns None if not found
+        Older code used link+1 / link+2 and always drove a more distal joint.
         """
         try:
-            # For robotic arms, joints usually connect two links
-            # Parent joint: located at the start of current link, connects parent link and current link
-            # Child joint: located at the start of next link, connects current link and child link
-
-            # Method 1: Infer joint index from link index
-            # For Franka robotic arm, joint names are usually "joint1", "joint2", ..., "joint7", "finger_joint1", "finger_joint2"
-            if is_parent_joint:
-                # Parent joint: joint corresponding to current link (link1->joint1, link2->joint2, ...)
-                joint_index = link_idx_local + 1
-            else:
-                # Child joint: joint corresponding to next link (link0->joint1, link1->joint2, ...)
-                joint_index = link_idx_local + 2
-
-            # Try common joint naming patterns
-            candidate_names = [
-                f"joint{joint_index}",  # Standard naming: joint1, joint2, ...
-                (
-                    f"finger_joint{joint_index - 7}" if joint_index >= 8 else None
-                ),  # finger joints
-            ]
-
-            # Verify if joint exists
-            for joint_name in candidate_names:
-                if joint_name is None:
-                    continue
-                try:
-                    joint = entity.get_joint(joint_name)
-                    if joint is not None:
-                        return joint_name
-                except:
-                    pass
-
-            # Method 2: Find corresponding joint through links
-            # In Genesis, joint connects parent link and child link
-            # joint.link_idx points to the global index of child link (in solver)
-            # We need to convert local index to global index through entity's link_start
-
+            # Prefer Genesis topology (authoritative).
             if (
                 hasattr(entity, "links")
                 and hasattr(entity, "joints")
                 and hasattr(entity, "link_start")
             ):
                 entity_link_start = entity.link_start
-
                 for joint in entity.joints:
                     if not hasattr(joint, "name"):
                         continue
-
-                    # Get the child link index connected by joint (global index)
-                    # joint.link_idx points to the global index of child link
                     try:
-                        joint_link_idx_global = joint.link_idx
-                        # Convert to local index
-                        joint_link_idx_local = joint_link_idx_global - entity_link_start
-
-                        if is_parent_joint:
-                            # Parent joint: the child link connected by joint should be the current link
-                            if joint_link_idx_local == link_idx_local:
-                                return joint.name
-                        else:
-                            # Child joint: the child link connected by joint should be the next link
-                            if joint_link_idx_local == link_idx_local + 1:
-                                return joint.name
-                    except Exception as e:
-                        # If unable to get link_idx, continue trying next joint
-                        # Fail silently, continue trying next joint
+                        joint_link_idx_local = int(joint.link_idx) - int(
+                            entity_link_start
+                        )
+                    except Exception:
                         continue
+                    if is_parent_joint:
+                        if joint_link_idx_local == link_idx_local:
+                            return joint.name
+                    else:
+                        if joint_link_idx_local == link_idx_local + 1:
+                            return joint.name
 
-            # If none found, return None
+            # Name fallback (fixed off-by-one vs old link+1 / link+2).
+            if is_parent_joint:
+                joint_index = int(link_idx_local)  # link1 → joint1
+            else:
+                joint_index = int(link_idx_local) + 1  # child of link1 → joint2
+
+            candidate_names = [
+                f"joint{joint_index}",
+                f"panda_joint{joint_index}",
+                f"fr3_joint{joint_index}",
+            ]
+            if joint_index >= 8:
+                candidate_names.append(f"finger_joint{joint_index - 7}")
+
+            for joint_name in candidate_names:
+                try:
+                    joint = entity.get_joint(joint_name)
+                    if joint is not None:
+                        return joint_name
+                except Exception:
+                    pass
+
             print(
                 f"[JointHandler] Warning: Cannot find joint for link_idx_local={link_idx_local}, is_parent_joint={is_parent_joint}"
             )

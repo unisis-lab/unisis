@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from unisis.utils.realsense_franka_retarget import (
+from unisis.teleop.retarget.franka import (
     FrankaHandTarget,
     FrankaTeleopCalibration,
     RelativeFrankaPose,
@@ -91,6 +91,104 @@ def test_hand_openness_increases_when_fingers_extend() -> None:
     assert open_hand > closed + 0.20
 
 
+def knuckles_to_camera_fist() -> np.ndarray:
+    """Back-of-hand fist: tips near MCPs, hallucinated thumb far aside."""
+    hand = measured_hand().copy()
+    for mcp, tip in ((5, 8), (9, 12), (13, 16), (17, 20)):
+        hand[tip] = hand[mcp] + 0.15 * (hand[tip] - hand[mcp])
+        pip = tip - 2
+        dip = tip - 1
+        hand[pip] = hand[mcp] + 0.40 * (hand[tip] - hand[mcp])
+        hand[dip] = hand[mcp] + 0.70 * (hand[tip] - hand[mcp])
+    hand[4] = hand[0] + np.array([-0.10, 0.03, 0.05])
+    return hand
+
+
+def hidden_thumb_four_finger_pinch() -> np.ndarray:
+    """Four fingertips bunched; thumb far aside; fingers curled (fist, not release)."""
+    hand = knuckles_to_camera_fist()
+    bunch = np.mean(hand[[8, 12, 16, 20]], axis=0)
+    for index in (8, 12, 16, 20):
+        hand[index] = bunch
+    hand[4] = hand[0] + np.array([-0.09, 0.02, 0.04])
+    return hand
+
+
+def thumb_spread_four_fingers_extended() -> np.ndarray:
+    """Four fingers extended together; thumb clearly abducted away = release."""
+    hand = measured_hand().copy()
+    hand[4] = hand[0] + np.array([0.0, -0.14, 0.02])
+    return hand
+
+
+def palmar_five_finger_pinch() -> np.ndarray:
+    """Palm facing camera: five tips gather, fingers still long (not a fist)."""
+    hand = measured_hand().copy()
+    tips = hand[[8, 12, 16, 20]]
+    bunch = np.mean(tips, axis=0)
+    for index in (8, 12, 16, 20):
+        hand[index] = hand[index] + 0.55 * (bunch - hand[index])
+    bunch = np.mean(hand[[8, 12, 16, 20]], axis=0)
+    hand[4] = bunch + np.array([-0.012, -0.008, 0.0])
+    return hand
+
+
+def test_palmar_five_finger_pinch_counts_as_closed() -> None:
+    pinched = hand_openness_ratio(palmar_five_finger_pinch())
+    opened = hand_openness_ratio(measured_hand())
+    assert pinched is not None and opened is not None
+    assert pinched < 0.20
+    assert opened > 0.65
+
+
+def test_four_finger_bunch_with_hidden_thumb_counts_as_closed() -> None:
+    bunched = hand_openness_ratio(hidden_thumb_four_finger_pinch())
+    opened = hand_openness_ratio(measured_hand())
+    assert bunched is not None and opened is not None
+    assert bunched < 0.15
+    assert opened > bunched + 0.40
+
+
+def adducted_extended_fingers_facing_camera() -> np.ndarray:
+    """Palm parallel to the image, fingers straight but held side by side.
+
+    This is the pose that used to be misread as a pinch: the four fingertips
+    sit close together even though the hand is fully open.
+    """
+    hand = measured_hand().copy()
+    for column, (mcp, pip, dip, tip) in enumerate(
+        ((5, 6, 7, 8), (9, 10, 11, 12), (13, 14, 15, 16), (17, 18, 19, 20))
+    ):
+        x = 0.018 - 0.012 * column  # Fingers touching: ~1.2 cm apart, not splayed.
+        for index, y in ((mcp, 0.04), (pip, 0.075), (dip, 0.105), (tip, 0.130)):
+            hand[index] = [x, y, -0.30]
+    # Thumb folded along the palm edge (not abducted) — still an open hand.
+    hand[4] = [0.030, 0.055, -0.30]
+    return hand
+
+
+def test_adducted_extended_fingers_count_as_open() -> None:
+    openness = hand_openness_ratio(adducted_extended_fingers_facing_camera())
+    assert openness is not None
+    assert openness == 1.0
+
+
+def test_thumb_spread_with_extended_four_fingers_counts_as_open() -> None:
+    release = hand_openness_ratio(thumb_spread_four_fingers_extended())
+    closed = hand_openness_ratio(hidden_thumb_four_finger_pinch())
+    assert release is not None and closed is not None
+    assert release > 0.65
+    assert closed < 0.15
+
+
+def test_knuckles_to_camera_fist_with_hidden_thumb_counts_as_closed() -> None:
+    fist = hand_openness_ratio(knuckles_to_camera_fist())
+    opened = hand_openness_ratio(measured_hand())
+    assert fist is not None and opened is not None
+    assert fist < 0.10
+    assert opened > 0.50
+
+
 def test_gripper_width_tracks_full_hand_open_close() -> None:
     calibration = FrankaTeleopCalibration()
     closed = retarget_franka(closed_hand(), measured_body(), {}, "right", calibration)
@@ -102,6 +200,7 @@ def test_gripper_width_tracks_full_hand_open_close() -> None:
 
 
 def test_packet_hand_openness_drives_gripper() -> None:
+    """Jaw command is binary: anything short of fully open shuts it."""
     calibration = FrankaTeleopCalibration()
     opened = retarget_franka(measured_hand(), measured_body(), {}, "right", calibration)
     forced_shut = retarget_franka(
@@ -110,20 +209,22 @@ def test_packet_hand_openness_drives_gripper() -> None:
     snapped_pinch = retarget_franka(
         measured_hand(), measured_body(), {"hand_openness": {"right": 0.18}}, "right", calibration
     )
-    mid_open = retarget_franka(
+    partial = retarget_franka(
         measured_hand(), measured_body(), {"hand_openness": {"right": 0.35}}, "right", calibration
     )
-    packet_open = retarget_franka(
+    packet_says_open = retarget_franka(
         closed_hand(), measured_body(), {"hand_openness": {"right": 1.0}}, "right", calibration
     )
 
     assert opened is not None and forced_shut is not None and snapped_pinch is not None
-    assert mid_open is not None and packet_open is not None
+    assert partial is not None and packet_says_open is not None
     assert np.isclose(forced_shut.gripper_width, calibration.min_gripper_width)
     assert np.isclose(snapped_pinch.gripper_width, calibration.min_gripper_width)
-    assert mid_open.gripper_width > calibration.min_gripper_width + 0.01
-    assert np.isclose(packet_open.gripper_width, calibration.max_gripper_width)
-    assert opened.gripper_width > mid_open.gripper_width
+    # No intermediate jaw state: a partial openness reads as shut, not half open.
+    assert np.isclose(partial.gripper_width, calibration.min_gripper_width)
+    # Packet "open" must not override a clear local fist — take the more-closed of the two.
+    assert np.isclose(packet_says_open.gripper_width, calibration.min_gripper_width)
+    assert np.isclose(opened.gripper_width, calibration.max_gripper_width)
 
 
 def test_advance_gripper_width_moves_toward_target_without_overshoot() -> None:
@@ -312,7 +413,7 @@ def test_palm_at_bottom_of_rgb_maps_near_table_height() -> None:
     calibration = FrankaTeleopCalibration()
     target = FrankaHandTarget(np.array([0.50, 0.0, 0.42]), np.array([1.0, 0.0, 0.0, 0.0]), 0.08, -1.5)
 
-    from unisis.utils.realsense_franka_retarget import apply_palm_image_height
+    from unisis.teleop.retarget.franka import apply_palm_image_height
 
     low = apply_palm_image_height(target, 0.95, calibration)
 
@@ -325,7 +426,7 @@ def test_palm_at_bottom_of_rgb_maps_near_table_height() -> None:
 
 def test_palm_image_height_is_relative_to_franka_base_z() -> None:
     """Raised LIBERO mounts must shift image-Y height by pedestal base_z, not world ground."""
-    from unisis.utils.realsense_franka_retarget import apply_palm_image_height
+    from unisis.teleop.retarget.franka import apply_palm_image_height
 
     base_z = 0.82
     calibration = FrankaTeleopCalibration(franka_base_z=base_z)
@@ -339,7 +440,7 @@ def test_palm_image_height_is_relative_to_franka_base_z() -> None:
     assert high.position[2] - low.position[2] > 0.50
 
 def test_palm_image_height_uses_table_mount_reach_on_libero_pedestal() -> None:
-    from unisis.utils.realsense_franka_retarget import apply_palm_image_height, franka_teleop_calibration_for_mount
+    from unisis.teleop.retarget.franka import apply_palm_image_height, franka_teleop_calibration_for_mount
 
     calibration = franka_teleop_calibration_for_mount([-0.66, 0.0], 0.82)
     target = FrankaHandTarget(np.array([0.0, 0.0, 1.0]), np.array([1.0, 0.0, 0.0, 0.0]), 0.08, -1.5)
@@ -352,7 +453,7 @@ def test_palm_image_height_uses_table_mount_reach_on_libero_pedestal() -> None:
 
 
 def test_table_mount_calibration_widens_lateral_workspace() -> None:
-    from unisis.utils.realsense_franka_retarget import apply_palm_image_lateral, franka_teleop_calibration_for_mount
+    from unisis.teleop.retarget.franka import apply_palm_image_lateral, franka_teleop_calibration_for_mount
 
     floor = FrankaTeleopCalibration()
     kitchen = franka_teleop_calibration_for_mount([-0.66, 0.0], 0.82)
@@ -364,8 +465,57 @@ def test_table_mount_calibration_widens_lateral_workspace() -> None:
     assert kitchen_left.position[1] > floor_left.position[1] + 0.10
 
 
+def test_yaw_90_maps_left_to_world_minus_x_and_reach_to_world_plus_y() -> None:
+    from unisis.teleop.retarget.franka import (
+        apply_palm_depth_forward,
+        apply_palm_image_lateral,
+        franka_teleop_calibration_for_mount,
+    )
+
+    calibration = franka_teleop_calibration_for_mount([0.0, -0.2], 0.80, float(np.deg2rad(90.0)))
+    target = FrankaHandTarget(np.array([0.0, 0.3, 1.1]), np.array([1.0, 0.0, 0.0, 0.0]), 0.08, -1.5)
+    left = apply_palm_image_lateral(target, 0.0, calibration)
+    right = apply_palm_image_lateral(target, 1.0, calibration)
+    close = apply_palm_depth_forward(target, 0.15, calibration)
+    far = apply_palm_depth_forward(target, 0.55, calibration)
+
+    assert left is not None and right is not None and close is not None and far is not None
+    assert left.position[0] < right.position[0]
+    assert close.position[1] > far.position[1]
+
+
+def test_yaw_90_cardinal_forward_points_world_plus_y_like_pcb_mount() -> None:
+    """PCB panda faces +Y; 'forward' must follow robot facing, not world +X (LIBERO feel)."""
+    from unisis.teleop.retarget.franka import franka_teleop_calibration_for_mount
+
+    calibration = franka_teleop_calibration_for_mount(
+        [0.0, -0.40], 0.80, float(np.deg2rad(90.0))
+    )
+    expected = {
+        "down": [0.0, 0.0, -1.0],
+        "up": [0.0, 0.0, 1.0],
+        # yaw 90°: robot +Y left → world −X; robot +X forward → world +Y
+        "left": [-1.0, 0.0, 0.0],
+        "right": [1.0, 0.0, 0.0],
+        "forward": [0.0, 1.0, 0.0],
+    }
+    for direction, axis in expected.items():
+        control = {"finger_cardinal": {"right": direction}}
+        target = retarget_franka(
+            pointing_hand("down" if direction == "forward" else direction),
+            measured_body(),
+            control,
+            "right",
+            calibration,
+        )
+        assert target is not None
+        np.testing.assert_allclose(
+            tool_approach_axis(target.rotation_wxyz), axis, atol=1e-6
+        )
+
+
 def test_palm_image_x_maps_left_and_right_symmetrically() -> None:
-    from unisis.utils.realsense_franka_retarget import apply_palm_image_lateral
+    from unisis.teleop.retarget.franka import apply_palm_image_lateral
 
     calibration = FrankaTeleopCalibration()
     target = FrankaHandTarget(np.array([0.50, 0.0, 0.42]), np.array([1.0, 0.0, 0.0, 0.0]), 0.08, -1.5)
@@ -453,7 +603,7 @@ def test_stabilizer_limits_single_frame_outlier_without_hiding_real_motion() -> 
 
 
 def test_close_palm_depth_maps_far_forward_on_table() -> None:
-    from unisis.utils.realsense_franka_retarget import apply_palm_depth_forward
+    from unisis.teleop.retarget.franka import apply_palm_depth_forward
 
     calibration = FrankaTeleopCalibration()
     target = FrankaHandTarget(np.array([0.30, 0.0, 0.40]), np.array([1.0, 0.0, 0.0, 0.0]), 0.08, -1.5)
@@ -465,7 +615,7 @@ def test_close_palm_depth_maps_far_forward_on_table() -> None:
 
 
 def test_palm_depth_forward_is_relative_to_franka_base_x() -> None:
-    from unisis.utils.realsense_franka_retarget import apply_palm_depth_forward
+    from unisis.teleop.retarget.franka import apply_palm_depth_forward
 
     base_x = -0.66
     calibration = FrankaTeleopCalibration(franka_base_z=0.82, franka_base_xy=np.array([base_x, 0.0]))
@@ -476,7 +626,8 @@ def test_palm_depth_forward_is_relative_to_franka_base_x() -> None:
     assert close is not None and far is not None
     assert close.position[0] > far.position[0]
     assert close.position[0] > base_x + 0.20
-    assert far.position[0] < base_x + 0.40
+    assert far.position[0] < close.position[0] - 0.15
+    assert far.position[0] < base_x + 0.55
 
 
 def test_workspace_clip_shifts_all_axes_with_pedestal_base() -> None:
@@ -488,7 +639,7 @@ def test_workspace_clip_shifts_all_axes_with_pedestal_base() -> None:
 
 
 def test_keyboard_planar_nudge_keeps_radius_about_base_column() -> None:
-    from unisis.utils.realsense_franka_retarget import nudge_franka_target_planar, nudge_franka_target_vertical
+    from unisis.teleop.retarget.franka import nudge_franka_target_planar, nudge_franka_target_vertical
 
     calibration = FrankaTeleopCalibration()
     base = np.array([0.0, 0.0])
@@ -527,8 +678,51 @@ def locked_roll_control(across: list[float]) -> dict[str, object]:
     }
 
 
+def image_plane_across(angle_deg: float) -> list[float]:
+    """Palm span lying in the camera image plane (packet +X right, +Y up)."""
+    angle = float(np.deg2rad(angle_deg))
+    return [float(np.cos(angle)), float(np.sin(angle)), 0.0]
+
+
+def test_locked_roll_tracks_palm_twist_parallel_to_the_image_plane() -> None:
+    """Palm facing the camera with a downward lock: twist must rotate the tool.
+
+    The 3-D palm span maps almost entirely to world Y/Z here, and world Z is the
+    locked approach axis, so the projected measurement is blind to this twist.
+    """
+    from unisis.teleop.retarget.franka import LockedWristRoll
+
+    calibration = FrankaTeleopCalibration()
+    tracker = LockedWristRoll()
+    hand = pointing_hand("down")
+    seeded = retarget_franka(
+        hand,
+        measured_body(),
+        locked_roll_control(image_plane_across(0.0)),
+        "right",
+        calibration,
+        roll_tracker=tracker,
+        dt=1.0 / 30.0,
+    )
+    assert seeded is not None
+    start = tracker.angle_rad
+    for step in range(1, 61):
+        retarget_franka(
+            hand,
+            measured_body(),
+            locked_roll_control(image_plane_across(float(step))),
+            "right",
+            calibration,
+            roll_tracker=tracker,
+            dt=1.0 / 30.0,
+        )
+
+    assert abs(tracker.angle_rad - start) > np.deg2rad(50.0)
+    np.testing.assert_allclose(tracker.frame()[:, 2], [0.0, 0.0, -1.0], atol=1e-9)
+
+
 def test_fold_angle_picks_representative_nearest_the_command() -> None:
-    from unisis.utils.realsense_franka_retarget import fold_angle_to_nearest
+    from unisis.teleop.retarget.franka import fold_angle_to_nearest
 
     assert abs(fold_angle_to_nearest(np.pi, 0.0, period=np.pi)) < 1e-9
     assert abs(fold_angle_to_nearest(np.deg2rad(179.0), 0.0, period=np.pi) - np.deg2rad(-1.0)) < 1e-9
@@ -536,7 +730,7 @@ def test_fold_angle_picks_representative_nearest_the_command() -> None:
 
 
 def test_locked_roll_frame_is_orthonormal_and_keeps_the_locked_axis() -> None:
-    from unisis.utils.realsense_franka_retarget import LockedWristRoll
+    from unisis.teleop.retarget.franka import LockedWristRoll
 
     axis = np.array([0.0, 0.0, -1.0])
     tracker = LockedWristRoll()
@@ -557,7 +751,7 @@ def jaw_alignment(frame: np.ndarray, across: np.ndarray) -> float:
 
 
 def test_locked_roll_follows_a_continuous_hand_rotation() -> None:
-    from unisis.utils.realsense_franka_retarget import LockedWristRoll
+    from unisis.teleop.retarget.franka import LockedWristRoll
 
     axis = np.array([0.0, 0.0, -1.0])
     tracker = LockedWristRoll()
@@ -575,7 +769,7 @@ def test_locked_roll_follows_a_continuous_hand_rotation() -> None:
 
 def test_locked_roll_ignores_the_half_turn_jaw_symmetry_flip() -> None:
     """Index/pinky span sign flips must not rotate a parallel-jaw gripper by 180 degrees."""
-    from unisis.utils.realsense_franka_retarget import LockedWristRoll
+    from unisis.teleop.retarget.franka import LockedWristRoll
 
     axis = np.array([0.0, 0.0, -1.0])
     tracker = LockedWristRoll()
@@ -588,7 +782,7 @@ def test_locked_roll_ignores_the_half_turn_jaw_symmetry_flip() -> None:
 
 
 def test_locked_roll_holds_when_the_palm_span_is_degenerate() -> None:
-    from unisis.utils.realsense_franka_retarget import LockedWristRoll
+    from unisis.teleop.retarget.franka import LockedWristRoll
 
     axis = np.array([0.0, 0.0, -1.0])
     tracker = LockedWristRoll()
@@ -604,7 +798,7 @@ def test_locked_roll_holds_when_the_palm_span_is_degenerate() -> None:
 
 
 def test_locked_roll_limits_commanded_wrist_speed() -> None:
-    from unisis.utils.realsense_franka_retarget import LockedWristRoll
+    from unisis.teleop.retarget.franka import LockedWristRoll
 
     axis = np.array([0.0, 0.0, -1.0])
     tracker = LockedWristRoll(max_rate_rad_s=float(np.deg2rad(200.0)))
@@ -618,7 +812,7 @@ def test_locked_roll_limits_commanded_wrist_speed() -> None:
 
 
 def test_locked_roll_deadband_rejects_landmark_tremor() -> None:
-    from unisis.utils.realsense_franka_retarget import LockedWristRoll
+    from unisis.teleop.retarget.franka import LockedWristRoll
 
     axis = np.array([0.0, 0.0, -1.0])
     tracker = LockedWristRoll()
@@ -631,7 +825,7 @@ def test_locked_roll_deadband_rejects_landmark_tremor() -> None:
 
 
 def test_locked_roll_reseeds_after_release_so_relocking_never_snaps() -> None:
-    from unisis.utils.realsense_franka_retarget import LockedWristRoll
+    from unisis.teleop.retarget.franka import LockedWristRoll
 
     axis = np.array([0.0, 0.0, -1.0])
     tracker = LockedWristRoll()
@@ -646,7 +840,7 @@ def test_locked_roll_reseeds_after_release_so_relocking_never_snaps() -> None:
 
 
 def test_retarget_locked_roll_is_stable_against_palm_span_sign_flips() -> None:
-    from unisis.utils.realsense_franka_retarget import LockedWristRoll
+    from unisis.teleop.retarget.franka import LockedWristRoll
 
     calibration = FrankaTeleopCalibration()
     tracker = LockedWristRoll()
@@ -671,7 +865,7 @@ def test_retarget_locked_roll_is_stable_against_palm_span_sign_flips() -> None:
 
 
 def test_unlocking_releases_the_locked_roll_basis() -> None:
-    from unisis.utils.realsense_franka_retarget import LockedWristRoll
+    from unisis.teleop.retarget.franka import LockedWristRoll
 
     calibration = FrankaTeleopCalibration()
     tracker = LockedWristRoll()

@@ -248,7 +248,7 @@ class G1IsaacPolicyRunner:
             .clone()
         )
         self.reset_action_state()
-        # Native load_policy_and_setup_tensors does not copy joint_target_pos; first Example.step() does.
+        # Native load_policy_and_setup_tensors does not copy joint_target_q; first Example.step() does.
 
     def log_newton_debug_line(self, scene: Any, policy_step_index: int) -> None:
         """One-line metrics after policy + physics (for side-by-side compare with official example)."""
@@ -414,7 +414,11 @@ class G1IsaacPolicyRunner:
             z6 = torch.zeros(6, device=self.torch_device, dtype=torch.float32)
             a_full = torch.cat([z6, a.squeeze(0)], dim=0)
             a_wp = wp.from_torch(a_full, dtype=wp.float32, requires_grad=False)
-            wp.copy(scene.control.joint_target_pos, a_wp)
+            # Newton 1.5: joint_target_pos removed → joint_target_q
+            target = getattr(scene.control, "joint_target_q", None)
+            if target is None:
+                target = scene.control.joint_target_pos
+            wp.copy(target, a_wp)
 
     def step_genesis(self, entity: Any) -> None:
         st = self._genesis_state_like_newton(entity)

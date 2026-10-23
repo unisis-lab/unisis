@@ -241,12 +241,9 @@ class GenesisMeshCollector(IMeshCollector):
     ) -> Optional[Dict[str, Any]]:
         """Collect data for a single geometry.
 
-        Convention: vertices are in geom-local frame; init_pos/init_quat describe the
-        geom frame in the link frame (Genesis Z-up, quat order w,x,y,z). Unity applies
-        these as localPosition/localRotation under the link. If a URDF visual has
-        multiple meshes (e.g. one file with several sub-meshes), they share the same
-        init_pos/init_quat; vertices from all must be in the same frame (e.g. DAE/Scene
-        applies per-node transform in load_meshes; otherwise some meshes may render wrong).
+        Convention: vertices stay in geom-local frame. For free Mesh entities, init_* are
+        exported as identity and state sync sends the visual world pose (COM∘init) so Unity
+        matches Genesis without depending on geom init_quat. URDF/robots keep real init_*.
         """
         # Get mesh data
         vertices = vis_geom.init_vverts
@@ -280,8 +277,17 @@ class GenesisMeshCollector(IMeshCollector):
         if faces.ndim == 1:
             faces = faces.reshape(-1, 3)
 
-        # Get initial position and rotation (geom in link frame; no centroid correction to avoid wrong offset)
+        # Get initial position and rotation (geom in link frame; Genesis: Z-up, quat wxyz).
         init_pos, init_quat = self._get_init_transform(vis_geom)
+
+        # Free Mesh bodies: Genesis stores a principal-axis init_quat that cancels with the
+        # COM entity quat. Unity state sync will send the *visual* pose instead, so export
+        # identity init and keep geom-local verts (do not bake — baking + visual pose would
+        # double-rotate). Robots keep real init under articulated links.
+        morph = getattr(entity, "_morph", None) or getattr(entity, "morph", None)
+        if morph is not None and type(morph).__name__ == "Mesh":
+            init_pos = [0.0, 0.0, 0.0]
+            init_quat = [1.0, 0.0, 0.0, 0.0]
 
         # Face indices must be 0-based and in [0, n_vertices-1].
         # Do not clamp invalid values because it silently corrupts topology.
@@ -558,7 +564,9 @@ class GenesisMeshCollector(IMeshCollector):
         """
         Get geometry color (RGBA).
 
-        Priority: 0. link_color_overrides 1. vertex_colors 2. trimesh material 3. URDF 4. vgeom._color
+        Priority: overrides → vertex_colors (SO101 per-visual) → trimesh material →
+        URDF match-by-mesh → vgeom._color. Do not prefer _color first: Genesis often
+        leaves it white even when URDF materials painted vertex_colors correctly.
         """
         overrides = link_color_overrides or {}
         link_name = link.name if hasattr(link, "name") else f"Link_{link.idx}"
@@ -569,7 +577,7 @@ class GenesisMeshCollector(IMeshCollector):
 
         color = None
 
-        # Method 1: Get from vertex_colors
+        # Method 1: vertex_colors (Genesis applies URDF materials here for SO101)
         if hasattr(vis_geom, "vmesh") and hasattr(vis_geom.vmesh, "trimesh"):
             trimesh = vis_geom.vmesh.trimesh
             if hasattr(trimesh, "visual") and trimesh.visual.defined:
@@ -591,7 +599,7 @@ class GenesisMeshCollector(IMeshCollector):
                                 vertex_color = np.append(vertex_color[:3], [1.0])[:4]
                             color = vertex_color
 
-        # Method 2: Get from trimesh visual material
+        # Method 2: trimesh material
         if (
             color is None
             and hasattr(vis_geom, "vmesh")
@@ -610,7 +618,7 @@ class GenesisMeshCollector(IMeshCollector):
                                 main_color = main_color / 255.0
                             color = main_color
 
-        # Method 3: Get from URDF file
+        # Method 3: URDF match-by-mesh (not first visual on the link)
         if color is None and hasattr(entity, "_morph"):
             morph = entity._morph
             if type(morph).__name__ == "URDF":
@@ -620,13 +628,15 @@ class GenesisMeshCollector(IMeshCollector):
                 if urdf_color is not None:
                     color = urdf_color
 
-        # Method 4: Use vgeom._color (last resort)
+        # Method 4: vgeom._color last (often default white)
         if color is None:
-            color = vis_geom._color
-            if isinstance(color, torch.Tensor):
-                color = color.cpu().numpy()
-            if hasattr(color, "ndim") and color.ndim > 1:
-                color = color[0]
+            raw = getattr(vis_geom, "_color", None)
+            if raw is not None:
+                color = raw
+                if isinstance(color, torch.Tensor):
+                    color = color.cpu().numpy()
+                if hasattr(color, "ndim") and color.ndim > 1:
+                    color = color[0]
 
         # Special handling: plane white to gray
         if color is not None and hasattr(entity, "_morph"):

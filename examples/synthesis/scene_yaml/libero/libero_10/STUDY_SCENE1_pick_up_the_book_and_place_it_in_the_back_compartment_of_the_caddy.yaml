@@ -45,6 +45,8 @@ entities:
     type: mjcf
     file: ../../../../../assets/libero/assets/scenes/libero_study_base_style_unisis_visual.xml
     position: [0.0, 0.0, 0.0]
+    # Optional HDRP planar mirror (Unity Sync.HdrpPlanar).
+    tags: [planar_reflect]
 
   - id: desk_caddy_1
     type: mjcf

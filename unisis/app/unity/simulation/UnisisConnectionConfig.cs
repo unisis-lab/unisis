@@ -42,21 +42,37 @@ public static class UnisisConnectionConfig
         if (string.IsNullOrWhiteSpace(fileName))
             fileName = DefaultFileName;
 
+        var missing = new List<string>();
         foreach (string candidate in SyncRuntimeConfig.SearchPathsFor(fileName))
         {
             if (!File.Exists(candidate))
+            {
+                missing.Add(candidate);
                 continue;
+            }
 
             try
             {
                 Parse(File.ReadAllText(candidate), connections, layout);
                 loadedPath = candidate.Replace('\\', '/');
-                return connections.Count > 0;
+                if (connections.Count > 0)
+                {
+                    Debug.Log($"[UnisisConnectionManager] Loaded {fileName} from {loadedPath}");
+                    return true;
+                }
+                Debug.LogWarning($"[UnisisConnectionManager] {loadedPath} parsed but connections list is empty.");
             }
             catch (Exception ex)
             {
                 Debug.LogWarning($"[UnisisConnectionManager] Failed to parse {candidate}: {ex.Message}");
             }
+        }
+
+        if (missing.Count > 0)
+        {
+            Debug.LogWarning(
+                $"[UnisisConnectionManager] {fileName} not found. Searched:\n- " +
+                string.Join("\n- ", missing));
         }
 
         return false;

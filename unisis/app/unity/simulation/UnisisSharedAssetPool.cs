@@ -39,13 +39,11 @@ public static class UnisisSharedAssetPool
         {
             if (!s_meshDataByCacheKey.TryGetValue(cacheKey, out MeshDataEntry entry) || entry?.Data == null)
                 return false;
+            // An unknown or different revision cannot satisfy a versioned request.
+            // Never relabel old parsed geometry with the incoming hash.
             if (!string.IsNullOrEmpty(contentHash) &&
-                !string.IsNullOrEmpty(entry.ContentHash) &&
                 !string.Equals(entry.ContentHash, contentHash, StringComparison.Ordinal))
-            {
-                // Same cache key, wire content_hash drift — geometry already parsed in memory.
-                entry.ContentHash = contentHash;
-            }
+                return false;
 
             meshData = ShallowCloneMeshData(entry.Data);
             return true;
@@ -65,6 +63,15 @@ public static class UnisisSharedAssetPool
                 Data = ShallowCloneMeshData(meshData),
             };
         }
+    }
+
+    /// <summary>Drop one cached mesh payload (e.g. content_hash mismatch vs disk).</summary>
+    public static void InvalidateMeshData(string cacheKey)
+    {
+        if (string.IsNullOrEmpty(cacheKey))
+            return;
+        lock (s_lock)
+            s_meshDataByCacheKey.Remove(cacheKey);
     }
 
     static Sync.MeshDataMessage ShallowCloneMeshData(Sync.MeshDataMessage src)
@@ -122,6 +129,37 @@ public static class UnisisSharedAssetPool
             if (s_texturesByCacheKey.TryGetValue(cacheKey, out Texture2D existing) && existing != null && existing != texture)
                 return;
             s_texturesByCacheKey[cacheKey] = texture;
+        }
+    }
+
+    /// <summary>
+    /// Drop all pooled mesh/texture natives. Call when leaving Play Mode so Editor RAM
+    /// does not keep growing across Play sessions.
+    /// </summary>
+    public static void Clear()
+    {
+        List<Mesh> meshes;
+        List<Texture2D> textures;
+        lock (s_lock)
+        {
+            meshes = new List<Mesh>(s_geomMeshesByKey.Values);
+            textures = new List<Texture2D>(s_texturesByCacheKey.Values);
+            s_geomMeshesByKey.Clear();
+            s_texturesByCacheKey.Clear();
+            s_meshDataByCacheKey.Clear();
+        }
+
+        for (int i = 0; i < meshes.Count; i++)
+        {
+            Mesh m = meshes[i];
+            if (m != null)
+                UnityEngine.Object.DestroyImmediate(m);
+        }
+        for (int i = 0; i < textures.Count; i++)
+        {
+            Texture2D t = textures[i];
+            if (t != null)
+                UnityEngine.Object.DestroyImmediate(t);
         }
     }
 }

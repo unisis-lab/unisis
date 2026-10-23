@@ -16,7 +16,7 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
     /// <summary>Last viewport camera used for scene click (used for ESC god-view fly).</summary>
     public static Camera LastViewCamera { get; private set; }
 
-    /// <summary>True in global overview; false after selecting a scene. Only ESC returns to god view.</summary>
+    /// <summary>True in region overview; false after selecting a workstation. ESC returns to region overview.</summary>
     public static bool IsGodView { get; private set; } = true;
 
     /// <summary>UnisisScene root or a mirage mount root last focused within the selected Sync.</summary>
@@ -28,7 +28,7 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
     /// <summary>Scene clicked — UI should return to rest layout; camera flies to Sync pose elsewhere.</summary>
     public static event Action SceneFocusEntered;
 
-    /// <summary>ESC pressed — UI should move to god-view layout; camera flies to global god pose.</summary>
+    /// <summary>ESC pressed — UI returns to region overview; camera flies to the active region.</summary>
     public static event Action GodViewEntered;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -63,13 +63,19 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
 
     void Update()
     {
-        if (Keyboard.current == null)
+        bool remoteEsc = UnisisRemoteHotkeyBus.WasEscapeThisFrame();
+        bool remoteM = UnisisRemoteHotkeyBus.WasPressedThisFrame("m");
+
+        if (Keyboard.current == null && !remoteEsc && !remoteM)
             return;
 
-        if (Keyboard.current.mKey.wasPressedThisFrame)
+        if (remoteM || (Keyboard.current != null && Keyboard.current.mKey.wasPressedThisFrame))
             TryToggleGodViewMenuOverlay();
 
-        if (Keyboard.current.escapeKey.wasPressedThisFrame)
+        bool esc =
+            remoteEsc ||
+            (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame);
+        if (esc)
         {
             // If the M-summoned menu ring is up in god view, ESC just dismisses it (camera stays put).
             if (IsGodView && IsGodViewMenuOverlayVisible)
@@ -94,15 +100,23 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
         bool flew = false;
         UnisisMapViewController mapViews = UnisisMapViewController.Instance;
         if (mapViews != null && mapViews.HasConfiguredViews)
+        {
             flew = mapViews.TryFlyToActiveRegion(cam);
+            if (!flew)
+            {
+                int key = mapViews.GetDefaultRegionKey();
+                if (key >= 1)
+                    flew = mapViews.RequestRegionView(key, forceFly: true);
+            }
+        }
 
         if (!flew)
         {
             UnisisGodViewSettings settings = UnisisGodViewSettings.Instance;
             if (settings != null && settings.TryGetGodViewPose(out Vector3 pos, out Quaternion rot))
                 UnisisObservationCameraFly.RequestFlyToWorldPose(pos, rot, cam);
-            else if (settings == null)
-                Debug.LogWarning("[UnisisFocusMode] ESC: no UnisisGodViewSettings in scene (UI still returns to god view).");
+            else if (settings == null && (mapViews == null || !mapViews.HasConfiguredViews))
+                Debug.LogWarning("[UnisisFocusMode] ESC: no map_views.regions and no UnisisGodViewSettings.");
         }
 
         EnterGodView(cam);
@@ -155,7 +169,7 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
         return es.currentSelectedGameObject.GetComponent<InputField>() != null;
     }
 
-    /// <summary>Fly to global god pose and enter god-view UI/dimming mode (same as ESC).</summary>
+    /// <summary>Enter region overview (active/default region). Same UI mode as ESC from workstation focus.</summary>
     public static void RequestGodView(Camera viewCamera)
     {
         Vector2 screen = Vector2.zero;
@@ -176,14 +190,18 @@ public sealed class UnisisFocusModeInput : MonoBehaviour
         UnisisMapViewController mapViews = UnisisMapViewController.Instance;
         if (mapViews != null && mapViews.HasConfiguredViews)
         {
-            mapViews.RequestRegionView(0, forceFly: true);
+            int key = mapViews.ActiveRegionKey;
+            if (key < 1)
+                key = mapViews.GetDefaultRegionKey();
+            if (key >= 1)
+                mapViews.RequestRegionView(key, forceFly: true);
             return;
         }
 
         UnisisGodViewSettings settings = UnisisGodViewSettings.Instance;
         if (settings == null)
         {
-            Debug.LogWarning("[UnisisFocusMode] God view: no UnisisGodViewSettings in scene.");
+            Debug.LogWarning("[UnisisFocusMode] Region overview: no map_views.regions and no UnisisGodViewSettings.");
             return;
         }
 
