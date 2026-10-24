@@ -65,10 +65,13 @@ class CameraConfig:
 
     camera_pos: Tuple[float, float, float] = (0.0, -3.5, 2.5)
     camera_lookat: Tuple[float, float, float] = (0.0, 0.0, 0.5)
+    camera_up: Tuple[float, float, float] = (0.0, 0.0, 1.0)
     camera_fov: float = 40.0
     max_FPS: int = 60
     res: Optional[Tuple[int, int]] = None  # (width, height), optional
     show_fps: bool = True  # show FPS in top-right corner (Unity)
+    enable_viewer_gui: bool = False
+    enable_help_text: bool = True
 
 
 @dataclass

@@ -179,7 +179,6 @@ class RecordingSpec:
         cfg.setdefault("use_videos", self.use_videos)
         cfg.setdefault("robot_type", self.robot_type)
         cfg.setdefault("resume", self.resume)
-        cfg.setdefault("image_keys", list(self.camera_keys))
         return cfg
 
 

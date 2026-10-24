@@ -69,6 +69,9 @@ class Exp3DemoBuffer:
         self._wrist: list[np.ndarray] = []
         self.datasets_dir = self.root / "datasets" / self.method
         self.datasets_dir.mkdir(parents=True, exist_ok=True)
+        self.lerobot_root = self.datasets_dir / "lerobot" / Path(scene).stem
+        self._dataset = None
+        self._dataset_closed = False
 
     def maybe_add(
         self,
@@ -101,61 +104,107 @@ class Exp3DemoBuffer:
         self._wrist.clear()
         self._last_t = 0.0
 
+    def saved_count(self) -> int:
+        info = self.lerobot_root / "meta" / "info.json"
+        if not info.is_file():
+            return 0
+        try:
+            return int(json.loads(info.read_text(encoding="utf-8")).get("total_episodes") or 0)
+        except (OSError, ValueError, TypeError):
+            return 0
+
+    def _lerobot(self):
+        if self._dataset is not None:
+            return self._dataset
+        from lerobot.configs.video import RGBEncoderConfig
+        from lerobot.datasets.lerobot_dataset import LeRobotDataset
+
+        names = list(FRANKA_STATE_NAMES)
+        image = {
+            "dtype": "video",
+            "shape": (256, 256, 3),
+            "names": ["height", "width", "channel"],
+        }
+        features = {
+            "observation.state": {"dtype": "float32", "shape": (len(names),), "names": names},
+            "action": {"dtype": "float32", "shape": (len(names),), "names": names},
+            "observation.images.front": dict(image),
+            "observation.images.wrist": dict(image),
+        }
+        repo_id = f"local/{Path(self.scene).stem}"
+        common = dict(
+            batch_encoding_size=32,
+            rgb_encoder=RGBEncoderConfig(vcodec="h264_videotoolbox"),
+            image_writer_threads=2,
+            image_writer_processes=0,
+        )
+        if (self.lerobot_root / "meta" / "info.json").is_file():
+            self._dataset = LeRobotDataset.resume(
+                repo_id=repo_id, root=self.lerobot_root, **common
+            )
+        else:
+            self._dataset = LeRobotDataset.create(
+                repo_id=repo_id,
+                fps=10,
+                features=features,
+                root=self.lerobot_root,
+                robot_type="franka",
+                use_videos=True,
+                **common,
+            )
+        return self._dataset
+
+    def close(self) -> None:
+        ds = self._dataset
+        if ds is None or self._dataset_closed:
+            return
+        ds.finalize()
+        self._dataset_closed = True
+
     def commit_success(self, *, run_id: str) -> Path | None:
-        if len(self._t) < 2:
+        del run_id
+        if len(self._t) < 2 or not self._front or not self._wrist:
             print("[paper-exp3] skip commit: too few samples", flush=True)
             self.discard()
             return None
-        scene_stem = Path(self.scene).stem
-        scene_dir = self.datasets_dir / scene_stem
-        scene_dir.mkdir(parents=True, exist_ok=True)
-        existing = sorted(scene_dir.glob("ep_*"))
-        ep_idx = len(existing)
-        ep_dir = scene_dir / f"ep_{ep_idx:04d}"
-        ep_dir.mkdir(parents=True, exist_ok=False)
-
-        np.savez_compressed(
-            ep_dir / "trajectory.npz",
-            t=np.asarray(self._t, dtype=np.float64),
-            observation_state=np.asarray(self._state, dtype=np.float32),
-            action=np.asarray(self._action, dtype=np.float32),
-            state_names=np.asarray(FRANKA_STATE_NAMES),
-            action_names=np.asarray(FRANKA_ACTION_NAMES),
-        )
-        if self._front:
-            front_dir = ep_dir / "images" / "front"
-            front_dir.mkdir(parents=True, exist_ok=True)
-            for i, frame in enumerate(self._front):
-                _save_rgb(front_dir / f"{i:06d}.jpg", frame)
-        if self._wrist:
-            wrist_dir = ep_dir / "images" / "wrist"
-            wrist_dir.mkdir(parents=True, exist_ok=True)
-            for i, frame in enumerate(self._wrist):
-                _save_rgb(wrist_dir / f"{i:06d}.jpg", frame)
-
-        meta = {
-            "run_id": run_id,
-            "episode_index": ep_idx,
-            "scene": self.scene,
-            "method": self.method,
-            "operator": self.operator,
-            "task": self.task_language,
-            "n_frames": len(self._t),
-            "has_front": bool(self._front),
-            "has_wrist": bool(self._wrist),
-            "committed_utc": datetime.now(timezone.utc).isoformat(),
-            "format": "unisis_paper_exp3_v1",
-        }
-        (ep_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
-        index_path = self.datasets_dir / "episodes.jsonl"
-        with index_path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(meta) + "\n")
+        if len(self._front) != len(self._t) or len(self._wrist) != len(self._t):
+            print("[paper-exp3] skip commit: image/state length mismatch", flush=True)
+            self.discard()
+            return None
+        ds = self._lerobot()
+        state = np.asarray(self._state, dtype=np.float32)
+        action = np.asarray(self._action, dtype=np.float32)
+        for i in range(len(self._t)):
+            ds.add_frame({
+                "observation.state": state[i],
+                "action": action[i],
+                "observation.images.front": _fit_rgb(self._front[i], 256),
+                "observation.images.wrist": _fit_rgb(self._wrist[i], 256),
+                "task": self.task_language,
+            })
+        ds.save_episode(parallel_encoding=False)
         print(
-            f"[paper-exp3] SAVED demo → {ep_dir} (frames={len(self._t)})",
+            f"[paper-exp3] SAVED LeRobot episode frames={len(self._t)} → {self.lerobot_root}",
             flush=True,
         )
         self.discard()
-        return ep_dir
+        return self.lerobot_root
+
+
+def _fit_rgb(rgb: np.ndarray, size: int) -> np.ndarray:
+    import cv2
+
+    frame = np.asarray(rgb)
+    if frame.dtype != np.uint8:
+        peak = float(np.nanmax(frame)) if frame.size else 1.0
+        frame = (
+            (np.clip(frame, 0.0, 1.0) * 255.0).astype(np.uint8)
+            if peak <= 1.5
+            else frame.astype(np.uint8)
+        )
+    if frame.shape[0] != size or frame.shape[1] != size:
+        frame = cv2.resize(frame, (size, size), interpolation=cv2.INTER_AREA)
+    return np.ascontiguousarray(frame)
 
 
 def _save_rgb(path: Path, rgb: np.ndarray) -> None:

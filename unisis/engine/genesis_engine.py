@@ -12,6 +12,53 @@ from unisis.engine.base_engine import BaseEngine
 from unisis.engine.config import Device
 
 
+def _guard_viewer_keybinds() -> None:
+    """Keep a stray viewer shortcut from killing the process.
+
+    Help text off skips ``_ticks_till_fade``, but default keys (C = camera
+    frustum, and others) still call ``set_message_text`` and the exception
+    escapes pyglet, which closes the whole session.
+    """
+    try:
+        from genesis.ext.pyrender.viewer import Viewer
+    except Exception:
+        return
+    if getattr(Viewer, "_unisis_keybind_guard", False):
+        return
+
+    original_message = Viewer.set_message_text
+    original_keybind = Viewer._call_keybind_callback
+
+    def set_message_text(self, text: str):
+        if not hasattr(self, "_ticks_till_fade"):
+            rate = 60.0
+            flags = getattr(self, "viewer_flags", None) or {}
+            try:
+                raw = flags.get("refresh_rate")
+                if raw:
+                    rate = float(raw)
+            except Exception:
+                rate = 60.0
+            self._message_text = None
+            self._ticks_till_fade = 2.0 / 3.0 * rate
+            self._message_opac = 1.0 + self._ticks_till_fade
+        try:
+            return original_message(self, text)
+        except Exception:
+            return None
+
+    def _call_keybind_callback(self, symbol, modifiers, action):
+        try:
+            return original_keybind(self, symbol, modifiers, action)
+        except Exception as exc:
+            print(f"[viewer] ignored keybind error: {exc}", flush=True)
+            return None
+
+    Viewer.set_message_text = set_message_text
+    Viewer._call_keybind_callback = _call_keybind_callback
+    Viewer._unisis_keybind_guard = True
+
+
 def _normalize_mesh_scale(value: Any) -> Union[float, Tuple[float, float, float]]:
     """
     Parse ``scale`` for mesh entities from YAML/config.
@@ -313,13 +360,13 @@ class GenesisEngine(BaseEngine):
             Genesis Scene object
         """
         gs = self._get_genesis_module()
+        _guard_viewer_keybinds()
 
         # Create scene
         scene = gs.Scene(**kwargs)
 
-        # Viewer plugins only apply when the interactive viewer is enabled.
+        # Mouse drag only. The ImGui control panel is not attached.
         if scene.viewer is not None:
-            scene.viewer.add_plugin(gs.ext.pyrender.overlay.ImGuiOverlayPlugin())
             scene.viewer.add_plugin(
                 gs.vis.viewer_plugins.MouseInteractionPlugin(
                     use_force=True,  # False = set position, True = spring force
@@ -389,6 +436,10 @@ class GenesisEngine(BaseEngine):
             "surface_specular_texture",
             "density",
             "rho",
+            # Not a gs.morphs.Mesh field in current Genesis. Kept on the entity config only.
+            "friction",
+            "group_by_material",
+            "tags",
             "sdf_cell_size",
             "sdf_min_res",
             "sdf_max_res",
@@ -689,8 +740,12 @@ class GenesisEngine(BaseEngine):
             vo = dict(
                 camera_pos=camera.camera_pos,
                 camera_lookat=camera.camera_lookat,
+                camera_up=getattr(camera, "camera_up", (0.0, 0.0, 1.0)),
                 camera_fov=camera.camera_fov,
                 refresh_rate=camera.max_FPS,
+                max_FPS=None,
+                enable_gui=False,
+                enable_help_text=False,
             )
             if res is not None:
                 vo["res"] = res
@@ -1169,6 +1224,31 @@ class GenesisEngine(BaseEngine):
             taxel_kwargs["lambda_s"] = float(config["lambda_s"])
         return scene.add_sensor(gs.sensors.ElastomerTaxel(**taxel_kwargs))
 
+    def _read_camera_bypassing_cache(
+        self, backend_sensor: Any, config: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Render the sensor camera and resize to the configured resolution."""
+        import cv2
+        import numpy as np
+
+        rgb_arr, _, _, _ = backend_sensor._shared_metadata.renderer.render_camera(
+            backend_sensor._camera_wrapper,
+            rgb=True,
+            depth=False,
+            segmentation=False,
+            normal=False,
+        )
+        rgb = np.asarray(rgb_arr)
+        if rgb.ndim == 4:
+            rgb = rgb[0]
+        res = config.get("res", (640, 480))
+        width, height = int(res[0]), int(res[1])
+        if int(rgb.shape[1]) != width or int(rgb.shape[0]) != height:
+            rgb = cv2.resize(rgb, (width, height), interpolation=cv2.INTER_AREA)
+        if rgb.dtype != np.uint8:
+            rgb = np.clip(rgb, 0, 255).astype(np.uint8)
+        return {"rgb": np.ascontiguousarray(rgb[..., :3]), "depth": None}
+
     def get_sensor_output(
         self, scene: Any, backend_sensor: Any, config: Dict[str, Any]
     ) -> Dict[str, Any]:
@@ -1207,7 +1287,14 @@ class GenesisEngine(BaseEngine):
 
         # Camera sensor
         self._apply_rasterizer_shadow_config(backend_sensor, config)
-        data = backend_sensor.read()
+        try:
+            data = backend_sensor.read()
+        except RuntimeError as exc:
+            # Current Genesis renders the sensor into the viewer framebuffer, then
+            # copies into a cache sized to the requested res. Those sizes differ.
+            if "expanded size of the tensor" not in str(exc):
+                raise
+            return self._read_camera_bypassing_cache(backend_sensor, config)
         rgb = data.rgb if hasattr(data, "rgb") else None
         if rgb is not None:
             if hasattr(rgb, "cpu"):

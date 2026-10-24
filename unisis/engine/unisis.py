@@ -893,6 +893,7 @@ class Unisis:
         task: str = "",
         fps: int = 60,
         record_hz: Optional[float] = None,
+        record_clock: str = "sim",
         record_timing: str = "after",
         camera_configs: Optional[List[Dict[str, Any]]] = None,
         camera_handles: Optional[Dict[str, str]] = None,
@@ -979,6 +980,7 @@ class Unisis:
             record_timing=record_timing,
             camera_configs=camera_config_map,
             record_hz=record_hz,
+            record_clock=record_clock,
             action_provider=action_provider,
             align_action_with_previous_observation=(
                 align_action_with_previous_observation
@@ -1018,6 +1020,13 @@ class Unisis:
                 "No recorder registered. Call register_recorder() first."
             )
         return self._recorder_controller.stop_episode()
+
+    def discard_recording_episode(self) -> None:
+        if self._recorder_controller is None:
+            raise RuntimeError(
+                "No recorder registered. Call register_recorder() first."
+            )
+        self._recorder_controller.discard_episode()
 
     def finalize_recorder(self) -> str:
         if self._recorder_controller is None:

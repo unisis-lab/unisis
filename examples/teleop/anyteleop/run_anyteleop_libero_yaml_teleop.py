@@ -88,7 +88,7 @@ def main() -> None:
 
     scene_yaml = resolve_scene_yaml(args.scene)
     add_scene, doc = build_add_scene_from_yaml(scene_yaml)
-    camera_pos, camera_lookat = _camera_from_doc(doc)
+    camera_pos, camera_lookat, _camera_up = _camera_from_doc(doc)
     franka_base = _robot_base_from_doc(doc)
     hover = [
         float(franka_base[0]) + 0.45,

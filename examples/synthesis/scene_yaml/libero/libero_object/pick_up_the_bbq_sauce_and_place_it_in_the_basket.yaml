@@ -15,9 +15,11 @@ metadata:
   assets_root: assets/libero/assets
 
 camera:
-  camera_pos: [2.0, 0.0, 2.5]
-  camera_lookat: [0.0, 0.0, 0.3]
-  camera_fov: 40
+  # Official LIBERO-Object agentview (floor manipulation).
+  camera_pos: [0.896577, 0.0, 0.65]
+  camera_lookat: [0.2176, 0.0, 0.227]
+  camera_up: [-0.5288, 0.0, 0.8488]
+  camera_fov: 45
   max_FPS: 120
 
 sim_options:

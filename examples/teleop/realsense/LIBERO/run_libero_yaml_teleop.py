@@ -159,7 +159,9 @@ def build_add_scene_from_yaml(scene_yaml: Path):
             if not isinstance(entity_cfg, dict):
                 continue
             resolved = _resolve_entity_cfg(entity_cfg, bundle_dir=bundle_dir)
-            if str(resolved.get("type", "")).lower() == "plane":
+            etype = str(resolved.get("type", "")).lower()
+            eid = str(resolved.get("id") or resolved.get("name") or "").lower()
+            if etype == "plane" or eid == "floor":
                 has_plane = True
             payload = _payload_for_add(resolved)
             entity = sim.add_entity(payload)
@@ -189,11 +191,14 @@ def build_add_scene_from_yaml(scene_yaml: Path):
     return add_scene, doc
 
 
-def _camera_from_doc(doc: dict[str, Any]) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+def _camera_from_doc(
+    doc: dict[str, Any],
+) -> tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]]:
     cam = doc.get("camera") if isinstance(doc.get("camera"), dict) else {}
     pos = tuple(float(x) for x in (cam.get("camera_pos") or (2.0, 0.0, 2.5))[:3])
     look = tuple(float(x) for x in (cam.get("camera_lookat") or (0.0, 0.0, 0.8))[:3])
-    return pos, look  # type: ignore[return-value]
+    up = tuple(float(x) for x in (cam.get("camera_up") or (0.0, 0.0, 1.0))[:3])
+    return pos, look, up  # type: ignore[return-value]
 
 
 def _robot_base_from_doc(doc: dict[str, Any]) -> np.ndarray:
@@ -273,7 +278,7 @@ def main() -> None:
 
     scene_yaml = resolve_scene_yaml(args.scene)
     add_scene, doc = build_add_scene_from_yaml(scene_yaml)
-    camera_pos, camera_lookat = _camera_from_doc(doc)
+    camera_pos, camera_lookat, camera_up = _camera_from_doc(doc)
     franka_base = _robot_base_from_doc(doc)
     column_xy, skeleton_origin, palm_lock_origin = libero_teleop_anchors(franka_base)
 
@@ -365,6 +370,7 @@ def main() -> None:
         palm_lock_origin=palm_lock_origin,
         camera_pos=camera_pos,
         camera_lookat=camera_lookat,
+        camera_up=camera_up,
         franka_column_xy=column_xy,
         franka_base_z=float(franka_base[2]),
         arm_joints=PANDA_ARM_JOINTS,
@@ -379,6 +385,8 @@ def main() -> None:
         enable_stage_constraints=enable_stage,
         enable_recovery=enable_recovery,
         enable_adaptive=enable_adaptive,
+        # Floor mount (LIBERO-Object): stock low reach stops ~16 cm above the ground.
+        reach_z_low_rel=0.0 if float(franka_base[2]) <= 0.35 else None,
     )
 
 

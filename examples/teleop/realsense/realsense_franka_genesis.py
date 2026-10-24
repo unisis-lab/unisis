@@ -11,6 +11,7 @@ import json
 import socket
 import time
 from collections import deque
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -106,9 +107,6 @@ SKELETON_ORIGIN = np.array([0.0, 0.0, 0.40])  # Franka body (shoulder-mode / axe
 # Palm-mode first sight locks here — in front of the pedestal, never behind the base.
 PALM_LOCK_ORIGIN = np.array([0.50, 0.0, 0.42])
 WORKSPACE_CAMERA_RES = (160, 120)
-# Extra cameras share the main viewer's OpenGL thread. Keep them rare so the
-# Genesis window stays the priority (~2.5 draws/s total, one camera at a time).
-WORKSPACE_CAMERA_PERIOD_S = 0.40
 EE_APPROACH_PROBE_LENGTH_M = 3.0
 SKELETON_DRAW_PERIOD_S = 1.0 / 12.0
 ROLL_RING_DRAW_PERIOD_S = 1.0 / 20.0
@@ -117,25 +115,28 @@ KEYBOARD_NUDGE_YAW_DEG = 4.0
 KEYBOARD_NUDGE_Z_M = 0.025
 # Continuous world-frame EE drive (Newton ViewerGL). Avoid WASD/QE — camera.
 KEYBOARD_EE_SPEED_M_S = 0.66
-WORKSPACE_CAMERA_WINDOW_SIZE = (280, 210)
-WORKSPACE_CAMERA_ORDER = ("top", "rear", "gripper")
-WORKSPACE_CAMERA_TITLES = {
-    "top": "Franka TOP 160x120",
-    "rear": "Franka REAR 160x120",
-    "gripper": "Franka GRIPPER 160x120",
-}
 
 
-def _add_workspace_cameras(scene, *, gui: bool) -> dict[str, Any]:
+def _add_workspace_cameras(
+    scene,
+    *,
+    gui: bool,
+    front: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Three cameras on the same scene. GUI=False: we draw small windows ourselves."""
     del gui
     common = dict(res=WORKSPACE_CAMERA_RES, GUI=False, near=0.02)
+    top = dict(
+        pos=(0.45, 0.0, 1.40),
+        lookat=(0.45, 0.0, 0.05),
+        up=(1.0, 0.0, 0.0),
+        fov=50,
+    )
+    if front:
+        top.update(front)
     return {
         "top": scene.add_camera(
-            pos=(0.45, 0.0, 1.40),
-            lookat=(0.45, 0.0, 0.05),
-            up=(1.0, 0.0, 0.0),
-            fov=50,
+            **top,
             **common,
         ),
         "rear": scene.add_camera(
@@ -148,7 +149,7 @@ def _add_workspace_cameras(scene, *, gui: bool) -> dict[str, Any]:
         "gripper": scene.add_camera(
             pos=(0.50, 0.0, 0.50),
             lookat=(0.70, 0.0, 0.40),
-            fov=70,
+            fov=75,
             **common,
         ),
     }
@@ -176,44 +177,33 @@ def _attach_gripper_camera(camera: Any, link: Any, link_name: str) -> None:
     Bundled FR3 links stop at ``fr3_link7`` + fingers.  TCP is ``FR3_LINK7_TO_TCP_M``
     along link7 +Z, so the camera sits a bit past that, looking further out.
     """
-    # Genesis cameras look along local −Z; Ry(180°) aligns that with hand +Z.
+    # Genesis cameras look along local −Z.
     offset = np.eye(4)
-    offset[:3, :3] = np.array([
-        [-1.0, 0.0, 0.0],
-        [0.0, 1.0, 0.0],
-        [0.0, 0.0, -1.0],
-    ])
-    if link_name == "fr3_link7":
-        outward = FR3_LINK7_TO_TCP_M + 0.04
-    elif "finger" in link_name:
-        outward = 0.02
+    if link_name == "hand":
+        # Official Panda eye_in_hand quat (0, 0.707, 0.707, 0):
+        # fingers sit on the left and right, look along hand +Z.
+        # The old Ry(180) rolled this 90°, so the whole gripper sat on the right edge.
+        offset[:3, :3] = np.array([
+            [0.0, 1.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0],
+        ])
+        offset[:3, 3] = np.array([0.05, 0.0, 0.0])
     else:
-        outward = controlled_link_to_tcp_offset_m(link_name) + 0.04
-    offset[:3, 3] = np.array([0.0, 0.0, outward])
+        offset[:3, :3] = np.array([
+            [-1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, -1.0],
+        ])
+        if link_name == "fr3_link7":
+            outward = FR3_LINK7_TO_TCP_M + 0.04
+        elif "finger" in link_name:
+            outward = 0.02
+        else:
+            outward = controlled_link_to_tcp_offset_m(link_name) + 0.04
+        offset[:3, 3] = np.array([0.0, 0.0, outward])
     camera.attach(link, offset)
     camera.move_to_attach()
-
-
-_WORKSPACE_WINDOWS: set[str] = set()
-
-
-def _show_workspace_frame(title: str, rgb: Any) -> None:
-    import cv2
-
-    frame = np.asarray(rgb)
-    if hasattr(frame, "cpu"):
-        frame = frame.cpu().numpy()
-    if frame.dtype != np.uint8:
-        peak = float(np.nanmax(frame)) if frame.size else 1.0
-        frame = (np.clip(frame, 0.0, 1.0) * 255.0).astype(np.uint8) if peak <= 1.5 else frame.astype(np.uint8)
-    if frame.ndim == 3 and frame.shape[-1] == 3:
-        frame = np.flip(frame, axis=-1)
-    if title not in _WORKSPACE_WINDOWS:
-        cv2.namedWindow(title, cv2.WINDOW_NORMAL)
-        cv2.resizeWindow(title, WORKSPACE_CAMERA_WINDOW_SIZE[0], WORKSPACE_CAMERA_WINDOW_SIZE[1])
-        _WORKSPACE_WINDOWS.add(title)
-    cv2.imshow(title, frame)
-    cv2.waitKey(1)
 
 
 def _capture_camera_rgb_silent(camera: Any) -> np.ndarray | None:
@@ -236,18 +226,6 @@ def _capture_camera_rgb_silent(camera: Any) -> np.ndarray | None:
     if hasattr(arr, "cpu"):
         arr = arr.cpu().numpy()
     return arr
-
-
-def _render_workspace_cameras(cameras: dict[str, Any] | None, *, name: str) -> bool:
-    """Render one named camera into a small OpenCV window. False if viewer is gone."""
-    if not cameras or name not in cameras:
-        return True
-    camera = cameras[name]
-    rgb = _capture_camera_rgb_silent(camera)
-    if rgb is None:
-        return True
-    _show_workspace_frame(WORKSPACE_CAMERA_TITLES[name], rgb)
-    return True
 
 
 HEAD_JOINTS = (0,)
@@ -1219,6 +1197,7 @@ def run(
     palm_lock_origin: np.ndarray | None = None,
     camera_pos: tuple[float, float, float] = (1.15, -1.25, 0.92),
     camera_lookat: tuple[float, float, float] = (0.42, 0.0, 0.32),
+    camera_up: tuple[float, float, float] = (0.0, 0.0, 1.0),
     franka_column_xy: np.ndarray | None = None,
     franka_base_z: float = 0.0,
     franka_base_yaw_rad: float = 0.0,
@@ -1234,6 +1213,7 @@ def run(
     enable_stage_constraints: bool = True,
     enable_recovery: bool = True,
     enable_adaptive: bool = True,
+    reach_z_low_rel: float | None = None,
 ) -> None:
     world_skeleton_origin = np.asarray(skeleton_origin if skeleton_origin is not None else SKELETON_ORIGIN, dtype=float)
     world_palm_lock_origin = np.asarray(palm_lock_origin if palm_lock_origin is not None else PALM_LOCK_ORIGIN, dtype=float)
@@ -1276,7 +1256,13 @@ def run(
         )
     sim.create_scene(
         auto_build=False,
-        camera=CameraConfig(camera_pos=camera_pos, camera_lookat=camera_lookat, camera_fov=45, max_FPS=60),
+        camera=CameraConfig(
+            camera_pos=camera_pos,
+            camera_lookat=camera_lookat,
+            camera_up=camera_up,
+            camera_fov=45,
+            max_FPS=60,
+        ),
         sim_options=SimOptionsConfig(dt=sim_dt, gravity=(0.0, 0.0, -9.81), substeps=1),
         rigid_options=rigid,
         show_viewer=show_viewer,
@@ -1288,7 +1274,18 @@ def run(
         try:
             gs_scene = sim.get_scene()
             if gs_scene is not None:
-                workspace_cameras = _add_workspace_cameras(gs_scene, gui=False)
+                front_cam = None
+                if base_z <= 0.35:
+                    # LIBERO floor agentview. The old (0.45, 0, 1.4) top-down is not this scene.
+                    front_cam = dict(
+                        pos=(0.896577, 0.0, 0.65),
+                        lookat=(0.2176, 0.0, 0.227),
+                        up=(-0.5288, 0.0, 0.8488),
+                        fov=45,
+                    )
+                workspace_cameras = _add_workspace_cameras(
+                    gs_scene, gui=False, front=front_cam
+                )
                 print(
                     "[paper-exp3] obs cameras ON (top=front, gripper=wrist) for demo export",
                     flush=True,
@@ -1377,6 +1374,17 @@ def run(
 
     primitive_env = LiveSynthesisPrimitiveEnv(sim, robot_adapter, publish_overlay_step)
     calibration = franka_teleop_calibration_for_mount(base_xy, base_z, base_yaw)
+    if reach_z_low_rel is not None:
+        # Floor scenes: image bottom must reach the ground. The stock floor
+        # window stops 16 cm up, which was for a low box table.
+        z_low = float(reach_z_low_rel)
+        low = np.array(calibration.workspace_low, dtype=float, copy=True)
+        low[2] = min(float(low[2]), z_low)
+        calibration = replace(calibration, reach_z_low_rel=z_low, workspace_low=low)
+        print(
+            f"[teleop] image-bottom TCP z = base {base_z:.2f} + {z_low:.2f} m",
+            flush=True,
+        )
     # Locked orientation keeps one roll DOF; filter it as a scalar angle about
     # the frozen approach axis instead of rebuilding a frame per packet.
     wrist_roll = LockedWristRoll()
@@ -1821,10 +1829,8 @@ def run(
             "MuJoCo teleop: Mink IK + position actuators; freejoint cubes integrate under mj_step",
             flush=True,
         )
-    last_camera_time = 0.0
     last_skeleton_time = 0.0
     last_roll_ring_time = 0.0
-    camera_cycle_index = 0
     last_gesture_debug_time = 0.0
     last_grasp_phase: str | None = None
     last_arm_command = np.asarray(READY_ARM, dtype=float)
@@ -1966,9 +1972,8 @@ def run(
     print(f"GESTURE_GRASP={'ON' if gesture_grasp else 'OFF'}  (start with --gesture-grasp, or press 1)", flush=True)
     if workspace_cameras is not None:
         print(
-            f"Workspace cameras stay off the main-viewer hot path: "
-            f"{WORKSPACE_CAMERA_RES[0]}x{WORKSPACE_CAMERA_RES[1]}, "
-            f"one view every {WORKSPACE_CAMERA_PERIOD_S:.1f}s",
+            "Workspace cameras record only (no preview windows): "
+            f"top + gripper at {WORKSPACE_CAMERA_RES[0]}x{WORKSPACE_CAMERA_RES[1]}",
             flush=True,
         )
     libero_checker = None
@@ -1988,7 +1993,12 @@ def run(
             from unisis.synthesis.utils.libero_goal_checker import LiberoGoalChecker
 
             libero_checker = LiberoGoalChecker.from_scene_yaml(resolved_yaml)
-            mode = "paper-trial (stop on success)" if paper_trial is not None else "auto-reset on success"
+            if paper_demo_buffer is not None:
+                mode = "record 30 successes, reset after each"
+            elif paper_trial is not None:
+                mode = "paper-trial (stop on success)"
+            else:
+                mode = "auto-reset on success"
             print(
                 f"[libero] goal checker ON: {libero_checker.problem.language} "
                 f"| goal={libero_checker.problem.goal} | {mode}",
@@ -1997,20 +2007,43 @@ def run(
         except Exception as exc:
             print(f"[libero] goal checker unavailable: {exc}", flush=True)
             libero_checker = None
+    demo_target = 30 if paper_demo_buffer is not None else 0
+    demo_saved = 0
+    if paper_demo_buffer is not None:
+        demo_saved = int(paper_demo_buffer.saved_count())
+        print(
+            f"[paper-exp3] resume {demo_saved}/{demo_target} already on disk",
+            flush=True,
+        )
     try:
         if paper_trial is not None:
             paper_trial.arm_timer()
         while max_steps <= 0 or step < max_steps:
-            if paper_trial is not None and paper_trial.timed_out():
-                paper_trial.mark_timeout_fail()
-                if paper_demo_buffer is not None:
-                    paper_demo_buffer.discard()
-                prefix = getattr(paper_trial, "log_prefix", "paper-exp")
-                print(
-                    f"[{prefix}] TIMEOUT after {paper_trial.elapsed_s:.1f}s — trial fail",
-                    flush=True,
-                )
+            if paper_demo_buffer is not None and demo_saved >= demo_target:
+                if paper_trial is not None:
+                    paper_trial.mark_success()
+                print(f"[paper-exp3] already {demo_saved}/{demo_target}, stop", flush=True)
                 break
+            if paper_trial is not None and paper_trial.timed_out():
+                prefix = getattr(paper_trial, "log_prefix", "paper-exp")
+                if paper_demo_buffer is not None and demo_saved < demo_target:
+                    paper_demo_buffer.discard()
+                    paper_trial.restart_timer(reason="attempt timeout")
+                    reset_requested[0] = True
+                    print(
+                        f"[{prefix}] attempt timeout — discard and reset "
+                        f"({demo_saved}/{demo_target})",
+                        flush=True,
+                    )
+                else:
+                    paper_trial.mark_timeout_fail()
+                    if paper_demo_buffer is not None:
+                        paper_demo_buffer.discard()
+                    print(
+                        f"[{prefix}] TIMEOUT after {paper_trial.elapsed_s:.1f}s — trial fail",
+                        flush=True,
+                    )
+                    break
             if undo_requested[0]:
                 undo_requested[0] = False
                 if enable_recovery:
@@ -2052,6 +2085,8 @@ def run(
                 release_open_until = 0.0
                 undo_history.clear()
                 last_undo_sample_time = 0.0
+                if paper_demo_buffer is not None:
+                    paper_demo_buffer.discard()
                 if paper_trial is not None:
                     paper_trial.restart_timer(reason="Z reset")
                 print("SCENE_RESET: objects restored; ORIENT UNLOCKED; FR3 ready pose held", flush=True)
@@ -2506,10 +2541,22 @@ def run(
                         libero_check_error_logged = True
                         print(f"[libero] check error: {exc}", flush=True)
                 if ok:
-                    if paper_trial is not None:
+                    if paper_demo_buffer is not None and paper_trial is not None:
+                        saved = paper_demo_buffer.commit_success(run_id=str(paper_trial.run_id))
+                        if saved is not None:
+                            demo_saved += 1
+                        print(
+                            f"[libero] SUCCESS ({libero_checker.problem.language}) "
+                            f"— {demo_saved}/{demo_target}",
+                            flush=True,
+                        )
+                        if demo_saved >= demo_target:
+                            paper_trial.mark_success()
+                            break
+                        libero_success_cooldown_until = time.monotonic() + 1.5
+                        reset_requested[0] = True
+                    elif paper_trial is not None:
                         paper_trial.mark_success()
-                        if paper_demo_buffer is not None:
-                            paper_demo_buffer.commit_success(run_id=str(paper_trial.run_id))
                         print(
                             f"[libero] SUCCESS ({libero_checker.problem.language}) "
                             "— paper trial end",
@@ -2599,16 +2646,13 @@ def run(
                         active=orientation_locked[0],
                     )
                     last_roll_ring_time = time.monotonic()
-            now = time.monotonic()
-            if workspace_cameras is not None and now - last_camera_time >= WORKSPACE_CAMERA_PERIOD_S:
-                camera_name = WORKSPACE_CAMERA_ORDER[camera_cycle_index % len(WORKSPACE_CAMERA_ORDER)]
-                if not _render_workspace_cameras(workspace_cameras, name=camera_name):
-                    print("viewer closed; exiting", flush=True)
-                    break
-                camera_cycle_index += 1
-                last_camera_time = now
             step += 1
     finally:
+        if paper_demo_buffer is not None:
+            try:
+                paper_demo_buffer.close()
+            except Exception as exc:
+                print(f"[paper-exp3] lerobot finalize failed: {exc}", flush=True)
         if paper_trial is not None:
             try:
                 paper_trial.finalize()

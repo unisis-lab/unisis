@@ -2,6 +2,7 @@
 Recording abstractions and backend implementations.
 """
 
+from .api import RecordingSpec, register_standard_recorder
 from .backends import (
     LeRobotDatasetBackend,
     RecordingBackend,
@@ -14,4 +15,6 @@ __all__ = [
     "LeRobotDatasetBackend",
     "RecorderController",
     "RecordingBackend",
+    "RecordingSpec",
+    "register_standard_recorder",
 ]

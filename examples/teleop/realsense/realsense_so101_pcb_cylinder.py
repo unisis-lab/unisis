@@ -99,15 +99,18 @@ GRIPPER_OPEN_RAD = 1.74533
 # SPACE close target as jaw opening (m). 0 → fully shut. Contact is solver-side
 # (GJK + stiff sol_params + PD); do not freeze/bias the command on touch.
 DEFAULT_GRIP_CLOSE_WIDTH_M = 0.0
-# PD close; keep force modest so a 30 mm die is not launched on first contact.
+# PD close. Force used to be ±5 with kv=14, so the jaw crept at ~0.4 rad/s
+# (several seconds to shut). Higher force, less damping: full close ~0.3 s.
 GRIPPER_KP = 90.0
-GRIPPER_KV = 14.0
-GRIPPER_FORCE_LIM = 5.0
+GRIPPER_KV = 6.0
+GRIPPER_FORCE_LIM = 40.0
 # Match shadow-hand teleop: Genesis clamps timeconst to >= 2*substep_dt.
 CONTACT_TIMECONST = 0.008
 # sol_params: timeconst, dampratio, dmin, dmax, width, mid, power
 HARD_SOL_PARAMS = [CONTACT_TIMECONST, 0.8, 0.9, 0.95, 0.001, 0.5, 2.0]
-GRIPPER_JOINT_SLEW_RAD = 0.18
+# Per 30 Hz command tick. Full travel is ~1.9 rad, so 1.0 closes the
+# command in about two ticks instead of crawling for ~0.4 s.
+GRIPPER_JOINT_SLEW_RAD = 1.0
 # Keyboard EE nudges (avoid WASD/QE — those drive the Genesis viewer camera).
 KB_EE_STEP_M = 0.004
 KB_WRIST_STEP_RAD = 0.05
@@ -1036,6 +1039,9 @@ def run(
             camera_lookat=CAMERA_LOOKAT,
             camera_fov=45,
             max_FPS=60,
+            res=(1280, 720),
+            enable_viewer_gui=False,
+            enable_help_text=False,
         ),
         sim_options=SimOptionsConfig(dt=SIM_DT, gravity=(0.0, 0.0, -9.81), substeps=4),
         rigid_options=RigidOptionsConfig(
@@ -1702,11 +1708,12 @@ def run(
         from unisis.engine.data.recording import register_standard_recorder
 
         def _obs_state() -> list[float]:
-            arm = np.asarray(last_arm, dtype=float).reshape(5)
-            return arm.tolist() + [float(last_grip)]
+            arm, grip = _read_sim_arm_grip()
+            return np.asarray(arm, dtype=float).reshape(5).tolist() + [float(grip)]
 
         def _obs_action(_sim: Any, _step: int) -> list[float]:
-            return _obs_state()
+            arm = np.asarray(last_arm, dtype=float).reshape(5)
+            return arm.tolist() + [float(last_grip)]
 
         register_standard_recorder(
             sim,

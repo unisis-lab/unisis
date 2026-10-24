@@ -3,6 +3,7 @@ Recording backend that writes directly through the official LeRobotDataset API.
 """
 
 import os
+import shutil
 from typing import Any, Dict, List, Optional, Type
 
 import numpy as np
@@ -106,9 +107,11 @@ class LeRobotDatasetBackend(RecordingBackend):
             "image_writer_threads": 4,
             "image_writer_processes": 0,
         }
-        if self._resume:
+        local_meta = os.path.isfile(os.path.join(self.root, "meta", "info.json"))
+        if self._resume and local_meta:
             self._dataset = self._dataset_cls.resume(**common_kwargs)
         else:
+            sidecar = self._lift_sidecar_dirs()
             features = self.features
             if features is None:
                 if frame is None:
@@ -124,8 +127,38 @@ class LeRobotDatasetBackend(RecordingBackend):
                 use_videos=self.use_videos,
                 **common_kwargs,
             )
+            self._restore_sidecar_dirs(sidecar)
 
         return self._dataset
+
+    def _lift_sidecar_dirs(self) -> str | None:
+        """Move pre-created scene_init/traces aside so LeRobot can mkdir the root."""
+        if not os.path.isdir(self.root):
+            return None
+        if os.path.isfile(os.path.join(self.root, "meta", "info.json")):
+            return None
+        sidecar = self.root + ".sidecar"
+        if os.path.isdir(sidecar):
+            shutil.rmtree(sidecar)
+        os.rename(self.root, sidecar)
+        return sidecar
+
+    def _restore_sidecar_dirs(self, sidecar: str | None) -> None:
+        if not sidecar or not os.path.isdir(sidecar):
+            return
+        for name in ("meta", "debug_traces"):
+            src = os.path.join(sidecar, name)
+            if not os.path.isdir(src):
+                continue
+            dst = os.path.join(self.root, name)
+            os.makedirs(dst, exist_ok=True)
+            for entry in os.listdir(src):
+                src_entry = os.path.join(src, entry)
+                dst_entry = os.path.join(dst, entry)
+                if os.path.exists(dst_entry):
+                    continue
+                shutil.move(src_entry, dst_entry)
+        shutil.rmtree(sidecar, ignore_errors=True)
 
     @staticmethod
     def _normalize_numeric_list(value: Any) -> np.ndarray:
@@ -154,6 +187,20 @@ class LeRobotDatasetBackend(RecordingBackend):
             image = image.astype(np.uint8)
         return image
 
+    def _fit_image(self, feature_key: str, value: Any) -> Any:
+        image = self._normalize_image(value)
+        if image is None:
+            return None
+        shape = (self.features or {}).get(feature_key, {}).get("shape")
+        if not shape or len(shape) < 2:
+            return image
+        height, width = int(shape[0]), int(shape[1])
+        if int(image.shape[0]) == height and int(image.shape[1]) == width:
+            return image
+        import cv2
+
+        return cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
+
     def _frame_from_step(
         self,
         observation: Dict[str, Any],
@@ -175,9 +222,8 @@ class LeRobotDatasetBackend(RecordingBackend):
             )
 
         for image_key, image_value in images.items():
-            frame[f"observation.images.{image_key}"] = self._normalize_image(
-                image_value
-            )
+            full_key = f"observation.images.{image_key}"
+            frame[full_key] = self._fit_image(full_key, image_value)
 
         return frame
 
@@ -193,6 +239,14 @@ class LeRobotDatasetBackend(RecordingBackend):
         frame = self._frame_from_step(observation, action, language_instruction)
         dataset = self._ensure_dataset(frame=frame)
         dataset.add_frame(frame)
+
+    def discard_episode(self) -> None:
+        dataset = self._dataset
+        if dataset is None:
+            return
+        clear = getattr(dataset, "clear_episode_buffer", None)
+        if callable(clear) and dataset.has_pending_frames():
+            clear(delete_images=True)
 
     def finish_episode(self) -> int:
         if self._dataset is None:

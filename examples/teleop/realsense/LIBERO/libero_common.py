@@ -173,6 +173,11 @@ def make_libero_scene_runner(
             franka_base_z=float(np.asarray(franka_base_pos, dtype=float)[2]),
             scene_yaml=scene_yaml,
             auto_reset_on_success=not bool(args.no_auto_reset),
+            reach_z_low_rel=(
+                0.0
+                if float(np.asarray(franka_base_pos, dtype=float)[2]) <= 0.35
+                else None
+            ),
         )
 
     return main

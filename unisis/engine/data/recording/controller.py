@@ -2,6 +2,7 @@
 Recorder controller that connects a collector, backend, and Unisis step hooks.
 """
 
+import time
 from typing import Any, Callable, Dict, Optional
 
 

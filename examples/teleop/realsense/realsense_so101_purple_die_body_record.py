@@ -60,7 +60,7 @@ from realsense_so101_purple_die import (  # noqa: E402
     add_so101_purple_die_scene,
     load_lerobot_episode_actions,
     register_observation_cameras,
-    teleport_die,
+    sample_die_pose,
     teleport_tray,
 )
 from unisis import Unisis  # noqa: E402
@@ -93,6 +93,10 @@ BODY_SUCCESS_GRIP_OPEN_FRAC = 0.55
 RESUME_PALM_IMAGE_Y_MAX = 0.5
 # Basic training: keep the tray fixed (no random re-roll).
 LOCK_TRAY_POSE = True
+# Face 4 up, yaw 0. Mesh +Z is 4; do not roll a random face or yaw.
+_DIE_UPRIGHT_QUAT = (1.0, 0.0, 0.0, 0.0)
+# Same table XY as the upright episode just recorded. Every reset uses this.
+_DIE_FIXED_XY = (0.09646803140640259, 0.13953366875648499)
 
 
 def _entity_quat(entity: Any) -> np.ndarray | None:
@@ -105,6 +109,23 @@ def _entity_quat(entity: Any) -> np.ndarray | None:
     if hasattr(entity, "get_rotation"):
         return _to_np4(entity.get_rotation())
     return None
+
+
+def _place_die_upright(
+    die: Any,
+    *,
+    table_z: float,
+    rng: np.random.Generator | None = None,
+    xy: tuple[float, float] | None = None,
+) -> tuple[float, float]:
+    """Keep a table XY (or sample a new one) and force the upright orientation."""
+    if xy is None:
+        x, y, _quat = sample_die_pose(rng)
+    else:
+        x, y = float(xy[0]), float(xy[1])
+    z = float(table_z) + float(DIE_HALF_M)
+    _apply_entity_pose(die, pos=[x, y, z], quat=_DIE_UPRIGHT_QUAT)
+    return float(x), float(y)
 
 
 def _apply_entity_pose(
@@ -530,13 +551,13 @@ class So101DieBodyRecord:
         for die in self._dice:
             if die is None:
                 continue
-            x, y, quat = teleport_die(
-                die, table_z=self._table_z, rng=_DIE_RESPAWN_RNG
+            x, y = _place_die_upright(
+                die, table_z=self._table_z, xy=_DIE_FIXED_XY
             )
             die_id = getattr(die, "id", None) or getattr(die, "name", "?")
             print(
                 f"[BODY-RECORD] respawn die={die_id} "
-                f"xy=[{x:.3f},{y:.3f}] quat={np.round(quat, 3).tolist()}",
+                f"xy=[{x:.3f},{y:.3f}] upright face4 yaw0",
                 flush=True,
             )
         reset_arm = self._api.get("reset_arm_home")
@@ -800,6 +821,14 @@ def run(
         )
         if LOCK_TRAY_POSE and replay_episode is None:
             body_record._snap_tray_fixed()
+            for die in list(scene_holder.get("dice") or []):
+                if die is None:
+                    continue
+                _place_die_upright(
+                    die,
+                    table_z=DIE_TABLE_Z,
+                    xy=_DIE_FIXED_XY,
+                )
         ext = replay_ext_holder.get("ext")
         if ext is not None and hasattr(ext, "set_scene_props"):
             ext.set_scene_props(
@@ -872,6 +901,8 @@ def run(
         # sim-clock sampling made LeRobot 30 fps videos ~4× too fast to train on.
         record_clock="wall",
         resume=True,
+        # Encode both cameras once at the end. Per-episode AV1 froze the viewer.
+        batch_encoding_size=32,
     )
 
     print(
@@ -882,23 +913,31 @@ def run(
         f"success=die resting in tray + open grip ≥{SUCCESS_HOLD_S:.1f}s",
         flush=True,
     )
-    run_so101_teleop(
-        port,
-        hand,
-        show_viewer=show_viewer,
-        synthetic=synthetic,
-        max_steps=max_steps,
-        scene_builder=_scene_builder,
-        initial_arm=FOLDED_ARM,
-        enable_keyboard_ee=True,
-        grip_close_width_m=GRIP_CLOSE_WIDTH_M,
-        enable_unity_sync=True,
-        after_create_scene=_after_create,
-        teleop_extension=body_record,
-        recording_spec=recording_spec,
-        recording_camera_handles=scene_holder["record_handles"],
-        record_max_success_episodes=record_n,
-    )
+    try:
+        run_so101_teleop(
+            port,
+            hand,
+            show_viewer=show_viewer,
+            synthetic=synthetic,
+            max_steps=max_steps,
+            scene_builder=_scene_builder,
+            initial_arm=FOLDED_ARM,
+            enable_keyboard_ee=True,
+            grip_close_width_m=GRIP_CLOSE_WIDTH_M,
+            enable_unity_sync=True,
+            after_create_scene=_after_create,
+            teleop_extension=body_record,
+            recording_spec=recording_spec,
+            recording_camera_handles=scene_holder["record_handles"],
+            record_max_success_episodes=record_n,
+        )
+    finally:
+        fin = body_record._api.get("record_finalize")
+        if callable(fin):
+            try:
+                fin()
+            except Exception:
+                pass
 
 
 def main() -> None:

@@ -113,7 +113,7 @@ def main() -> None:
         raise RuntimeError(f"summary/meta missing scene: {run_path}")
     scene_yaml = resolve_scene_yaml(scene_name)
     add_scene, doc = build_add_scene_from_yaml(scene_yaml)
-    camera_pos, camera_lookat = _camera_from_doc(doc)
+    camera_pos, camera_lookat, camera_up = _camera_from_doc(doc)
 
     t = np.asarray(data["t"], dtype=np.float64).reshape(-1)
     robot_q = np.asarray(data["robot_qpos"], dtype=np.float64)
@@ -142,6 +142,7 @@ def main() -> None:
         camera=CameraConfig(
             camera_pos=camera_pos,
             camera_lookat=camera_lookat,
+            camera_up=camera_up,
             camera_fov=45,
             max_FPS=60,
             res=(960, 720),
