@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "(python_full_version >= '3.14' and platform_machine == 'AMD64' and sys_platform == 'linux') or (python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux')",
@@ -4388,17 +4388,10 @@ wheels = [
 name = "unisis"
 version = "0.1.0"
 source = { editable = "." }
+default-groups = ["simulation"]
 dependencies = [
-    { name = "genesis-world" },
-    { name = "grpcio" },
-    { name = "imgui-bundle" },
-    { name = "lerobot", extra = ["dataset", "viz"] },
-    { name = "mediapipe" },
-    { name = "openai" },
-    { name = "opencv-python" },
-    { name = "pytest" },
-    { name = "pyyaml" },
-    { name = "torch" },
+    { name = "numpy" },
+    { name = "pydantic" },
 ]
 
 [package.optional-dependencies]
@@ -4435,11 +4428,35 @@ newton = [
     { name = "usd-core" },
     { name = "warp-lang" },
 ]
+rpc = [
+    { name = "grpcio" },
+    { name = "protobuf" },
+]
 train = [
     { name = "lerobot", extra = ["training"] },
     { name = "onnxruntime" },
     { name = "rsl-rl-lib" },
     { name = "tensorboard" },
+]
+
+[package.dev-dependencies]
+simulation = [
+    { name = "genesis-world" },
+    { name = "grpcio" },
+    { name = "imgui-bundle" },
+    { name = "lerobot", extra = ["dataset", "viz"] },
+    { name = "mediapipe" },
+    { name = "openai" },
+    { name = "opencv-python" },
+    { name = "pytest" },
+    { name = "pyyaml" },
+    { name = "torch" },
+]
+workflow-dev = [
+    { name = "grpcio-tools" },
+    { name = "pytest" },
+    { name = "pyyaml" },
+    { name = "ruff" },
 ]
 
 [package.metadata]
@@ -4449,39 +4466,53 @@ requires-dist = [
     { name = "easydict", marker = "extra == 'libero'", specifier = ">=1.9" },
     { name = "einops", marker = "extra == 'libero'", specifier = ">=0.7.0" },
     { name = "future", marker = "extra == 'libero'", specifier = ">=0.18.2" },
-    { name = "genesis-world", specifier = "==1.4.3" },
-    { name = "grpcio", specifier = ">=1.80.0" },
+    { name = "grpcio", marker = "extra == 'rpc'", specifier = ">=1.80,<2" },
     { name = "grpcio-tools", marker = "extra == 'dev'", specifier = ">=1.80.0" },
     { name = "gym", marker = "extra == 'libero'", specifier = ">=0.25,<1" },
     { name = "huggingface-hub", marker = "extra == 'libero'", specifier = ">=0.26.0" },
-    { name = "imgui-bundle", specifier = ">=1.92.601" },
     { name = "laya-mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'agentic-robotic'", git = "ssh://git@github.com/embosys/laya-mlx.git?rev=0a859518634112655cb97c745dbf04f5191aaf13" },
-    { name = "lerobot", extras = ["dataset", "viz"], specifier = ">=0.6.1" },
     { name = "lerobot", extras = ["training"], marker = "extra == 'train'", specifier = ">=0.6.1" },
-    { name = "mediapipe", specifier = ">=0.10.33" },
     { name = "mujoco", marker = "python_full_version < '3.14' and extra == 'newton'", specifier = "~=3.12.0" },
     { name = "mujoco", marker = "extra == 'libero'", specifier = ">=3.1.0" },
     { name = "mujoco-warp", marker = "python_full_version < '3.14' and extra == 'newton'", specifier = "~=3.12.0" },
     { name = "newton", marker = "extra == 'newton'", specifier = "==1.6.0" },
+    { name = "numpy", specifier = ">=1.26,<3" },
     { name = "onnxruntime", marker = "extra == 'train'", specifier = ">=1.24.2" },
-    { name = "openai", specifier = ">=2.37.0" },
-    { name = "opencv-python", specifier = ">=4.13.0.92" },
-    { name = "pytest", specifier = ">=9.0.3" },
+    { name = "protobuf", marker = "extra == 'rpc'", specifier = ">=6.31.1,<7" },
+    { name = "pydantic", specifier = ">=2.9,<3" },
     { name = "pytest-forked", marker = "extra == 'dev'", specifier = ">=1.6.0" },
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.8.0" },
-    { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "robosuite", marker = "extra == 'libero'", specifier = ">=1.4.0,<1.5" },
     { name = "rsl-rl-lib", marker = "extra == 'go2'", specifier = "==2.2.4" },
     { name = "rsl-rl-lib", marker = "extra == 'train'", specifier = "==2.2.4" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.14" },
     { name = "safetensors", marker = "extra == 'libero'", specifier = ">=0.4.0" },
     { name = "tensorboard", marker = "extra == 'train'", specifier = ">=2.20.0" },
-    { name = "torch", specifier = ">=2.8" },
     { name = "transformers", marker = "extra == 'libero'", specifier = ">=4.44.0" },
     { name = "usd-core", marker = "extra == 'newton'", specifier = ">=25.5" },
     { name = "warp-lang", marker = "extra == 'newton'", specifier = ">=1.12.0" },
 ]
-provides-extras = ["agentic-robotic", "dev", "go2", "newton", "train", "libero"]
+provides-extras = ["rpc", "agentic-robotic", "dev", "go2", "newton", "train", "libero"]
+
+[package.metadata.requires-dev]
+simulation = [
+    { name = "genesis-world", specifier = "==1.4.3" },
+    { name = "grpcio", specifier = ">=1.80.0" },
+    { name = "imgui-bundle", specifier = ">=1.92.601" },
+    { name = "lerobot", extras = ["dataset", "viz"], specifier = ">=0.6.1" },
+    { name = "mediapipe", specifier = ">=0.10.33" },
+    { name = "openai", specifier = ">=2.37.0" },
+    { name = "opencv-python", specifier = ">=4.13.0.92" },
+    { name = "pytest", specifier = ">=9.0.3" },
+    { name = "pyyaml", specifier = ">=6.0.3" },
+    { name = "torch", specifier = ">=2.8" },
+]
+workflow-dev = [
+    { name = "grpcio-tools", specifier = ">=1.80" },
+    { name = "pytest", specifier = ">=9,<10" },
+    { name = "pyyaml", specifier = ">=6" },
+    { name = "ruff", specifier = ">=0.14" },
+]
 
 [[package]]
 name = "urllib3"

@@ -3,11 +3,62 @@
 
 Unisis: A unified platform for embodied intelligence that enables simulation, rendering, synthesis, learning, validation, and deployment.
 
+## Install with an AI agent
+
+Copy this prompt into your coding agent in the environment where you want to use
+Unisis. The agent inspects that environment, asks only about missing goals or
+engine preferences, and installs the dependencies needed for your choice.
+
+```text
+Install and verify Unisis in this environment. Execute the setup, rather than
+only giving me instructions. Repository: https://github.com/unisis-lab/unisis
+
+1. Reuse the current checkout if it is this repository, preserving local changes.
+   Otherwise clone into a suitable new directory, using my requested revision or
+   the default branch. Read its README and dependency manifests first; for learning
+   workflows also read .agents/skills/unisis-workflows/SKILL.md and
+   docs/workflows/README.md. Follow the checked-out version's instructions.
+2. Inspect the current OS, architecture, Python/uv, available GPU and drivers,
+   existing environments and installed dependencies yourself. Do not ask me to
+   repeat information available locally. Do not install packages during discovery.
+3. Use any purpose and engine preference I already supplied. If missing, ask what
+   I want to do (for example simulation/rendering, data collection, policy
+   inference, training/evaluation, or just the CLI) and, where relevant, which
+   supported engine I prefer. If I am unsure, recommend a suitable option based
+   on this machine and my goal. Ask only unresolved questions and wait for my
+   answer before installing. LIBERO is a benchmark using native MuJoCo, not an
+   interchangeable simulation engine; do not assume I want LIBERO or SmolVLA.
+4. Explain the smallest supported dependency selection for that goal, then install
+   it. Do not default to all extras or all workflow profiles. Check actual manifest
+   boundaries: if a requested engine shares a larger dependency bundle, explain
+   that limitation and ask before expanding beyond my selected scope.
+   For CLI-only use, preserve the root .venv and run from the repository root:
+   UV_PROJECT_ENVIRONMENT=.venv-workflows uv sync --locked --no-default-groups
+   For workflows, add only the profiles needed for the selected operation using
+   uv sync --locked --project profiles/<profile>. Do not carry the CLI's
+   UV_PROJECT_ENVIRONMENT override into profile commands or merge profile venvs.
+   Root uv sync includes the simulation group; use it only when that bundle fits
+   my choice. Preserve lockfiles and existing environments; do not silently
+   replace an environment with a different dependency selection.
+5. Verify only the selected features, starting with cheap checks. For the CLI,
+   check .venv-workflows/bin/unisis --help, capabilities and the relevant schemas
+   and example configs. For an installed native LIBERO runtime, follow the guide's
+   reset/render/step check (macOS uses MUJOCO_GL=glfw). For another engine, run its
+   documented minimal smoke check. Installing dependencies alone does not prove
+   that rendering, a model, or an end-to-end workflow works. Do not download model
+   weights or start training unless my selected task requires and authorizes it.
+6. Use writable caches as needed, without deleting existing caches. Reuse existing
+   authentication without requesting or printing secrets. Report concrete platform,
+   permission or dependency blockers instead of changing locks to bypass them.
+   Finish with installation paths, checks actually run and their results, anything
+   still unverified, and the next command for my selected goal.
+```
+
 ## Installation
 
 ### Prerequisites
 
-**Important:** Before installing unisis, please follow the [official PyTorch installation guide](https://pytorch.org/get-started/locally/) to install PyTorch for your specific platform (CPU/GPU, OS, CUDA version, etc.). This ensures you get the correct PyTorch version optimized for your hardware.
+**For the simulation environment:** Before installing the simulation dependencies, please follow the [official PyTorch installation guide](https://pytorch.org/get-started/locally/) to install PyTorch for your specific platform (CPU/GPU, OS, CUDA version, etc.). This ensures you get the correct PyTorch version optimized for your hardware.
 
 ### Basic Installation
 
@@ -102,7 +153,8 @@ uv run python examples/basic/record_lerobot_g.py
 
 For synthesis workflows, use `UnisisBaseEnv.start_dataset_recording()` (see
 `examples/synthesis/recorder/record_cube_dataset.py`). The custom recorder,
-exporter, and `unisis` CLI have been removed.
+exporter, and legacy recording CLI have been removed. The `unisis` command now
+provides experiment workflows; it does not replace the recording Python APIs.
 
 To visualize a recorded dataset:
 
@@ -126,6 +178,16 @@ uv run --extra train --with 'lerobot[smolvla]>=0.6.1' python examples/synthesis/
 ```bash
 CFLAGS="-fno-define-target-os-macros" uv sync --all-extras
 ```
+
+## Experiment workflows
+
+`unisis.workflows` provides native LIBERO evaluation, policy rollout collection,
+SmolVLA checkpoint fine-tuning, and isolated policy workers. After the lightweight
+installation above, run `.venv-workflows/bin/unisis --help` and see
+[the workflow guide](docs/workflows/README.md) for profiles,
+examples, data contracts and current limits. Default `uv sync` still installs
+the simulation dependencies; `uv sync --no-default-groups` installs only the
+lightweight core. Wheel installs also use the lightweight core.
 
 ## Unity Integration
 

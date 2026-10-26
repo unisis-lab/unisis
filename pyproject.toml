@@ -8,7 +8,17 @@ version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = [
+dependencies = ["numpy>=1.26,<3", "pydantic>=2.9,<3"]
+
+[[tool.uv.index]]
+url = "https://mirrors.ustc.edu.cn/pypi/simple"
+default = true
+
+[project.scripts]
+unisis = "unisis.cli:main"
+
+[dependency-groups]
+simulation = [
     "torch>=2.8",
     "pyyaml>=6.0.3",
     "mediapipe>=0.10.33",
@@ -21,11 +31,14 @@ dependencies = [
     "pytest>=9.0.3",
 ]
 
-[[tool.uv.index]]
-url = "https://mirrors.ustc.edu.cn/pypi/simple"
-default = true
+workflow-dev = ["pytest>=9,<10", "ruff>=0.14", "grpcio-tools>=1.80", "pyyaml>=6"]
+
+[tool.uv]
+default-groups = ["simulation"]
 
 [project.optional-dependencies]
+rpc = ["grpcio>=1.80,<2", "protobuf>=6.31.1,<7"]
+
 agentic-robotic = [
     "laya-mlx==0.2.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
@@ -70,7 +83,7 @@ libero = [
 laya-mlx = { git = "ssh://git@github.com/embosys/laya-mlx.git", rev = "0a859518634112655cb97c745dbf04f5191aaf13" }
 
 [tool.setuptools.packages.find]
-include = ["unisis"]
+include = ["unisis", "unisis.*"]
 
 [tool.setuptools.package-data]
 unisis = [
@@ -80,6 +93,10 @@ unisis = [
     "validation/reference_default_template.yaml",
 ]
 
+"unisis.workflows.policies.proto" = ["*.proto"]
+
+[tool.pytest.ini_options]
+markers = ["integration: requires optional simulation or training dependencies"]
 
 [tool.ruff]
 respect-gitignore = true

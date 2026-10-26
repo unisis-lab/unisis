@@ -243,3 +243,6 @@ TODO.md
 
 # Local LeRobot / SmolVLA datasets from --auto recording
 datasets/
+
+# Separate lightweight CLI environment
+.venv-workflows/

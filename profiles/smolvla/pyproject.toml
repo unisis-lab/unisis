@@ -1,0 +1,15 @@
+[project]
+name = "unisis-smolvla-runtime"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "unisis[rpc]",
+  "lerobot[smolvla]==0.6.1",
+]
+
+[tool.uv.sources]
+unisis = {path = "../..", editable = true}
+
+[tool.unisis.runtime]
+description = "LeRobot SmolVLA inference example"
+capabilities = ["policy"]
