@@ -69,7 +69,7 @@ class StateDataCollector:
         """
         try:
             state = {
-                "timestamp": float(scene.t),
+                "timestamp": float(scene.get_time().max().item()),
                 "frame_id": scene.sim.cur_step_global,
                 "entities": [],
             }
