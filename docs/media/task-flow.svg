@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="240" viewBox="0 0 1200 240" role="img" aria-labelledby="title desc">
+  <title id="title">From task code to simulation outputs</title>
+  <desc id="desc">Python task code enters Unisis. Physics produces rendered views or datasets.</desc>
+  <rect width="1200" height="240" rx="12" fill="#132A2F"/>
+  <g fill="#F5F4EF" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="48" font-weight="600">
+    <text x="64" y="134">Task code</text>
+    <text x="475" y="134">Unisis</text>
+    <text x="815" y="104">Render</text>
+    <text x="815" y="170">Record</text>
+  </g>
+  <g fill="none" stroke="#74C7B5" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M365 120 H430 M416 106 L430 120 L416 134"/>
+    <path d="M655 120 H715 V90 H775 M761 76 L775 90 L761 104"/>
+    <path d="M715 120 V156 H775 M761 142 L775 156 L761 170"/>
+  </g>
+</svg>

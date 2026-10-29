@@ -1,0 +1,31 @@
+{
+  "agent": "pi",
+  "provider": "openai",
+  "model": "gpt-6-astra",
+  "task": "Put the alphabet soup can into the basket. Leave the other groceries where they are.",
+  "tool_calls": [
+    {
+      "tool": "read",
+      "path": "/Users/elvizlai/.agents/skills/ponytail/SKILL.md"
+    },
+    {
+      "tool": "read",
+      "path": "examples/lab/franka_0_alphabet_soup_basket.yaml"
+    },
+    {
+      "tool": "read",
+      "path": "examples/synthesis/demo/franka_alphabet_soup_basket_demo.py"
+    },
+    {
+      "tool": "read",
+      "path": "examples/benchmarks/manipulation/validate_alphabet_soup_basket.py"
+    },
+    {
+      "tool": "write",
+      "path": "output/readme_demo/agent_task.py"
+    }
+  ],
+  "generated_script": "agent_task.py",
+  "script_sha256": "476879f4d7c781a0c2b9ad48394c2a6898e64cb016a425b8956331aa0fe9cb5f",
+  "execution": "Generated task is executed by Unisis; no model inference at individual physics steps."
+}
