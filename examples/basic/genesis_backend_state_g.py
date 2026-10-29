@@ -9,8 +9,8 @@ physics and Unisis step count (Genesis ``scene.t`` stays 0 after reset).
 Note: Genesis updates its registered initial state when you call ``reset(state)``; run the
 no-arg reset test before ``reset_backend_state(captured_state)`` if you need both behaviors.
 
-Requires Genesis extra:
-  uv sync --extra genesis
+Requires the default simulation dependency group:
+  uv sync
 
 Run from repo root (headless, CPU):
   uv run python examples/basic/genesis_backend_state_g.py

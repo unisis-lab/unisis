@@ -130,18 +130,24 @@ def test_libero_direct_object_on_object_init_relations_are_preserved() -> None:
     assert mismatches == []
 
 
-def test_libero_spatial_bowl_on_ramekin_uses_libero_stack_height() -> None:
-    positions = _entity_positions(
+def test_libero_spatial_bowl_on_ramekin_uses_stabilized_initial_pose() -> None:
+    scene_path = (
         SCENE_ROOT
         / "libero_spatial"
         / "pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate.yaml"
     )
+    positions = _entity_positions(scene_path)
 
+    # 9aa73a3 lowered this scene's bowl and added settling after generation.
+    # The generator's nominal LIBERO stack offset is not this calibrated pose.
+    assert positions["akita_black_bowl_1"][2] == 0.85
     dz = (
         positions["akita_black_bowl_1"][2]
         - positions["glazed_rim_porcelain_ramekin_1"][2]
     )
-    assert round(dz, 6) == 0.075185
+    assert round(dz, 6) == 0.049655
+    scene = yaml.safe_load(scene_path.read_text(encoding="utf-8"))
+    assert scene["metadata"]["pre_task_settle_steps"] == 200
 
 
 def test_libero_non_stacked_objects_do_not_start_embedded() -> None:

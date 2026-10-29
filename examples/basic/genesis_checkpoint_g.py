@@ -5,8 +5,8 @@ A box falls under gravity; we snapshot physics at ``--steps-before``, advance fu
 then :meth:`~unisis.engine.unisis.Unisis.load_checkpoint` and verify the box pose matches
 the snapshot (Unisis entities refreshed from the backend).
 
-Requires Genesis extra:
-  uv sync --extra genesis
+Requires the default simulation dependency group:
+  uv sync
 
 Run from repo root (headless, CPU):
   uv run python examples/basic/genesis_checkpoint_g.py

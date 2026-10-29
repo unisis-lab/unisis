@@ -7,13 +7,13 @@
 终端 1（感知）：
 
 ```bash
-bash /Users/wt/Documents/Projects/ego-human-demonstration/run_native_demo.sh
+bash /path/to/ego-human-demonstration/run_native_demo.sh
 ```
 
 终端 2（录 50 条成功，纯仿真）：
 
 ```bash
-SO101_LOCAL_DISABLE=1 bash scripts/run_so101_purple_die_body_record.sh --record 50
+SO101_LOCAL_DISABLE=1 uv run python -m examples.teleop.realsense.realsense_so101_purple_die_body_record --record 50
 ```
 
 数据目录：`datasets/local/so101_purple_die_body`  

@@ -4,8 +4,8 @@ Minimal Genesis bolt-into-nut thread test (no Unisis).
 Loads ``bolt_leadin.stl`` + ``nut_leadin.stl``, places them with ``set_pos``,
 then drives the free bolt with velocity spin and optional helical z lead.
 
-Requires Genesis extra:
-  uv sync --extra genesis
+Requires the default simulation dependency group:
+  uv sync
 
 Run from repo root:
   uv run python examples/basic/genesis_bolt_nut_screw_g.py

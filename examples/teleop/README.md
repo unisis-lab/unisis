@@ -1,6 +1,10 @@
-"""Teleoperation examples, grouped by input modality.
+# 遥操作：按输入方式选择
 
-Current modalities under this tree:
+Teleoperation examples, grouped by input modality.
+
+输入方式与条件：
+
+- `webcam_shadow_hand_g.py`：普通 webcam + MediaPipe，使用 `--openpose-teleop` 开启相机模式；也支持脚本手指动作。
 
 - ``realsense/`` — external RealSense tracker UDP (body/hand stream) → robot IK.
   Includes Franka / dual-hand PCB demos and ``LIBERO/`` scene variants.
@@ -23,8 +27,8 @@ Quick starts (repo root, CPU):
     uv run python examples/teleop/realsense/realsense_so101_purple_die.py
 
     # Paper: body/hand RealSense → sim IK → USB follower (no leader arm)
-    # Terminal A: bash /Users/wt/Documents/Projects/ego-human-demonstration/run_native_demo.sh
-    bash scripts/run_so101_purple_die_body_teleop.sh
+    # 先启动外部 ego-human-demonstration 追踪器，再运行纯仿真录制：
+    SO101_LOCAL_DISABLE=1 uv run python -m examples.teleop.realsense.realsense_so101_purple_die_body_record --record 50
 
     # RealSense UDP dual Inspire hands + cardboard box on PCB
     uv run python examples/teleop/realsense/realsense_shadow_hand_pcb_cylinder.py
@@ -43,4 +47,6 @@ Quick starts (repo root, CPU):
     # Other LIBERO suites (goal / object / libero_90) — not mixed with libero_10
     bash examples/teleop/anyteleop/run_anyteleop_libero.sh bowl_plate
     bash examples/teleop/realsense/run_msteleop_libero.sh bowl_plate
-"""
+
+体感录制的操作和数据格式见 [紫骰子录制说明](realsense/README_purple_die_body_record.md)。
+外部追踪器不随本仓库提供；MSTeleop 启动脚本可通过 `MSTELEOP_TRACKER` 指定其入口路径。

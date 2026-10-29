@@ -7,13 +7,14 @@ arm is driven by RealSense body teleop (not Genesis auto pick-place). Success = 
 Launch (repo root)::
 
     # Terminal 1 — tracker
-    bash /Users/wt/Documents/Projects/ego-human-demonstration/run_native_demo.sh
+    bash /path/to/ego-human-demonstration/run_native_demo.sh
 
     # Terminal 2 — record 50 successes (sim-only OK)
-    SO101_LOCAL_DISABLE=1 bash scripts/run_so101_purple_die_body_record.sh --record 50
+    SO101_LOCAL_DISABLE=1 uv run python -m examples.teleop.realsense.realsense_so101_purple_die_body_record --record 50
 
 Dataset: ``datasets/local/so101_purple_die_body`` (separate from auto-pick dataset).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -35,10 +36,14 @@ from realsense_so101_pcb_cylinder import (  # noqa: E402
     GRIPPER_CLOSED_RAD,
     GRIPPER_OPEN_RAD,
     SO101_URDF,
+)
+from realsense_so101_pcb_cylinder import (
     run as run_so101_teleop,
 )
 from realsense_so101_purple_die import (  # noqa: E402
+    _DIE_RESPAWN_RNG,
     DIE_HALF_M,
+    DIE_OBJ,
     DIE_TABLE_Z,
     GRIP_CLOSE_WIDTH_M,
     OBS_CAM_RES,
@@ -48,13 +53,11 @@ from realsense_so101_purple_die import (  # noqa: E402
     RECORD_OUTPUT_DIR,
     RECORD_TASK,
     REPLAY_SPEED,
-    DIE_OBJ,
     TRAY_OBJ,
     TRAY_SUCCESS_HALF_M,
     TRAY_SUCCESS_Z_MIN_M,
     TRAY_XY,
     So101LerobotDatasetReplay,
-    _DIE_RESPAWN_RNG,
     _to_np3,
     _to_np4,
     add_so101_purple_die_scene,
@@ -63,6 +66,7 @@ from realsense_so101_purple_die import (  # noqa: E402
     sample_die_pose,
     teleport_tray,
 )
+
 from unisis import Unisis  # noqa: E402
 
 # Separate repo so body demos never mix with Genesis auto-pick data.
@@ -80,9 +84,13 @@ def _existing_episode_count() -> int:
     if not info_path.is_file():
         return 0
     try:
-        return int(json.loads(info_path.read_text(encoding="utf-8")).get("total_episodes") or 0)
+        return int(
+            json.loads(info_path.read_text(encoding="utf-8")).get("total_episodes") or 0
+        )
     except (OSError, ValueError, TypeError):
         return 0
+
+
 SUCCESS_HOLD_S = 1.0  # die must stay clearly in tray this long before commit
 # Resting die center ≈ table_z + DIE_HALF_M. Cap well below hover-above-tray
 # (shared die_in_tray allows +13 cm — that fired while still gripped).
@@ -551,9 +559,7 @@ class So101DieBodyRecord:
         for die in self._dice:
             if die is None:
                 continue
-            x, y = _place_die_upright(
-                die, table_z=self._table_z, xy=_DIE_FIXED_XY
-            )
+            x, y = _place_die_upright(die, table_z=self._table_z, xy=_DIE_FIXED_XY)
             die_id = getattr(die, "id", None) or getattr(die, "name", "?")
             print(
                 f"[BODY-RECORD] respawn die={die_id} "
@@ -626,9 +632,7 @@ class So101DieBodyRecord:
             return
         if self._trace is not None:
             self._trace.write(
-                _pose_trace_row(
-                    self._api, self._dice, self._tray, mode="record"
-                )
+                _pose_trace_row(self._api, self._dice, self._tray, mode="record")
             )
         now = time.monotonic()
         if self._die_success_now():
@@ -652,8 +656,7 @@ class So101BodySceneReplay:
     """Joint replay + restore recorded die/tray poses at start and on Z."""
 
     help_line = (
-        "BODY-REPLAY: joints + scene_init poses; Z restarts episode; "
-        "RealSense ignored"
+        "BODY-REPLAY: joints + scene_init poses; Z restarts episode; RealSense ignored"
     )
     finished_message = "[BODY-REPLAY] stopped; exiting control loop"
 
@@ -738,7 +741,9 @@ class So101BodySceneReplay:
                         "cursor": round(cursor, 3),
                         "q_ref": _round_list(
                             self._joint._actions[
-                                int(min(max(cursor, 0.0), len(self._joint._actions) - 1))
+                                int(
+                                    min(max(cursor, 0.0), len(self._joint._actions) - 1)
+                                )
                             ],
                             6,
                         ),
