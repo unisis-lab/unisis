@@ -2,6 +2,7 @@
 
 这里包含入门示例、完整工作流、硬件实验和诊断工具。先按下表选择任务，
 再查看对应目录说明。命令均从仓库根目录运行。
+本轮整理的运行结果、修复记录和未覆盖条件见 [覆盖验证](VALIDATION.md)。
 
 ## 从这里开始
 
@@ -9,12 +10,14 @@
 | --- | --- | --- |
 | 看最小刚体仿真 | `uv run python -m examples.basic.stack_cubes_gnp -b g -c -v` | 默认仿真环境；打开窗口 |
 | 录制 LeRobot 数据 | `uv run python -m examples.basic.record_lerobot_g --cpu --frames 60` | 默认仿真环境 |
-| 操作 Franka 机械臂 | `uv run python -m examples.ik.ik_franka_control_g` | Genesis 和交互窗口 |
+| 操作 Franka 机械臂 | `uv run python -m examples.teleop.agentic.keyboard_teleop` | Genesis 和交互窗口 |
 | 看机器人模型和策略 | `examples/robot/`，见下方机器人索引 | 模型资源；行走还需要对应 checkpoint |
 | 做抓取、放置、堆叠 | [synthesis/](synthesis/README.md) | Genesis、场景资源 |
 | 用相机遥操作 | [teleop/](teleop/README.md) | 按入口准备 webcam、RealSense 或外部追踪器 |
-| 用键盘或 LLM 控制 | [AgenticRobotic/](AgenticRobotic/README.md) | 键盘模式无需 LLM；AI 模式另配模型 |
+| 用键盘或 LLM 控制 | [teleop/agentic/](teleop/agentic/README.md) | 键盘模式无需 LLM；AI 模式另配模型 |
 | 运行原生 LIBERO 评估、采集、微调 | [workflows 配置与运行说明](../docs/workflows/README.md) | 独立运行环境和策略模型 |
+| 排查后端、抓取和 Agent 问题 | [diagnostics/](diagnostics/README.md) | 根据工具准备场景、模型或数据 |
+| 调用学习策略 | [policies/](policies/README.md) | 可先跑无模型的 mock smoke |
 | 检查物理行为和性能 | [benchmarks/](benchmarks/README.md) | 对应后端；部分用例需要 GPU |
 | 录制视频、抽帧、制作插图 | [paper_tools/](paper_tools/README.md) | 已有场景、任务脚本或视频 |
 
@@ -29,24 +32,23 @@ Newton 另用 `uv sync --extra newton`；模型依赖按各入口说明安装。
 
 | 目录 | 职责 |
 | --- | --- |
-| `basic/` | 小型物理场景、状态保存与录制入门 |
+| `basic/` | 小型物理场景与录制入门 |
 | `robot/` | 机器人模型、行走策略、机器人专属 IK；共享策略实现放 `runners/` |
 | `ik/` | Franka IK、交互控制与抓取入门 |
 | `sensors/tactile/` | 触觉传感器、抓取与可视化 |
-| `teleop/` | 按 webcam / RealSense / AnyTeleop 输入方式组织遥操作 |
-| `AgenticRobotic/` | 键盘、LLM 驱动的操作流程及其 `ai/` 支持代码 |
+| `teleop/` | webcam、RealSense、AnyTeleop、`keyboard/` 和 `agentic/`；按控制方式选择 |
 | `synthesis/` | 操作原语 → 任务 → 数据录制 → 训练与评估，见子目录索引 |
-| `lab/` | 共享实验室场景和本地资源，主要是 YAML/XML，不是 Python 入口 |
+| [lab/](lab/README.md) | 共享实验室场景和本地资源，主要是 YAML，不是 Python 入口 |
 | `workflows/` | 原生 LIBERO 评估、策略采集、微调的 JSON 配置，由 `unisis` CLI 读取 |
-| `learning/` | `unisis.learning.RemotePolicyClient` 对应的 SmolVLA gRPC 服务 |
-| `inference/` | SO101 场景的 LeRobot 异步策略客户端示例 |
-| `newton/` | 必须直接使用 Newton API 的示例，如线缆键盘控制 |
-| `benchmarks/` | 物理验收、接触行为和性能测量 |
+| [policies/](policies/README.md) | 学习策略服务与异步客户端；训练和评估仍按场景归入 synthesis / workflows |
+| [diagnostics/](diagnostics/README.md) | 按 backends / grasp / manipulation / agent 分类的诊断工具 |
+| `benchmarks/` | 物理验收、接触行为和性能测量；长时间操作验证放 `manipulation/` |
 | `paper_tools/` | 场景/任务录像、视频处理与论文插图工具 |
 
 维护时遵循以下约定：
 
-- 新入口放进对应任务目录，根目录只保留索引和包标记。
+- 新入口放进对应任务目录，根目录只保留索引和包标记。目录采用小写 snake_case。
+- 按任务归类，后端作为入口的运行条件；例如 Newton 线缆遥操作放 `teleop/keyboard/`。
 - 名称说明机器人或对象及动作；已有 `_g` / `_n` 表示 Genesis / Newton。
   `_gn` / `_gnp` 是历史多后端命名，实际支持范围以 `--help` 为准，不能仅凭后缀判断。
 - 共享实现与入口放在同一任务目录，用 `runners/`、`*_common.py` 或明确的辅助模块名区分。
@@ -54,7 +56,7 @@ Newton 另用 `uv sync --extra newton`；模型依赖按各入口说明安装。
 - 新示例需说明用途、可复制的启动命令、依赖和外部资源；输出写入 `output/` 或显式指定目录。
   工作流的运行产物沿用 `outputs/`。
 - LIBERO 的 `libero_10`、`libero_90` 等是任务集；`*.yaml.py` 与同名场景对应，不能按“重复版本”删除。
-- 诊断脚本保留在明确的 debug / benchmark 目录；缺少实现、已退役且无法运行的入口删除，历史由 Git 保存。
+- 诊断脚本保留在`diagnostics/` / `benchmarks/` 目录；缺少实现、已退役且无法运行的入口删除，历史由 Git 保存。
 
 ## 机器人与策略
 
@@ -76,19 +78,37 @@ Newton 另用 `uv sync --extra newton`；模型依赖按各入口说明安装。
 
 ## 其他常用入口
 
-- `examples.basic.genesis_checkpoint_g`：保存、加载场景状态并检查恢复结果。
 - `examples.basic.so101_soft_contact_g`：SO101 与 MPM 弹性块接触，支持 `--cpu --headless --frames` 和 `--output`。
-- `examples.learning.smolvla_policy_server`：SmolVLA gRPC 服务，安装模型依赖后运行：
+- `examples.policies.smolvla_policy_server`：SmolVLA gRPC 服务，安装模型依赖后运行：
 
   ```bash
-  uv run --with 'lerobot[smolvla]>=0.6.1' python -m examples.learning.smolvla_policy_server --help
+  uv run --with 'lerobot[smolvla]>=0.6.1' python -m examples.policies.smolvla_policy_server --help
   ```
 
-- `examples.inference.so101_purple_die_lerobot_async --smoke`：使用 mock server 检查异步客户端；真实策略运行需另外配置服务和 checkpoint。
+- `examples.policies.so101_purple_die_lerobot_async --smoke`：使用 mock server 检查异步客户端；真实策略运行需另外配置服务和 checkpoint。
 
-`learning/` 的 AsyncInference 服务与 `unisis.workflows` 的策略 RPC 是不同协议，不能互换。
+`policies/` 的 AsyncInference 服务与 `unisis.workflows` 的策略 RPC 是不同协议，不能互换。
 旧的 `backend='libero'` demo、其 stdin/stdout worker 和 `run_libero_demo` 已移除；
 原生 LIBERO 任务请使用 `workflows/`，Genesis 合成场景请使用 `synthesis/libero/`。
 
 旧的 `examples/control.py` 使用与 Genesis 1.4.3 不兼容的交互场景 API，已移除。
-Franka 交互控制使用上表的 `examples.ik.ik_franka_control_g`。
+Franka 键盘控制使用上表的 `examples.teleop.agentic.keyboard_teleop`。
+
+## 路径迁移
+
+旧入口已迁移，启动命令和 Python import 请使用新路径：
+
+| 原位置 | 现位置 |
+| --- | --- |
+| `AgenticRobotic/` | `teleop/agentic/` |
+| `learning/`、`inference/` | `policies/` |
+| `newton/franka_cable_keyboard_teleop.py` | `teleop/keyboard/franka_cable_keyboard_teleop.py` |
+| `synthesis/API/` | `synthesis/primitives/`；其中四个抓取调试器归入 `diagnostics/grasp/` |
+| `synthesis/debug/` | `diagnostics/manipulation/` |
+| `synthesis/diff_sim_test/` | `diagnostics/backends/` |
+| `synthesis/agent/debug/` | `diagnostics/agent/` |
+| `synthesis/demo/*_test.py`、`benchmark_franka_libero_object_basket_demo.py` | [benchmarks/manipulation/](benchmarks/manipulation/README.md) |
+| `teleop/{realsense,anyteleop}/LIBERO/` | 对应目录下的 `libero/`，模块 import 同样改为小写 |
+
+Franka 场景统一使用 `file_preset: franka`，不再复制缺少网格的 XML。
+其他模型先初始化 `assets/` 子模块；路径存在检查不等同于整项任务执行成功。

@@ -33,6 +33,7 @@ Optional one-time passwordless sudo (mirrors ego ``install_native_demo_nopasswd.
 
     bash examples/teleop/anyteleop/install_anyteleop_realsense_nopasswd.sh
 """
+
 from __future__ import annotations
 
 import argparse
@@ -42,8 +43,8 @@ import os
 import queue
 import sys
 import tempfile
-import time
 import threading
+import time
 import zipfile
 from dataclasses import replace
 from pathlib import Path
@@ -78,10 +79,10 @@ from realsense_franka_pcb_cylinder import (
     CAMERA_LOOKAT,
     CAMERA_POS,
     PANDA_ARM_JOINTS,
-    PANDA_EE_CANDIDATES,
-    PANDA_FINGER_JOINTS,
     PANDA_BASE_POS,
     PANDA_BASE_ROT,
+    PANDA_EE_CANDIDATES,
+    PANDA_FINGER_JOINTS,
     add_pcb_cylinder_scene,
     resolve_panda_mjcf,
 )
@@ -165,19 +166,32 @@ class WristPositionMap:
     """Share the working Unisis image/depth workspace, without phase assistance."""
 
     def __init__(
-        self, wrist_reference, ee_reference, *, width: int, fx: float,
-        ppx: float, lateral_span: float, lateral_center: float,
-        height: int = 480, fy: float | None = None, ppy: float | None = None,
+        self,
+        wrist_reference,
+        ee_reference,
+        *,
+        width: int,
+        fx: float,
+        ppx: float,
+        lateral_span: float,
+        lateral_center: float,
+        height: int = 480,
+        fy: float | None = None,
+        ppy: float | None = None,
         motion_gain: float = 1.0,
         franka_base_xy: np.ndarray | list[float] | None = None,
         franka_base_z: float | None = None,
         base_yaw_rad: float = PCB_PANDA_BASE_YAW_RAD,
     ):
-        self.wrist_reference = np.asarray(wrist_reference, dtype=float).reshape(3).copy()
+        self.wrist_reference = (
+            np.asarray(wrist_reference, dtype=float).reshape(3).copy()
+        )
         self.ee_reference = np.asarray(ee_reference, dtype=float).reshape(3).copy()
         depth = float(self.wrist_reference[2])
         if width < 2 or fx <= 0 or depth <= 0 or lateral_span <= 0:
-            raise ValueError("Lateral calibration requires positive depth, focal length and span")
+            raise ValueError(
+                "Lateral calibration requires positive depth, focal length and span"
+            )
         self.width, self.height = width, height
         self.fx, self.fy = float(fx), float(fy if fy is not None else fx)
         self.ppx, self.ppy = float(ppx), float(ppy if ppy is not None else height / 2)
@@ -190,7 +204,9 @@ class WristPositionMap:
         )
         base_z = float(PANDA_BASE_POS[2] if franka_base_z is None else franka_base_z)
         self.calibration = franka_teleop_calibration_for_mount(
-            base_xy, base_z, float(base_yaw_rad),
+            base_xy,
+            base_z,
+            float(base_yaw_rad),
         )
         # Numpy buffers stay mutable inside the frozen dataclass.
         self.calibration.workspace_low[1] = -lateral_span / 2
@@ -211,17 +227,26 @@ class WristPositionMap:
     def target(self, wrist_camera, *, raw_pixel=None) -> np.ndarray:
         wrist = np.asarray(wrist_camera, dtype=float).reshape(3)
         if raw_pixel is None:
-            raw_pixel = [self.ppx + self.fx * wrist[0] / wrist[2],
-                         self.ppy + self.fy * wrist[1] / wrist[2]]
+            raw_pixel = [
+                self.ppx + self.fx * wrist[0] / wrist[2],
+                self.ppy + self.fy * wrist[1] / wrist[2],
+            ]
         # Original tracker image-X is the selfie/display convention. Only X
         # is reflected here; height/depth use the measured sensor coordinates.
-        image_x = .5 + (1. - float(raw_pixel[0]) / self.width - .5) * self.motion_gain
-        image_y = .5 + (float(raw_pixel[1]) / self.height - .5) * self.motion_gain
-        target = FrankaHandTarget(self.ee_reference.copy(), np.array([1., 0., 0., 0.]), .08, -1.6)
+        image_x = (
+            0.5 + (1.0 - float(raw_pixel[0]) / self.width - 0.5) * self.motion_gain
+        )
+        image_y = 0.5 + (float(raw_pixel[1]) / self.height - 0.5) * self.motion_gain
+        target = FrankaHandTarget(
+            self.ee_reference.copy(), np.array([1.0, 0.0, 0.0, 0.0]), 0.08, -1.6
+        )
         target = apply_palm_image_height(target, image_y, self.calibration)
         target = apply_palm_image_lateral(target, image_x, self.calibration)
         target = apply_palm_depth_forward(
-            target, float(wrist[2]), self.calibration, reach_scale=self.motion_gain,
+            target,
+            float(wrist[2]),
+            self.calibration,
+            reach_scale=self.motion_gain,
         )
         return target.position.copy()
 
@@ -245,8 +270,12 @@ def mirrored_wrist_frame_to_camera(rotation: np.ndarray) -> np.ndarray:
     The fitted palm normal is axial: it additionally changes sign under
     reflection. Flipping the local normal keeps the whole frame in SO(3).
     """
-    mirror = np.diag([-1., 1., 1.])
-    return mirror @ np.asarray(rotation, dtype=float).reshape(3, 3) @ np.diag([1., -1., 1.])
+    mirror = np.diag([-1.0, 1.0, 1.0])
+    return (
+        mirror
+        @ np.asarray(rotation, dtype=float).reshape(3, 3)
+        @ np.diag([1.0, -1.0, 1.0])
+    )
 
 
 def ee_quaternion_from_hand_frame(
@@ -261,7 +290,7 @@ def ee_quaternion_from_hand_frame(
     These two fixed rotations adapt coordinate conventions only. There is
     no palm-twist reversal or current-pose-dependent jaw-symmetry selection.
     """
-    hand_to_tool = np.array([[0., 0., -1.], [1., 0., 0.], [0., -1., 0.]])
+    hand_to_tool = np.array([[0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]])
     cam_world = (
         CAMERA_OPTICAL_TO_PCB_WORLD_ROTATION
         if optical_to_world is None
@@ -276,8 +305,14 @@ def ee_quaternion_from_hand_frame(
 
 
 def camera_registered_wrist_rotation(
-    world_points, image_points, wrist_rotation, intrinsics, distortion=None,
-    *, depth_m=None, wrist_depth=None,
+    world_points,
+    image_points,
+    wrist_rotation,
+    intrinsics,
+    distortion=None,
+    *,
+    depth_m=None,
+    wrist_depth=None,
 ) -> np.ndarray:
     """Estimate local-wrist -> optical-camera rotation with PnP (AnyTeleop IV-A).
 
@@ -289,22 +324,40 @@ def camera_registered_wrist_rotation(
     neither depth-based rigid registration nor an upstream-frame fallback is used.
     """
     import cv2
+
     _, _, fx, fy, cx, cy = np.asarray(intrinsics, dtype=float)
-    camera = np.array([[fx, 0., cx], [0., fy, cy], [0., 0., 1.]])
+    camera = np.array([[fx, 0.0, cx], [0.0, fy, cy], [0.0, 0.0, 1.0]])
     points = np.asarray(world_points, dtype=np.float64)
     pixels = np.ascontiguousarray(image_points, dtype=np.float64)
     wrist_frame = np.asarray(wrist_rotation, dtype=np.float64)
-    coefficients = np.zeros(5) if distortion is None else np.asarray(distortion, dtype=float)
-    if (points.ndim != 2 or points.shape[1] != 3 or len(points) < 4
-            or pixels.shape != (len(points), 2) or wrist_frame.shape != (3, 3)):
+    coefficients = (
+        np.zeros(5) if distortion is None else np.asarray(distortion, dtype=float)
+    )
+    if (
+        points.ndim != 2
+        or points.shape[1] != 3
+        or len(points) < 4
+        or pixels.shape != (len(points), 2)
+        or wrist_frame.shape != (3, 3)
+    ):
         raise ValueError("PnP requires matching 3D hand points and 2D pixels")
-    if not all(np.isfinite(value).all() for value in
-               (points, pixels, wrist_frame, camera, coefficients)) or fx <= 0 or fy <= 0:
+    if (
+        not all(
+            np.isfinite(value).all()
+            for value in (points, pixels, wrist_frame, camera, coefficients)
+        )
+        or fx <= 0
+        or fy <= 0
+    ):
         raise ValueError("PnP inputs must be finite with positive focal lengths")
     local_points = np.ascontiguousarray(points @ wrist_frame)
     try:
         success, rotation_vector, translation = cv2.solvePnP(
-            local_points, pixels, camera, coefficients, flags=cv2.SOLVEPNP_SQPNP,
+            local_points,
+            pixels,
+            camera,
+            coefficients,
+            flags=cv2.SOLVEPNP_SQPNP,
         )
     except cv2.error as exc:
         raise ValueError("Hand wrist PnP failed: opencv_error") from exc
@@ -371,8 +424,7 @@ def _load_anyteleop_retargeter(dex_root: Path) -> Any:
     assets_dir = dex_root / "assets/robots/hands"
     if not (source_dir / "dex_retargeting").is_dir() or not assets_dir.is_dir():
         raise RuntimeError(
-            "dex-retargeting or its assets submodule is missing; expected "
-            f"{dex_root}."
+            f"dex-retargeting or its assets submodule is missing; expected {dex_root}."
         )
     if str(source_dir) not in sys.path:
         sys.path.insert(0, str(source_dir))
@@ -386,6 +438,7 @@ def _load_anyteleop_retargeter(dex_root: Path) -> Any:
     from dex_retargeting.retargeting_config import (  # type: ignore[import-not-found]
         RetargetingConfig,
     )
+
     RetargetingConfig.set_default_urdf_dir(assets_dir)
     config_path = get_default_config_path(
         RobotName.panda, RetargetingType.vector, HandType.right
@@ -519,7 +572,9 @@ def _load_anyteleop_hand_detector(
     model_path: Path = DEFAULT_HAND_LANDMARKER_TASK,
 ) -> _AnyTeleopHandDetector:
     """Build the AnyTeleop-equivalent detector for this Unisis MediaPipe install."""
-    return _AnyTeleopHandDetector(model_path=model_path, hand_type="Right", selfie=False)
+    return _AnyTeleopHandDetector(
+        model_path=model_path, hand_type="Right", selfie=False
+    )
 
 
 def detect_raw_camera_frame(detector: Any, raw_bgr: np.ndarray) -> tuple:
@@ -529,6 +584,7 @@ def detect_raw_camera_frame(detector: Any, raw_bgr: np.ndarray) -> tuple:
     later. Do not reflect the inferred wrist merely because the preview flips.
     """
     import cv2
+
     return detector.detect(cv2.cvtColor(raw_bgr, cv2.COLOR_BGR2RGB))
 
 
@@ -537,14 +593,26 @@ def bind_recording_key(viewer, commands) -> None:
     from genesis.vis.keybindings import Key, KeyAction, Keybind
 
     viewer.remove_keybind("save_image")
-    viewer.register_keybinds(Keybind(
-        "start/stop data recording", Key.S, key_action=KeyAction.PRESS,
-        callback=lambda: commands.put("toggle_recording"), allow_overload=False,
-    ), overwrite=True)
-    viewer.register_keybinds(Keybind(
-        "restore baseline startup scene", Key.Z, key_action=KeyAction.PRESS,
-        callback=lambda: commands.put("reset_scene"), allow_overload=False,
-    ), overwrite=True)
+    viewer.register_keybinds(
+        Keybind(
+            "start/stop data recording",
+            Key.S,
+            key_action=KeyAction.PRESS,
+            callback=lambda: commands.put("toggle_recording"),
+            allow_overload=False,
+        ),
+        overwrite=True,
+    )
+    viewer.register_keybinds(
+        Keybind(
+            "restore baseline startup scene",
+            Key.Z,
+            key_action=KeyAction.PRESS,
+            callback=lambda: commands.put("reset_scene"),
+            allow_overload=False,
+        ),
+        overwrite=True,
+    )
 
 
 class DebugSessionRecorder:
@@ -567,9 +635,12 @@ class DebugSessionRecorder:
             raise RuntimeError("Previous recording is still flushing")
         self.directory.mkdir(parents=True, exist_ok=True)
         self._make_user_owned(self.directory)
-        self.session = Path(tempfile.mkdtemp(
-            prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=self.directory,
-        ))
+        self.session = Path(
+            tempfile.mkdtemp(
+                prefix=time.strftime("%Y%m%d-%H%M%S-"),
+                dir=self.directory,
+            )
+        )
         self._make_user_owned(self.session)
         self.pending = queue.Queue(maxsize=32)
         self.error = None
@@ -578,7 +649,9 @@ class DebugSessionRecorder:
         self.started_monotonic = time.monotonic()
         self._manifest(complete=False)
         self.recording = True
-        self.thread = threading.Thread(target=self._write, name="baseline-recording", daemon=True)
+        self.thread = threading.Thread(
+            target=self._write, name="baseline-recording", daemon=True
+        )
         self.thread.start()
         return self.session
 
@@ -593,7 +666,9 @@ class DebugSessionRecorder:
             self.pending.put_nowait(owned)
         except queue.Full as exc:
             self.error = RuntimeError("Recording queue full: storage cannot keep up")
-            raise RuntimeError("Recording queue full: storage cannot keep up; stop recording") from exc
+            raise RuntimeError(
+                "Recording queue full: storage cannot keep up; stop recording"
+            ) from exc
 
     def _write(self):
         try:
@@ -604,7 +679,9 @@ class DebugSessionRecorder:
                 path = self.session / f"frame-{self.frames_written:06d}.npz"
                 # NPZ-compatible, lossless level-1 compression; avoid slow
                 # default compression and disk I/O inside the teleop loop.
-                with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as output:
+                with zipfile.ZipFile(
+                    path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1
+                ) as output:
                     for key, value in payload.items():
                         data = io.BytesIO()
                         np.save(data, value, allow_pickle=False)
@@ -618,20 +695,30 @@ class DebugSessionRecorder:
     def _make_user_owned(path):
         # RealSense runs under sudo on this Mac; the user/Codex must still be
         # able to read private session directories without another sudo call.
-        if os.geteuid() == 0 and os.environ.get("SUDO_UID", "").isdigit() and os.environ.get("SUDO_GID", "").isdigit():
+        if (
+            os.geteuid() == 0
+            and os.environ.get("SUDO_UID", "").isdigit()
+            and os.environ.get("SUDO_GID", "").isdigit()
+        ):
             os.chown(path, int(os.environ["SUDO_UID"]), int(os.environ["SUDO_GID"]))
 
     def _manifest(self, *, complete):
         path = self.session / "manifest.json"
-        path.write_text(json.dumps({
-            "format": "lossless_npz_frames_v1",
-            "complete": complete,
-            "started_wall_time": self.started_wall_time,
-            "started_monotonic": self.started_monotonic,
-            "frames_written": self.frames_written,
-            "metadata": self.metadata,
-            "error": None if self.error is None else str(self.error),
-        }, indent=2), encoding="utf-8")
+        path.write_text(
+            json.dumps(
+                {
+                    "format": "lossless_npz_frames_v1",
+                    "complete": complete,
+                    "started_wall_time": self.started_wall_time,
+                    "started_monotonic": self.started_monotonic,
+                    "frames_written": self.frames_written,
+                    "metadata": self.metadata,
+                    "error": None if self.error is None else str(self.error),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
         self._make_user_owned(path)
 
     def stop(self) -> Path | None:
@@ -679,7 +766,10 @@ def _median_depth_m(depth_frame: Any, pixel_xy: np.ndarray) -> float | None:
 
 
 def _wrist_camera_position_m(
-    depth_frame: Any, wrist_xy: np.ndarray, *, mirrored: bool = True,
+    depth_frame: Any,
+    wrist_xy: np.ndarray,
+    *,
+    mirrored: bool = True,
 ) -> np.ndarray | None:
     import pyrealsense2 as rs
 
@@ -709,12 +799,29 @@ def _retarget_gripper(retargeting: Any, hand_points: np.ndarray) -> np.ndarray:
 
 
 _HAND_CONNECTIONS = (
-    (0, 1), (1, 2), (2, 3), (3, 4),
-    (0, 5), (5, 6), (6, 7), (7, 8),
-    (0, 9), (9, 10), (10, 11), (11, 12),
-    (0, 13), (13, 14), (14, 15), (15, 16),
-    (0, 17), (17, 18), (18, 19), (19, 20),
-    (5, 9), (9, 13), (13, 17),
+    (0, 1),
+    (1, 2),
+    (2, 3),
+    (3, 4),
+    (0, 5),
+    (5, 6),
+    (6, 7),
+    (7, 8),
+    (0, 9),
+    (9, 10),
+    (10, 11),
+    (11, 12),
+    (0, 13),
+    (13, 14),
+    (14, 15),
+    (15, 16),
+    (0, 17),
+    (17, 18),
+    (18, 19),
+    (19, 20),
+    (5, 9),
+    (9, 13),
+    (13, 17),
 )
 
 
@@ -728,9 +835,7 @@ def _draw_hand_overlay(bgr: np.ndarray, image_points: np.ndarray) -> None:
         cv2.circle(bgr, tuple(xy), 3, (0, 0, 255), -1)
 
 
-def _preview_panel(
-    bgr: np.ndarray, depth_frame: Any, status: str
-) -> np.ndarray:
+def _preview_panel(bgr: np.ndarray, depth_frame: Any, status: str) -> np.ndarray:
     import cv2
 
     depth = np.asanyarray(depth_frame.get_data())
@@ -739,11 +844,19 @@ def _preview_panel(
     images = np.hstack([bgr, depth_color])
     lines = (status.splitlines() or [""])[:PREVIEW_STATUS_ROWS]
     # In tracking/no-hand/error states, images MUST start on the same row.
-    header = np.zeros((12 + 28 * PREVIEW_STATUS_ROWS, images.shape[1], 3), dtype=np.uint8)
+    header = np.zeros(
+        (12 + 28 * PREVIEW_STATUS_ROWS, images.shape[1], 3), dtype=np.uint8
+    )
     for index, line in enumerate(lines):
         cv2.putText(
-            header, line, (12, 25 + 28 * index),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.58, (0, 255, 255), 1, cv2.LINE_AA,
+            header,
+            line,
+            (12, 25 + 28 * index),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.58,
+            (0, 255, 255),
+            1,
+            cv2.LINE_AA,
         )
     panel = np.vstack([header, images])
     return panel
@@ -761,29 +874,45 @@ def _ik_arm_target(
     # Keep the FULL target, as in the working Unisis _ik_candidates interface.
     # When the first numerical solve fails, try its deterministic elbow seed
     # offsets. No hand snapping, task assistance or random live restarts.
-    reference = None if reference_arm is None else np.asarray(reference_arm, dtype=float)
-    position_limit, rotation_limit = (.005, .05) if reference is None else (.02, .15)
-    if reference is not None and hasattr(franka, 'get_link'):
+    reference = (
+        None if reference_arm is None else np.asarray(reference_arm, dtype=float)
+    )
+    position_limit, rotation_limit = (
+        (0.005, 0.05) if reference is None else (0.02, 0.15)
+    )
+    if reference is not None and hasattr(franka, "get_link"):
         link = franka.get_link(ee_link)
-        position_limit = max(position_limit, float(np.linalg.norm(
-            np.asarray(target_position) - _vector3(link.get_pos()))))
+        position_limit = max(
+            position_limit,
+            float(
+                np.linalg.norm(np.asarray(target_position) - _vector3(link.get_pos()))
+            ),
+        )
         current_q = _vector4(link.get_quat())
         desired_q = np.asarray(target_quaternion_wxyz, dtype=float)
-        cosine = abs(float(current_q @ desired_q)) / (np.linalg.norm(current_q) * np.linalg.norm(desired_q))
-        rotation_limit = max(rotation_limit, 2 * float(np.arccos(np.clip(cosine, 0., 1.))))
+        cosine = abs(float(current_q @ desired_q)) / (
+            np.linalg.norm(current_q) * np.linalg.norm(desired_q)
+        )
+        rotation_limit = max(
+            rotation_limit, 2 * float(np.arccos(np.clip(cosine, 0.0, 1.0)))
+        )
     seeds = [reference]
     if reference is not None:
-        for offset in (-.45, .45):
+        for offset in (-0.45, 0.45):
             seed = reference.copy()
-            seed[3] = np.clip(seed[3] + offset, -3.03, -.16)
+            seed[3] = np.clip(seed[3] + offset, -3.03, -0.16)
             seeds.append(seed)
     candidates = []
     for seed in seeds:
         try:
             options = {} if seed is None else {"init_qpos": seed, "max_samples": 1}
             result = franka.inverse_kinematics(
-                np.asarray(target_position).tolist(), ee_link, np.asarray(target_quaternion_wxyz).tolist(),
-                return_error=True, max_solver_iters=100, **options,
+                np.asarray(target_position).tolist(),
+                ee_link,
+                np.asarray(target_quaternion_wxyz).tolist(),
+                return_error=True,
+                max_solver_iters=100,
+                **options,
             )
         except Exception as exc:
             if diagnostics is not None:
@@ -799,7 +928,7 @@ def _ik_arm_target(
         rotation_error = float(np.linalg.norm(error[3:]))
         if diagnostics is not None:
             diagnostics["reason"] = (
-                f"ik_hold pos_error={position_error*1000:.1f}mm "
+                f"ik_hold pos_error={position_error * 1000:.1f}mm "
                 f"rot_error={np.rad2deg(rotation_error):.1f}deg"
             )
         # Keep an imperfect solve only if neither residual is worse than the
@@ -814,18 +943,24 @@ def _ik_arm_target(
         values = np.asarray(values, dtype=float).reshape(-1)
         if not np.all(np.isfinite(values)) or len(values) < len(arm_dofs):
             continue
-        candidate = values[arm_dofs] if len(values) > max(arm_dofs) else values[:len(arm_dofs)]
-        delta = candidate - reference if reference is not None else np.zeros(len(arm_dofs))
+        candidate = (
+            values[arm_dofs] if len(values) > max(arm_dofs) else values[: len(arm_dofs)]
+        )
+        delta = (
+            candidate - reference if reference is not None else np.zeros(len(arm_dofs))
+        )
         if reference is not None and np.max(np.abs(delta)) > np.pi:
             if diagnostics is not None:
-                diagnostics["reason"] = f"ik_branch_jump:{np.rad2deg(np.max(np.abs(delta))):.1f}deg:holding_arm"
+                diagnostics["reason"] = (
+                    f"ik_branch_jump:{np.rad2deg(np.max(np.abs(delta))):.1f}deg:holding_arm"
+                )
             continue
         # A reached Cartesian goal outranks a merely nearby joint-space pose.
         # Otherwise a small-motion partial result can keep winning over a
         # later valid elbow seed, leaving the EE trailing behind the hand.
-        reached = position_error <= .005 and rotation_error <= .05
+        reached = position_error <= 0.005 and rotation_error <= 0.05
         candidates.append(((not reached, float(delta @ delta)), candidate))
-        if position_error <= .005 and rotation_error <= .05:
+        if position_error <= 0.005 and rotation_error <= 0.05:
             break
     if not candidates:
         return None
@@ -834,21 +969,25 @@ def _ik_arm_target(
         delta = candidate - reference
         # One uniform interpolation factor preserves the IK solution direction;
         # independent clipping of each joint can bend the path away from it.
-        candidate = reference + delta * min(1., .08 / max(float(np.max(np.abs(delta))), 1e-9))
+        candidate = reference + delta * min(
+            1.0, 0.08 / max(float(np.max(np.abs(delta))), 1e-9)
+        )
     return candidate
 
 
-def sample_baseline_cylinder_positions(count: int = 6, *, seed: int | None = None) -> np.ndarray:
+def sample_baseline_cylinder_positions(
+    count: int = 6, *, seed: int | None = None
+) -> np.ndarray:
     """Keep the original target and sample separated objects in the table workspace."""
     if not 1 <= count <= 10:
         raise ValueError("cylinder count must be between 1 and 10")
     rng = np.random.default_rng(seed)
-    positions = [np.array([0., .15, .895])]
+    positions = [np.array([0.0, 0.15, 0.895])]
     for _ in range(5000):
         if len(positions) == count:
             return np.asarray(positions)
-        candidate = np.array([rng.uniform(-.30, .30), rng.uniform(.02, .34), .895])
-        if all(np.linalg.norm(candidate[:2] - p[:2]) >= .1 for p in positions):
+        candidate = np.array([rng.uniform(-0.30, 0.30), rng.uniform(0.02, 0.34), 0.895])
+        if all(np.linalg.norm(candidate[:2] - p[:2]) >= 0.1 for p in positions):
             positions.append(candidate)
     raise ValueError("Unable to sample separated cylinder positions")
 
@@ -868,8 +1007,11 @@ def restore_baseline_scene(sim, snapshot, franka, arm_dofs, finger_dofs):
 
 
 def build_baseline_scene(
-    *, scene_name: str = "single-cylinder", show_viewer: bool = True,
-    cylinder_count: int = 6, scene_seed: int | None = None,
+    *,
+    scene_name: str = "single-cylinder",
+    show_viewer: bool = True,
+    cylinder_count: int = 6,
+    scene_seed: int | None = None,
 ) -> tuple[Any, Any, list[Any], str, list[int], list[int]]:
     """Build only the robot/task; no camera, grasp assistance or task policy."""
     if scene_name not in ("single-cylinder", "pcb"):
@@ -879,37 +1021,65 @@ def build_baseline_scene(
     if scene_name == "pcb":
         franka, objects, _ = add_pcb_cylinder_scene(sim)
     else:
-        sim.add_entity({"type": "plane", "position": [0., 0., 0.]})
-        sim.add_entity({
-            "type": "box", "size": [1.2, 1.0, 0.05],
-            "position": [0., 0.10, 0.845], "fixed": True,
-            "surface_color": [0.55, 0.48, 0.40], "friction": 0.55,
-        })
+        sim.add_entity({"type": "plane", "position": [0.0, 0.0, 0.0]})
+        sim.add_entity(
+            {
+                "type": "box",
+                "size": [1.2, 1.0, 0.05],
+                "position": [0.0, 0.10, 0.845],
+                "fixed": True,
+                "surface_color": [0.55, 0.48, 0.40],
+                "friction": 0.55,
+            }
+        )
         positions = sample_baseline_cylinder_positions(cylinder_count, seed=scene_seed)
-        objects = [sim.add_entity({
-            "id": "baseline_cylinder" if index == 0 else f"baseline_cylinder_{index}", "type": "cylinder",
-            "radius": 0.0265, "height": 0.05, "rho": 2700.,
-            "friction": 0.55, "position": position.tolist(),
-            "rotation": [1., 0., 0., 0.],
-            "surface_color": [0.25, 0.48, 0.80],
-        }) for index, position in enumerate(positions)]
-        franka = sim.add_entity({
-            "type": "mjcf", "file": resolve_panda_mjcf(),
-            "position": PANDA_BASE_POS.tolist(), "rotation": PANDA_BASE_ROT,
-            "use_fixed_base": True, "gravity_compensation": 1.0,
-        })
+        objects = [
+            sim.add_entity(
+                {
+                    "id": "baseline_cylinder"
+                    if index == 0
+                    else f"baseline_cylinder_{index}",
+                    "type": "cylinder",
+                    "radius": 0.0265,
+                    "height": 0.05,
+                    "rho": 2700.0,
+                    "friction": 0.55,
+                    "position": position.tolist(),
+                    "rotation": [1.0, 0.0, 0.0, 0.0],
+                    "surface_color": [0.25, 0.48, 0.80],
+                }
+            )
+            for index, position in enumerate(positions)
+        ]
+        franka = sim.add_entity(
+            {
+                "type": "mjcf",
+                "file": resolve_panda_mjcf(),
+                "position": PANDA_BASE_POS.tolist(),
+                "rotation": PANDA_BASE_ROT,
+                "use_fixed_base": True,
+                "gravity_compensation": 1.0,
+            }
+        )
     sim.create_scene(
         auto_build=False,
         camera=CameraConfig(
-            camera_pos=CAMERA_POS, camera_lookat=CAMERA_LOOKAT,
-            camera_fov=45, max_FPS=30, res=(960, 720),
+            camera_pos=CAMERA_POS,
+            camera_lookat=CAMERA_LOOKAT,
+            camera_fov=45,
+            max_FPS=30,
+            res=(960, 720),
         ),
-        sim_options=SimOptionsConfig(dt=SIM_DT, gravity=(0., 0., -9.81)),
+        sim_options=SimOptionsConfig(dt=SIM_DT, gravity=(0.0, 0.0, -9.81)),
         rigid_options=RigidOptionsConfig(
-            iterations=100, ls_iterations=100, noslip_iterations=5,
-            enable_collision=True, enable_joint_limit=True,
+            iterations=100,
+            ls_iterations=100,
+            noslip_iterations=5,
+            enable_collision=True,
+            enable_joint_limit=True,
         ),
-        show_viewer=show_viewer, enable_unity_sync=False,
+        show_viewer=show_viewer,
+        enable_unity_sync=False,
     )
     sim.build_scene(sync_entity_pose=True)
     ee_link = franka.resolve_preferred_link_name(PANDA_EE_CANDIDATES, "hand")
@@ -917,16 +1087,23 @@ def build_baseline_scene(
     finger_dofs = _franka_dof_indices(franka, PANDA_FINGER_JOINTS)
     franka.set_dofs_position(READY_ARM.tolist() + [0.04, 0.04], arm_dofs + finger_dofs)
     franka.set_joint_gains(
-        [900.] * 7 + [1200., 1200.], [75.] * 7 + [100., 100.],
+        [900.0] * 7 + [1200.0, 1200.0],
+        [75.0] * 7 + [100.0, 100.0],
         arm_dofs + finger_dofs,
     )
     # Start above the target. This is initial scene placement, not grasp assistance.
-    hover = np.array([0., 0.15, 1.10]) if scene_name == "single-cylinder" else np.array([0.40, 0.04, 1.10])
+    hover = (
+        np.array([0.0, 0.15, 1.10])
+        if scene_name == "single-cylinder"
+        else np.array([0.40, 0.04, 1.10])
+    )
     quaternion = _vector4(franka.get_link(ee_link).get_quat())
     initial_arm = _ik_arm_target(franka, ee_link, hover, quaternion, arm_dofs)
     if initial_arm is None:
         raise RuntimeError("Baseline initial hover pose is not reachable")
-    franka.set_dofs_position(initial_arm.tolist() + [0.04, 0.04], arm_dofs + finger_dofs)
+    franka.set_dofs_position(
+        initial_arm.tolist() + [0.04, 0.04], arm_dofs + finger_dofs
+    )
     franka.control_joint_positions(initial_arm, joint_indices=arm_dofs)
     franka.control_joint_positions([0.04, 0.04], joint_indices=finger_dofs)
     return sim, franka, objects, ee_link, arm_dofs, finger_dofs
@@ -944,19 +1121,19 @@ def build_libero_scene(
     """Official LIBERO layout + FR3 URDF (same assets as Unisis RealSense LIBERO demos)."""
     # Late import keeps PCB baseline free of LIBERO path wiring at module load.
     _realsense = Path(__file__).resolve().parent.parent / "realsense"
-    _libero = _realsense / "LIBERO"
+    _libero = _realsense / "libero"
     for path in (_realsense, _libero):
         if str(path) not in sys.path:
             sys.path.insert(0, str(path))
+    from libero_common import (  # noqa: E402
+        add_libero_official_scene,
+    )
     from realsense_franka_genesis import (  # noqa: E402
         EE_CANDIDATES,
         FRANKA_ARM_JOINTS,
         FRANKA_FINGER_JOINTS,
         apply_libero_initial_joints,
         franka_joint_indices,
-    )
-    from libero_common import (  # noqa: E402
-        add_libero_official_scene,
     )
 
     sim = Unisis(backend="genesis", service=None, device=Device.CPU)
@@ -967,15 +1144,22 @@ def build_libero_scene(
     sim.create_scene(
         auto_build=False,
         camera=CameraConfig(
-            camera_pos=camera_pos, camera_lookat=camera_lookat,
-            camera_fov=45, max_FPS=30, res=(960, 720),
+            camera_pos=camera_pos,
+            camera_lookat=camera_lookat,
+            camera_fov=45,
+            max_FPS=30,
+            res=(960, 720),
         ),
-        sim_options=SimOptionsConfig(dt=SIM_DT, gravity=(0., 0., -9.81)),
+        sim_options=SimOptionsConfig(dt=SIM_DT, gravity=(0.0, 0.0, -9.81)),
         rigid_options=RigidOptionsConfig(
-            iterations=100, ls_iterations=100, noslip_iterations=5,
-            enable_collision=True, enable_joint_limit=True,
+            iterations=100,
+            ls_iterations=100,
+            noslip_iterations=5,
+            enable_collision=True,
+            enable_joint_limit=True,
         ),
-        show_viewer=show_viewer, enable_unity_sync=False,
+        show_viewer=show_viewer,
+        enable_unity_sync=False,
     )
     sim.build_scene(sync_entity_pose=True)
     apply_libero_initial_joints(joint_inits)
@@ -986,7 +1170,8 @@ def build_libero_scene(
     arm_dofs, finger_dofs = motor[:7], motor[7:]
     franka.set_dofs_position(READY_ARM.tolist() + [0.04, 0.04], arm_dofs + finger_dofs)
     franka.set_joint_gains(
-        [900.] * 7 + [1200., 1200.], [75.] * 7 + [100., 100.],
+        [900.0] * 7 + [1200.0, 1200.0],
+        [75.0] * 7 + [100.0, 100.0],
         arm_dofs + finger_dofs,
     )
     hover_xyz = np.asarray(hover, dtype=float).reshape(3)
@@ -995,7 +1180,9 @@ def build_libero_scene(
     if initial_arm is None:
         # Fall back to READY if hover IK fails (tight LIBERO reach).
         initial_arm = READY_ARM.copy()
-    franka.set_dofs_position(initial_arm.tolist() + [0.04, 0.04], arm_dofs + finger_dofs)
+    franka.set_dofs_position(
+        initial_arm.tolist() + [0.04, 0.04], arm_dofs + finger_dofs
+    )
     franka.control_joint_positions(initial_arm, joint_indices=arm_dofs)
     franka.control_joint_positions([0.04, 0.04], joint_indices=finger_dofs)
     return sim, franka, objects, ee_link, arm_dofs, finger_dofs
@@ -1015,7 +1202,9 @@ class LatestRGBDReader:
         self.received = 0
         self.stage = "not started"
         self.last_sdk_error = None
-        self.thread = threading.Thread(target=self._capture, name="baseline-rgbd", daemon=True)
+        self.thread = threading.Thread(
+            target=self._capture, name="baseline-rgbd", daemon=True
+        )
 
     def start(self, timeout=20):
         self.thread.start()
@@ -1033,19 +1222,29 @@ class LatestRGBDReader:
                     frames = self.align.process(frames)
                 except RuntimeError as exc:
                     self.last_sdk_error = str(exc)
-                    recoverable = any(message in str(exc) for message in (
-                        "Frame didn't arrive", "Device disconnected", "No device connected",
-                    ))
+                    recoverable = any(
+                        message in str(exc)
+                        for message in (
+                            "Frame didn't arrive",
+                            "Device disconnected",
+                            "No device connected",
+                        )
+                    )
                     if recoverable and self.config is not None:
                         restarts += 1
-                        print(f"[baseline camera] {self.stage}: {exc}; stream recovery {restarts}/5", flush=True)
+                        print(
+                            f"[baseline camera] {self.stage}: {exc}; stream recovery {restarts}/5",
+                            flush=True,
+                        )
                         try:
                             self.pipeline.stop()
                         except RuntimeError:
                             pass
                         if restarts >= 5:
-                            raise RuntimeError(f"{self.stage}: {exc}; no RGB-D frames after 5 attempts") from exc
-                        if self.stop.wait(.5):
+                            raise RuntimeError(
+                                f"{self.stage}: {exc}; no RGB-D frames after 5 attempts"
+                            ) from exc
+                        if self.stop.wait(0.5):
                             break
                         self.stage = "pipeline.start (recovery)"
                         self.pipeline.start(self.config)
@@ -1057,7 +1256,9 @@ class LatestRGBDReader:
                 self.stage = "checking RGB-D pair"
                 if not frames.get_color_frame() or not frames.get_depth_frame():
                     if time.monotonic() - last_received >= 10:
-                        raise RuntimeError("Baseline acquisition did not obtain a complete RGB-D pair")
+                        raise RuntimeError(
+                            "Baseline acquisition did not obtain a complete RGB-D pair"
+                        )
                     continue
                 last_received = time.monotonic()
                 restarts = 0
@@ -1076,7 +1277,9 @@ class LatestRGBDReader:
                 lambda: self.latest is not None or self.error is not None, timeout
             )
             if self.error is not None:
-                raise RuntimeError(f"Baseline RGB-D acquisition failed at {self.stage}: {self.error}") from self.error
+                raise RuntimeError(
+                    f"Baseline RGB-D acquisition failed at {self.stage}: {self.error}"
+                ) from self.error
             if not ready:
                 raise RuntimeError(
                     f"Baseline RGB-D acquisition timed out at {self.stage}; "
@@ -1088,7 +1291,9 @@ class LatestRGBDReader:
     def take_latest(self):
         with self.condition:
             if self.error is not None:
-                raise RuntimeError(f"Baseline RGB-D acquisition failed at {self.stage}: {self.error}") from self.error
+                raise RuntimeError(
+                    f"Baseline RGB-D acquisition failed at {self.stage}: {self.error}"
+                ) from self.error
             frames, self.latest = self.latest, None
             return frames
 
@@ -1175,9 +1380,9 @@ def build_libero_scene_from_yaml_add(
     quaternion = _vector4(franka.get_link(ee_link).get_quat())
     initial_arm = _ik_arm_target(franka, ee_link, hover_xyz, quaternion, arm_dofs)
     if initial_arm is None:
-        initial_arm = np.asarray(franka.get_dof_positions(arm_dofs), dtype=float).reshape(
-            -1
-        )
+        initial_arm = np.asarray(
+            franka.get_dof_positions(arm_dofs), dtype=float
+        ).reshape(-1)
         if hasattr(initial_arm, "cpu"):
             initial_arm = initial_arm.cpu().numpy()
         initial_arm = np.asarray(initial_arm, dtype=float).reshape(-1)
@@ -1190,11 +1395,16 @@ def build_libero_scene_from_yaml_add(
 
 
 def run(
-    *, dex_retargeting_dir: Path, show_viewer: bool = True,
-    scene_name: str = "single-cylinder", motion_gain: float = 1.0,
+    *,
+    dex_retargeting_dir: Path,
+    show_viewer: bool = True,
+    scene_name: str = "single-cylinder",
+    motion_gain: float = 1.0,
     lateral_span: float = DEFAULT_LATERAL_SPAN_M,
-    show_preview: bool = True, duration: float = 0.0,
-    cylinder_count: int = 6, scene_seed: int | None = None,
+    show_preview: bool = True,
+    duration: float = 0.0,
+    cylinder_count: int = 6,
+    scene_seed: int | None = None,
     libero_scene: dict[str, Any] | None = None,
     paper_trial: Any | None = None,
 ) -> None:
@@ -1222,7 +1432,10 @@ def run(
     try:
         print("[baseline camera] starting RGB-D 640x480@30", flush=True)
         pipeline.start(config)
-        print("[baseline camera] pipeline opened; waiting for aligned RGB-D pair", flush=True)
+        print(
+            "[baseline camera] pipeline opened; waiting for aligned RGB-D pair",
+            flush=True,
+        )
     except RuntimeError as exc:
         if "No device connected" in str(exc):
             raise RuntimeError(
@@ -1240,10 +1453,15 @@ def run(
         if show_preview:
             cv2.namedWindow("anyteleop_realsense", cv2.WINDOW_NORMAL)
             cv2.resizeWindow("anyteleop_realsense", 960, 453)
-            first_bgr = cv2.flip(np.asanyarray(first_frames.get_color_frame().get_data()), 1)
-            cv2.imshow("anyteleop_realsense", _preview_panel(
-                first_bgr, first_frames.get_depth_frame(), "starting Genesis"
-            ))
+            first_bgr = cv2.flip(
+                np.asanyarray(first_frames.get_color_frame().get_data()), 1
+            )
+            cv2.imshow(
+                "anyteleop_realsense",
+                _preview_panel(
+                    first_bgr, first_frames.get_depth_frame(), "starting Genesis"
+                ),
+            )
             cv2.waitKey(1)
         if libero_scene is not None:
             scene_name = str(libero_scene.get("name", "libero"))
@@ -1266,13 +1484,15 @@ def run(
                     )
                 )
             else:
-                sim, franka, objects, ee_link, arm_dofs, finger_dofs = build_libero_scene(
-                    object_configs=list(libero_scene["object_configs"]),
-                    franka_base_pos=base,
-                    camera_pos=tuple(libero_scene["camera_pos"]),
-                    camera_lookat=tuple(libero_scene["camera_lookat"]),
-                    hover=hover,
-                    show_viewer=show_viewer,
+                sim, franka, objects, ee_link, arm_dofs, finger_dofs = (
+                    build_libero_scene(
+                        object_configs=list(libero_scene["object_configs"]),
+                        franka_base_pos=base,
+                        camera_pos=tuple(libero_scene["camera_pos"]),
+                        camera_lookat=tuple(libero_scene["camera_lookat"]),
+                        hover=hover,
+                        show_viewer=show_viewer,
+                    )
                 )
             mount_xy = base[:2].copy()
             mount_z = float(base[2])
@@ -1281,8 +1501,10 @@ def run(
             base_yaw = float(PCB_PANDA_BASE_YAW_RAD)
             optical_to_world = CAMERA_OPTICAL_TO_PCB_WORLD_ROTATION
             sim, franka, objects, ee_link, arm_dofs, finger_dofs = build_baseline_scene(
-                scene_name=scene_name, show_viewer=show_viewer,
-                cylinder_count=cylinder_count, scene_seed=scene_seed,
+                scene_name=scene_name,
+                show_viewer=show_viewer,
+                cylinder_count=cylinder_count,
+                scene_seed=scene_seed,
             )
             mount_xy = np.array([float(PANDA_BASE_POS[0]), float(PANDA_BASE_POS[1])])
             mount_z = float(PANDA_BASE_POS[2])
@@ -1342,23 +1564,37 @@ def run(
     steps_taken = 0
     captures_seen = reader.received
     timings = dict.fromkeys(("detect", "ik", "gui", "physics_viewer"), 0.0)
-    recorder = DebugSessionRecorder(metadata={
-        "scene": scene_name, "motion_gain": motion_gain, "lateral_span_m": lateral_span,
-        "cylinder_count": len(objects), "scene_seed": scene_seed,
-        "position_mapping": "shared Unisis image/depth workspace",
-        "wrist_orientation_estimator": "AnyTeleop IV-A PnP reimplementation / OpenCV SQPNP",
-        "orientation_adapter": "fixed camera/world and hand/tool rotations only",
-        "arm_dof_indices": arm_dofs, "finger_dof_indices": finger_dofs,
-        "ee_link": ee_link, "image_coordinates": "raw, not mirrored",
-        "quaternion_order": "wxyz", "robot_coordinates": "Genesis world",
-        "sampling": "processed RGB-D frames; camera frame numbers expose skipped frames",
-        "libero_scene_yaml": (
-            None if libero_scene is None else str(libero_scene.get("scene_yaml") or "")
-        ),
-    })
+    recorder = DebugSessionRecorder(
+        metadata={
+            "scene": scene_name,
+            "motion_gain": motion_gain,
+            "lateral_span_m": lateral_span,
+            "cylinder_count": len(objects),
+            "scene_seed": scene_seed,
+            "position_mapping": "shared Unisis image/depth workspace",
+            "wrist_orientation_estimator": "AnyTeleop IV-A PnP reimplementation / OpenCV SQPNP",
+            "orientation_adapter": "fixed camera/world and hand/tool rotations only",
+            "arm_dof_indices": arm_dofs,
+            "finger_dof_indices": finger_dofs,
+            "ee_link": ee_link,
+            "image_coordinates": "raw, not mirrored",
+            "quaternion_order": "wxyz",
+            "robot_coordinates": "Genesis world",
+            "sampling": "processed RGB-D frames; camera frame numbers expose skipped frames",
+            "libero_scene_yaml": (
+                None
+                if libero_scene is None
+                else str(libero_scene.get("scene_yaml") or "")
+            ),
+        }
+    )
+
     def dof_values(indices, *, velocity=False):
-        value = (franka.get_dof_velocities(indices) if velocity
-                 else franka.get_dof_positions(indices))
+        value = (
+            franka.get_dof_velocities(indices)
+            if velocity
+            else franka.get_dof_positions(indices)
+        )
         if hasattr(value, "cpu"):
             value = value.cpu().numpy()
         return np.asarray(value, dtype=float).reshape(-1)
@@ -1389,7 +1625,10 @@ def run(
             # Never block physics waiting for the next 30 Hz camera frame.
             frames = reader.take_latest()
             if frames:
-                color_frame, depth_frame = frames.get_color_frame(), frames.get_depth_frame()
+                color_frame, depth_frame = (
+                    frames.get_color_frame(),
+                    frames.get_depth_frame(),
+                )
                 if color_frame and depth_frame:
                     frames_seen += 1
                     # Official detector receives raw RGB, not the selfie preview.
@@ -1398,7 +1637,9 @@ def run(
                     raw_bgr = np.asanyarray(color_frame.get_data())
                     bgr = cv2.flip(raw_bgr, 1)
                     detect_started = time.monotonic()
-                    _, points, keypoints, wrist_rotation, status = detect_raw_camera_frame(detector, raw_bgr)
+                    _, points, keypoints, wrist_rotation, status = (
+                        detect_raw_camera_frame(detector, raw_bgr)
+                    )
                     frame_timestamp = time.monotonic()
                     detector_status = status
                     raw_image_points = np.full((21, 2), np.nan)
@@ -1409,12 +1650,20 @@ def run(
                     ik_diagnostics = {}
                     camera_wrist_rotation = np.full((3, 3), np.nan)
                     timings["detect"] += time.monotonic() - detect_started
-                    if points is not None and keypoints is not None and wrist_rotation is not None:
-                        raw_image_points = detector.parse_keypoint_2d(keypoints, raw_bgr.shape[:2])
+                    if (
+                        points is not None
+                        and keypoints is not None
+                        and wrist_rotation is not None
+                    ):
+                        raw_image_points = detector.parse_keypoint_2d(
+                            keypoints, raw_bgr.shape[:2]
+                        )
                         image_points = raw_image_points.copy()
                         image_points[:, 0] = bgr.shape[1] - 1 - image_points[:, 0]
                         _draw_hand_overlay(bgr, image_points)
-                        wrist = _wrist_camera_position_m(depth_frame, raw_image_points[0], mirrored=False)
+                        wrist = _wrist_camera_position_m(
+                            depth_frame, raw_image_points[0], mirrored=False
+                        )
                         if wrist is None:
                             status = "no_wrist_depth:holding"
                         else:
@@ -1423,11 +1672,15 @@ def run(
                             if position_map is None:
                                 intrinsics = depth_frame.profile.as_video_stream_profile().intrinsics
                                 position_map = WristPositionMap(
-                                    wrist, _vector3(franka.get_link(ee_link).get_pos()),
-                                    width=depth_frame.get_width(), fx=intrinsics.fx,
-                                    height=depth_frame.get_height(), fy=intrinsics.fy,
+                                    wrist,
+                                    _vector3(franka.get_link(ee_link).get_pos()),
+                                    width=depth_frame.get_width(),
+                                    fx=intrinsics.fx,
+                                    height=depth_frame.get_height(),
+                                    fy=intrinsics.fy,
                                     ppy=intrinsics.ppy,
-                                    ppx=intrinsics.ppx, lateral_span=lateral_span,
+                                    ppx=intrinsics.ppx,
+                                    lateral_span=lateral_span,
                                     lateral_center=lateral_center,
                                     motion_gain=motion_gain,
                                     franka_base_xy=mount_xy,
@@ -1440,15 +1693,30 @@ def run(
                                     f"lateral_center={position_map.lateral_center:.3f}m",
                                     flush=True,
                                 )
-                            target_position = position_map.target(wrist, raw_pixel=raw_image_points[0])
-                            intrinsics = depth_frame.profile.as_video_stream_profile().intrinsics
+                            target_position = position_map.target(
+                                wrist, raw_pixel=raw_image_points[0]
+                            )
+                            intrinsics = (
+                                depth_frame.profile.as_video_stream_profile().intrinsics
+                            )
                             try:
-                                camera_wrist_rotation = camera_registered_wrist_rotation(
-                                    points @ detector.operator2mano.T @ wrist_rotation.T,
-                                    raw_image_points, wrist_rotation,
-                                    [intrinsics.width, intrinsics.height, intrinsics.fx,
-                                     intrinsics.fy, intrinsics.ppx, intrinsics.ppy],
-                                    intrinsics.coeffs,
+                                camera_wrist_rotation = (
+                                    camera_registered_wrist_rotation(
+                                        points
+                                        @ detector.operator2mano.T
+                                        @ wrist_rotation.T,
+                                        raw_image_points,
+                                        wrist_rotation,
+                                        [
+                                            intrinsics.width,
+                                            intrinsics.height,
+                                            intrinsics.fx,
+                                            intrinsics.fy,
+                                            intrinsics.ppx,
+                                            intrinsics.ppy,
+                                        ],
+                                        intrinsics.coeffs,
+                                    )
                                 )
                             except ValueError as exc:
                                 # A bad observation invalidates this frame, not the
@@ -1463,27 +1731,43 @@ def run(
                                 )
                                 ik_started = time.monotonic()
                                 arm_target = _ik_arm_target(
-                                    franka, ee_link, target_position, target_quaternion, arm_dofs,
+                                    franka,
+                                    ee_link,
+                                    target_position,
+                                    target_quaternion,
+                                    arm_dofs,
                                     diagnostics=ik_diagnostics,
                                     reference_arm=commanded_arm,
                                 )
                                 timings["ik"] += time.monotonic() - ik_started
                                 if arm_target is not None:
-                                    franka.control_joint_positions(arm_target, joint_indices=arm_dofs)
+                                    franka.control_joint_positions(
+                                        arm_target, joint_indices=arm_dofs
+                                    )
                                     commanded_arm = np.asarray(arm_target).copy()
                                     status = "tracking"
                                 else:
-                                    status = ik_diagnostics.get("reason", "invalid_ik_result:holding_arm")
+                                    status = ik_diagnostics.get(
+                                        "reason", "invalid_ik_result:holding_arm"
+                                    )
                             actual = _vector3(franka.get_link(ee_link).get_pos())
-                            direction = (quat_to_rotmat_wxyz(target_quaternion)[:, 2]
-                                         if np.isfinite(target_quaternion).all()
-                                         else np.full(3, np.nan))
+                            direction = (
+                                quat_to_rotmat_wxyz(target_quaternion)[:, 2]
+                                if np.isfinite(target_quaternion).all()
+                                else np.full(3, np.nan)
+                            )
                             actual_direction = quat_to_rotmat_wxyz(
                                 _vector4(franka.get_link(ee_link).get_quat())
                             )[:, 2]
-                            direction_error = np.rad2deg(np.arccos(np.clip(
-                                np.dot(direction, actual_direction), -1., 1.,
-                            )))
+                            direction_error = np.rad2deg(
+                                np.arccos(
+                                    np.clip(
+                                        np.dot(direction, actual_direction),
+                                        -1.0,
+                                        1.0,
+                                    )
+                                )
+                            )
                             status += (
                                 f"\ntarget_xyz={np.round(target_position, 3)} "
                                 f"actual_xyz={np.round(actual, 3)}"
@@ -1496,60 +1780,104 @@ def run(
                             # alone cannot establish the true 3D hand orientation.
                             # No snapping is applied to hide a tilted estimate.
                             finger_pixel = image_points[9] - image_points[0]
-                            finger_pixel /= max(float(np.linalg.norm(finger_pixel)), 1e-9)
+                            finger_pixel /= max(
+                                float(np.linalg.norm(finger_pixel)), 1e-9
+                            )
                             status += f"\nfinger_image_xy={np.round(finger_pixel, 2)}"
                             fingers = _retarget_gripper(retargeting, points)
-                            franka.control_joint_positions(fingers, joint_indices=finger_dofs)
+                            franka.control_joint_positions(
+                                fingers, joint_indices=finger_dofs
+                            )
                             commanded_fingers = np.asarray(fingers).copy()
                             status += f" gap={sum(fingers):.3f}m"
                     if recorder.recording:
-                        intrinsics = depth_frame.profile.as_video_stream_profile().intrinsics
+                        intrinsics = (
+                            depth_frame.profile.as_video_stream_profile().intrinsics
+                        )
                         actual_fingers = dof_values(finger_dofs)
-                        recorder.append({
-                            "timestamp_monotonic": frame_timestamp,
-                            "robot_timestamp_monotonic": time.monotonic(),
-                            "timestamp_wall_ns": time.time_ns(),
-                            "camera_timestamp_ms": color_frame.get_timestamp(),
-                            "camera_frame_number": color_frame.get_frame_number(),
-                            "raw_bgr": raw_bgr,
-                            "depth_m": np.asanyarray(depth_frame.get_data()).astype(np.float32) * depth_frame.get_units(),
-                            "intrinsics": [intrinsics.width, intrinsics.height, intrinsics.fx,
-                                           intrinsics.fy, intrinsics.ppx, intrinsics.ppy],
-                            "distortion_coeffs": intrinsics.coeffs,
-                            "distortion_model": str(intrinsics.model),
-                            "raw_keypoints_xy": raw_image_points,
-                            "wrist_rotation_raw": wrist_rotation if wrist_rotation is not None else np.full((3, 3), np.nan),
-                            "wrist_rotation_camera_registered": camera_wrist_rotation,
-                            "retarget_hand_points": points if points is not None else np.full((21, 3), np.nan),
-                            "hand_world_relative_points": (points @ detector.operator2mano.T @ wrist_rotation.T
-                                if points is not None and wrist_rotation is not None else np.full((21, 3), np.nan)),
-                            "wrist_optical_m": wrist if wrist is not None else np.full(3, np.nan),
-                            "target_xyz": target_position,
-                            "target_quat_wxyz": target_quaternion,
-                            "ik_candidate_arm": arm_target if arm_target is not None else np.full(len(arm_dofs), np.nan),
-                            "ik_accepted": arm_target is not None,
-                            "ik_reason": ik_diagnostics.get("reason", "not_run"),
-                            "commanded_arm": commanded_arm,
-                            "robot_qpos": dof_values(arm_dofs + finger_dofs),
-                            "robot_dof_velocities": dof_values(arm_dofs + finger_dofs, velocity=True),
-                            "actual_xyz": _vector3(franka.get_link(ee_link).get_pos()),
-                            "actual_quat_wxyz": _vector4(franka.get_link(ee_link).get_quat()),
-                            "gripper_target_m": commanded_fingers,
-                            "gripper_actual_m": actual_fingers,
-                            "gripper_target_opening_m": sum(commanded_fingers),
-                            "gripper_actual_opening_m": sum(actual_fingers),
-                            "object_xyz": np.asarray([_vector3(obj.get_pos()) for obj in objects]),
-                            "object_quat_wxyz": np.asarray([_vector4(obj.get_quat()) for obj in objects]),
-                            "detector_status": detector_status, "status": status,
-                        })
+                        recorder.append(
+                            {
+                                "timestamp_monotonic": frame_timestamp,
+                                "robot_timestamp_monotonic": time.monotonic(),
+                                "timestamp_wall_ns": time.time_ns(),
+                                "camera_timestamp_ms": color_frame.get_timestamp(),
+                                "camera_frame_number": color_frame.get_frame_number(),
+                                "raw_bgr": raw_bgr,
+                                "depth_m": np.asanyarray(depth_frame.get_data()).astype(
+                                    np.float32
+                                )
+                                * depth_frame.get_units(),
+                                "intrinsics": [
+                                    intrinsics.width,
+                                    intrinsics.height,
+                                    intrinsics.fx,
+                                    intrinsics.fy,
+                                    intrinsics.ppx,
+                                    intrinsics.ppy,
+                                ],
+                                "distortion_coeffs": intrinsics.coeffs,
+                                "distortion_model": str(intrinsics.model),
+                                "raw_keypoints_xy": raw_image_points,
+                                "wrist_rotation_raw": wrist_rotation
+                                if wrist_rotation is not None
+                                else np.full((3, 3), np.nan),
+                                "wrist_rotation_camera_registered": camera_wrist_rotation,
+                                "retarget_hand_points": points
+                                if points is not None
+                                else np.full((21, 3), np.nan),
+                                "hand_world_relative_points": (
+                                    points @ detector.operator2mano.T @ wrist_rotation.T
+                                    if points is not None and wrist_rotation is not None
+                                    else np.full((21, 3), np.nan)
+                                ),
+                                "wrist_optical_m": wrist
+                                if wrist is not None
+                                else np.full(3, np.nan),
+                                "target_xyz": target_position,
+                                "target_quat_wxyz": target_quaternion,
+                                "ik_candidate_arm": arm_target
+                                if arm_target is not None
+                                else np.full(len(arm_dofs), np.nan),
+                                "ik_accepted": arm_target is not None,
+                                "ik_reason": ik_diagnostics.get("reason", "not_run"),
+                                "commanded_arm": commanded_arm,
+                                "robot_qpos": dof_values(arm_dofs + finger_dofs),
+                                "robot_dof_velocities": dof_values(
+                                    arm_dofs + finger_dofs, velocity=True
+                                ),
+                                "actual_xyz": _vector3(
+                                    franka.get_link(ee_link).get_pos()
+                                ),
+                                "actual_quat_wxyz": _vector4(
+                                    franka.get_link(ee_link).get_quat()
+                                ),
+                                "gripper_target_m": commanded_fingers,
+                                "gripper_actual_m": actual_fingers,
+                                "gripper_target_opening_m": sum(commanded_fingers),
+                                "gripper_actual_opening_m": sum(actual_fingers),
+                                "object_xyz": np.asarray(
+                                    [_vector3(obj.get_pos()) for obj in objects]
+                                ),
+                                "object_quat_wxyz": np.asarray(
+                                    [_vector4(obj.get_quat()) for obj in objects]
+                                ),
+                                "detector_status": detector_status,
+                                "status": status,
+                            }
+                        )
                     if show_preview:
                         preview_started = time.monotonic()
-                        recording_status = "REC ON | " if recorder.recording else "REC OFF | "
-                        cv2.imshow("anyteleop_realsense", _preview_panel(bgr, depth_frame, recording_status + status))
+                        recording_status = (
+                            "REC ON | " if recorder.recording else "REC OFF | "
+                        )
+                        cv2.imshow(
+                            "anyteleop_realsense",
+                            _preview_panel(bgr, depth_frame, recording_status + status),
+                        )
                         timings["gui"] += time.monotonic() - preview_started
             if show_preview:
                 preview_started = time.monotonic()
-                key = cv2.waitKey(1) & 0xff
+                key = cv2.waitKey(1) & 0xFF
                 timings["gui"] += time.monotonic() - preview_started
                 if key in (ord("q"), 27):
                     break
@@ -1567,7 +1895,11 @@ def run(
                 command = recording_commands.get_nowait()
                 if command == "reset_scene":
                     commanded_arm, commanded_fingers = restore_baseline_scene(
-                        sim, initial_scene_state, franka, arm_dofs, finger_dofs,
+                        sim,
+                        initial_scene_state,
+                        franka,
+                        arm_dofs,
+                        finger_dofs,
                     )
                     position_map = None
                     remainder = 0.0
@@ -1575,10 +1907,17 @@ def run(
                     status = "scene_reset:startup_layout_restored"
                     if paper_trial is not None:
                         paper_trial.restart_timer(reason="Z reset")
-                    print("[baseline] Z: robot and objects restored to startup state", flush=True)
+                    print(
+                        "[baseline] Z: robot and objects restored to startup state",
+                        flush=True,
+                    )
                     continue
                 path = recorder.toggle()
-                action = "START" if recorder.recording else f"STOP ({recorder.frames_written} frames saved)"
+                action = (
+                    "START"
+                    if recorder.recording
+                    else f"STOP ({recorder.frames_written} frames saved)"
+                )
                 print(f"[recording] {action}: {path}", flush=True)
             now = time.monotonic()
             count, remainder = physics_steps_due(remainder, now - last_physics_time)
@@ -1596,9 +1935,7 @@ def run(
             ):
                 libero_last_check_mono = now
                 try:
-                    ok = bool(
-                        libero_checker.check(sim, draw_debug_regions=False)
-                    )
+                    ok = bool(libero_checker.check(sim, draw_debug_regions=False))
                 except Exception as exc:
                     ok = False
                     if not libero_check_error_logged:
@@ -1615,7 +1952,11 @@ def run(
                         break
                     if libero_auto_reset:
                         commanded_arm, commanded_fingers = restore_baseline_scene(
-                            sim, initial_scene_state, franka, arm_dofs, finger_dofs,
+                            sim,
+                            initial_scene_state,
+                            franka,
+                            arm_dofs,
+                            finger_dofs,
                         )
                         position_map = None
                         remainder = 0.0
@@ -1643,7 +1984,8 @@ def run(
                     f"capture={(reader.received - captures_seen) / elapsed:.1f}Hz "
                     f"physics={steps_taken / elapsed:.1f}Hz "
                     f"busy_ms={{{', '.join(f'{name}:{spent * 1000:.0f}' for name, spent in timings.items())}}} "
-                    f"{status.replace(chr(10), ' | ')}", flush=True,
+                    f"{status.replace(chr(10), ' | ')}",
+                    flush=True,
                 )
                 frames_seen = steps_taken = 0
                 captures_seen = reader.received
@@ -1660,7 +2002,10 @@ def run(
         if recorder.recording:
             try:
                 path = recorder.stop()
-                print(f"[recording] STOP ({recorder.frames_written} frames saved): {path}", flush=True)
+                print(
+                    f"[recording] STOP ({recorder.frames_written} frames saved): {path}",
+                    flush=True,
+                )
             except RuntimeError as exc:
                 print(f"[recording] ERROR: {exc}", flush=True)
         reader.close()
@@ -1676,17 +2021,40 @@ def main() -> None:
         "--dex-retargeting-dir", type=Path, default=DEFAULT_DEX_RETARGETING_DIR
     )
     parser.add_argument("--no-viewer", action="store_true")
-    parser.add_argument("--scene", choices=("single-cylinder", "pcb"), default="single-cylinder")
-    parser.add_argument("--cylinder-count", type=int, default=6, help="Tabletop cylinders, 1 to 10 (PCB scene unchanged)")
-    parser.add_argument("--scene-seed", type=int, default=None, help="Optional reproducible tabletop placement seed")
+    parser.add_argument(
+        "--scene", choices=("single-cylinder", "pcb"), default="single-cylinder"
+    )
+    parser.add_argument(
+        "--cylinder-count",
+        type=int,
+        default=6,
+        help="Tabletop cylinders, 1 to 10 (PCB scene unchanged)",
+    )
+    parser.add_argument(
+        "--scene-seed",
+        type=int,
+        default=None,
+        help="Optional reproducible tabletop placement seed",
+    )
     parser.add_argument("--motion-gain", type=float, default=1.0)
     parser.add_argument(
-        "--lateral-span", type=float, default=DEFAULT_LATERAL_SPAN_M,
+        "--lateral-span",
+        type=float,
+        default=DEFAULT_LATERAL_SPAN_M,
         help="Static left-to-right workspace span at calibration depth, in metres",
     )
     parser.add_argument("--no-preview", action="store_true")
-    parser.add_argument("--duration", type=float, default=0.0, help="Exit after N seconds; 0 means unlimited")
-    parser.add_argument("--check-deps", action="store_true", help="Load upstream retargeter and hand detector without opening camera/simulation")
+    parser.add_argument(
+        "--duration",
+        type=float,
+        default=0.0,
+        help="Exit after N seconds; 0 means unlimited",
+    )
+    parser.add_argument(
+        "--check-deps",
+        action="store_true",
+        help="Load upstream retargeter and hand detector without opening camera/simulation",
+    )
     args = parser.parse_args()
     if not 1 <= args.cylinder_count <= 10:
         parser.error("--cylinder-count must be between 1 and 10")

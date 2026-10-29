@@ -4,6 +4,7 @@ Uses RealSense in-process (no ego UDP). No stage / recovery / adaptive mechanism
 Shares PaperTrial timing, BDDL success, and CSV under Paper/exp1_libero/
 (method column = anyteleop).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -15,22 +16,22 @@ import numpy as np
 
 _ANYTELEOP_DIR = Path(__file__).resolve().parent
 _PROJECT_ROOT = _ANYTELEOP_DIR.parents[2]
-_REALSENSE_LIBERO = _ANYTELEOP_DIR.parent / "realsense" / "LIBERO"
+_REALSENSE_LIBERO = _ANYTELEOP_DIR.parent / "realsense" / "libero"
 for _p in (_ANYTELEOP_DIR, _REALSENSE_LIBERO):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-from run_libero_yaml_teleop import (  # noqa: E402
-    _camera_from_doc,
-    _robot_base_from_doc,
-    build_add_scene_from_yaml,
-    resolve_scene_yaml,
-)
 from paper_exp1 import (  # noqa: E402
     PaperTrial,
     default_exp1_root,
     normalize_exp1_method,
     resolve_timeout_s,
+)
+from run_libero_yaml_teleop import (  # noqa: E402
+    _camera_from_doc,
+    _robot_base_from_doc,
+    build_add_scene_from_yaml,
+    resolve_scene_yaml,
 )
 
 _BASELINE = _ANYTELEOP_DIR / "anyteleop_realsense_franka_genesis_pcb_cylinder.py"
@@ -102,7 +103,7 @@ def main() -> None:
         if method != "anyteleop":
             parser.error(
                 "Exp1 AnyTeleop entry only accepts --paper-method anyteleop; "
-                "use examples/teleop/realsense/LIBERO/run_libero_yaml_teleop.py "
+                "use examples/teleop/realsense/libero/run_libero_yaml_teleop.py "
                 "for the full method"
             )
         paper_trial = PaperTrial(

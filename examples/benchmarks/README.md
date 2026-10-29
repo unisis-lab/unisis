@@ -1,4 +1,6 @@
-# Unisis仿真验收测试用例
+# Unisis 仿真验收与性能测试
+
+操作任务的成功率、录像和批量性能检查见 [manipulation/](manipulation/README.md)。
 
 以下指令均在仓库根目录运行。用例通过 Unisis 调用 Genesis 后端；`--vis` 打开可视化窗口，去掉该参数可无头运行。普通场景可用 `--steps` 调整步数，用 `--cpu` 替换 `--gpu` 切换到 CPU。
 

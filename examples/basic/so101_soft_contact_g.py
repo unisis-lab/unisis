@@ -13,7 +13,7 @@ def main() -> None:
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--frames", type=int, default=300)
-    parser.add_argument("--output", type=Path, default=Path("outputs/so101.mp4"))
+    parser.add_argument("--output", type=Path, default=Path("output/so101.mp4"))
     args = parser.parse_args()
     if args.frames <= 0:
         parser.error("--frames must be positive")
@@ -35,7 +35,7 @@ def main() -> None:
             camera_pos=(1, 1, 1),
             camera_lookat=(0.0, 0.0, 0.0),
             camera_fov=30,
-            max_FPS=30,
+            refresh_rate=30,
         ),
         show_viewer=not args.headless,
     )
@@ -51,13 +51,13 @@ def main() -> None:
     )
     try:
         scene.build()
-        camera.start_recording()
+        camera.start_recording(save_to_filename=str(args.output), fps=100)
         try:
             for _ in range(args.frames):
                 camera.render()
                 scene.step()
         finally:
-            camera.stop_recording(save_to_filename=str(args.output), fps=100)
+            camera.stop_recording()
     finally:
         gs.destroy()
 

@@ -89,7 +89,9 @@ class SpeckleWarper:
     interp_du: LinearNDInterpolator
     interp_dv: LinearNDInterpolator
 
-    def warp(self, pos: np.ndarray, rest_pos: np.ndarray, surf: PadContactSurface) -> np.ndarray:
+    def warp(
+        self, pos: np.ndarray, rest_pos: np.ndarray, surf: PadContactSurface
+    ) -> np.ndarray:
         du_uv = self.interp_du(self.panel_u, self.panel_v) / self.width
         dv_uv = self.interp_dv(self.panel_u, self.panel_v) / self.height
         src_u = self.panel_u - du_uv
@@ -127,12 +129,18 @@ def _finger_pose(franka, finger_link) -> tuple[np.ndarray, np.ndarray]:
     return pos, quat
 
 
-def _local_to_world(points: np.ndarray, trans: np.ndarray, quat: np.ndarray) -> np.ndarray:
+def _local_to_world(
+    points: np.ndarray, trans: np.ndarray, quat: np.ndarray
+) -> np.ndarray:
     return np.asarray(gu.transform_by_trans_quat(points, trans, quat), dtype=np.float64)
 
 
-def _world_to_local(points: np.ndarray, trans: np.ndarray, quat: np.ndarray) -> np.ndarray:
-    return np.asarray(gu.inv_transform_by_trans_quat(points, trans, quat), dtype=np.float64)
+def _world_to_local(
+    points: np.ndarray, trans: np.ndarray, quat: np.ndarray
+) -> np.ndarray:
+    return np.asarray(
+        gu.inv_transform_by_trans_quat(points, trans, quat), dtype=np.float64
+    )
 
 
 def _pad_center_world(trans: np.ndarray, quat: np.ndarray) -> np.ndarray:
@@ -161,7 +169,9 @@ def _contact_face_mask(rest_local: np.ndarray) -> np.ndarray:
     return rest_local[:, 1] <= y_min + y_eps
 
 
-def _mount_pad_shell(gel_pad, mount_rest_local: np.ndarray, franka, finger_link) -> tuple[int, int]:
+def _mount_pad_shell(
+    gel_pad, mount_rest_local: np.ndarray, franka, finger_link
+) -> tuple[int, int]:
     """Pin all verts except outward contact face (same idea as ball-demo bottom fix)."""
     contact = _contact_face_mask(mount_rest_local)
     shell_idx = np.where(~contact)[0].astype(np.int32)
@@ -180,7 +190,9 @@ def _mount_back_face_verts(gel_pad, rest_local: np.ndarray, franka, finger_link)
     return n_shell
 
 
-def _pad_positions_local(gel_pad, franka, finger_link, rest_local: np.ndarray) -> np.ndarray:
+def _pad_positions_local(
+    gel_pad, franka, finger_link, rest_local: np.ndarray
+) -> np.ndarray:
     """FEM verts in finger-local frame (so speckle ignores rigid finger motion)."""
     pos_world = _fem_positions(gel_pad)
     trans, quat = _finger_pose(franka, finger_link)
@@ -259,7 +271,9 @@ def _sample_texture(texture: np.ndarray, uv: np.ndarray) -> np.ndarray:
     return texture[tj, ti]
 
 
-def _find_xz_corners(rest_pos: np.ndarray, idx: np.ndarray) -> tuple[int, int, int, int]:
+def _find_xz_corners(
+    rest_pos: np.ndarray, idx: np.ndarray
+) -> tuple[int, int, int, int]:
     xz = rest_pos[idx][:, (0, 2)]
     xmin, xmax = xz[:, 0].min(), xz[:, 0].max()
     zmin, zmax = xz[:, 1].min(), xz[:, 1].max()
@@ -270,7 +284,9 @@ def _find_xz_corners(rest_pos: np.ndarray, idx: np.ndarray) -> tuple[int, int, i
     return tuple(corners)
 
 
-def _build_pad_contact_face(rest_pos: np.ndarray, tris: np.ndarray) -> PadContactSurface:
+def _build_pad_contact_face(
+    rest_pos: np.ndarray, tris: np.ndarray
+) -> PadContactSurface:
     y_min, y_max = rest_pos[:, 1].min(), rest_pos[:, 1].max()
     thickness = y_max - y_min + 1e-12
     for frac in (0.05, 0.25, 0.5):
@@ -335,7 +351,12 @@ def _rasterize_speckle_rest(surf: PadContactSurface, texture: np.ndarray) -> np.
         tri_uv = surf.vert_uv[tri]
         pix = np.stack(
             [
-                np.array([tri_uv[i, 0] * (PANEL_RES - 1), (1.0 - tri_uv[i, 1]) * (PANEL_RES - 1)])
+                np.array(
+                    [
+                        tri_uv[i, 0] * (PANEL_RES - 1),
+                        (1.0 - tri_uv[i, 1]) * (PANEL_RES - 1),
+                    ]
+                )
                 for i in range(3)
             ]
         )
@@ -374,7 +395,10 @@ def _build_warper(surf: PadContactSurface, rest_img: np.ndarray) -> SpeckleWarpe
 
 
 def _update_warper(
-    warper: SpeckleWarper, pos: np.ndarray, rest_pos: np.ndarray, surf: PadContactSurface
+    warper: SpeckleWarper,
+    pos: np.ndarray,
+    rest_pos: np.ndarray,
+    surf: PadContactSurface,
 ) -> None:
     du, dv = _corner_pinned_disp_xz(pos, rest_pos, surf)
     warper.interp_du = LinearNDInterpolator(warper.vert_uv_contact, du, fill_value=0.0)
@@ -386,9 +410,11 @@ def _to_uint8_rgb(rgb) -> np.ndarray:
     if arr.ndim == 4:
         arr = arr[0]
     if arr.dtype != np.uint8:
-        arr = (arr.astype(np.float64) * 255.0 if arr.max() <= 1.0 else arr.astype(np.float64)).clip(
-            0, 255
-        )
+        arr = (
+            arr.astype(np.float64) * 255.0
+            if arr.max() <= 1.0
+            else arr.astype(np.float64)
+        ).clip(0, 255)
         arr = arr.astype(np.uint8)
     return arr
 
@@ -441,10 +467,14 @@ def _finger_pose_at_grasp_ready() -> tuple[np.ndarray, np.ndarray]:
     _add_floor(probe)
     franka = probe.add_entity(gs.morphs.MJCF(file="xml/franka_emika_panda/panda.xml"))
     probe.build(n_envs=0)
-    grasp_quat = gu.xyz_to_quat(np.array([0.0, 180.0, 0.0], dtype=np.float64), degrees=True)
+    grasp_quat = gu.xyz_to_quat(
+        np.array([0.0, 180.0, 0.0], dtype=np.float64), degrees=True
+    )
     ee = franka.get_link(EE_LINK)
     motors = np.arange(franka.n_dofs - 2)
-    pre_pos = np.array([SPHERE_INIT_XY[0], SPHERE_INIT_XY[1], ROBOT_INIT_HEIGHT], dtype=np.float64)
+    pre_pos = np.array(
+        [SPHERE_INIT_XY[0], SPHERE_INIT_XY[1], ROBOT_INIT_HEIGHT], dtype=np.float64
+    )
     q = franka.inverse_kinematics(
         link=ee, pos=pre_pos, quat=grasp_quat, dofs_idx_local=motors
     )
@@ -488,7 +518,9 @@ def main() -> None:
         logging_level="info",
     )
 
-    grasp_quat = gu.xyz_to_quat(np.array([0.0, 180.0, 0.0], dtype=np.float64), degrees=True)
+    grasp_quat = gu.xyz_to_quat(
+        np.array([0.0, 180.0, 0.0], dtype=np.float64), degrees=True
+    )
     speckle = _make_speckle_texture()
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -523,13 +555,15 @@ def main() -> None:
             viewer_options=gs.options.ViewerOptions(
                 camera_pos=(1.5, 0.0, 0.7),
                 camera_lookat=(0.2, 0.0, 0.1),
-                max_FPS=60,
+                refresh_rate=60,
             ),
             show_viewer=args.vis,
         )
 
         _add_floor(scene)
-        franka = scene.add_entity(gs.morphs.MJCF(file="xml/franka_emika_panda/panda.xml"))
+        franka = scene.add_entity(
+            gs.morphs.MJCF(file="xml/franka_emika_panda/panda.xml")
+        )
         sphere = scene.add_entity(
             morph=gs.morphs.Sphere(
                 radius=SPHERE_RADIUS,
@@ -611,7 +645,9 @@ def main() -> None:
         mount_rest_local = _world_to_local(rest_world, trans0, quat0)
         tris = np.asarray(gel_pad.surface_triangles, dtype=np.int64)
         pad_contact = _build_pad_contact_face(mount_rest_local, tris)
-        n_shell, n_contact_free = _mount_pad_shell(gel_pad, mount_rest_local, franka, finger_link)
+        n_shell, n_contact_free = _mount_pad_shell(
+            gel_pad, mount_rest_local, franka, finger_link
+        )
         print(
             f"Settling pad on finger (shell pinned={n_shell}, contact free={n_contact_free})..."
         )
@@ -629,8 +665,8 @@ def main() -> None:
         _sync_visual_pad(vis_pad, franka, finger_link)
 
         print(
-            f"pad local size_mm=({PAD_SIZE_LOCAL[0]*1e3:.1f}, {PAD_SIZE_LOCAL[1]*1e3:.1f}, "
-            f"{PAD_SIZE_LOCAL[2]*1e3:.1f})  center_local={PAD_CENTER_LOCAL}  "
+            f"pad local size_mm=({PAD_SIZE_LOCAL[0] * 1e3:.1f}, {PAD_SIZE_LOCAL[1] * 1e3:.1f}, "
+            f"{PAD_SIZE_LOCAL[2] * 1e3:.1f})  center_local={PAD_CENTER_LOCAL}  "
             f"shell_pinned={n_shell}  contact_free={n_contact_free}  "
             f"fem_verts={gel_pad.n_vertices}  pad_maxvolume={PAD_MAXVOLUME:.2e}"
         )
@@ -665,7 +701,9 @@ def main() -> None:
             )
             franka.control_dofs_position(q_arm[motors_dof], motors_dof)
             if grip_mode == "force":
-                franka.control_dofs_force(np.array([-3.0, -3.0], dtype=np.float64), fingers_dof)
+                franka.control_dofs_force(
+                    np.array([-3.0, -3.0], dtype=np.float64), fingers_dof
+                )
             else:
                 franka.control_dofs_force(np.zeros(2, dtype=np.float64), fingers_dof)
                 franka.control_dofs_position(finger_cmd, fingers_dof)
@@ -685,7 +723,7 @@ def main() -> None:
                     (pos_local - rest_local)[pad_contact.contact_vert_idx, 1]
                 )
                 print(
-                    f"t={step/sim_hz:.1f}s  contact_y_disp_max={d_y*1e3:.3f}mm  "
+                    f"t={step / sim_hz:.1f}s  contact_y_disp_max={d_y * 1e3:.3f}mm  "
                     f"frames={len(frames)}"
                 )
 

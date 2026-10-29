@@ -6,6 +6,7 @@ from itertools import combinations
 from math import hypot
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,7 +18,10 @@ from examples.synthesis.scene_yaml.libero.compare_libero_scene_layouts import (
     build_yaml_layout,
     compare_layouts,
 )
-from examples.synthesis.scene_yaml.libero.generate_libero_scene_yamls import parse_bddl
+from examples.synthesis.scene_yaml.libero.generate_libero_scene_yamls import (
+    build_yaml,
+    parse_bddl,
+)
 from examples.synthesis.scene_yaml.libero.render_libero_visual_compare import (
     mirrored_genesis_camera_from_mujoco,
 )
@@ -56,6 +60,21 @@ OBJECT_ORIGIN_XY_OFFSETS = {
 }
 
 
+def _bddl_paths(suite: str) -> list[Path]:
+    paths = sorted((BDDL_ROOT / suite).glob("*.bddl"))
+    if not paths:
+        pytest.skip("Initialize the assets submodule to validate BDDL scene layouts")
+    return paths
+
+
+def test_generated_franka_uses_complete_asset_preset() -> None:
+    scene = parse_bddl(_bddl_paths("libero_spatial")[0])
+    generated = yaml.safe_load(build_yaml(scene))
+    robot = next(entity for entity in generated["entities"] if entity["id"] == "franka")
+    assert robot["file_preset"] == "franka"
+    assert "file" not in robot
+
+
 def test_remaining_libero_suites_have_script_for_each_scene_yaml() -> None:
     missing = []
     for suite in MIGRATED_SUITES:
@@ -76,7 +95,7 @@ def test_remaining_libero_scripts_are_valid_python() -> None:
 def test_remaining_libero_scene_layouts_match_bddl_originals() -> None:
     mismatches = []
     for suite in MIGRATED_SUITES:
-        for bddl_path in sorted((BDDL_ROOT / suite).glob("*.bddl")):
+        for bddl_path in _bddl_paths(suite):
             scene = parse_bddl(bddl_path)
             yaml_path = SCENE_ROOT / suite / bddl_path.with_suffix(".yaml").name
             diffs = compare_layouts(
@@ -101,7 +120,7 @@ def test_remaining_libero_scene_layouts_match_bddl_originals() -> None:
 def test_libero_direct_object_on_object_init_relations_are_preserved() -> None:
     mismatches = []
     for suite in MIGRATED_SUITES:
-        for bddl_path in sorted((BDDL_ROOT / suite).glob("*.bddl")):
+        for bddl_path in _bddl_paths(suite):
             scene = parse_bddl(bddl_path)
             type_by_id = dict(scene.fixtures + scene.objects)
             direct_on_relations = [
@@ -153,7 +172,7 @@ def test_libero_spatial_bowl_on_ramekin_uses_stabilized_initial_pose() -> None:
 def test_libero_non_stacked_objects_do_not_start_embedded() -> None:
     embedded_pairs = []
     for suite in MIGRATED_SUITES:
-        for bddl_path in sorted((BDDL_ROOT / suite).glob("*.bddl")):
+        for bddl_path in _bddl_paths(suite):
             scene = parse_bddl(bddl_path)
             type_by_id = dict(scene.objects)
             direct_stack_pairs = {

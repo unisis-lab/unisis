@@ -12,7 +12,7 @@ entities:
   - id: franka
     robot: true
     type: mjcf
-    file: xml/franka_emika_panda/panda.xml
+    file_preset: franka
     position: [ 0.0, 0.0, 0.0 ]
   - id: table
     type: box

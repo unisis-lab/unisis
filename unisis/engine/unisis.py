@@ -784,10 +784,14 @@ class Unisis:
         if not self._scene_manager.is_open() or not self._scene_manager.is_built():
             raise RuntimeError("Scene must be built before load_checkpoint")
         scene = self._scene_manager.get_scene()
-        self._backend.load_checkpoint(scene, path)
+        restored_step = self._backend.load_checkpoint(scene, path)
         self.sync_entities_from_scene()
         if sync_step_count and scene is not None:
-            step_index = getattr(scene, "t", None)
+            step_index = (
+                restored_step
+                if restored_step is not None
+                else getattr(scene, "t", None)
+            )
             if step_index is not None:
                 self._step_count = int(step_index)
 
@@ -806,11 +810,7 @@ class Unisis:
             raise RuntimeError("Scene must be built before get_backend_state")
         scene = self._scene_manager.get_scene()
         physics = self._backend.get_backend_state(scene)
-        step_index = getattr(scene, "t", self._step_count)
-        try:
-            step_index = int(step_index)
-        except (TypeError, ValueError):
-            step_index = self._step_count
+        step_index = self._step_count
         control = self._backend.capture_control_snapshot(scene, self._entity_manager)
         return pack_backend_snapshot(
             physics,
@@ -829,12 +829,11 @@ class Unisis:
         """
         Reset backend physics (Genesis: ``scene.reset``), then refresh Unisis entities.
 
-        With ``state=None``, restores the backend's registered initial state; Genesis
-        sets ``scene.t`` to zero and :attr:`_step_count` follows when ``sync_step_count``
-        is true. With a snapshot from :meth:`get_backend_state`, restores that
-        physics snapshot; Genesis still sets ``scene.t`` to zero, but :attr:`_step_count`
-        is restored to the step index recorded at capture. Passing *state* also updates
-        Genesis's registered initial state (subsequent no-arg resets use that snapshot).
+        With ``state=None``, restores the backend's registered initial state and
+        resets the Unisis step count to zero for a whole-scene reset. A snapshot
+        from :meth:`get_backend_state` restores the step index recorded at capture.
+        Partial resets without a captured index leave the global count unchanged.
+        Passing *state* also updates Genesis's registered initial state.
         Unlike :meth:`reset_scene`, this does not use per-entity ``save_initial_state``
         snapshots.
 
@@ -852,10 +851,8 @@ class Unisis:
         if sync_step_count:
             if captured_step is not None:
                 self._step_count = int(captured_step)
-            elif scene is not None:
-                step_index = getattr(scene, "t", None)
-                if step_index is not None:
-                    self._step_count = int(step_index)
+            elif envs_idx is None:
+                self._step_count = 0
         if run_reset_callbacks:
             for cb in self._reset_callbacks:
                 try:

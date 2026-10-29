@@ -233,7 +233,7 @@ def main() -> None:
             camera_pos=(0.25, 0.25, 0.18),
             camera_lookat=(0.0, 0.0, 0.04),
             camera_fov=40,
-            max_FPS=60,
+            refresh_rate=60,
         ),
         show_viewer=show_viewer,
     )

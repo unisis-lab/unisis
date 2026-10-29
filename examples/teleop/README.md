@@ -7,13 +7,12 @@ Teleoperation examples, grouped by input modality.
 - `webcam_shadow_hand_g.py`：普通 webcam + MediaPipe，使用 `--openpose-teleop` 开启相机模式；也支持脚本手指动作。
 
 - ``realsense/`` — external RealSense tracker UDP (body/hand stream) → robot IK.
-  Includes Franka / dual-hand PCB demos and ``LIBERO/`` scene variants.
+  Includes Franka / dual-hand PCB demos and ``libero/`` scene variants.
   Keyboard EE / gripper overlays live in the Franka runner (not a separate entry).
 - ``anyteleop/`` — in-process RealSense + MediaPipe / dex-retargeting (opens the camera).
 
-Keyboard-only demos (no vision) currently live outside this tree, e.g.
-``examples/newton/franka_cable_keyboard_teleop.py``. Add a ``keyboard/`` folder
-here when a Unisis-first keyboard teleop entry exists.
+- [agentic/](agentic/README.md)：共享场景上的键盘控制、LLM 决策控制，支持模块放在该目录的 `ai/`。
+- [keyboard/](keyboard/README.md)：Newton 线缆场景的键盘控制。
 
 Quick starts (repo root, CPU):
 

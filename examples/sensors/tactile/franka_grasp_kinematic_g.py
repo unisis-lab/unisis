@@ -130,12 +130,14 @@ def main() -> None:
     )
 
     scene = gs.Scene(
-        sim_options=gs.options.SimOptions(dt=1.0 / 60, substeps=2, gravity=(0.0, 0.0, -9.81)),
+        sim_options=gs.options.SimOptions(
+            dt=1.0 / 60, substeps=2, gravity=(0.0, 0.0, -9.81)
+        ),
         rigid_options=gs.options.RigidOptions(enable_self_collision=False),
         viewer_options=gs.options.ViewerOptions(
             camera_pos=(1.5, 0.0, 0.7),
             camera_lookat=(0.2, 0.0, 0.1),
-            max_FPS=60,
+            refresh_rate=60,
         ),
         show_viewer=args.vis,
     )
@@ -143,12 +145,16 @@ def main() -> None:
     _add_floor(scene)
     franka = scene.add_entity(gs.morphs.MJCF(file="xml/franka_emika_panda/panda.xml"))
     scene.add_entity(
-        morph=gs.morphs.Box(size=(OBJ_SIZE, OBJ_SIZE, OBJ_SIZE), pos=(*CUBE_INIT_XY, OBJ_SIZE / 2)),
+        morph=gs.morphs.Box(
+            size=(OBJ_SIZE, OBJ_SIZE, OBJ_SIZE), pos=(*CUBE_INIT_XY, OBJ_SIZE / 2)
+        ),
         material=gs.materials.Rigid(rho=300.0),
         surface=gs.surfaces.Default(color=(0.5, 1.0, 0.5, 1.0)),
     )
     scene.add_entity(
-        morph=gs.morphs.Sphere(radius=SPHERE_RADIUS, pos=(*SPHERE_INIT_XY, SPHERE_RADIUS)),
+        morph=gs.morphs.Sphere(
+            radius=SPHERE_RADIUS, pos=(*SPHERE_INIT_XY, SPHERE_RADIUS)
+        ),
         material=gs.materials.Rigid(rho=300.0, friction=0.6),
         surface=gs.surfaces.Default(color=(1.0, 0.5, 0.5, 1.0)),
     )
@@ -174,7 +180,9 @@ def main() -> None:
     )
 
     horizon = len(arm_traj)
-    print(f"Simulating {args.seconds:.0f}s keyed grasp ({horizon} steps), viewer={args.vis}")
+    print(
+        f"Simulating {args.seconds:.0f}s keyed grasp ({horizon} steps), viewer={args.vis}"
+    )
 
     for step in range(horizon):
         franka.control_dofs_position(arm_traj[step], motors_dof)

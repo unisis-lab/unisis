@@ -4,7 +4,7 @@ LIBERO MuJoCo adapter (legacy / not a registered Unisis physics backend).
 LIBERO is a benchmark suite. Do not use ``Unisis(backend="libero")`` — that name
 was removed from ``SUPPORTED_ENGINES``. Prefer ``backend="genesis"`` (and later
 mujoco) with LIBERO scene YAMLs under ``examples/synthesis/libero`` /
-``examples/teleop/realsense/LIBERO``.
+``examples/teleop/realsense/libero``.
 
 This module remains for optional direct use of the old robosuite/MuJoCo env wrapper.
 """
@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import os
 import sys
-from pathlib import Path
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Optional, Tuple
 
 from unisis.engine.base_engine import BaseEngine
@@ -29,11 +29,11 @@ def _can_import() -> bool:
     if libero_root.is_dir() and str(libero_root) not in sys.path:
         sys.path.insert(0, str(libero_root))
     try:
-        import mujoco  # noqa: F401
-        import robosuite  # noqa: F401
         import bddl  # noqa: F401
         import libero  # noqa: F401
         import libero.libero  # noqa: F401
+        import mujoco  # noqa: F401
+        import robosuite  # noqa: F401
 
         return True
     except Exception:
@@ -71,9 +71,9 @@ class LiberoMuJoCoScene:
         if self._built:
             return
 
+        import torch
         from libero.libero import benchmark, get_libero_path
         from libero.libero.envs import OffScreenRenderEnv
-        import torch
 
         if self.cfg.bddl_file:
             bddl = self.cfg.bddl_file
@@ -139,7 +139,9 @@ class LiberoMuJoCoScene:
                         be._bind_mujoco(
                             self.model,
                             self.data,
-                            actuator_indices=list(range(int(getattr(self.model, "nu", 0)))),
+                            actuator_indices=list(
+                                range(int(getattr(self.model, "nu", 0)))
+                            ),
                             qpos_slice=(0, nq),
                         )
                 except Exception:
@@ -241,4 +243,3 @@ class LiberoMuJoCoEngine(BaseEngine):
         from unisis.engine.data.collectors.mujoco_mesh import MuJoCoMeshCollector
 
         return MuJoCoMeshCollector(project_root=project_root)
-

@@ -12,6 +12,7 @@ Camera side must already be running:
 Then from Unisis root (CPU):
     uv run python examples/teleop/realsense/realsense_so101_pcb_cylinder.py
 """
+
 from __future__ import annotations
 
 import argparse
@@ -57,9 +58,9 @@ if str(_TELEOP_DIR) not in sys.path:
 
 from realsense_franka_genesis import (  # noqa: E402
     EE_APPROACH_PROBE_LENGTH_M,
-    MeasuredSkeletonOverlay,
     ROLL_RING_DRAW_PERIOD_S,
     SKELETON_DRAW_PERIOD_S,
+    MeasuredSkeletonOverlay,
     _entity_link_pose,
     _synthetic_packet,
     franka_joint_indices,
@@ -67,6 +68,7 @@ from realsense_franka_genesis import (  # noqa: E402
 from realsense_franka_pcb_cylinder import (  # noqa: E402
     PCB_ASSETS,
 )
+
 from unisis.utils.genesis_ee_probe_line import GenesisEEProbeLine
 from unisis.utils.genesis_ee_roll_ring import GenesisEERollRing
 
@@ -153,6 +155,8 @@ def _strip_genesis_default_viewer_keybinds(viewer: Any) -> None:
             f"Disabled Genesis viewer shortcuts: {', '.join(removed)} (kept F11 fullscreen)",
             flush=True,
         )
+
+
 # On-table, centered on peg X, short of the cluster in -Y. Same yaw as Franka PCB.
 SO101_BASE_POS = np.array([0.40, -0.18, 0.87], dtype=float)
 SO101_BASE_ROT = [0.7071068, 0.0, 0.0, 0.7071068]  # wxyz, +90° yaw → face +Y
@@ -192,7 +196,7 @@ WRIST_FLEX_SLEW_RAD = 0.22
 # Green elbow_flex ← palm HEIGHT. Full joint span ≈ visual 0° (folded) … 180° (straight).
 ELBOW_FLEX_LOW = -1.69
 ELBOW_FLEX_HIGH = 1.69
-ELBOW_AT_PALM_LOW = ELBOW_FLEX_HIGH   # palm low → ~0° look (folded)
+ELBOW_AT_PALM_LOW = ELBOW_FLEX_HIGH  # palm low → ~0° look (folded)
 ELBOW_AT_PALM_HIGH = ELBOW_FLEX_LOW  # palm high → ~180° look (straight)
 # Orange shoulder_lift ← RealSense palm depth (metres).
 # Close to camera → stretch forward; far from camera → fold backward hard.
@@ -200,7 +204,7 @@ ELBOW_AT_PALM_HIGH = ELBOW_FLEX_LOW  # palm high → ~180° look (straight)
 SHOULDER_LIFT_LOW = -1.74533
 SHOULDER_LIFT_HIGH = 1.74533
 LIFT_AT_DEPTH_CLOSE = SHOULDER_LIFT_HIGH  # +1.75 stretch forward
-LIFT_AT_DEPTH_FAR = SHOULDER_LIFT_LOW     # −1.75 fold back
+LIFT_AT_DEPTH_FAR = SHOULDER_LIFT_LOW  # −1.75 fold back
 # Saturate forward early: RealSense close-range is often still ~0.35–0.50 m,
 # so requiring depth≤0.22 never reached the +1.75 stretch limit.
 LIFT_DEPTH_CLOSE_M = 0.48
@@ -353,7 +357,9 @@ def _palm_across_from_control(control: dict[str, Any], hand: str) -> np.ndarray 
         across = np.asarray(value, dtype=float).reshape(-1)
     except (TypeError, ValueError):
         return None
-    if across.size < 2 or not np.all(np.isfinite(across[:3] if across.size >= 3 else across)):
+    if across.size < 2 or not np.all(
+        np.isfinite(across[:3] if across.size >= 3 else across)
+    ):
         return None
     return across
 
@@ -413,10 +419,14 @@ def wrist_flex_from_palm(
         return float(last_flex)
     # Camera packet: +y up, +z away. elev=+π/2 tip up, −π/2 tip down.
     elev = float(
-        np.arctan2(float(forward[1]), max(float(np.hypot(forward[0], forward[2])), 1e-6))
+        np.arctan2(
+            float(forward[1]), max(float(np.hypot(forward[0], forward[2])), 1e-6)
+        )
     )
     # Negated vs first palm-normal attempt (that felt inverted in teleop).
-    t = float(np.clip((-elev + 0.5 * np.pi) / np.pi, 0.0, 1.0))  # tip up → 0, tip down → 1
+    t = float(
+        np.clip((-elev + 0.5 * np.pi) / np.pi, 0.0, 1.0)
+    )  # tip up → 0, tip down → 1
     # tip up → low/neg flex (tip up on SO101); tip down → high flex.
     want = (1.0 - t) * float(WRIST_FLEX_AT_PALM_UP) + t * float(WRIST_FLEX_AT_PALM_DOWN)
     want = float(np.clip(want, WRIST_FLEX_LOW, WRIST_FLEX_HIGH))
@@ -509,7 +519,9 @@ def gripper_joint_from_width(width_m: float) -> float:
     return float(GRIPPER_CLOSED_RAD + t * (GRIPPER_OPEN_RAD - GRIPPER_CLOSED_RAD))
 
 
-def gripper_width_from_hand_continuous(packet: dict[str, Any], hand: str) -> float | None:
+def gripper_width_from_hand_continuous(
+    packet: dict[str, Any], hand: str
+) -> float | None:
     """Thumb–index pinch → jaw. RealSense pinch rarely goes below ~0.5, so that is shut."""
     points = packet.get("hands", {}).get(hand) if isinstance(packet, dict) else None
     if points is None:
@@ -692,9 +704,7 @@ def shoulder_lift_from_palm_depth(depth_m: float | None) -> float:
     return float(np.clip(lift, SHOULDER_LIFT_LOW, SHOULDER_LIFT_HIGH))
 
 
-def _clamp_tcp_to_so101_workspace(
-    pos: np.ndarray, calibration: Any
-) -> np.ndarray:
+def _clamp_tcp_to_so101_workspace(pos: np.ndarray, calibration: Any) -> np.ndarray:
     """Keep Cartesian targets inside the SO101 mount AABB (stops out-of-reach IK thrash)."""
     out = np.asarray(pos, dtype=float).reshape(3).copy()
     low, high = calibration.world_workspace_bounds()
@@ -743,7 +753,11 @@ def _so101_joint_from_palm_target(
     )
     step = float(max_step_rad)
     delta = np.clip(want - seed, -step, step)
-    delta[3] = float(np.clip(want[3] - seed[3], -float(WRIST_FLEX_SLEW_RAD), float(WRIST_FLEX_SLEW_RAD)))
+    delta[3] = float(
+        np.clip(
+            want[3] - seed[3], -float(WRIST_FLEX_SLEW_RAD), float(WRIST_FLEX_SLEW_RAD)
+        )
+    )
     delta[4] = float(np.clip(want[4] - seed[4], -0.35, 0.35))
     return seed + delta
 
@@ -822,9 +836,7 @@ def _slew_real_to_rest(
             robot.control_joint_positions(rest_cmd, joint_indices=motor_indices)
         except Exception:
             pass
-        sim2real.maybe_send(
-            home_cmd, home_grip, now_mono=time.monotonic(), force=True
-        )
+        sim2real.maybe_send(home_cmd, home_grip, now_mono=time.monotonic(), force=True)
         try:
             sim.step()
         except Exception:
@@ -908,7 +920,11 @@ def _solve_ik(
     """
     pos = np.asarray(target.position, dtype=float).reshape(3)
     quat = np.asarray(target.rotation_wxyz, dtype=float).reshape(4).tolist()
-    seed = None if seed_arm is None else np.asarray(seed_arm, dtype=float).reshape(-1).copy()
+    seed = (
+        None
+        if seed_arm is None
+        else np.asarray(seed_arm, dtype=float).reshape(-1).copy()
+    )
     if seed is not None and seed.size >= 5:
         if apply_wrist_flex and wrist_flex is not None:
             seed[3] = float(wrist_flex)
@@ -1109,7 +1125,7 @@ def run(
             continue
         _set_entity_friction(prop, 1.2)
     print(
-        f"SO101 gripper: PD close_width={close_width_m*1000:.1f}mm "
+        f"SO101 gripper: PD close_width={close_width_m * 1000:.1f}mm "
         f"kp={GRIPPER_KP} force±{GRIPPER_FORCE_LIM}; "
         "GJK+stiff sol_params (no contact freeze)",
         flush=True,
@@ -1218,7 +1234,9 @@ def run(
         pre_limits = sim2real.refresh_limits()
         if pre_limits is not None:
             joint_limits = pre_limits
-            print(f"SO101 joint limits (from /state): {pre_limits.summary()}", flush=True)
+            print(
+                f"SO101 joint limits (from /state): {pre_limits.summary()}", flush=True
+            )
         print(
             f"SO101 sim2real pending enable at loop start: {sim2real.client.url} "
             f"(arm={sim2real.arm}, hz={sim2real.hz}); "
@@ -1307,7 +1325,7 @@ def run(
                 return
             _ik_frame_node[0] = node
             return
-        # Same pattern as examples/ik/ik_franka_control_g.py
+        # Apply all control targets together before stepping.
         try:
             ctx = getattr(getattr(scene, "visualizer", None), "context", None)
             if ctx is not None and hasattr(ctx, "update_debug_objects"):
@@ -1605,7 +1623,7 @@ def run(
                 last_target.elbow_preference,
             )
         print(
-            f"SPACE_GRIPPER: close (width={close_width_m*1000:.1f}mm)",
+            f"SPACE_GRIPPER: close (width={close_width_m * 1000:.1f}mm)",
             flush=True,
         )
 
@@ -1683,7 +1701,9 @@ def run(
             apply_joint_qpos=_apply_joint_qpos,
             get_joint_state=_get_joint_state,
             nudge_wrist_flex=_auto_nudge_wrist_flex,
-            get_wrist_roll=lambda: float(np.asarray(last_arm, dtype=float).reshape(5)[4]),
+            get_wrist_roll=lambda: float(
+                np.asarray(last_arm, dtype=float).reshape(5)[4]
+            ),
             get_moving_jaw_pos=lambda: _entity_link_pose(
                 robot, "moving_jaw_so101_v1_link"
             )[0],
@@ -2150,7 +2170,9 @@ def run(
                 if live_cardinal is not None:
                     last_live_cardinal[0] = live_cardinal
                 try:
-                    lock_seq = int(control.get("orientation_lock_seq", last_lock_seq[0]))
+                    lock_seq = int(
+                        control.get("orientation_lock_seq", last_lock_seq[0])
+                    )
                 except (TypeError, ValueError):
                     lock_seq = last_lock_seq[0]
                 if last_lock_seq[0] < 0:
@@ -2171,9 +2193,7 @@ def run(
                 tracking_mode = str(control.get("tracking_mode", "shoulder"))
                 if tracking_mode != last_tracking_mode:
                     anchor = (
-                        palm_lock_origin
-                        if tracking_mode == "palm"
-                        else skeleton_origin
+                        palm_lock_origin if tracking_mode == "palm" else skeleton_origin
                     )
                     pose = RelativeFrankaPose(
                         world_anchor=np.asarray(anchor, dtype=float).copy(),
@@ -2213,7 +2233,10 @@ def run(
                             target.position[:2], dtype=float
                         ).copy()
                     target = _pin_target_xy(target, vertical_only_xy[0])
-                if skeleton is not None and now - last_skeleton_time >= SKELETON_DRAW_PERIOD_S:
+                if (
+                    skeleton is not None
+                    and now - last_skeleton_time >= SKELETON_DRAW_PERIOD_S
+                ):
                     palm_override = (
                         None
                         if target is None
@@ -2404,7 +2427,8 @@ def run(
                 ee_probe_line.update(tcp_position, tcp_quaternion)
                 if (
                     roll_ring is not None
-                    and time.monotonic() - last_roll_ring_time >= ROLL_RING_DRAW_PERIOD_S
+                    and time.monotonic() - last_roll_ring_time
+                    >= ROLL_RING_DRAW_PERIOD_S
                 ):
                     roll_ring.update(
                         tcp_position,

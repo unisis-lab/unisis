@@ -4,6 +4,7 @@ Used to confirm if policy loads correctly and has non-zero output.
 Usage: python -m examples.robot.check_h1_policy
 """
 
+import argparse
 import os
 import sys
 
@@ -30,11 +31,16 @@ POLICY_PATH = os.path.join(_root, "assets", "h1_policies", "motion.pt")
 
 
 def main():
-    if not os.path.isfile(POLICY_PATH):
-        print(f"[ERROR] Not found: {POLICY_PATH}")
-        return
-    print(f"[INFO] Loading policy: {POLICY_PATH}")
-    runner = H1PolicyRunner(POLICY_PATH, default_height=1.0)
+    parser = argparse.ArgumentParser(
+        description="Check an H1 checkpoint on synthetic observations."
+    )
+    parser.add_argument("--policy-path", default=POLICY_PATH)
+    args = parser.parse_args()
+    policy_path = os.path.abspath(os.path.expanduser(args.policy_path))
+    if not os.path.isfile(policy_path):
+        parser.error(f"Checkpoint not found: {policy_path}; provide --policy-path")
+    print(f"[INFO] Loading policy: {policy_path}")
+    runner = H1PolicyRunner(policy_path, default_height=1.0)
     policy = runner._policy
     print(f"[INFO] Policy type: {type(policy).__name__}, callable: {callable(policy)}")
     if hasattr(policy, "reset_memory"):

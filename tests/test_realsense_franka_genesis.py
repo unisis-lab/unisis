@@ -3,13 +3,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-import examples.teleop.realsense.realsense_franka_genesis as franka_demo
 
+import examples.teleop.realsense.realsense_franka_genesis as franka_demo
 from examples.teleop.realsense.realsense_franka_genesis import (
     DEFAULT_CONTROL_HAND,
+    FR3_LINK7_TO_TOOL_QUAT_WXYZ,
     FRANKA_ARM_JOINTS,
     FRANKA_FINGER_JOINTS,
-    FR3_LINK7_TO_TOOL_QUAT_WXYZ,
     GRASP_SELECTION_RADIUS_M,
     GRASP_TCP_QUAT_WXYZ,
     READY_ARM,
@@ -17,30 +17,45 @@ from examples.teleop.realsense.realsense_franka_genesis import (
     autonomous_target,
     can_start_grasp,
     controlled_link_target,
+    execute_unisis_grasp_plan,
     franka_joint_indices,
-    libero_table_object_configs,
     held_gripper_target,
+    libero_table_object_configs,
     make_simulation,
     packet_to_target,
+    post_grasp_tracking_state,
     reset_physics_scene,
+    runtime_control_target,
     select_continuous_solution,
     split_control,
     tabletop_config,
-    execute_unisis_grasp_plan,
-    post_grasp_tracking_state,
-    runtime_control_target,
 )
-from unisis.utils.franka_grasp_primitive import GraspPhase, GraspPrimitive, GraspableObject, PrimitiveCommand
-from unisis.teleop.retarget.franka import FrankaHandTarget, FrankaTeleopCalibration
 from unisis.synthesis.utils.engines.grasp.geometry import quat_to_rotmat_wxyz
+from unisis.teleop.retarget.franka import FrankaHandTarget, FrankaTeleopCalibration
 from unisis.utils.franka_bbox_grasp import BBoxGraspPlan
+from unisis.utils.franka_grasp_primitive import (
+    GraspableObject,
+    GraspPhase,
+    GraspPrimitive,
+    PrimitiveCommand,
+)
 
 
 def measured_packet(source: str = "realsense-depth") -> dict:
     points = np.zeros((21, 3), dtype=float)
     points[0] = [0.0, 0.0, 0.30]
-    points[1:5] = [[-0.02, 0.01, 0.30], [-0.04, 0.03, 0.30], [-0.06, 0.05, 0.30], [-0.07, 0.07, 0.30]]
-    for mcp, pip, dip, tip, x in ((5, 6, 7, 8, 0.04), (9, 10, 11, 12, 0.0), (13, 14, 15, 16, -0.03), (17, 18, 19, 20, -0.06)):
+    points[1:5] = [
+        [-0.02, 0.01, 0.30],
+        [-0.04, 0.03, 0.30],
+        [-0.06, 0.05, 0.30],
+        [-0.07, 0.07, 0.30],
+    ]
+    for mcp, pip, dip, tip, x in (
+        (5, 6, 7, 8, 0.04),
+        (9, 10, 11, 12, 0.0),
+        (13, 14, 15, 16, -0.03),
+        (17, 18, 19, 20, -0.06),
+    ):
         points[mcp] = [x, 0.04, 0.30]
         points[pip] = [x, 0.075, 0.30]
         points[dip] = [x, 0.105, 0.30]
@@ -71,14 +86,18 @@ def test_control_split_routes_arm_and_symmetric_gripper_targets() -> None:
     assert fingers == [7, 8]
 
 
-def test_continuity_selector_uses_elbow_preference_without_direct_joint_command() -> None:
+def test_continuity_selector_uses_elbow_preference_without_direct_joint_command() -> (
+    None
+):
     current = np.array([0.0, -0.6, 0.0, -1.7, 0.0, 1.2, 0.5])
     near_preference = current.copy()
     near_preference[3] = -2.25
     far_preference = current.copy()
     far_preference[3] = -0.4
 
-    selected = select_continuous_solution([far_preference, near_preference], current, elbow_preference=-2.3)
+    selected = select_continuous_solution(
+        [far_preference, near_preference], current, elbow_preference=-2.3
+    )
 
     np.testing.assert_allclose(selected, near_preference)
 
@@ -105,24 +124,46 @@ def test_libero_table_objects_are_mjcf_bowl_and_basket() -> None:
     assert "wooden_two_layer_shelf.xml" not in files
     assert "moka_pot.xml" in files
     assert all(Path(item["file"]).is_file() for item in objects)
-    assert next(item for item in objects if item["name"] == "basket").get("fixed") is True
-    assert next(item for item in objects if item["name"] == "microwave").get("fixed") is True
-    assert next(item for item in objects if item["name"] == "microwave")["initial_joints"]["microjoint"] < 0
+    assert (
+        next(item for item in objects if item["name"] == "basket").get("fixed") is True
+    )
+    assert (
+        next(item for item in objects if item["name"] == "microwave").get("fixed")
+        is True
+    )
+    assert (
+        next(item for item in objects if item["name"] == "microwave")["initial_joints"][
+            "microjoint"
+        ]
+        < 0
+    )
 
 
 def test_libero_table_objects_do_not_share_xy() -> None:
     objects = libero_table_object_configs()
     same_layer = [
-        ((a["position"][0] - b["position"][0]) ** 2 + (a["position"][1] - b["position"][1]) ** 2) ** 0.5
+        (
+            (a["position"][0] - b["position"][0]) ** 2
+            + (a["position"][1] - b["position"][1]) ** 2
+        )
+        ** 0.5
         for i, a in enumerate(objects)
         for b in objects[i + 1 :]
         if abs(a["position"][2] - b["position"][2]) < 0.08
     ]
     assert same_layer
     assert min(same_layer) >= 0.099
-    bowls = [item for item in objects if item["name"] in {"white_bowl", "black_bowl", "moka_pot_1"}]
+    bowls = [
+        item
+        for item in objects
+        if item["name"] in {"white_bowl", "black_bowl", "moka_pot_1"}
+    ]
     bowl_dist = min(
-        ((a["position"][0] - b["position"][0]) ** 2 + (a["position"][1] - b["position"][1]) ** 2) ** 0.5
+        (
+            (a["position"][0] - b["position"][0]) ** 2
+            + (a["position"][1] - b["position"][1]) ** 2
+        )
+        ** 0.5
         for i, a in enumerate(bowls)
         for b in bowls[i + 1 :]
     )
@@ -151,17 +192,17 @@ def test_make_simulation_enables_unity_sync_by_default() -> None:
     assert "service" not in received
 
 
-def test_make_simulation_can_disable_unity_sync() -> None:
+def test_make_simulation_selects_backend() -> None:
     received = {}
 
     def factory(**kwargs):
         received.update(kwargs)
         return object()
 
-    make_simulation(factory, enable_unity_sync=False)
+    make_simulation(factory, backend="newton")
 
-    assert received["backend"] == "genesis"
-    assert received["service"] is None
+    assert received["backend"] == "newton"
+    assert "service" not in received
 
 
 def test_franka_control_uses_entity_local_genesis_dof_indices() -> None:
@@ -171,17 +212,27 @@ def test_franka_control_uses_entity_local_genesis_dof_indices() -> None:
 
     class Backend:
         def get_joint(self, name: str):
-            return Joint({"fr3_joint1": 0, "fr3_joint7": 6, "fr3_finger_joint2": 8}[name])
+            return Joint(
+                {"fr3_joint1": 0, "fr3_joint7": 6, "fr3_finger_joint2": 8}[name]
+            )
 
     class Entity:
         _backend_entity = Backend()
 
-    assert franka_joint_indices(Entity(), ("fr3_joint1", "fr3_joint7", "fr3_finger_joint2")) == [0, 6, 8]
+    assert franka_joint_indices(
+        Entity(), ("fr3_joint1", "fr3_joint7", "fr3_finger_joint2")
+    ) == [0, 6, 8]
 
 
-def test_autonomous_grasp_command_overrides_manual_tcp_but_preserves_manual_elbow_preference() -> None:
-    manual = FrankaHandTarget(np.array([0.50, 0.10, 0.40]), np.array([1.0, 0.0, 0.0, 0.0]), 0.08, -2.1)
-    command = PrimitiveCommand(GraspPhase.DESCEND, np.array([0.46, -0.03, 0.285]), 0.004)
+def test_autonomous_grasp_command_overrides_manual_tcp_but_preserves_manual_elbow_preference() -> (
+    None
+):
+    manual = FrankaHandTarget(
+        np.array([0.50, 0.10, 0.40]), np.array([1.0, 0.0, 0.0, 0.0]), 0.08, -2.1
+    )
+    command = PrimitiveCommand(
+        GraspPhase.DESCEND, np.array([0.46, -0.03, 0.285]), 0.004
+    )
 
     target = autonomous_target(manual, command)
 
@@ -192,7 +243,9 @@ def test_autonomous_grasp_command_overrides_manual_tcp_but_preserves_manual_elbo
 
 
 def test_autonomous_grasp_uses_bbox_planned_orientation_when_present() -> None:
-    manual = FrankaHandTarget(np.array([0.50, 0.10, 0.40]), np.array([1.0, 0.0, 0.0, 0.0]), 0.08, -2.1)
+    manual = FrankaHandTarget(
+        np.array([0.50, 0.10, 0.40]), np.array([1.0, 0.0, 0.0, 0.0]), 0.08, -2.1
+    )
     planned_rotation = np.array([0.0, 0.9238795, 0.3826834, 0.0])
     command = PrimitiveCommand(
         GraspPhase.APPROACH,
@@ -218,16 +271,26 @@ def test_manual_tool_orientation_is_converted_through_link7_fixed_mount() -> Non
     controlled = controlled_link_target(desired_tool, "fr3_link7")
 
     mount_angle = np.deg2rad(-45.0)
-    link7_to_tool = np.array([
-        [np.cos(mount_angle), -np.sin(mount_angle), 0.0],
-        [np.sin(mount_angle), np.cos(mount_angle), 0.0],
-        [0.0, 0.0, 1.0],
-    ])
-    recovered_tool_rotation = quat_to_rotmat_wxyz(controlled.rotation_wxyz) @ link7_to_tool
-    np.testing.assert_allclose(recovered_tool_rotation, quat_to_rotmat_wxyz(desired_tool.rotation_wxyz), atol=1e-6)
+    link7_to_tool = np.array(
+        [
+            [np.cos(mount_angle), -np.sin(mount_angle), 0.0],
+            [np.sin(mount_angle), np.cos(mount_angle), 0.0],
+            [0.0, 0.0, 1.0],
+        ]
+    )
+    recovered_tool_rotation = (
+        quat_to_rotmat_wxyz(controlled.rotation_wxyz) @ link7_to_tool
+    )
+    np.testing.assert_allclose(
+        recovered_tool_rotation,
+        quat_to_rotmat_wxyz(desired_tool.rotation_wxyz),
+        atol=1e-6,
+    )
 
 
-def test_link7_pose_is_converted_to_the_physical_tcp_used_for_object_selection() -> None:
+def test_link7_pose_is_converted_to_the_physical_tcp_used_for_object_selection() -> (
+    None
+):
     position, rotation = franka_demo.controlled_link_tcp_pose(
         np.array([0.40, -0.10, 0.30]),
         np.array([1.0, 0.0, 0.0, 0.0]),
@@ -235,12 +298,20 @@ def test_link7_pose_is_converted_to_the_physical_tcp_used_for_object_selection()
     )
 
     np.testing.assert_allclose(position, [0.40, -0.10, 0.5104], atol=1e-6)
-    expected_rotation = quat_to_rotmat_wxyz(np.array([1.0, 0.0, 0.0, 0.0])) @ quat_to_rotmat_wxyz(FR3_LINK7_TO_TOOL_QUAT_WXYZ)
-    np.testing.assert_allclose(quat_to_rotmat_wxyz(rotation), expected_rotation, atol=1e-6)
+    expected_rotation = quat_to_rotmat_wxyz(
+        np.array([1.0, 0.0, 0.0, 0.0])
+    ) @ quat_to_rotmat_wxyz(FR3_LINK7_TO_TOOL_QUAT_WXYZ)
+    np.testing.assert_allclose(
+        quat_to_rotmat_wxyz(rotation), expected_rotation, atol=1e-6
+    )
 
 
-def test_successful_grasp_keeps_gripper_closed_while_manual_arm_control_resumes() -> None:
-    manual = FrankaHandTarget(np.array([0.50, 0.10, 0.40]), np.array([1.0, 0.0, 0.0, 0.0]), 0.08, -2.1)
+def test_successful_grasp_keeps_gripper_closed_while_manual_arm_control_resumes() -> (
+    None
+):
+    manual = FrankaHandTarget(
+        np.array([0.50, 0.10, 0.40]), np.array([1.0, 0.0, 0.0, 0.0]), 0.08, -2.1
+    )
 
     target = held_gripper_target(manual)
 
@@ -254,7 +325,9 @@ def test_gesture_grasp_selection_radius_supports_coarse_human_positioning() -> N
     assert GRASP_SELECTION_RADIUS_M >= 0.42
 
 
-def test_ready_pose_enters_position_control_immediately_instead_of_falling_under_gravity() -> None:
+def test_ready_pose_enters_position_control_immediately_instead_of_falling_under_gravity() -> (
+    None
+):
     class Entity:
         def __init__(self):
             self.position = None
@@ -306,7 +379,9 @@ def test_scene_reset_restores_physics_then_reapplies_franka_position_hold() -> N
 
 
 def test_autonomous_descend_and_gripper_close_are_rate_limited() -> None:
-    manual = FrankaHandTarget(np.array([0.50, 0.10, 0.40]), np.array([1.0, 0.0, 0.0, 0.0]), 0.08, -2.1)
+    manual = FrankaHandTarget(
+        np.array([0.50, 0.10, 0.40]), np.array([1.0, 0.0, 0.0, 0.0]), 0.08, -2.1
+    )
     command = PrimitiveCommand(
         GraspPhase.DESCEND,
         np.array([0.50, 0.10, 0.20]),
@@ -322,12 +397,16 @@ def test_autonomous_descend_and_gripper_close_are_rate_limited() -> None:
         current_gripper_width=0.050,
     )
 
-    assert np.isclose(np.linalg.norm(target.position - current_position), 0.010, atol=1e-6)
+    assert np.isclose(
+        np.linalg.norm(target.position - current_position), 0.010, atol=1e-6
+    )
     assert target.gripper_width == 0.047
 
 
 def test_autonomous_approach_sends_the_complete_bbox_target_to_ik() -> None:
-    manual = FrankaHandTarget(np.array([0.50, 0.10, 0.40]), np.array([1.0, 0.0, 0.0, 0.0]), 0.08, -2.1)
+    manual = FrankaHandTarget(
+        np.array([0.50, 0.10, 0.40]), np.array([1.0, 0.0, 0.0, 0.0]), 0.08, -2.1
+    )
     command = PrimitiveCommand(
         GraspPhase.APPROACH,
         np.array([0.38, 0.12, 0.575]),
@@ -348,14 +427,18 @@ def test_autonomous_approach_sends_the_complete_bbox_target_to_ik() -> None:
     np.testing.assert_allclose(target.position, command.position)
 
 
-def test_active_or_holding_primitive_rejects_new_gesture_and_keyboard_requests() -> None:
+def test_active_or_holding_primitive_rejects_new_gesture_and_keyboard_requests() -> (
+    None
+):
     primitive = GraspPrimitive()
     assert can_start_grasp(primitive)
     primitive.start(GraspableObject("cube", np.array([0.45, 0.0, 0.22])))
     assert not can_start_grasp(primitive)
 
 
-def test_keyboard_controls_avoid_genesis_recording_key_and_use_letter_open_key() -> None:
+def test_keyboard_controls_avoid_genesis_recording_key_and_use_letter_open_key() -> (
+    None
+):
     assert franka_demo.RESET_KEY_NAME == "Z"
     assert franka_demo.RELEASE_KEY_NAME == "U"
     assert franka_demo.RESET_KEY_NAME != "R"
@@ -386,7 +469,9 @@ def test_manual_release_cancels_active_grasp_and_opens_gripper_immediately() -> 
     assert not can_start_grasp(primitive)
 
 
-def test_autonomous_grasp_uses_unisis_planner_cartesian_descent_force_close_and_lift(monkeypatch) -> None:
+def test_autonomous_grasp_uses_unisis_planner_cartesian_descent_force_close_and_lift(
+    monkeypatch,
+) -> None:
     calls = []
 
     class Adapter:
@@ -404,7 +489,8 @@ def test_autonomous_grasp_uses_unisis_planner_cartesian_descent_force_close_and_
     class Env:
         robot_adapter = Adapter()
         sustain_grasp_force = False
-        config = type("Config", (), {"path_num_waypoints": 60, "cartesian_step_size": 0.002, "joint_path_final_hold_ms": 50.0})()
+        config_path_num_waypoints = 70
+        config_joint_path_final_hold_ms = 50.0
 
         def require_robot_adapter(self):
             return self.robot_adapter
@@ -412,8 +498,20 @@ def test_autonomous_grasp_uses_unisis_planner_cartesian_descent_force_close_and_
         def step(self, _duration=None):
             calls.append(("settle", _duration))
 
-    monkeypatch.setattr(franka_demo, "execute_joint_path", lambda _env, path, **kwargs: calls.append(("execute", kwargs.get("control_mode", "position"), len(path))))
-    monkeypatch.setattr(franka_demo, "close_gripper", lambda _env, **kwargs: calls.append(("force_close", kwargs.get("bound_object"))))
+    monkeypatch.setattr(
+        franka_demo,
+        "execute_joint_path",
+        lambda _env, path, **kwargs: calls.append(
+            ("execute", kwargs.get("control_mode", "position"), len(path))
+        ),
+    )
+    monkeypatch.setattr(
+        franka_demo,
+        "close_gripper",
+        lambda _env, **kwargs: calls.append(
+            ("force_close", kwargs.get("bound_object"))
+        ),
+    )
     plan = BBoxGraspPlan(
         identifier="arbitrary-object",
         approach_position=np.array([0.45, 0.02, 0.55]),
@@ -427,14 +525,16 @@ def test_autonomous_grasp_uses_unisis_planner_cartesian_descent_force_close_and_
 
     execute_unisis_grasp_plan(env, plan)
 
-    assert [call[0] for call in calls if call[0] in {"plan", "cartesian", "force_close"}] == [
-        "plan", "cartesian", "force_close", "cartesian"
-    ]
+    assert [
+        call[0] for call in calls if call[0] in {"plan", "cartesian", "force_close"}
+    ] == ["plan", "cartesian", "force_close", "cartesian"]
     assert env.sustain_grasp_force is True
     assert all(call != ("force_close", "arbitrary-object") for call in calls)
 
 
-def test_holding_object_follows_live_right_hand_position_while_gripper_stays_closed() -> None:
+def test_holding_object_follows_live_right_hand_position_while_gripper_stays_closed() -> (
+    None
+):
     manual = FrankaHandTarget(
         np.array([0.57, -0.08, 0.61]),
         np.array([0.0, 1.0, 0.0, 0.0]),
@@ -458,7 +558,9 @@ def test_holding_object_follows_live_right_hand_position_while_gripper_stays_clo
     assert target.gripper_width == 0.0
 
 
-def test_completed_gesture_grasp_preserves_pinch_latch_and_rebases_motion_at_lift_pose() -> None:
+def test_completed_gesture_grasp_preserves_pinch_latch_and_rebases_motion_at_lift_pose() -> (
+    None
+):
     trigger = franka_demo.PinchTrigger(
         required_frames=2,
         close_ratio=0.75,

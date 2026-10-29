@@ -140,9 +140,11 @@ class BaseEngine(ABC):
             f"{self.name} backend does not support scene checkpoints"
         )
 
-    def load_checkpoint(self, scene: Any, path: Union[str, os.PathLike]) -> None:
+    def load_checkpoint(
+        self, scene: Any, path: Union[str, os.PathLike]
+    ) -> Optional[int]:
         """
-        Restore backend physics state from a checkpoint file.
+        Restore backend physics state in place and optionally return its step index.
         Override in backends that support checkpointing (e.g. Genesis Scene).
         """
         raise NotImplementedError(

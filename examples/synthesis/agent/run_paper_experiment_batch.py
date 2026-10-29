@@ -29,7 +29,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
-from run_paper_experiment import _REPO_ROOT, discover_scenes
+
+from examples.synthesis.agent.run_paper_experiment import _REPO_ROOT, discover_scenes
 
 _PAPER_SCRIPT = Path(__file__).resolve().parent / "run_paper_experiment.py"
 

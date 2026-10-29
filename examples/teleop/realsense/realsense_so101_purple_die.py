@@ -38,6 +38,7 @@ the same front/wrist observation cameras used for recording.
 After Unity calib: open a camera marker editor and click "Save poses → YAML"
 (so101_obs_cameras.yaml beside this script); next start merges those poses.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -65,9 +66,12 @@ from realsense_so101_pcb_cylinder import (  # noqa: E402
     SO101_EE_CANDIDATES,
     SO101_EE_FALLBACK,
     SO101_URDF,
-    run as run_so101_teleop,
     so101_debug_colored_urdf,
 )
+from realsense_so101_pcb_cylinder import (
+    run as run_so101_teleop,
+)
+
 from unisis.synthesis.utils.base_env import (  # noqa: E402
     pd_control_hz_to_steps,
     target_update_hz_to_steps,
@@ -246,15 +250,31 @@ def _load_obs_camera_yaml() -> dict[str, dict[str, Any]]:
     return out
 
 
-def _merge_obs_camera_cfg(base: dict[str, Any], saved: dict[str, Any] | None) -> dict[str, Any]:
+def _merge_obs_camera_cfg(
+    base: dict[str, Any], saved: dict[str, Any] | None
+) -> dict[str, Any]:
     cfg = dict(base)
     if not saved:
         return cfg
-    for key in ("pos", "lookat", "up", "unity_euler", "res", "fov", "near", "far", "link", "outputs", "output"):
+    for key in (
+        "pos",
+        "lookat",
+        "up",
+        "unity_euler",
+        "res",
+        "fov",
+        "near",
+        "far",
+        "link",
+        "outputs",
+        "output",
+    ):
         if key not in saved:
             continue
         val = saved[key]
-        if key in ("pos", "lookat", "up", "unity_euler") and isinstance(val, (list, tuple)):
+        if key in ("pos", "lookat", "up", "unity_euler") and isinstance(
+            val, (list, tuple)
+        ):
             cfg[key] = [float(x) for x in list(val)[:3]]
         elif key == "res" and isinstance(val, (list, tuple)) and len(val) >= 2:
             cfg[key] = [int(val[0]), int(val[1])]
@@ -346,10 +366,9 @@ def sample_tray_pose(
         rad = float(radius_m) * float(np.sqrt(gen.uniform(0.0, 1.0)))
         cand_x = cx + rad * float(np.cos(ang))
         cand_y = cy + rad * float(np.sin(ang))
-        if (
-            float(TRAY_SPAWN_X_MIN) <= cand_x <= float(TRAY_SPAWN_X_MAX)
-            and float(TRAY_SPAWN_Y_MIN) <= cand_y <= float(TRAY_SPAWN_Y_MAX)
-        ):
+        if float(TRAY_SPAWN_X_MIN) <= cand_x <= float(TRAY_SPAWN_X_MAX) and float(
+            TRAY_SPAWN_Y_MIN
+        ) <= cand_y <= float(TRAY_SPAWN_Y_MAX):
             x, y = cand_x, cand_y
             break
     else:
@@ -587,8 +606,7 @@ class So101LerobotDatasetReplay:
         self._t0 = time.monotonic()
         self._last_log_i = -1
         print(
-            f"[REPLAY] Z → restart episode={self._episode_index} "
-            f"(pass={self._pass})",
+            f"[REPLAY] Z → restart episode={self._episode_index} (pass={self._pass})",
             flush=True,
         )
 
@@ -657,7 +675,9 @@ class So101LerobotDatasetReplay:
         arm, grip = self._sample_q(self._cursor)
         apply_q(arm, grip)
         i_log = int(self._cursor)
-        if i_log != self._last_log_i and (i_log == 0 or i_log % 30 == 0 or i_log >= n - 1):
+        if i_log != self._last_log_i and (
+            i_log == 0 or i_log % 30 == 0 or i_log >= n - 1
+        ):
             self._last_log_i = i_log
             print(
                 f"[REPLAY] pass={self._pass + 1} "
@@ -687,9 +707,7 @@ def _auto_pick_ms_to_steps(ms: float) -> int:
 
 
 def _auto_pick_target_interval_steps() -> int:
-    return target_update_hz_to_steps(
-        AUTO_PICK_SIM_DT_S, AUTO_PICK_TARGET_UPDATE_HZ
-    )
+    return target_update_hz_to_steps(AUTO_PICK_SIM_DT_S, AUTO_PICK_TARGET_UPDATE_HZ)
 
 
 def _auto_pick_pd_interval_steps() -> int:
@@ -810,9 +828,10 @@ def _die_fixed_jaw_side(
 
     rot = quat_to_rotmat_wxyz(np.asarray(die_quat_wxyz, dtype=float).reshape(4))
     order = sorted(range(3), key=lambda i: abs(float(rot[2, i])))[:2]
-    to_base = np.asarray(base_xy, dtype=float).reshape(2) - np.asarray(
-        die_center, dtype=float
-    ).reshape(3)[:2]
+    to_base = (
+        np.asarray(base_xy, dtype=float).reshape(2)
+        - np.asarray(die_center, dtype=float).reshape(3)[:2]
+    )
     n = float(np.linalg.norm(to_base))
     to_base = to_base / n if n > 1e-6 else np.array([0.0, -1.0])
     best_dir = None
@@ -875,9 +894,11 @@ def _so101_down_quat_wxyz(fixed_dir_world: np.ndarray | None = None) -> np.ndarr
     """Top-down EE quat: EE +Z = world −Z, EE +X = die→fixed-jaw direction."""
     from unisis.synthesis.utils.engines.grasp.geometry import rotmat_to_quat_wxyz
 
-    x = np.array([0.0, -1.0, 0.0]) if fixed_dir_world is None else np.asarray(
-        fixed_dir_world, dtype=float
-    ).reshape(3).copy()
+    x = (
+        np.array([0.0, -1.0, 0.0])
+        if fixed_dir_world is None
+        else np.asarray(fixed_dir_world, dtype=float).reshape(3).copy()
+    )
     x[2] = 0.0
     n = float(np.linalg.norm(x))
     x = x / n if n > 1e-6 else np.array([0.0, -1.0, 0.0])
@@ -927,7 +948,9 @@ def _quat_slerp_wxyz(q0: np.ndarray, q1: np.ndarray, t: float) -> np.ndarray:
 def _approach_axis_from_quat_wxyz(quat: np.ndarray) -> np.ndarray:
     from unisis.teleop.retarget import franka as franka_retarget
 
-    rot = franka_retarget._matrix_from_quat_wxyz(np.asarray(quat, dtype=float).reshape(4))
+    rot = franka_retarget._matrix_from_quat_wxyz(
+        np.asarray(quat, dtype=float).reshape(4)
+    )
     return np.asarray(rot[:, 2], dtype=float).reshape(3)
 
 
@@ -1164,7 +1187,9 @@ class So101DieAutoPickPlace:
             flush=True,
         )
 
-    def _reroll_tray(self) -> tuple[float, float, tuple[float, float, float, float]] | None:
+    def _reroll_tray(
+        self,
+    ) -> tuple[float, float, tuple[float, float, float, float]] | None:
         if self._tray is None:
             return None
         x, y, quat = teleport_tray(
@@ -1196,9 +1221,7 @@ class So101DieAutoPickPlace:
         for die in self._dice:
             if die is None:
                 continue
-            x, y, quat = teleport_die(
-                die, table_z=self._table_z, rng=_DIE_RESPAWN_RNG
-            )
+            x, y, quat = teleport_die(die, table_z=self._table_z, rng=_DIE_RESPAWN_RNG)
             die_id = getattr(die, "id", None) or getattr(die, "name", "?")
             print(
                 f"[AUTO_PICK] reset respawn die={die_id} "
@@ -1253,7 +1276,7 @@ class So101DieAutoPickPlace:
                 else float(AUTO_PICK_CART_STEP_M)
             )
         print(
-            f"[AUTO_PICK] → {phase} step={self._phase_step_m*1000:.1f}mm "
+            f"[AUTO_PICK] → {phase} step={self._phase_step_m * 1000:.1f}mm "
             f"@ {AUTO_PICK_TARGET_UPDATE_HZ:.0f}Hz",
             flush=True,
         )
@@ -1373,7 +1396,9 @@ class So101DieAutoPickPlace:
             die_quat if die_quat is not None else np.array([1.0, 0.0, 0.0, 0.0]),
             grasp_center,
             base_xy,
-            None if local_ext is None else np.asarray(local_ext, dtype=float).reshape(3),
+            None
+            if local_ext is None
+            else np.asarray(local_ext, dtype=float).reshape(3),
         )
         quat = _so101_down_quat_wxyz(fixed_dir)
         grasp_pos = _so101_ee_for_die(
@@ -1386,10 +1411,10 @@ class So101DieAutoPickPlace:
         pregrasp[2] = float(grasp_pos[2]) + float(AUTO_PICK_PREGRASP_OFFSET_M)
         shift = grasp_pos - grasp_center
         closing = -fixed_dir
-        yaw_deg = float(np.degrees(np.arctan2(float(fixed_dir[1]), float(fixed_dir[0]))))
-        strategy = (getattr(candidate, "metadata", None) or {}).get(
-            "closing_axis", "?"
+        yaw_deg = float(
+            np.degrees(np.arctan2(float(fixed_dir[1]), float(fixed_dir[0])))
         )
+        strategy = (getattr(candidate, "metadata", None) or {}).get("closing_axis", "?")
 
         self._die = best
         self._grasp_pos = grasp_pos
@@ -1546,9 +1571,7 @@ class So101DieAutoPickPlace:
         self._record_discard_rollout(reason=f"abort:{reason}")
         self._reset_idle()
         if respawn_die and die is not None:
-            x, y, quat = teleport_die(
-                die, table_z=self._table_z, rng=_DIE_RESPAWN_RNG
-            )
+            x, y, quat = teleport_die(die, table_z=self._table_z, rng=_DIE_RESPAWN_RNG)
             print(
                 f"[AUTO_PICK] abort respawn die xy=[{x:.3f},{y:.3f}] "
                 f"quat={np.round(quat, 3).tolist()}",
@@ -1631,9 +1654,7 @@ class So101DieAutoPickPlace:
         if not callable(apply_ee) or self._target_quat is None:
             return
         goal = np.asarray(pos, dtype=float).reshape(3)
-        step = float(
-            self._phase_step_m if step_m is None else step_m
-        )
+        step = float(self._phase_step_m if step_m is None else step_m)
         target_iv = _auto_pick_target_interval_steps()
         pd_iv = _auto_pick_pd_interval_steps()
 
@@ -2012,9 +2033,7 @@ class So101DieAutoPickPlace:
             # pick→place trajectory (one success = one LeRobot episode).
             self._record_commit_success()
             self._reroll_tray()
-            x, y, quat = teleport_die(
-                die, table_z=self._table_z, rng=_DIE_RESPAWN_RNG
-            )
+            x, y, quat = teleport_die(die, table_z=self._table_z, rng=_DIE_RESPAWN_RNG)
             reset_arm = self._api.get("reset_arm_home")
             if callable(reset_arm):
                 reset_arm()
@@ -2150,7 +2169,10 @@ class So101LerobotAsyncInference:
         self._next_action_t = 0.0
         if self._scene_init is not None:
             self._restore_locked_scene(reason="Z reset")
-            print("[POLICY] scene reset — drained queue + locked tray/die restored", flush=True)
+            print(
+                "[POLICY] scene reset — drained queue + locked tray/die restored",
+                flush=True,
+            )
             return
         if self._tray is not None:
             x, y, quat = teleport_tray(
@@ -2164,16 +2186,17 @@ class So101LerobotAsyncInference:
         for die in self._dice:
             if die is None:
                 continue
-            x, y, quat = teleport_die(
-                die, table_z=self._table_z, rng=_DIE_RESPAWN_RNG
-            )
+            x, y, quat = teleport_die(die, table_z=self._table_z, rng=_DIE_RESPAWN_RNG)
             die_id = getattr(die, "id", None) or getattr(die, "name", "?")
             print(
                 f"[POLICY] reset respawn die={die_id} "
                 f"xy=[{x:.3f},{y:.3f}] quat={np.round(quat, 3).tolist()}",
                 flush=True,
             )
-        print("[POLICY] scene reset — drained action queue + tray/die re-rolled", flush=True)
+        print(
+            "[POLICY] scene reset — drained action queue + tray/die re-rolled",
+            flush=True,
+        )
 
     def recording_finished(self) -> bool:
         return bool(self._video_done)
@@ -2229,7 +2252,10 @@ class So101LerobotAsyncInference:
         if arr.shape[-1] == 4:
             arr = arr[..., :3]
         if arr.dtype != np.uint8:
-            if np.issubdtype(arr.dtype, np.floating) and float(np.nanmax(arr)) <= 1.0 + 1e-3:
+            if (
+                np.issubdtype(arr.dtype, np.floating)
+                and float(np.nanmax(arr)) <= 1.0 + 1e-3
+            ):
                 arr = (np.clip(arr, 0.0, 1.0) * 255.0).astype(np.uint8)
             else:
                 arr = np.clip(arr, 0, 255).astype(np.uint8)
@@ -2237,12 +2263,16 @@ class So101LerobotAsyncInference:
             try:
                 import cv2
 
-                arr = cv2.resize(arr, (int(width), int(height)), interpolation=cv2.INTER_AREA)
+                arr = cv2.resize(
+                    arr, (int(width), int(height)), interpolation=cv2.INTER_AREA
+                )
             except Exception:
                 from PIL import Image
 
                 arr = np.asarray(
-                    Image.fromarray(arr).resize((int(width), int(height)), Image.BILINEAR)
+                    Image.fromarray(arr).resize(
+                        (int(width), int(height)), Image.BILINEAR
+                    )
                 )
         return np.ascontiguousarray(arr)
 
@@ -2287,10 +2317,7 @@ class So101LerobotAsyncInference:
         if not callable(get_state) or not callable(apply_q):
             return
         now = time.monotonic()
-        if (
-            now >= float(self._next_obs_t)
-            and self._client.ready_to_send_observation()
-        ):
+        if now >= float(self._next_obs_t) and self._client.ready_to_send_observation():
             from unisis.inference.lerobot_async import pack_so101_raw_observation
 
             images = self._read_images()
@@ -2329,17 +2356,14 @@ class So101LerobotAsyncInference:
             self._video_done = True
             path = self.finalize_video()
             self._finished_message = (
-                f"[POLICY] headless done applied={self._applied} "
-                f"video={path or 'none'}"
+                f"[POLICY] headless done applied={self._applied} video={path or 'none'}"
             )
             print(self._finished_message, flush=True)
             return
         if now - float(self._last_status_t) >= 2.0:
             self._last_status_t = now
             qsz = (
-                self._client.queue_size()
-                if hasattr(self._client, "queue_size")
-                else -1
+                self._client.queue_size() if hasattr(self._client, "queue_size") else -1
             )
             print(
                 f"[POLICY] sent={self._sent} applied={self._applied} queue={qsz} "
@@ -2503,7 +2527,9 @@ def run(
         if not policy_server_address:
             raise ValueError("--infer requires --server-address host:port")
         if not policy_pretrained_path:
-            raise ValueError("--infer requires --pretrained-path (loaded on the server)")
+            raise ValueError(
+                "--infer requires --pretrained-path (loaded on the server)"
+            )
         if auto_loop:
             print("[POLICY] --auto ignored under --infer", flush=True)
         if int(record_episodes) > 0:
@@ -2524,7 +2550,12 @@ def run(
     # Local USB follower (this Mac's SO101) — preferred over HTTP sim2real when present.
     # Do not auto-enable if user already set SO101_SIM2REAL_URL (colleague remote).
     # SO101_LOCAL_DISABLE=1 → force sim-only (debug body→sim without risking the arm).
-    if (os.environ.get("SO101_LOCAL_DISABLE") or "").strip() in ("1", "true", "True", "yes"):
+    if (os.environ.get("SO101_LOCAL_DISABLE") or "").strip() in (
+        "1",
+        "true",
+        "True",
+        "yes",
+    ):
         os.environ.pop("SO101_LOCAL_PORT", None)
         print("[LOCAL] disabled (SO101_LOCAL_DISABLE) — sim-only", flush=True)
     _local_port = (os.environ.get("SO101_LOCAL_PORT") or "").strip()
@@ -2628,6 +2659,8 @@ def run(
         # Force the single body-record demo layout so infer matches that episode.
         from realsense_so101_purple_die_body_record import (
             DATASET_ROOT as _BODY_DATASET_ROOT,
+        )
+        from realsense_so101_purple_die_body_record import (
             load_scene_init as _load_body_scene_init,
         )
 
@@ -2736,9 +2769,7 @@ def run(
         else "; record off"
     )
     if replay_episode is not None:
-        mode_tag = (
-            f"; REPLAY episode={int(replay_episode)} from {DATASET_ROOT.name}"
-        )
+        mode_tag = f"; REPLAY episode={int(replay_episode)} from {DATASET_ROOT.name}"
     elif infer:
         mode_tag = f"; POLICY infer @ {policy_server_address}"
     else:
@@ -2896,7 +2927,7 @@ def main() -> None:
     if args.paper_exp4:
         from pathlib import Path as _Path
 
-        _libero = _Path(__file__).resolve().parent / "LIBERO"
+        _libero = _Path(__file__).resolve().parent / "libero"
         if str(_libero) not in sys.path:
             sys.path.insert(0, str(_libero))
         from paper_exp4 import make_exp4_trial

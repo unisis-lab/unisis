@@ -11,7 +11,7 @@ scene:
   - id: franka
     type: mjcf
     robot: true
-    file: xml/franka_emika_panda/panda.xml
+    file_preset: franka
     position: [0.0, 0.0, 0.0]
   - id: cylinder_00000
     type: cylinder

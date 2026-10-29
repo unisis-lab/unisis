@@ -26,7 +26,7 @@ _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-OUT_MP4 = Path(__file__).resolve().parent / "output" / "gelsight_roll.mp4"
+OUT_MP4 = Path("output/gelsight_roll.mp4")
 VIDEO_FPS = 15.0
 PANEL_RES = 256
 
@@ -68,7 +68,14 @@ def _arm_ball_roll(ball) -> None:
     ball.set_pos(pos, zero_velocity=True)
     r = INDENTER_RADIUS
     ball.set_dofs_velocity(
-        [float(v_xy[0]), float(v_xy[1]), 0.0, float(v_xy[1] / r), float(-v_xy[0] / r), 0.0]
+        [
+            float(v_xy[0]),
+            float(v_xy[1]),
+            0.0,
+            float(v_xy[1] / r),
+            float(-v_xy[0] / r),
+            0.0,
+        ]
     )
 
 
@@ -100,7 +107,9 @@ class SpeckleWarper:
     interp_du: LinearNDInterpolator
     interp_dv: LinearNDInterpolator
 
-    def warp(self, pos: np.ndarray, rest_pos: np.ndarray, surf: PadTopSurface) -> np.ndarray:
+    def warp(
+        self, pos: np.ndarray, rest_pos: np.ndarray, surf: PadTopSurface
+    ) -> np.ndarray:
         du_uv = self.interp_du(self.panel_u, self.panel_v) / self.width
         dv_uv = self.interp_dv(self.panel_u, self.panel_v) / self.height
         src_u = self.panel_u - du_uv
@@ -120,7 +129,9 @@ class SpeckleWarper:
         return np.clip(warped, 0, 255).astype(np.uint8)
 
 
-def _find_top_corners(rest_pos: np.ndarray, top_idx: np.ndarray) -> tuple[int, int, int, int]:
+def _find_top_corners(
+    rest_pos: np.ndarray, top_idx: np.ndarray
+) -> tuple[int, int, int, int]:
     xy = rest_pos[top_idx, :2]
     xmin, xmax = xy[:, 0].min(), xy[:, 0].max()
     ymin, ymax = xy[:, 1].min(), xy[:, 1].max()
@@ -131,7 +142,9 @@ def _find_top_corners(rest_pos: np.ndarray, top_idx: np.ndarray) -> tuple[int, i
     return tuple(corners)
 
 
-def _corner_pinned_disp(pos: np.ndarray, rest_pos: np.ndarray, surf: PadTopSurface) -> tuple[np.ndarray, np.ndarray]:
+def _corner_pinned_disp(
+    pos: np.ndarray, rest_pos: np.ndarray, surf: PadTopSurface
+) -> tuple[np.ndarray, np.ndarray]:
     """Remove top-face rigid translation/tilt in plane; corners stay fixed in the panel."""
     top_idx = surf.top_vert_idx
     disp = pos[top_idx, :2] - rest_pos[top_idx, :2]
@@ -230,7 +243,12 @@ def _rasterize_speckle_rest(
         tri_uv = surf.vert_uv[tri]
         pix = np.stack(
             [
-                np.array([tri_uv[i, 0] * (PANEL_RES - 1), (1.0 - tri_uv[i, 1]) * (PANEL_RES - 1)])
+                np.array(
+                    [
+                        tri_uv[i, 0] * (PANEL_RES - 1),
+                        (1.0 - tri_uv[i, 1]) * (PANEL_RES - 1),
+                    ]
+                )
                 for i in range(3)
             ]
         )
@@ -268,7 +286,9 @@ def _build_warper(surf: PadTopSurface, rest_img: np.ndarray) -> SpeckleWarper:
     )
 
 
-def _update_warper(warper: SpeckleWarper, pos: np.ndarray, rest_pos: np.ndarray, surf: PadTopSurface) -> None:
+def _update_warper(
+    warper: SpeckleWarper, pos: np.ndarray, rest_pos: np.ndarray, surf: PadTopSurface
+) -> None:
     du, dv = _corner_pinned_disp(pos, rest_pos, surf)
     warper.interp_du = LinearNDInterpolator(warper.vert_uv_top, du, fill_value=0.0)
     warper.interp_dv = LinearNDInterpolator(warper.vert_uv_top, dv, fill_value=0.0)
@@ -279,7 +299,11 @@ def _to_uint8_rgb(rgb) -> np.ndarray:
     if arr.ndim == 4:
         arr = arr[0]
     if arr.dtype != np.uint8:
-        arr = (arr.astype(np.float64) * 255.0 if arr.max() <= 1.0 else arr.astype(np.float64)).clip(0, 255)
+        arr = (
+            arr.astype(np.float64) * 255.0
+            if arr.max() <= 1.0
+            else arr.astype(np.float64)
+        ).clip(0, 255)
         arr = arr.astype(np.uint8)
     return arr
 
@@ -317,7 +341,11 @@ def _write_mp4(out_path: Path, frames: list[np.ndarray], fps: float) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("-v", "--vis", action="store_true")
-    parser.add_argument("--gpu", action="store_true")
+    parser.add_argument(
+        "--gpu",
+        action="store_true",
+        help="Requires a GPU supporting float64 (not Apple Metal)",
+    )
     parser.add_argument("--seconds", type=float, default=10.0)
     args = parser.parse_args()
 
@@ -360,7 +388,7 @@ def main() -> None:
             viewer_options=gs.options.ViewerOptions(
                 camera_pos=(0.18, -0.18, 0.10),
                 camera_lookat=(0.0, 0.0, 0.018),
-                max_FPS=60,
+                refresh_rate=60,
             ),
             show_viewer=args.vis,
         )
@@ -385,7 +413,9 @@ def main() -> None:
         ball = scene.add_entity(
             morph=gs.morphs.Sphere(radius=INDENTER_RADIUS, pos=(0.0, 0.0, REST_Z)),
             material=gs.materials.Rigid(rho=600.0, friction=0.6, coup_friction=0.6),
-            surface=gs.surfaces.Default(color=(0.92, 0.48, 0.32, 1.0), vis_mode="visual"),
+            surface=gs.surfaces.Default(
+                color=(0.92, 0.48, 0.32, 1.0), vis_mode="visual"
+            ),
         )
 
         cam = scene.add_camera(
@@ -403,8 +433,10 @@ def main() -> None:
         print(f"fixed bottom vertices={n_fixed}")
         tris = np.asarray(gel_pad.surface_triangles, dtype=np.int64)
         pad_top = _build_pad_top(rest_pos, tris)
-        print(f"pad thickness={PAD_SIZE[2]*1e3:.1f}mm  maxvolume={PAD_MAXVOLUME}")
-        print(f"FEM pad vertices={gel_pad.n_vertices}, top tris={len(pad_top.top_tris)}")
+        print(f"pad thickness={PAD_SIZE[2] * 1e3:.1f}mm  maxvolume={PAD_MAXVOLUME}")
+        print(
+            f"FEM pad vertices={gel_pad.n_vertices}, top tris={len(pad_top.top_tris)}"
+        )
 
         print("Building rest speckle panel (once)...")
         rest_img = _rasterize_speckle_rest(pad_top, speckle)
@@ -438,8 +470,12 @@ def main() -> None:
             rgb, _, _, _ = cam.render(rgb=True, force_render=True)
             frames.append(_compose_frame(rgb, speckle))
             if step % (sim_hz * 2) == 0:
-                d_xy = np.linalg.norm((pos - rest_pos)[pad_top.top_vert_idx, :2], axis=1).max()
-                print(f"t={step/sim_hz:.1f}s  top_xy_disp={d_xy*1e3:.2f}mm  frames={len(frames)}")
+                d_xy = np.linalg.norm(
+                    (pos - rest_pos)[pad_top.top_vert_idx, :2], axis=1
+                ).max()
+                print(
+                    f"t={step / sim_hz:.1f}s  top_xy_disp={d_xy * 1e3:.2f}mm  frames={len(frames)}"
+                )
 
     _write_mp4(OUT_MP4, frames, VIDEO_FPS)
     print("Done.")

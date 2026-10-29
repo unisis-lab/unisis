@@ -224,7 +224,10 @@ def test_genesis_backend_state_restores_control_forces() -> None:
         sim.close_scene()
 
 
-def test_genesis_backend_state_restores_physics_and_step_count() -> None:
+@pytest.mark.parametrize("restore_kind", ["snapshot", "checkpoint"])
+def test_genesis_backend_state_restores_physics_and_step_count(
+    tmp_path, restore_kind
+) -> None:
     pytest.importorskip("genesis")
 
     from unisis import Unisis
@@ -251,18 +254,37 @@ def test_genesis_backend_state_restores_physics_and_step_count() -> None:
     )
     sim.build_scene(sync_entity_pose=True)
     try:
+        original_scene = sim.get_scene()
+        original_backend_box = box.backend_entity
+        initial_pos = np.asarray(box.get_pos(), dtype=np.float64).copy()
+        for _ in range(3):
+            sim.step()
+        sim.reset_backend_state()
+        assert sim.get_step_count() == 0
+        np.testing.assert_allclose(box.get_pos(), initial_pos, atol=1e-4)
         for _ in range(15):
             sim.step()
 
         snapshot = sim.get_backend_state()
+        checkpoint = tmp_path / "state.gstraj"
+        if restore_kind == "checkpoint":
+            sim.save_checkpoint(checkpoint)
         step_at_capture = sim.get_step_count()
         box.update_from_backend()
         pos_at_capture = np.asarray(box.get_pos(), dtype=np.float64).reshape(-1)[:3]
 
-        for _ in range(25):
+        sim.step()
+        box.update_from_backend()
+        expected_next_pos = np.asarray(box.get_pos(), dtype=np.float64).copy()
+        for _ in range(24):
             sim.step()
 
-        sim.reset_backend_state(snapshot)
+        if restore_kind == "checkpoint":
+            sim.load_checkpoint(checkpoint)
+        else:
+            sim.reset_backend_state(snapshot)
+        assert sim.get_scene() is original_scene
+        assert box.backend_entity is original_backend_box
         box.update_from_backend()
         pos_after_reset = np.asarray(box.get_pos(), dtype=np.float64).reshape(-1)[:3]
 
@@ -273,5 +295,16 @@ def test_genesis_backend_state_restores_physics_and_step_count() -> None:
             atol=1e-3,
             rtol=0.0,
         )
+        sim.step()
+        box.update_from_backend()
+        assert sim.get_step_count() == step_at_capture + 1
+        np.testing.assert_allclose(box.get_pos(), expected_next_pos, atol=1e-4)
+        assert sim.get_backend_state()[STEP_INDEX_KEY] == step_at_capture + 1
+        if restore_kind == "checkpoint":
+            sim.load_checkpoint(checkpoint, sync_step_count=False)
+        else:
+            sim.reset_backend_state(snapshot, sync_step_count=False)
+        assert sim.get_step_count() == step_at_capture + 1
+        np.testing.assert_allclose(box.get_pos(), pos_at_capture, atol=1e-4)
     finally:
         sim.close_scene()

@@ -222,7 +222,7 @@ uv run python examples/synthesis/scene_yaml/load_scene_yaml.py \
 Agent loop，只捕获 `front/top/left/right` 多视角：
 
 ```bash
-uv run python examples/synthesis/agent/debug/debug_vision_capture.py \
+uv run python examples/diagnostics/agent/debug_vision_capture.py \
   --scene-yaml <EXAMPLE_SCENE_YAML> \
   --task "<EXAMPLE_TASK>" \
   --source-object <EXAMPLE_SOURCE_OBJECT> \
@@ -255,7 +255,7 @@ uv run python examples/synthesis/agent/debug/debug_vision_capture.py \
 使用已有 manifest 单独测试视觉 observer：
 
 ```bash
-uv run python examples/synthesis/agent/debug/debug_vision_observer.py \
+uv run python examples/diagnostics/agent/debug_vision_observer.py \
   --manifest <EXAMPLE_MANIFEST_JSON> \
   --mode revise \
   --llm-output-language en
@@ -672,7 +672,7 @@ uv run --with 'lerobot[smolvla]>=0.6.1' python examples/synthesis/eval/eval_smol
 该脚本不启动 Genesis，而是把数据集中的真实 frame 直接送入 checkpoint：
 
 ```bash
-uv run --with 'lerobot[smolvla]>=0.6.1' python examples/synthesis/agent/debug/debug_smolvla_gripper.py \
+uv run --with 'lerobot[smolvla]>=0.6.1' python examples/diagnostics/agent/debug_smolvla_gripper.py \
   --policy-path <EXAMPLE_POLICY_PATH> \
   --dataset-root <EXAMPLE_DATASET_ROOT> \
   --episode-index 0 \

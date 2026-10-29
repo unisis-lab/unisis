@@ -530,7 +530,7 @@ def build_yaml(scene: BddlScene) -> str:
             "id": "franka",
             "robot": True,
             "type": "mjcf",
-            "file": "xml/franka_emika_panda/panda.xml",
+            "file_preset": "franka",
             "position": defaults["robot"],
             "gravity_compensation": 1.0,
             "robot_adapter_kwargs": {

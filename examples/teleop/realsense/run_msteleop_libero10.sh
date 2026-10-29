@@ -11,7 +11,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 PY="$ROOT/.venv/bin/python"
-LIBERO10_DIR="$ROOT/examples/teleop/realsense/LIBERO/libero_10"
+LIBERO10_DIR="$ROOT/examples/teleop/realsense/libero/libero_10"
 # shellcheck source=examples/teleop/realsense/_msteleop_tracker.sh
 source "$(cd "$(dirname "$0")" && pwd)/_msteleop_tracker.sh"
 

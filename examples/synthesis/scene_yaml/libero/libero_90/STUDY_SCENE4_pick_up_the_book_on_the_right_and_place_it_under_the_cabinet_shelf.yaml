@@ -37,7 +37,7 @@ entities:
   - id: franka
     robot: true
     type: mjcf
-    file: xml/franka_emika_panda/panda.xml
+    file_preset: franka
     position: [-0.75, 0.0, 0.9]
     gravity_compensation: 1.0
     robot_adapter_kwargs:

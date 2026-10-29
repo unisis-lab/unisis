@@ -118,9 +118,8 @@ uv run python examples/synthesis/demo/PCB_to_holder_demo.py
 
 默认场景为 `assets/pcb/PCB/scene.yaml`。
 
-## 测试脚本
+## 性能与长时间验证
 
-- `franka_alphabet_soup_basket_demo_test.py`：循环执行 alphabet soup 篮子任务，统计成功率并保存成功或失败录像。
-- `load_demo_scene_yaml_test.py`：堆叠任务的结果检查与失败录像脚本。
-
-这两个文件用于调试和验证，不是常规展示入口；生成内容会写入 `output/`。
+成功率统计、失败录像和批量性能测量已移至
+[benchmarks/manipulation](../../benchmarks/manipulation/README.md)。
+本目录保留任务展示及交互、批量启动器。

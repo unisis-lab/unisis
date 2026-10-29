@@ -15,8 +15,11 @@ import argparse
 from pathlib import Path
 
 import yaml
-from record_franka_segment_video import SegmentVideoEnv, scene_camera_config
 
+from examples.paper_tools.record_franka_segment_video import (
+    SegmentVideoEnv,
+    scene_camera_config,
+)
 from unisis.engine.config import Device
 from unisis.synthesis.utils import BaseEnvConfig
 

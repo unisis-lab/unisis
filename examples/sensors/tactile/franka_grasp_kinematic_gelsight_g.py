@@ -30,7 +30,9 @@ if _REPO_ROOT not in sys.path:
 from examples.sensors.tactile import franka_gelsight_auto_g as gsg
 from examples.sensors.tactile import franka_grasp_kinematic_g as kin
 
-OUT_MP4 = Path(__file__).resolve().parent / "output" / "franka_gelsight_kinematic_compare.mp4"
+OUT_MP4 = (
+    Path(__file__).resolve().parent / "output" / "franka_gelsight_kinematic_compare.mp4"
+)
 LOG_EVERY_SIM_S = 1.0
 
 
@@ -108,13 +110,15 @@ def main() -> None:
             viewer_options=gs.options.ViewerOptions(
                 camera_pos=gsg.CAM_POS,
                 camera_lookat=gsg.CAM_LOOKAT,
-                max_FPS=60,
+                refresh_rate=60,
             ),
             show_viewer=args.vis,
         )
 
         gsg._add_floor(scene)
-        franka = scene.add_entity(gs.morphs.MJCF(file="xml/franka_emika_panda/panda.xml"))
+        franka = scene.add_entity(
+            gs.morphs.MJCF(file="xml/franka_emika_panda/panda.xml")
+        )
         scene.add_entity(
             morph=gs.morphs.Sphere(
                 radius=kin.SPHERE_RADIUS,
@@ -214,7 +218,9 @@ def main() -> None:
         n_shell, n_contact_free = gsg._mount_pad_shell(
             gel_pad, mount_rest_local, franka, finger_link
         )
-        _log(f"  Settling pad (shell pinned={n_shell}, contact free={n_contact_free})...")
+        _log(
+            f"  Settling pad (shell pinned={n_shell}, contact free={n_contact_free})..."
+        )
         rest_world, rest_local = gsg._settle_pad_on_finger(
             scene,
             gel_pad,
@@ -267,7 +273,9 @@ def main() -> None:
                 continue
 
             gsg._sync_visual_pad(vis_pad, franka, finger_link)
-            pos_local = gsg._pad_positions_local(gel_pad, franka, finger_link, rest_local)
+            pos_local = gsg._pad_positions_local(
+                gel_pad, franka, finger_link, rest_local
+            )
             gsg._update_warper(warper, pos_local, rest_local, pad_contact)
             speckle_img = warper.warp(pos_local, rest_local, pad_contact)
             rgb, _, _, _ = cam.render(rgb=True, force_render=True)
@@ -282,7 +290,7 @@ def main() -> None:
                 wall = time.monotonic() - t0
                 _log(
                     f"  progress {pct:5.1f}%  t={t_sim:.1f}s/{args.seconds:.0f}s  "
-                    f"frames={len(frames)}  pad_y_disp={d_y*1e3:.2f}mm  wall={wall:.0f}s"
+                    f"frames={len(frames)}  pad_y_disp={d_y * 1e3:.2f}mm  wall={wall:.0f}s"
                 )
                 last_log = time.monotonic()
 

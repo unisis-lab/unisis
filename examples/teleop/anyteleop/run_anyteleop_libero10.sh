@@ -7,7 +7,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 PY="$ROOT/.venv/bin/python"
-LIBERO10_DIR="$ROOT/examples/teleop/anyteleop/LIBERO/libero_10"
+LIBERO10_DIR="$ROOT/examples/teleop/anyteleop/libero/libero_10"
 
 resolve_demo() {
   case "$1" in

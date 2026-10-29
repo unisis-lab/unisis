@@ -17,7 +17,7 @@ scene:
     type: mjcf
     material:
       type: Rigid
-    file: ../../output/lab/robot/franka_emika_panda/panda.xml
+    file_preset: franka
     position: [0, 0.4, 0.79]
     rotation: [0.7071, 0, 0, -0.7071]
     scale: 1.0

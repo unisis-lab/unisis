@@ -1,18 +1,18 @@
 """Build a MuJoCo Franka cube-grasp scene for RealSense teleop.
 
-Generates a tempfile MJCF from ``examples/lab/xml/franka_emika_panda/scene.xml``
+Generates a tempfile MJCF from the complete Panda asset resolved by the ``franka`` preset
 with absolute include/meshdir paths and freejoint grasp cubes (ego2robot-style).
 """
+
 from __future__ import annotations
 
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from unisis.utils import resolve_asset_path_preset
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_PANDA_SCENE = (
-    PROJECT_ROOT / "examples" / "lab" / "xml" / "franka_emika_panda" / "scene.xml"
-)
 
 
 def build_mujoco_cube_scene(
@@ -24,7 +24,9 @@ def build_mujoco_cube_scene(
 
     Absolute ``include`` / ``meshdir`` so MuJoCo can load from a tempfile.
     """
-    source_xml = (source_xml or DEFAULT_PANDA_SCENE).resolve()
+    source_xml = (
+        source_xml or Path(resolve_asset_path_preset("franka")).with_name("scene.xml")
+    ).resolve()
     if not source_xml.is_file():
         raise FileNotFoundError(f"Panda scene MJCF missing: {source_xml}")
     output = output_path or (

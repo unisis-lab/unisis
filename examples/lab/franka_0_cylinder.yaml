@@ -23,7 +23,7 @@ scene:
     robot_adapter_kwargs:
       default_qpos: [ 0.0, -0.161, 0.0, -2.444, 0.0, 2.227, 0.785, 0.04, 0.04 ]
     type: mjcf
-    file: xml/franka_emika_panda/panda.xml
+    file_preset: franka
     position: [0, 0.4, 0.79]
     rotation: [0.7071, 0, 0, -0.7071]
     scale: 1.0

@@ -2,16 +2,16 @@ from __future__ import annotations
 
 import numpy as np
 
-from examples.teleop.realsense.LIBERO.libero_90.kitchen_scene5 import (
+from examples.teleop.realsense.libero.libero_90.kitchen_scene5 import (
     libero_90_kitchen_scene5_object_configs,
 )
-from examples.teleop.realsense.LIBERO.libero_common import (
+from examples.teleop.realsense.libero.libero_common import (
     DEFAULT_FRANKA_KITCHEN_BASE,
 )
-from examples.teleop.realsense.LIBERO.libero_goal.bowl_plate import (
+from examples.teleop.realsense.libero.libero_goal.bowl_plate import (
     libero_goal_bowl_plate_object_configs,
 )
-from examples.teleop.realsense.LIBERO.libero_object.alphabet_soup import (
+from examples.teleop.realsense.libero.libero_object.alphabet_soup import (
     LIBERO_OBJECT_FRANKA_BASE,
     libero_object_alphabet_soup_object_configs,
 )
@@ -32,7 +32,9 @@ def test_libero_goal_bowl_plate_official_positions() -> None:
 
 
 def test_libero_object_alphabet_soup_floor_layout() -> None:
-    specs = {item["name"]: item for item in libero_object_alphabet_soup_object_configs()}
+    specs = {
+        item["name"]: item for item in libero_object_alphabet_soup_object_configs()
+    }
     assert specs["floor"]["file"].endswith("libero_floor_base_style.xml")
     assert specs["alphabet_soup_1"]["position"] == [-0.12, 0.24, 0.02]
     assert specs["basket_1"]["position"] == [0.0, -0.26, 0.02]
@@ -44,10 +46,10 @@ def test_libero_kitchen_scenes_share_franka_base() -> None:
 
 
 def test_libero_10_kitchen_scene8_shadow_hand_spawns_above_pots() -> None:
-    from examples.teleop.realsense.LIBERO.libero_10.kitchen_scene8 import (
+    from examples.teleop.realsense.libero.libero_10.kitchen_scene8 import (
         libero_10_kitchen_scene8_object_configs,
     )
-    from examples.teleop.realsense.LIBERO.libero_10.shadow_hand_kitchen_scene8 import (
+    from examples.teleop.realsense.libero.libero_10.shadow_hand_kitchen_scene8 import (
         LEFT_SPAWN_POS,
         RIGHT_SPAWN_POS,
     )

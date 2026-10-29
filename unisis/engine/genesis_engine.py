@@ -1456,20 +1456,23 @@ class GenesisEngine(BaseEngine):
                 pass
 
     def save_checkpoint(self, scene: Any, path: Union[str, os.PathLike]) -> None:
-        """Pickle Genesis Scene physics state to *path* (delegates to ``Scene.save_checkpoint``)."""
+        """Write a Genesis trajectory checkpoint via ``Scene.save_checkpoint``."""
         if scene is None:
             raise ValueError("scene is None")
         if not hasattr(scene, "save_checkpoint"):
             raise NotImplementedError("Genesis scene does not provide save_checkpoint")
         scene.save_checkpoint(path)
 
-    def load_checkpoint(self, scene: Any, path: Union[str, os.PathLike]) -> None:
-        """Restore Genesis Scene physics state from *path* (delegates to ``Scene.load_checkpoint``)."""
+    def load_checkpoint(self, scene: Any, path: Union[str, os.PathLike]) -> int:
+        """Restore into the existing scene, preserving entity and camera bindings."""
         if scene is None:
             raise ValueError("scene is None")
-        if not hasattr(scene, "load_checkpoint"):
-            raise NotImplementedError("Genesis scene does not provide load_checkpoint")
-        scene.load_checkpoint(path)
+        from genesis.recorders.trajectory import STEPS_FIELD, Trajectory
+
+        # Scene.load_checkpoint creates a new scene; Trajectory can restore in place.
+        trajectory = Trajectory(path, scene=scene)
+        trajectory.seek(-1)
+        return int(np.asarray(trajectory.frame(-1)[STEPS_FIELD]).max())
 
     def get_backend_state(self, scene: Any) -> Any:
         """Return Genesis ``SimState`` (delegates to ``Scene.get_state``)."""

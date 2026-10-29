@@ -21,7 +21,7 @@ CONTACT_API_SCRIPT = (
     PROJECT_ROOT
     / "examples"
     / "synthesis"
-    / "API"
+    / "primitives"
     / "contact"
     / "screw_to_nut_contact.py"
 )

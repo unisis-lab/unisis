@@ -3,6 +3,7 @@
 Same layout as ``realsense_franka_pcb_cylinder.py`` (Panda + table.glb + board.glb
 + freejoint cylinders). GLBs are converted to OBJ once (trimesh) for MuJoCo.
 """
+
 from __future__ import annotations
 
 import tempfile
@@ -11,10 +12,9 @@ from pathlib import Path
 
 import numpy as np
 
+from unisis.utils import resolve_asset_path_preset
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_PANDA_SCENE = (
-    PROJECT_ROOT / "examples" / "lab" / "xml" / "franka_emika_panda" / "scene.xml"
-)
 PCB_ASSETS = PROJECT_ROOT / "assets" / "pcb" / "Board" / "assets"
 MESH_CACHE = Path(tempfile.gettempdir()) / "unisis_mujoco_pcb_meshes"
 
@@ -72,7 +72,9 @@ def _rgba01_from_material(material) -> tuple[float, float, float, float]:
     return (r, g, b, a)
 
 
-def _export_glb_parts(glb_path: Path, out_dir: Path, stem: str) -> list[dict[str, object]]:
+def _export_glb_parts(
+    glb_path: Path, out_dir: Path, stem: str
+) -> list[dict[str, object]]:
     """Export each GLB submesh (Z-up) with color/texture for MuJoCo materials.
 
     Returns a list of dicts: mesh_file, optional texture_file, rgba.
@@ -86,10 +88,10 @@ def _export_glb_parts(glb_path: Path, out_dir: Path, stem: str) -> list[dict[str
         mesh = _yup_to_zup(loaded)
         obj_path = out_dir / f"{stem}_0.obj"
         mesh.export(obj_path)
-        rgba = _rgba01_from_material(getattr(getattr(mesh, "visual", None), "material", None))
-        parts.append(
-            {"mesh": obj_path, "texture": None, "rgba": rgba, "shell": False}
+        rgba = _rgba01_from_material(
+            getattr(getattr(mesh, "visual", None), "material", None)
         )
+        parts.append({"mesh": obj_path, "texture": None, "rgba": rgba, "shell": False})
         return parts
 
     # Apply scene-graph transforms (board uses 0.01 scale nodes).
@@ -97,7 +99,11 @@ def _export_glb_parts(glb_path: Path, out_dir: Path, stem: str) -> list[dict[str
     if not isinstance(flattened, list):
         flattened = [flattened]
     for index, geom in enumerate(flattened):
-        if geom is None or getattr(geom, "vertices", None) is None or len(geom.vertices) == 0:
+        if (
+            geom is None
+            or getattr(geom, "vertices", None) is None
+            or len(geom.vertices) == 0
+        ):
             continue
         mesh = _yup_to_zup(geom)
         obj_path = out_dir / f"{stem}_{index}.obj"
@@ -107,7 +113,11 @@ def _export_glb_parts(glb_path: Path, out_dir: Path, stem: str) -> list[dict[str
         material = getattr(getattr(mesh, "visual", None), "material", None)
         rgba = _rgba01_from_material(material)
         tex_path = None
-        tex = getattr(material, "baseColorTexture", None) if material is not None else None
+        tex = (
+            getattr(material, "baseColorTexture", None)
+            if material is not None
+            else None
+        )
         if tex is not None and hasattr(tex, "save"):
             tex_path = out_dir / f"{stem}_{index}.png"
             tex.save(tex_path)
@@ -157,7 +167,9 @@ def build_mujoco_pcb_cylinder_scene(
     output_path: Path | None = None,
 ) -> Path:
     """Return MJCF path: posed Panda + PCB table/board + freejoint cylinders."""
-    source_xml = (source_xml or DEFAULT_PANDA_SCENE).resolve()
+    source_xml = (
+        source_xml or Path(resolve_asset_path_preset("franka")).with_name("scene.xml")
+    ).resolve()
     if not source_xml.is_file():
         raise FileNotFoundError(f"Panda scene MJCF missing: {source_xml}")
     panda_src = (source_xml.parent / "panda.xml").resolve()
@@ -197,7 +209,9 @@ def build_mujoco_pcb_cylinder_scene(
     if asset is None:
         asset = ET.SubElement(root, "asset")
 
-    def _add_mesh_assets(prefix: str, parts: list[dict[str, object]], scale: float | None) -> list[str]:
+    def _add_mesh_assets(
+        prefix: str, parts: list[dict[str, object]], scale: float | None
+    ) -> list[str]:
         geom_materials: list[str] = []
         for index, part in enumerate(parts):
             mesh_name = f"{prefix}_mesh_{index}"
