@@ -1,45 +1,90 @@
-# Unisis
+<h1 align="center">Unisis</h1>
 
-English · [简体中文](README_cn.md)
+<p align="center"><strong>Give your agent a world to act in.</strong></p>
 
-**Build robot scenes, execute tasks, and turn simulation into training data.**
+<p align="center">
+Build a scene. Put a robot to work. Capture what happens.<br>
+A simulation workspace for robot tasks, visual feedback, and learning data.
+</p>
 
-Unisis connects Python task code to Genesis or Newton physics, optional Unity
-rendering, and LeRobot dataset recording. Separate experiment workflows support
-native LIBERO evaluation, rollout collection, and SmolVLA fine-tuning.
+<p align="center">
+English · <a href="README_cn.md">简体中文</a><br>
+<a href="#quickstart">Get started</a> ·
+<a href="examples/README.md">Explore examples</a> ·
+<a href="docs/workflows/README.md">Run experiments</a>
+</p>
 
-[Quickstart](#quickstart) · [Examples](examples/README.md) · [Experiment workflows](docs/workflows/README.md) · [Rendering](docs/rendering.md)
+---
 
-![A Franka arm, grocery objects and a basket in a simulated lab rendered by UnisisRender](docs/media/unisis-render-scene.webp)
+## “Put the soup can in the basket.”
 
-*UnisisRender: a Franka manipulation scene with grocery objects and a basket.
-Simulated environment; static capture.*
+A useful agent needs more than an answer. It needs a place to try the task.
 
-## From a task to a result
+![A Franka arm reaches toward a soup can beside a basket in the UnisisRender laboratory scene](docs/media/unisis-render-scene.webp)
 
-![Task code flows into Unisis, which runs physics and produces rendered views or datasets](docs/media/task-flow.svg)
+<p align="center"><sub>Franka manipulation scene in UnisisRender · simulated environment · static capture</sub></p>
 
-Describe a task, write its Python controller yourself or with a coding agent,
-and execute it against a scene. Unisis runs the physics, exposes observations
-and actions, and can stream the scene to UnisisRender or record a LeRobot dataset.
+**Describe the goal.** A pi coding agent reads the scene, selects existing manipulation
+primitives, and writes the Python task.
 
-For example, the [agent-task demo source](docs/media/readme_demo/README.md) starts
-with “put the alphabet soup can in the basket.” A pi coding agent generated the
-Python task; Unisis executes grasp and placement primitives and checks the final
-object position. The agent authors the controller—it is not a per-step learned policy.
+**Let physics do the work.** Unisis executes the grasp, lift, and placement in Genesis.
+The task checks whether the can ends up inside the basket.
 
-## What can I do?
+**See what happened.** UnisisRender displays the synchronized scene. For data collection,
+Unisis can also record observations and actions through the LeRobot API.
 
-| Task | Start here |
-| --- | --- |
-| Simulate rigid bodies and robot models | [Basic examples](examples/basic/) and [robot index](examples/README.md) |
-| Build grasp, placement and stacking tasks | [Manipulation and synthesis](examples/synthesis/README.md) |
-| Control a robot with a keyboard, camera or agent | [Teleoperation](examples/teleop/README.md) |
-| Record observations and actions for learning | [LeRobot recording](docs/getting-started.md#data-recording) |
-| Evaluate policies, collect rollouts and fine-tune checkpoints | [Experiment workflows](docs/workflows/README.md) |
-| Inspect scenes in Unity or capture RGB/depth | [Rendering and cameras](docs/rendering.md) |
+[Read the generated task →](docs/media/readme_demo/agent_task.py) ·
+[Explore the scene →](examples/lab/franka_0_alphabet_soup_basket.yaml) ·
+[Reproduce the demo setup →](docs/media/readme_demo/README.md)
 
-## Install with an AI agent
+<details>
+<summary>How the agent participates</summary>
+
+In this example, pi generates Python code that calls existing manipulation primitives.
+Unisis executes that code; the model does not produce an action at every physics step.
+You can also author task scripts directly. The screenshot shows the renderer; a complete
+motion recording is not yet published.
+
+</details>
+
+## One scene. More ways to experiment.
+
+### Build the task you actually care about
+
+Start with a few rigid bodies or a robot workspace. Compose grasping, placement,
+and stacking tasks, then drive them with Python, a keyboard, a camera, or an agent.
+Genesis and Newton provide the physics backends; each example lists its requirements.
+
+[Scene and robot examples](examples/README.md) ·
+[Manipulation primitives](examples/synthesis/README.md) ·
+[Teleoperation](examples/teleop/README.md)
+
+### Watch the world respond
+
+Inspect a running scene in UnisisRender, or capture RGB and depth with scene cameras.
+Use visual feedback to understand the robot's motion, object contacts, and final state.
+
+[Unity rendering and cameras](docs/rendering.md)
+
+### Turn interaction into data—and data into experiments
+
+Record observations and actions directly into LeRobot datasets. For policy experiments,
+use the separate native LIBERO workflows to evaluate, collect rollouts, and fine-tune
+SmolVLA checkpoints in isolated runtime environments.
+
+[Dataset recording](docs/getting-started.md#data-recording) ·
+[Policy evaluation and fine-tuning](docs/workflows/README.md)
+
+---
+
+## Quickstart
+
+**Start with five cubes. No robot assets, model weights, or Unity build required.**
+
+### Let your coding agent handle setup
+
+Use the complete prompt below to inspect your machine, choose the right dependencies,
+and verify the installation.
 
 <details>
 <summary>Expand the complete installation prompt and copy it into your coding agent</summary>
@@ -95,7 +140,7 @@ only giving me instructions. Repository: https://github.com/unisis-lab/unisis
 
 </details>
 
-## Quickstart
+### Or run it yourself
 
 Use Python **3.12+** and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 Run from the repository root:
@@ -141,7 +186,7 @@ Follow the [workflow guide](docs/workflows/README.md) for profiles, policy worke
 configs and data contracts. Native LIBERO uses MuJoCo in its own runtime; it is
 separate from the Genesis/Newton scene examples.
 
-## Explore further
+## Choose your next experiment
 
 - [Example index](examples/README.md) — task categories, entrypoints and prerequisites.
 - [Coverage and known limits](examples/VALIDATION.md) — checks actually run, including engine checks.

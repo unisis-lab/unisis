@@ -1,44 +1,87 @@
-# Unisis
+<h1 align="center">Unisis</h1>
 
-[English](README.md) · 简体中文
+<p align="center"><strong>给 Agent 一个能动手的世界。</strong></p>
 
-**搭建机器人场景、执行任务，把仿真过程变成训练数据。**
+<p align="center">
+搭好场景，让机器人行动，记录每一次交互。<br>
+连接机器人任务、可视化反馈与学习数据的仿真工作空间。
+</p>
 
-Unisis 将 Python 任务代码与 Genesis / Newton 物理仿真、可选的 Unity 渲染和
-LeRobot 数据录制连接起来。独立的实验工作流支持原生 LIBERO 评估、策略轨迹采集和
-SmolVLA 微调。
+<p align="center">
+<a href="README.md">English</a> · 简体中文<br>
+<a href="#快速开始">立即上手</a> ·
+<a href="examples/README.md">探索示例</a> ·
+<a href="docs/workflows/README.md">运行实验</a>
+</p>
 
-[快速开始](#快速开始) · [示例索引](examples/README.md) · [实验工作流](docs/workflows/README.md) · [渲染指南](docs/rendering.md)
+---
 
-![UnisisRender 渲染的仿真实验室：Franka 机械臂、食品物体与篮子](docs/media/unisis-render-scene.webp)
+## “把汤罐头放进篮子。”
 
-*UnisisRender 中的 Franka 操作场景，包含食品物体与篮子。这是仿真环境的静态截图。*
+让 Agent 理解指令之后，再给它一个可以实际执行、观察和验证的环境。
 
-## 从任务到结果
+![UnisisRender 实验室场景：Franka 机械臂伸向汤罐头，旁边放着篮子](docs/media/unisis-render-scene.webp)
 
-![Python 任务代码交给 Unisis 执行物理仿真，输出渲染画面或录制数据](docs/media/task-flow.svg)
+<p align="center"><sub>UnisisRender 中的 Franka 操作场景 · 仿真环境 · 静态截图</sub></p>
 
-描述任务，自己编写或让编程 Agent 生成 Python 控制代码，再放到场景中执行。
-Unisis 运行物理仿真，提供观测与动作接口，并可将场景同步到 UnisisRender，
-或将过程录制成 LeRobot 数据集。
+**说出目标。** pi 编程 Agent 读取场景，选择已有操作原语，生成 Python 任务代码。
 
-例如，[Agent 任务演示源码](docs/media/readme_demo/README.md)从
-“把字母汤罐头放进篮子”出发：pi 编程 Agent 生成 Python 任务代码，
-Unisis 执行抓取和放置原语，最后检查物体位置是否满足目标。
-这里 Agent 负责生成控制代码，并非在每个物理步运行学习策略。
+**交给物理仿真执行。** Unisis 在 Genesis 中运行抓取、抬升和放置动作，
+任务脚本检查罐头最终是否进入篮子。
 
-## 可以做什么？
+**看见动作的结果。** UnisisRender 展示同步的场景。需要采集数据时，
+Unisis 还可以通过 LeRobot API 录制观测与动作。
 
-| 任务 | 推荐入口 |
-| --- | --- |
-| 仿真刚体与机器人模型 | [基础示例](examples/basic/)和[机器人索引](examples/README.md) |
-| 构建抓取、放置与堆叠任务 | [操作任务与数据合成](examples/synthesis/README.md) |
-| 通过键盘、相机或 Agent 控制机器人 | [遥操作](examples/teleop/README.md) |
-| 录制用于学习的观测与动作 | [LeRobot 数据录制](docs/getting-started.md#data-recording) |
-| 评估策略、采集轨迹和微调 checkpoint | [实验工作流](docs/workflows/README.md) |
-| 在 Unity 中查看场景或采集 RGB / 深度 | [渲染与相机](docs/rendering.md) |
+[查看生成的任务 →](docs/media/readme_demo/agent_task.py) ·
+[查看场景 →](examples/lab/franka_0_alphabet_soup_basket.yaml) ·
+[复现演示环境 →](docs/media/readme_demo/README.md)
 
-## 用 AI Agent 安装
+<details>
+<summary>Agent 在这里做了什么？</summary>
+
+这个示例中，pi 生成调用已有操作原语的 Python 代码，由 Unisis 执行；
+模型并不在每个物理步推理动作。你也可以直接编写任务脚本。
+上图展示渲染器画面，完整动作录屏尚未发布。
+
+</details>
+
+## 一个场景，不止一种实验方式
+
+### 搭建你真正关心的任务
+
+从几个刚体到机器人工作台，组合抓取、放置与堆叠任务，
+再用 Python、键盘、相机或 Agent 驱动它们。
+Genesis 和 Newton 提供物理后端，各示例会列出对应的运行条件。
+
+[场景与机器人示例](examples/README.md) ·
+[操作原语与任务合成](examples/synthesis/README.md) ·
+[遥操作](examples/teleop/README.md)
+
+### 看见世界如何响应
+
+在 UnisisRender 中查看运行中的场景，或通过场景相机采集 RGB 与深度。
+观察机器人的运动、物体接触和最终状态，让任务调试有据可查。
+
+[Unity 渲染与相机](docs/rendering.md)
+
+### 把交互变成数据，把数据带入实验
+
+通过 LeRobot 直接录制观测与动作。需要策略实验时，
+使用独立的原生 LIBERO 工作流，在隔离运行环境中进行评估、轨迹采集和
+SmolVLA checkpoint 微调。
+
+[数据集录制](docs/getting-started.md#data-recording) ·
+[策略评估与微调](docs/workflows/README.md)
+
+---
+
+## 快速开始
+
+**先跑通五个方块。无需机器人资源、模型权重或 Unity 应用。**
+
+### 让编程 Agent 帮你安装
+
+复制下面的完整提示词，让 Agent 检查机器、选择所需依赖并验证安装。
 
 <details>
 <summary>展开完整安装提示词，复制到你的编程 Agent 中</summary>
@@ -85,7 +128,7 @@ Unisis 执行抓取和放置原语，最后检查物体位置是否满足目标�
 
 </details>
 
-## 快速开始
+### 或者，自己运行
 
 需要 Python **3.12+** 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。
 在仓库根目录运行：
@@ -128,7 +171,7 @@ UV_PROJECT_ENVIRONMENT=.venv-workflows uv sync --locked --no-default-groups
 profiles、策略进程、配置与数据约定见[工作流指南](docs/workflows/README.md)。
 原生 LIBERO 使用独立运行时中的 MuJoCo，与 Genesis / Newton 场景示例分开。
 
-## 继续探索
+## 下一步，试试什么？
 
 - [示例索引](examples/README.md)：任务分类、入口与运行条件。
 - [覆盖验证与已知限制](examples/VALIDATION.md)：实际执行过的检查，包括引擎验证。
