@@ -1,5 +1,7 @@
 # Unisis
 
+English · [简体中文](README_cn.md)
+
 **Build robot scenes, execute tasks, and turn simulation into training data.**
 
 Unisis connects Python task code to Genesis or Newton physics, optional Unity
@@ -36,6 +38,62 @@ object position. The agent authors the controller—it is not a per-step learned
 | Record observations and actions for learning | [LeRobot recording](docs/getting-started.md#data-recording) |
 | Evaluate policies, collect rollouts and fine-tune checkpoints | [Experiment workflows](docs/workflows/README.md) |
 | Inspect scenes in Unity or capture RGB/depth | [Rendering and cameras](docs/rendering.md) |
+
+## Install with an AI agent
+
+<details>
+<summary>Expand the complete installation prompt and copy it into your coding agent</summary>
+
+Copy this prompt into your coding agent in the environment where you want to use
+Unisis. The agent inspects that environment, asks only about missing goals or
+engine preferences, and installs the dependencies needed for your choice.
+
+```text
+Install and verify Unisis in this environment. Execute the setup, rather than
+only giving me instructions. Repository: https://github.com/unisis-lab/unisis
+
+1. Reuse the current checkout if it is this repository, preserving local changes.
+   Otherwise clone into a suitable new directory, using my requested revision or
+   the default branch. Read its README and dependency manifests first; for learning
+   workflows also read .agents/skills/unisis-workflows/SKILL.md and
+   docs/workflows/README.md. Follow the checked-out version's instructions.
+2. Inspect the current OS, architecture, Python/uv, available GPU and drivers,
+   existing environments and installed dependencies yourself. Do not ask me to
+   repeat information available locally. Do not install packages during discovery.
+3. Use any purpose and engine preference I already supplied. If missing, ask what
+   I want to do (for example simulation/rendering, data collection, policy
+   inference, training/evaluation, or just the CLI) and, where relevant, which
+   supported engine I prefer. If I am unsure, recommend a suitable option based
+   on this machine and my goal. Ask only unresolved questions and wait for my
+   answer before installing. LIBERO is a benchmark using native MuJoCo, not an
+   interchangeable simulation engine; do not assume I want LIBERO or SmolVLA.
+4. Explain the smallest supported dependency selection for that goal, then install
+   it. Do not default to all extras or all workflow profiles. Check actual manifest
+   boundaries: if a requested engine shares a larger dependency bundle, explain
+   that limitation and ask before expanding beyond my selected scope.
+   For CLI-only use, preserve the root .venv and run from the repository root:
+   UV_PROJECT_ENVIRONMENT=.venv-workflows uv sync --locked --no-default-groups
+   For workflows, add only the profiles needed for the selected operation using
+   uv sync --locked --project profiles/<profile>. Do not carry the CLI's
+   UV_PROJECT_ENVIRONMENT override into profile commands or merge profile venvs.
+   Root uv sync includes the simulation group; use it only when that bundle fits
+   my choice. Preserve lockfiles and existing environments; do not silently
+   replace an environment with a different dependency selection.
+5. Verify only the selected features, starting with cheap checks. For the CLI,
+   check .venv-workflows/bin/unisis --help, capabilities and the relevant schemas
+   and example configs. For an installed native LIBERO runtime, follow the guide's
+   reset/render/step check (macOS uses MUJOCO_GL=glfw). For another engine, run its
+   documented minimal smoke check. Installing dependencies alone does not prove
+   that rendering, a model, or an end-to-end workflow works. Do not download model
+   weights or start training unless my selected task requires and authorizes it.
+6. Use writable caches as needed, without deleting existing caches. Reuse existing
+   authentication without requesting or printing secrets. Report concrete platform,
+   permission or dependency blockers instead of changing locks to bypass them.
+   Finish with installation paths, checks actually run and their results, anything
+   still unverified, and the next command for my selected goal.
+```
+
+</details>
 
 ## Quickstart
 
@@ -82,9 +140,6 @@ UV_PROJECT_ENVIRONMENT=.venv-workflows uv sync --locked --no-default-groups
 Follow the [workflow guide](docs/workflows/README.md) for profiles, policy workers,
 configs and data contracts. Native LIBERO uses MuJoCo in its own runtime; it is
 separate from the Genesis/Newton scene examples.
-
-Prefer an agent-assisted setup? Copy the
-[installation prompt](docs/getting-started.md#install-with-an-ai-agent) into your coding agent.
 
 ## Explore further
 
