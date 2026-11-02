@@ -4,7 +4,7 @@
 
 <p align="center">
 搭好场景，让机器人行动，记录每一次交互。<br>
-连接机器人任务、可视化反馈与学习数据的仿真工作空间。
+用于机器人场景搭建、任务执行、遥操作与数据采集的仿真工作空间。
 </p>
 
 <p align="center">
@@ -45,39 +45,54 @@ Unisis 还可以通过 LeRobot API 录制观测与动作。
 
 </details>
 
-## 一个场景，不止一种实验方式
+## 用 Unisis 做什么？
 
-### 搭建你真正关心的任务
+| 目标 | 能力与入口 |
+| --- | --- |
+| 搭建仿真场景 | 使用 Genesis 或 Newton 运行刚体与机器人场景 → [示例索引](examples/README.md) |
+| 编写机器人任务 | 用 Python 组合抓取、放置与堆叠原语，也可由编程 Agent 生成任务代码 → [任务合成](examples/synthesis/README.md) |
+| 遥操作机器人 | 通过键盘、相机等输入控制机器人，各示例列出所需设备 → [遥操作](examples/teleop/README.md) |
+| 观察与调试 | 在 UnisisRender 中查看同步场景，或通过场景相机采集 RGB 与深度 → [渲染指南](docs/rendering.md) |
+| 采集学习数据 | 通过官方 LeRobot API 录制观测与动作 → [数据录制](docs/getting-started.md#data-recording) |
+| 运行策略实验 | 在独立运行时中进行原生 LIBERO 评估、轨迹采集与 SmolVLA 微调 → [工作流指南](docs/workflows/README.md) |
 
-从几个刚体到机器人工作台，组合抓取、放置与堆叠任务，
-再用 Python、键盘、相机或 Agent 驱动它们。
-Genesis 和 Newton 提供物理后端，各示例会列出对应的运行条件。
-
-[场景与机器人示例](examples/README.md) ·
-[操作原语与任务合成](examples/synthesis/README.md) ·
-[遥操作](examples/teleop/README.md)
-
-### 看见世界如何响应
-
-在 UnisisRender 中查看运行中的场景，或通过场景相机采集 RGB 与深度。
-观察机器人的运动、物体接触和最终状态，让任务调试有据可查。
-
-[Unity 渲染与相机](docs/rendering.md)
-
-### 把交互变成数据，把数据带入实验
-
-通过 LeRobot 直接录制观测与动作。需要策略实验时，
-使用独立的原生 LIBERO 工作流，在隔离运行环境中进行评估、轨迹采集和
-SmolVLA checkpoint 微调。
-
-[数据集录制](docs/getting-started.md#data-recording) ·
-[策略评估与微调](docs/workflows/README.md)
-
----
+场景仿真使用 Genesis / Newton；原生 LIBERO 实验使用独立的 MuJoCo 运行时。
+按目标选择安装路径，各示例的后端与资源要求见对应文档。
 
 ## 快速开始
 
 **先跑通五个方块。无需机器人资源、模型权重或 Unity 应用。**
+
+### 1. 安装并运行仿真
+
+需要 Python **3.12+** 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。
+在仓库根目录运行：
+
+```bash
+git clone https://github.com/unisis-lab/unisis.git
+cd unisis
+uv sync
+
+# CPU 上运行 Genesis，显示五个彩色方块，无需 Unity 客户端。
+uv run python -m examples.basic.stack_cubes_gnp -b g --cpu --no-client --steps 300 -v
+```
+
+后端可视化窗口会打开，方块在重力作用下落定。去掉 `-v` 可进行无窗口冒烟检查。
+这个基础场景无需机器人资源或模型权重；首次运行可能需要等待后端初始化。
+
+`uv sync` 包含仿真依赖和 LeRobot 录制工具。如需 Newton，使用
+`uv sync --extra newton` 安装，并将示例参数改为 `-b n`。
+其他用途请参考[安装选项与资源准备](docs/getting-started.md)。
+
+### 2. 录制第一个数据集（可选）
+
+```bash
+uv run python -m examples.basic.record_lerobot_g --cpu --frames 60
+```
+
+该示例无需窗口，将 60 帧场景观测和示例动作写入
+`outputs/test/LerobotDataset`。它用于验证录制链路，不包含机器人操作演示。
+下一步见[录制与可视化](docs/getting-started.md#data-recording)。
 
 ### 让编程 Agent 帮你安装
 
@@ -128,39 +143,9 @@ SmolVLA checkpoint 微调。
 
 </details>
 
-### 或者，自己运行
+### 只需要策略实验？
 
-需要 Python **3.12+** 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。
-在仓库根目录运行：
-
-```bash
-git clone https://github.com/unisis-lab/unisis.git
-cd unisis
-uv sync
-
-# CPU 上运行 Genesis，显示五个彩色方块，无需 Unity 客户端。
-uv run python -m examples.basic.stack_cubes_gnp -b g --cpu --no-client --steps 300 -v
-```
-
-后端可视化窗口会打开，方块在重力作用下落定。去掉 `-v` 可进行无窗口冒烟检查。
-这个基础场景无需机器人资源或模型权重；首次运行可能需要等待后端初始化。
-
-`uv sync` 包含仿真依赖和 LeRobot 录制工具。如需 Newton，使用
-`uv sync --extra newton` 安装，并将示例参数改为 `-b n`。
-其他用途请参考[安装选项与资源准备](docs/getting-started.md)。
-
-### 录制第一个数据集
-
-```bash
-uv run python -m examples.basic.record_lerobot_g --cpu --frames 60
-```
-
-该示例无需窗口，通过官方 LeRobot API 将小型基础场景录制到
-`outputs/test/LerobotDataset`。下一步见[录制与可视化](docs/getting-started.md#data-recording)。
-
-### 使用实验 CLI
-
-运行评估、轨迹采集或微调时，先创建独立的轻量 CLI 环境，
+可以跳过上面的仿真安装。在仓库根目录创建独立的轻量 CLI 环境，
 再按实验需要安装对应的运行时 profiles：
 
 ```bash
