@@ -9,6 +9,7 @@
 
 <p align="center">
 <a href="README.md">English</a> · 简体中文<br>
+<a href="#让编程-agent-帮你安装">Agent 安装 Prompt</a> ·
 <a href="#快速开始">立即上手</a> ·
 <a href="examples/README.md">探索示例</a> ·
 <a href="docs/workflows/README.md">运行实验</a>
@@ -61,45 +62,16 @@ Unisis 还可以通过 LeRobot API 录制观测与动作。
 
 ## 快速开始
 
-**先跑通五个方块。无需机器人资源、模型权重或 Unity 应用。**
+**推荐让编程 Agent 完成安装与验证：复制下方完整 Prompt 即可开始。**
 
-### 1. 安装并运行仿真
-
-需要 Python **3.12+** 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。
-在仓库根目录运行：
-
-```bash
-git clone https://github.com/unisis-lab/unisis.git
-cd unisis
-uv sync
-
-# CPU 上运行 Genesis，显示五个彩色方块，无需 Unity 客户端。
-uv run python -m examples.basic.stack_cubes_gnp -b g --cpu --no-client --steps 300 -v
-```
-
-后端可视化窗口会打开，方块在重力作用下落定。去掉 `-v` 可进行无窗口冒烟检查。
-这个基础场景无需机器人资源或模型权重；首次运行可能需要等待后端初始化。
-
-`uv sync` 包含仿真依赖和 LeRobot 录制工具。如需 Newton，使用
-`uv sync --extra newton` 安装，并将示例参数改为 `-b n`。
-其他用途请参考[安装选项与资源准备](docs/getting-started.md)。
-
-### 2. 录制第一个数据集（可选）
-
-```bash
-uv run python -m examples.basic.record_lerobot_g --cpu --frames 60
-```
-
-该示例无需窗口，将 60 帧场景观测和示例动作写入
-`outputs/test/LerobotDataset`。它用于验证录制链路，不包含机器人操作演示。
-下一步见[录制与可视化](docs/getting-started.md#data-recording)。
+也可以按后面的手动步骤先跑通五个方块，无需机器人资源、模型权重或 Unity 应用。
 
 ### 让编程 Agent 帮你安装
 
 复制下面的完整提示词，让 Agent 检查机器、选择所需依赖并验证安装。
 
-<details>
-<summary>展开完整安装提示词，复制到你的编程 Agent 中</summary>
+<details open>
+<summary>完整安装 Prompt（默认展开，可直接复制）</summary>
 
 在准备运行 Unisis 的环境中使用下面的提示词。Agent 会检查环境，只询问尚未明确的
 使用目标或引擎偏好，并按你的选择安装依赖。
@@ -142,6 +114,37 @@ uv run python -m examples.basic.record_lerobot_g --cpu --frames 60
 ```
 
 </details>
+
+### 手动安装并运行仿真
+
+需要 Python **3.12+** 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。
+在仓库根目录运行：
+
+```bash
+git clone https://github.com/unisis-lab/unisis.git
+cd unisis
+uv sync
+
+# CPU 上运行 Genesis，显示五个彩色方块，无需 Unity 客户端。
+uv run python -m examples.basic.stack_cubes_gnp -b g --cpu --no-client --steps 300 -v
+```
+
+后端可视化窗口会打开，方块在重力作用下落定。去掉 `-v` 可进行无窗口冒烟检查。
+这个基础场景无需机器人资源或模型权重；首次运行可能需要等待后端初始化。
+
+`uv sync` 包含仿真依赖和 LeRobot 录制工具。如需 Newton，使用
+`uv sync --extra newton` 安装，并将示例参数改为 `-b n`。
+其他用途请参考[安装选项与资源准备](docs/getting-started.md)。
+
+### 录制第一个数据集（可选）
+
+```bash
+uv run python -m examples.basic.record_lerobot_g --cpu --frames 60
+```
+
+该示例无需窗口，将 60 帧场景观测和示例动作写入
+`outputs/test/LerobotDataset`。它用于验证录制链路，不包含机器人操作演示。
+下一步见[录制与可视化](docs/getting-started.md#data-recording)。
 
 ### 只需要策略实验？
 

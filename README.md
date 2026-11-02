@@ -9,6 +9,7 @@ A simulation workspace for robot scenes, task execution, teleoperation, and data
 
 <p align="center">
 English · <a href="README_cn.md">简体中文</a><br>
+<a href="#let-your-coding-agent-handle-setup">Agent setup prompt</a> ·
 <a href="#quickstart">Get started</a> ·
 <a href="examples/README.md">Explore examples</a> ·
 <a href="docs/workflows/README.md">Run experiments</a>
@@ -64,47 +65,17 @@ backend and resource requirements.
 
 ## Quickstart
 
-**Start with five cubes. No robot assets, model weights, or Unity build required.**
+**Recommended: let your coding agent install and verify Unisis with the complete prompt below.**
 
-### 1. Install and run a simulation
-
-Use Python **3.12+** and [uv](https://docs.astral.sh/uv/getting-started/installation/).
-Run from the repository root:
-
-```bash
-git clone https://github.com/unisis-lab/unisis.git
-cd unisis
-uv sync
-
-# Five colored cubes, Genesis on CPU, no Unity client required.
-uv run python -m examples.basic.stack_cubes_gnp -b g --cpu --no-client --steps 300 -v
-```
-
-A backend viewer opens and the cubes settle under gravity. Omit `-v` for a
-headless smoke check. This primitive scene needs no robot assets or model weights;
-the first run may take longer while the backend initializes.
-
-`uv sync` includes the simulation dependencies and LeRobot recording tools.
-For Newton, install `uv sync --extra newton` and use `-b n` in this example.
-See [installation choices and asset setup](docs/getting-started.md) for other tasks.
-
-### 2. Record your first dataset (optional)
-
-```bash
-uv run python -m examples.basic.record_lerobot_g --cpu --frames 60
-```
-
-This headless example writes 60 frames of scene observations and sample actions to
-`outputs/test/LerobotDataset`. It verifies the recording pipeline and contains no
-robot manipulation demonstrations. See [recording and visualization](docs/getting-started.md#data-recording) for the next step.
+For manual setup, follow the five-cube example afterward. No robot assets, model weights, or Unity build required.
 
 ### Let your coding agent handle setup
 
 Use the complete prompt below to inspect your machine, choose the right dependencies,
 and verify the installation.
 
-<details>
-<summary>Expand the complete installation prompt and copy it into your coding agent</summary>
+<details open>
+<summary>Complete installation prompt (expanded below, ready to copy)</summary>
 
 Copy this prompt into your coding agent in the environment where you want to use
 Unisis. The agent inspects that environment, asks only about missing goals or
@@ -156,6 +127,38 @@ only giving me instructions. Repository: https://github.com/unisis-lab/unisis
 ```
 
 </details>
+
+### Install and run a simulation manually
+
+Use Python **3.12+** and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+Run from the repository root:
+
+```bash
+git clone https://github.com/unisis-lab/unisis.git
+cd unisis
+uv sync
+
+# Five colored cubes, Genesis on CPU, no Unity client required.
+uv run python -m examples.basic.stack_cubes_gnp -b g --cpu --no-client --steps 300 -v
+```
+
+A backend viewer opens and the cubes settle under gravity. Omit `-v` for a
+headless smoke check. This primitive scene needs no robot assets or model weights;
+the first run may take longer while the backend initializes.
+
+`uv sync` includes the simulation dependencies and LeRobot recording tools.
+For Newton, install `uv sync --extra newton` and use `-b n` in this example.
+See [installation choices and asset setup](docs/getting-started.md) for other tasks.
+
+### Record your first dataset (optional)
+
+```bash
+uv run python -m examples.basic.record_lerobot_g --cpu --frames 60
+```
+
+This headless example writes 60 frames of scene observations and sample actions to
+`outputs/test/LerobotDataset`. It verifies the recording pipeline and contains no
+robot manipulation demonstrations. See [recording and visualization](docs/getting-started.md#data-recording) for the next step.
 
 ### Only need policy experiments?
 
