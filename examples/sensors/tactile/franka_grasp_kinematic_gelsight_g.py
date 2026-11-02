@@ -6,7 +6,7 @@ Reuses tuned motion from franka_grasp_kinematic_g.py (precomputed IK, no per-ste
 Run:
   uv run python examples/sensors/tactile/franka_grasp_kinematic_gelsight_g.py
   uv run python examples/sensors/tactile/franka_grasp_kinematic_gelsight_g.py --steps 120
-Log: tail -f /tmp/franka_gelsight_kinematic_compare.log
+Progress is printed to stdout.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ from examples.sensors.tactile import franka_gelsight_auto_g as gsg
 from examples.sensors.tactile import franka_grasp_kinematic_g as kin
 
 OUT_MP4 = (
-    Path(__file__).resolve().parent / "output" / "franka_gelsight_kinematic_compare.mp4"
+    Path(_REPO_ROOT) / "output" / "tactile" / "franka_gelsight_kinematic_compare.mp4"
 )
 LOG_EVERY_SIM_S = 1.0
 
@@ -261,7 +261,6 @@ def main() -> None:
         )
 
         log_stride = max(1, int(round(LOG_EVERY_SIM_S * sim_hz)))
-        last_log = time.monotonic()
 
         for step in range(horizon):
             franka.control_dofs_position(arm_traj[step], motors_dof)
@@ -292,7 +291,6 @@ def main() -> None:
                     f"  progress {pct:5.1f}%  t={t_sim:.1f}s/{args.seconds:.0f}s  "
                     f"frames={len(frames)}  pad_y_disp={d_y * 1e3:.2f}mm  wall={wall:.0f}s"
                 )
-                last_log = time.monotonic()
 
         _log(f"Encoding MP4 ({len(frames)} frames)...")
         gsg._write_mp4(OUT_MP4, frames, gsg.VIDEO_FPS)

@@ -1030,7 +1030,6 @@ def run(
     recording_spec: Any = None,
     recording_camera_handles: dict[str, str] | None = None,
     record_max_success_episodes: int = 0,
-    paper_trial: Any | None = None,
 ) -> None:
     if not SO101_URDF.is_file():
         raise FileNotFoundError(f"SO101 URDF missing: {SO101_URDF}")
@@ -1644,21 +1643,9 @@ def run(
     def _on_reset_key() -> None:
         if teleop_extension is not None and hasattr(teleop_extension, "cancel"):
             teleop_extension.cancel()
-        if paper_trial is not None:
-            paper_trial.mark_reset()
         reset_requested[0] = True
 
-    def _paper_success_key() -> None:
-        if paper_trial is None:
-            return
-        paper_trial.mark_success()
-        print("[paper-exp4] manual SUCCESS", flush=True)
 
-    def _paper_fail_key() -> None:
-        if paper_trial is None:
-            return
-        paper_trial.mark_fail()
-        print("[paper-exp4] manual FAIL", flush=True)
 
     def _reset_arm_home() -> None:
         """Snap arm+gripper to the demo start pose without resetting the scene."""
@@ -1878,35 +1865,12 @@ def run(
                 )
                 if extra:
                     binds.extend(list(extra))
-            if paper_trial is not None:
-                binds.extend(
-                    [
-                        Keybind(
-                            "paper_exp4_success",
-                            Key.S,
-                            KeyAction.PRESS,
-                            callback=_paper_success_key,
-                        ),
-                        Keybind(
-                            "paper_exp4_fail",
-                            Key.F,
-                            KeyAction.PRESS,
-                            callback=_paper_fail_key,
-                        ),
-                    ]
-                )
             viewer.register_keybinds(*binds, overwrite=True)
             print(
                 "KEYBOARD: X=lock/unlock approach, V hold=XY lock (Z only), "
                 "Z=reset, SPACE hold=close / release=open",
                 flush=True,
             )
-            if paper_trial is not None:
-                print(
-                    "PAPER-EXP4: S=success  F=fail  Z=reset(计时)  "
-                    f"timeout={paper_trial.timeout_s:.0f}s",
-                    flush=True,
-                )
             if enable_keyboard_ee:
                 print(KB_TELEOP_HELP, flush=True)
             if teleop_extension is not None:
@@ -2062,19 +2026,7 @@ def run(
             None,
         )
     try:
-        if paper_trial is not None:
-            paper_trial.arm_timer()
         while max_steps <= 0 or step < max_steps:
-            if paper_trial is not None:
-                if paper_trial.result is not None:
-                    break
-                if paper_trial.timed_out():
-                    paper_trial.mark_timeout_fail()
-                    print(
-                        f"[paper-exp4] TIMEOUT after {paper_trial.elapsed_s:.1f}s",
-                        flush=True,
-                    )
-                    break
             if reset_requested[0]:
                 reset_requested[0] = False
                 if teleop_extension is not None and hasattr(teleop_extension, "cancel"):
@@ -2474,11 +2426,6 @@ def run(
         if receiver is not None:
             receiver.close()
         overlay_sender.close()
-        if paper_trial is not None:
-            try:
-                paper_trial.finalize()
-            except Exception as exc:
-                print(f"[paper-exp4] finalize failed: {exc}", flush=True)
         sim.close_scene()
 
 

@@ -1330,7 +1330,7 @@ def build_libero_scene_from_yaml_add(
     ee_candidates: tuple[str, ...] = ("hand", "link7"),
     ee_fallback: str = "hand",
 ) -> tuple[Any, Any, list[Any], str, list[int], list[int]]:
-    """Same YAML add_scene as the full-method LIBERO teleop (paired Exp1 scenes)."""
+    """Same YAML add_scene as the full-method LIBERO teleop."""
     _realsense = Path(__file__).resolve().parent.parent / "realsense"
     if str(_realsense) not in sys.path:
         sys.path.insert(0, str(_realsense))
@@ -1406,7 +1406,6 @@ def run(
     cylinder_count: int = 6,
     scene_seed: int | None = None,
     libero_scene: dict[str, Any] | None = None,
-    paper_trial: Any | None = None,
 ) -> None:
     """Run direct wrist-relative arm control plus upstream finger retargeting."""
     # Genesis creates a hidden Tk application when loading its viewer on macOS.
@@ -1524,16 +1523,13 @@ def run(
         flush=True,
     )
     libero_checker = None
-    # Paper trials end on first BDDL success (no auto-reset into a new attempt).
     libero_auto_reset = (
         bool(libero_scene.get("auto_reset_on_success", True))
         if libero_scene is not None
         else False
-    ) and paper_trial is None
-    scene_yaml = None if libero_scene is None else libero_scene.get("scene_yaml")
-    libero_check_enabled = scene_yaml is not None and (
-        libero_auto_reset or paper_trial is not None
     )
+    scene_yaml = None if libero_scene is None else libero_scene.get("scene_yaml")
+    libero_check_enabled = scene_yaml is not None and libero_auto_reset
     libero_success_cooldown_until = 0.0
     libero_last_check_mono = 0.0
     libero_check_error_logged = False
@@ -1542,11 +1538,7 @@ def run(
             from unisis.synthesis.utils.libero_goal_checker import LiberoGoalChecker
 
             libero_checker = LiberoGoalChecker.from_scene_yaml(scene_yaml)
-            mode = (
-                "paper-trial (stop on success)"
-                if paper_trial is not None
-                else "auto-reset on success"
-            )
+            mode = "auto-reset on success"
             print(
                 f"[libero] goal checker ON: {libero_checker.problem.language} "
                 f"| goal={libero_checker.problem.goal} | {mode}",
@@ -1555,8 +1547,6 @@ def run(
         except Exception as exc:
             print(f"[libero] goal checker unavailable: {exc}", flush=True)
             libero_checker = None
-    if paper_trial is not None:
-        paper_trial.arm_timer()
     started = last_physics_time = last_report_time = time.monotonic()
     remainder = 0.0
     status = "waiting_for_hand"
@@ -1608,16 +1598,6 @@ def run(
     try:
         while True:
             now = time.monotonic()
-            if paper_trial is not None and paper_trial.timed_out():
-                paper_trial.mark_timeout_fail()
-                prefix = getattr(paper_trial, "log_prefix", "paper-exp1")
-                print(
-                    f"[{prefix}] TIMEOUT after {paper_trial.elapsed_s:.1f}s — trial fail",
-                    flush=True,
-                )
-                break
-            if paper_trial is not None and paper_trial.result is not None:
-                break
             if duration > 0 and now - started >= duration:
                 break
             if show_viewer and not sim.get_scene().viewer.is_alive():
@@ -1905,8 +1885,6 @@ def run(
                     remainder = 0.0
                     last_physics_time = time.monotonic()
                     status = "scene_reset:startup_layout_restored"
-                    if paper_trial is not None:
-                        paper_trial.restart_timer(reason="Z reset")
                     print(
                         "[baseline] Z: robot and objects restored to startup state",
                         flush=True,
@@ -1942,14 +1920,6 @@ def run(
                         libero_check_error_logged = True
                         print(f"[libero] check error: {exc}", flush=True)
                 if ok:
-                    if paper_trial is not None:
-                        paper_trial.mark_success()
-                        print(
-                            f"[libero] SUCCESS ({libero_checker.problem.language}) "
-                            "— paper trial end",
-                            flush=True,
-                        )
-                        break
                     if libero_auto_reset:
                         commanded_arm, commanded_fingers = restore_baseline_scene(
                             sim,
@@ -1968,15 +1938,6 @@ def run(
                             "— auto reset to startup scene",
                             flush=True,
                         )
-            if paper_trial is not None:
-                try:
-                    qpos_now = dof_values(arm_dofs + finger_dofs)
-                except Exception:
-                    qpos_now = None
-                paper_trial.maybe_log(
-                    robot_qpos=qpos_now,
-                    object_entities=list(objects),
-                )
             if now - last_report_time >= 1.0:
                 elapsed = now - last_report_time
                 print(
@@ -1994,11 +1955,6 @@ def run(
             if count == 0:
                 time.sleep(0.001)
     finally:
-        if paper_trial is not None:
-            try:
-                paper_trial.finalize()
-            except Exception as exc:
-                print(f"[paper-exp1] finalize failed: {exc}", flush=True)
         if recorder.recording:
             try:
                 path = recorder.stop()

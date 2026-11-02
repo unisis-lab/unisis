@@ -37,7 +37,7 @@ def _utc_now_iso() -> str:
 
 
 def _discover_scenes(scenes_root: Path) -> list[Path]:
-    """Match run_paper_experiment.discover_scenes without importing its runtime."""
+    """Recursively find scene directories containing scene.yaml."""
     if not scenes_root.is_dir():
         return []
     scenes: list[Path] = []

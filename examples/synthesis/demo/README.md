@@ -118,6 +118,16 @@ uv run python examples/synthesis/demo/PCB_to_holder_demo.py
 
 默认场景为 `assets/pcb/PCB/scene.yaml`。
 
+### `PCB_cylinder_to_random_hole_demo.py`
+
+Franka 抓取 `Cylinder_0` 并插入 PCB 板的随机孔位，默认场景为
+`assets/pcb/Board/scene.yaml`。`--episodes` 限制轮数，省略时持续循环；
+`--seed` 固定随机孔位选择。
+
+```bash
+uv run python -m examples.synthesis.demo.PCB_cylinder_to_random_hole_demo --episodes 1 --seed 0
+```
+
 ## 性能与长时间验证
 
 成功率统计、失败录像和批量性能测量已移至

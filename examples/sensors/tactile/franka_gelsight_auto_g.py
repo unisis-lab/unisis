@@ -27,7 +27,7 @@ _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..",
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-OUT_MP4 = Path(__file__).resolve().parent / "output" / "franka_gelsight_compare.mp4"
+OUT_MP4 = Path(_REPO_ROOT) / "output" / "tactile" / "franka_gelsight_compare.mp4"
 CAM_POS = (1.5, 0.0, 0.7)
 CAM_LOOKAT = (0.2, 0.0, 0.1)
 VIDEO_FPS = 15.0
@@ -564,7 +564,7 @@ def main() -> None:
         franka = scene.add_entity(
             gs.morphs.MJCF(file="xml/franka_emika_panda/panda.xml")
         )
-        sphere = scene.add_entity(
+        scene.add_entity(
             morph=gs.morphs.Sphere(
                 radius=SPHERE_RADIUS,
                 pos=(*SPHERE_INIT_XY, SPHERE_RADIUS),

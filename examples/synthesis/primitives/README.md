@@ -14,5 +14,4 @@ uv run python -m examples.synthesis.primitives.control.execute_joint_path_demo
 | `contact/` | 螺钉、螺母、管件与架子的接触操作；Newton 变体需要对应后端 |
 | `placement/` | 放到炉面、指定区域或目标点 |
 
-这些例子需要相应机器人和场景资源。抓取引擎的候选可视化与调参工具已集中到
-[diagnostics/grasp](../../diagnostics/README.md)，不再混在最小用法中。
+这些例子需要相应机器人和场景资源。

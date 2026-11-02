@@ -1,15 +1,15 @@
 # Sourced by MSTeleop launchers: start native RealSense UDP tracker with the sim,
 # and stop it on exit when this launcher started it.
 #
-# Override path with MSTELEOP_TRACKER; skip auto-start with MSTELEOP_NO_TRACKER=1.
+# Set the tracker path with MSTELEOP_TRACKER; skip auto-start with MSTELEOP_NO_TRACKER=1.
 
-: "${MSTELEOP_TRACKER:=/Users/wt/Documents/Projects/ego-human-demonstration/run_native_demo.sh}"
+: "${MSTELEOP_TRACKER:=}"
 : "${MSTELEOP_TRACKER_LOG:=/tmp/msteleop-native-demo.log}"
 : "${MSTELEOP_TRACKER_READY_S:=12}"
 
 _MSTELEOP_TRACKER_PID=""
 _MSTELEOP_TRACKER_STARTED=0
-_MSTELEOP_EGO_ROOT="$(cd "$(dirname "${MSTELEOP_TRACKER}")" && pwd)"
+_MSTELEOP_EGO_ROOT=""
 
 _msteleop_tracker_running() {
   pgrep -f "${_MSTELEOP_EGO_ROOT}/native_demo.py" >/dev/null 2>&1 \
@@ -68,6 +68,7 @@ msteleop_start_tracker_if_needed() {
     echo "Set MSTELEOP_TRACKER or install ego-human-demonstration." >&2
     exit 1
   fi
+  _MSTELEOP_EGO_ROOT="$(cd "$(dirname "${MSTELEOP_TRACKER}")" && pwd)"
   if _msteleop_tracker_running; then
     echo "[msteleop] native_demo already running — reuse it (will not kill on exit)" >&2
     return 0

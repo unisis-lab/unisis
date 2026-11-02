@@ -9,8 +9,8 @@ Must run **before** any RealSense-UDP Unisis demo. From the
 `ego-human-demonstration` repo:
 
 ```bash
-cd /Users/wt/Documents/Projects/ego-human-demonstration
-bash run_native_demo.sh
+export MSTELEOP_TRACKER=/path/to/ego-human-demonstration/run_native_demo.sh
+bash "$MSTELEOP_TRACKER"
 ```
 
 Sends measured hand/body packets to `127.0.0.1:8765`
@@ -39,13 +39,13 @@ More entries: `examples/teleop/README.md`.
 | `devices/so101_remote/` | Real↔sim SO101 joints (HTTP state follow + UDP command) |
 | `devices/keyboard/` etc. | Placeholders for other modalities |
 
-## SO101 paper path: body → sim → USB follower (no leader)
+## SO101 body teleoperation: body → sim → USB follower (no leader)
 
 Stop `lerobot-teleoperate` first (exclusive USB on the white follower).
 
 ```bash
 # Terminal A — camera tracker (outside Unisis)
-bash /Users/wt/Documents/Projects/ego-human-demonstration/run_native_demo.sh
+bash "$MSTELEOP_TRACKER"
 
 # Terminal B — Unisis (sim IK drives follower)
 bash scripts/run_so101_purple_die_body_teleop.sh
@@ -63,7 +63,7 @@ Robot PC serves documented `GET /state` / `/events` (robo-server). On this Mac:
 # Robot PC must already run: python server.py --host 0.0.0.0 --port 9870
 # and bridge.py wrapping teleoperate/record.
 
-SO101_STATE_URL=http://192.168.31.104:9870 \
+SO101_STATE_URL="http://<robot-pc-lan-ip>:9870" \
   uv run python examples/teleop/realsense/realsense_so101_purple_die.py
 ```
 

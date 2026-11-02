@@ -8,8 +8,8 @@ Smoke (no GPU / no remote server)::
 Against a remote policy server (sim still local)::
 
     uv run python -m examples.policies.so101_purple_die_lerobot_async \\
-      --server-address=172.31.0.53:8080 \\
-      --pretrained-path=/home/wt/lerobot/outputs/train/.../pretrained_model \\
+      --server-address=127.0.0.1:8080 \\
+      --pretrained-path="$LEROBOT_PRETRAINED_PATH" \\
       --policy-type=smolvla \\
       --policy-device=cuda \\
       --synthetic

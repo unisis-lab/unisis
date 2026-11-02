@@ -234,131 +234,12 @@ def main() -> None:
         action="store_true",
         help="Disable LIBERO success auto-reset",
     )
-    parser.add_argument(
-        "--paper-exp",
-        action="store_true",
-        help="Paper Exp1: log under Paper/exp1_libero/ (method=ours)",
-    )
-    parser.add_argument(
-        "--paper-exp2",
-        action="store_true",
-        help="Paper Exp2 ablation: log under Paper/exp2_ablation/ (not mixed with Exp1)",
-    )
-    parser.add_argument(
-        "--paper-exp3",
-        action="store_true",
-        help="Paper Exp3 data collection: demos under Paper/exp3_policy/datasets/ for server train",
-    )
-    parser.add_argument(
-        "--paper-method",
-        default="ours",
-        help="Method label for Exp1/Exp3 (ours|anyteleop). Exp2 uses ablation_* names.",
-    )
-    parser.add_argument(
-        "--paper-operator",
-        default="",
-        help="Operator id written to trials.csv",
-    )
-    parser.add_argument(
-        "--ablate-no-stage",
-        action="store_true",
-        help="Exp2: turn OFF stage constraints (orient lock / V-axis)",
-    )
-    parser.add_argument(
-        "--ablate-no-recovery",
-        action="store_true",
-        help="Exp2: turn OFF recovery (undo)",
-    )
-    parser.add_argument(
-        "--ablate-no-adaptive",
-        action="store_true",
-        help="Exp2: turn OFF adaptive target filter",
-    )
     args = parser.parse_args()
-    paper_flags = sum(
-        bool(x) for x in (args.paper_exp, args.paper_exp2, args.paper_exp3)
-    )
-    if paper_flags > 1:
-        parser.error("use only one of --paper-exp / --paper-exp2 / --paper-exp3")
-
     scene_yaml = resolve_scene_yaml(args.scene)
     add_scene, doc = build_add_scene_from_yaml(scene_yaml)
     camera_pos, camera_lookat, camera_up = _camera_from_doc(doc)
     franka_base = _robot_base_from_doc(doc)
     column_xy, skeleton_origin, palm_lock_origin = libero_teleop_anchors(franka_base)
-
-    paper_trial = None
-    paper_demo_buffer = None
-    enable_stage = True
-    enable_recovery = True
-    enable_adaptive = True
-    if args.paper_exp:
-        from paper_exp1 import (
-            PaperTrial,
-            default_exp1_root,
-            normalize_exp1_method,
-            resolve_timeout_s,
-        )
-
-        # This entry is the full method only (stage / recovery / adaptive ON).
-        method = normalize_exp1_method(str(args.paper_method or "ours"))
-        if method != "ours":
-            parser.error(
-                "Exp1 full-method entry only accepts --paper-method ours; "
-                "use examples/teleop/anyteleop/run_anyteleop_libero_yaml_teleop.sh "
-                "for the AnyTeleop baseline"
-            )
-        paper_trial = PaperTrial(
-            root=default_exp1_root(_PROJECT_ROOT, method),
-            scene=scene_yaml.name,
-            method=method,
-            operator=str(args.paper_operator),
-            timeout_s=resolve_timeout_s(),
-            log_prefix="paper-exp1",
-            extra={"entry": "ours", "mechanisms": "stage+recovery+adaptive"},
-        )
-        enable_stage = True
-        enable_recovery = True
-        enable_adaptive = True
-    elif args.paper_exp2:
-        from paper_exp2 import make_exp2_trial
-
-        enable_stage = not bool(args.ablate_no_stage)
-        enable_recovery = not bool(args.ablate_no_recovery)
-        enable_adaptive = not bool(args.ablate_no_adaptive)
-        paper_trial = make_exp2_trial(
-            project_root=_PROJECT_ROOT,
-            scene=scene_yaml.name,
-            operator=str(args.paper_operator),
-            stage=enable_stage,
-            recovery=enable_recovery,
-            adaptive=enable_adaptive,
-        )
-    elif args.paper_exp3:
-        from paper_exp3 import Exp3DemoBuffer, default_exp3_root, make_exp3_trial
-
-        method = str(args.paper_method or "ours")
-        paper_trial = make_exp3_trial(
-            project_root=_PROJECT_ROOT,
-            scene=scene_yaml.name,
-            method=method,
-            operator=str(args.paper_operator),
-        )
-        task_lang = ""
-        try:
-            meta = doc.get("metadata") if isinstance(doc.get("metadata"), dict) else {}
-            task_lang = str(meta.get("language") or meta.get("task") or "")
-        except Exception:
-            task_lang = ""
-        if not task_lang:
-            task_lang = scene_yaml.stem.replace("_", " ")
-        paper_demo_buffer = Exp3DemoBuffer(
-            root=default_exp3_root(_PROJECT_ROOT),
-            method=method,
-            scene=scene_yaml.name,
-            task_language=task_lang,
-            operator=str(args.paper_operator),
-        )
 
     print(f"[libero-yaml-teleop] scene={scene_yaml}", flush=True)
     run(
@@ -382,14 +263,8 @@ def main() -> None:
         finger_joints=PANDA_FINGER_JOINTS,
         ee_candidates=PANDA_EE_CANDIDATES,
         ee_fallback="hand",
-        # Paper mode must not auto-reset; success ends the trial.
         scene_yaml=scene_yaml,
-        auto_reset_on_success=(not bool(args.no_auto_reset)) and paper_trial is None,
-        paper_trial=paper_trial,
-        paper_demo_buffer=paper_demo_buffer,
-        enable_stage_constraints=enable_stage,
-        enable_recovery=enable_recovery,
-        enable_adaptive=enable_adaptive,
+        auto_reset_on_success=(not bool(args.no_auto_reset)),
         # Floor mount (LIBERO-Object): stock low reach stops ~16 cm above the ground.
         reach_z_low_rel=0.0 if float(franka_base[2]) <= 0.35 else None,
     )

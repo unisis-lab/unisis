@@ -13,10 +13,10 @@ Camera side must already be running:
 Then from Unisis root (CPU):
     uv run python examples/teleop/realsense/realsense_so101_purple_die.py
 
-Paper path (body/hand → sim IK → USB follower; no leader arm)::
+Body teleoperation (body/hand → sim IK → USB follower; no leader arm)::
 
     # Terminal A: RealSense tracker
-    bash /Users/wt/Documents/Projects/ego-human-demonstration/run_native_demo.sh
+    bash "$MSTELEOP_TRACKER"
     # Terminal B: stop lerobot-teleoperate first, then
     bash scripts/run_so101_purple_die_body_teleop.sh
 
@@ -28,8 +28,8 @@ Replay one exported LeRobot episode (joint actions @ 30 Hz, loops until Ctrl-C):
 Pure LeRobot async policy inference (no RealSense / keyboard EE / auto-pick)::
 
     uv run python examples/teleop/realsense/realsense_so101_purple_die.py \\
-      --infer --server-address=172.31.0.53:8080 \\
-      --pretrained-path=/home/wt/lerobot/outputs/train/smolvla_base_so101_purple_die_500/checkpoints/last/pretrained_model \\
+      --infer --server-address=127.0.0.1:8080 \\
+      --pretrained-path="$LEROBOT_PRETRAINED_PATH" \\
       --synthetic
 
 Camera keys follow the official robot_client naming (camera1/camera2), mapped from
@@ -78,10 +78,6 @@ from unisis.synthesis.utils.base_env import (  # noqa: E402
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-# Default: follow real SO101 follower on the lab LAN (override with SO101_STATE_URL).
-DEFAULT_SO101_STATE_URL = "http://192.168.31.104:9870"
-# Default: drive the same sim2real.py service (override with SO101_SIM2REAL_URL).
-DEFAULT_SO101_SIM2REAL_URL = "http://192.168.31.104:9870"
 DIE_ASSETS = PROJECT_ROOT / "assets" / "pcb" / "purple_die_30mm"
 DIE_OBJ = DIE_ASSETS / "purple_die_30mm.obj"
 TRAY_ASSETS = PROJECT_ROOT / "assets" / "pcb" / "rounded_tray_150mm"
@@ -502,14 +498,8 @@ REPLAY_SPEED = 1.0
 # Headless --infer: stop after this many applied actions (~30s @ 30Hz), then write mp4.
 INFER_VIDEO_MAX_APPLIED = 900
 INFER_VIDEO_DIR = PROJECT_ROOT / "outputs" / "policy_infer_videos"
-# Checkpoint on 172.31.0.53 only accepts these image feature names (verified:
-# top/wrist → no actions; camera1/camera2 → actions). Same physical cams as
-# record top/wrist — training side likely renamed Unisis top→camera1, wrist→camera2.
+# Policy observations use camera1/camera2 for the recorded front/wrist views.
 INFER_CAMERA_KEYS = ("camera1", "camera2")
-DEFAULT_POLICY_PRETRAINED = (
-    "/home/wt/lerobot/outputs/train/smolvla_base_so101_purple_die_500/"
-    "checkpoints/last/pretrained_model"
-)
 
 
 def load_lerobot_episode_actions(
@@ -2512,7 +2502,6 @@ def run(
     policy_actions_per_chunk: int = 50,
     policy_chunk_size_threshold: float = 0.5,
     policy_task: str = RECORD_TASK,
-    paper_trial: Any | None = None,
 ) -> None:
     if not SO101_URDF.is_file():
         raise FileNotFoundError(f"SO101 URDF missing: {SO101_URDF}")
@@ -2812,7 +2801,6 @@ def run(
             recording_spec=recording_spec,
             recording_camera_handles=record_handles,
             record_max_success_episodes=record_n,
-            paper_trial=paper_trial,
         )
     finally:
         if hasattr(teleop_extension, "finalize_video"):
@@ -2880,7 +2868,7 @@ def main() -> None:
     parser.add_argument(
         "--pretrained-path",
         type=str,
-        default=os.environ.get("LEROBOT_PRETRAINED_PATH", DEFAULT_POLICY_PRETRAINED),
+        default=os.environ.get("LEROBOT_PRETRAINED_PATH", ""),
         help="Checkpoint path/id loaded on the policy server (required with --infer)",
     )
     parser.add_argument("--policy-type", type=str, default="smolvla")
@@ -2888,28 +2876,6 @@ def main() -> None:
     parser.add_argument("--actions-per-chunk", type=int, default=25)
     parser.add_argument("--chunk-size-threshold", type=float, default=0.3)
     parser.add_argument("--task", type=str, default=RECORD_TASK)
-    parser.add_argument(
-        "--paper-exp4",
-        action="store_true",
-        help="Paper Exp4 real-robot trial: 120s, manual S/F, log Paper/exp4_so101/",
-    )
-    parser.add_argument(
-        "--paper-task",
-        choices=("T1", "T2", "T3"),
-        default="T1",
-        help="Exp4 task id (see Paper/exp4_so101/README.md)",
-    )
-    parser.add_argument(
-        "--paper-interface",
-        choices=("body", "leader", "anyteleop"),
-        default="body",
-        help="Exp4 interface label written to trials.csv",
-    )
-    parser.add_argument(
-        "--paper-operator",
-        default="",
-        help="Operator id for Exp4 trials.csv",
-    )
     args = parser.parse_args()
     if int(args.record) < 0:
         parser.error("--record N must be >= 0")
@@ -2922,22 +2888,6 @@ def main() -> None:
             parser.error("--infer requires --server-address")
         if not args.pretrained_path:
             parser.error("--infer requires --pretrained-path")
-
-    paper_trial = None
-    if args.paper_exp4:
-        from pathlib import Path as _Path
-
-        _libero = _Path(__file__).resolve().parent / "libero"
-        if str(_libero) not in sys.path:
-            sys.path.insert(0, str(_libero))
-        from paper_exp4 import make_exp4_trial
-
-        paper_trial = make_exp4_trial(
-            project_root=PROJECT_ROOT,
-            task=str(args.paper_task),
-            interface=str(args.paper_interface),
-            operator=str(args.paper_operator),
-        )
 
     run(
         args.port,
@@ -2956,7 +2906,6 @@ def main() -> None:
         policy_actions_per_chunk=int(args.actions_per_chunk),
         policy_chunk_size_threshold=float(args.chunk_size_threshold),
         policy_task=str(args.task),
-        paper_trial=paper_trial,
     )
 
 

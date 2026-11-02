@@ -19,8 +19,8 @@ What the printed numbers are:
   from the floor pressing on the bottom face.
 
 Usage:
-  uv run python examples/unisis_example/tactile/tactile_demo.py --cpu -v
-  uv run python examples/unisis_example/tactile/tactile_demo.py --cpu -v --no-client  # no Unity sync
+  uv run python examples/sensors/tactile/tactile_demo.py --cpu -v
+  uv run python examples/sensors/tactile/tactile_demo.py --cpu -v --no-client  # no Unity sync
 """
 
 import argparse

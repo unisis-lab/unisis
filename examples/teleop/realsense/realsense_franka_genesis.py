@@ -106,7 +106,6 @@ FRANKA_OVERLAY_LINKS = tuple(f"fr3_link{index}" for index in range(8))
 SKELETON_ORIGIN = np.array([0.0, 0.0, 0.40])  # Franka body (shoulder-mode / axes)
 # Palm-mode first sight locks here — in front of the pedestal, never behind the base.
 PALM_LOCK_ORIGIN = np.array([0.50, 0.0, 0.42])
-WORKSPACE_CAMERA_RES = (160, 120)
 EE_APPROACH_PROBE_LENGTH_M = 3.0
 SKELETON_DRAW_PERIOD_S = 1.0 / 12.0
 ROLL_RING_DRAW_PERIOD_S = 1.0 / 20.0
@@ -117,115 +116,14 @@ KEYBOARD_NUDGE_Z_M = 0.025
 KEYBOARD_EE_SPEED_M_S = 0.66
 
 
-def _add_workspace_cameras(
-    scene,
-    *,
-    gui: bool,
-    front: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Three cameras on the same scene. GUI=False: we draw small windows ourselves."""
-    del gui
-    common = dict(res=WORKSPACE_CAMERA_RES, GUI=False, near=0.02)
-    top = dict(
-        pos=(0.45, 0.0, 1.40),
-        lookat=(0.45, 0.0, 0.05),
-        up=(1.0, 0.0, 0.0),
-        fov=50,
-    )
-    if front:
-        top.update(front)
-    return {
-        "top": scene.add_camera(
-            **top,
-            **common,
-        ),
-        "rear": scene.add_camera(
-            pos=(-0.95, 0.0, 0.62),
-            lookat=(0.45, 0.0, 0.35),
-            up=(0.0, 0.0, 1.0),
-            fov=50,
-            **common,
-        ),
-        "gripper": scene.add_camera(
-            pos=(0.50, 0.0, 0.50),
-            lookat=(0.70, 0.0, 0.40),
-            fov=75,
-            **common,
-        ),
-    }
 
 
-def _safe_get_link(franka: Any, name: str) -> Any | None:
-    try:
-        return franka.get_link(name)
-    except Exception:
-        return None
 
 
-def _gripper_camera_link(franka: Any, fallback_link_name: str) -> tuple[str, Any]:
-    """Pick a real FR3 link for the eye-in-hand cam (this URDF has no hand_tcp)."""
-    for name in ("fr3_link7", "fr3_leftfinger", "fr3_rightfinger", fallback_link_name):
-        link = _safe_get_link(franka, name)
-        if link is not None:
-            return name, link
-    raise RuntimeError("No FR3 link available for the gripper camera")
 
 
-def _attach_gripper_camera(camera: Any, link: Any, link_name: str) -> None:
-    """Eye-in-hand: between the jaws, outward along approach.
-
-    Bundled FR3 links stop at ``fr3_link7`` + fingers.  TCP is ``FR3_LINK7_TO_TCP_M``
-    along link7 +Z, so the camera sits a bit past that, looking further out.
-    """
-    # Genesis cameras look along local −Z.
-    offset = np.eye(4)
-    if link_name == "hand":
-        # Official Panda eye_in_hand quat (0, 0.707, 0.707, 0):
-        # fingers sit on the left and right, look along hand +Z.
-        # The old Ry(180) rolled this 90°, so the whole gripper sat on the right edge.
-        offset[:3, :3] = np.array([
-            [0.0, 1.0, 0.0],
-            [1.0, 0.0, 0.0],
-            [0.0, 0.0, -1.0],
-        ])
-        offset[:3, 3] = np.array([0.05, 0.0, 0.0])
-    else:
-        offset[:3, :3] = np.array([
-            [-1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [0.0, 0.0, -1.0],
-        ])
-        if link_name == "fr3_link7":
-            outward = FR3_LINK7_TO_TCP_M + 0.04
-        elif "finger" in link_name:
-            outward = 0.02
-        else:
-            outward = controlled_link_to_tcp_offset_m(link_name) + 0.04
-        offset[:3, 3] = np.array([0.0, 0.0, outward])
-    camera.attach(link, offset)
-    camera.move_to_attach()
 
 
-def _capture_camera_rgb_silent(camera: Any) -> np.ndarray | None:
-    """RGB for dataset export (no OpenCV window)."""
-    if camera is None:
-        return None
-    if getattr(camera, "_attached_link", None) is not None:
-        try:
-            camera.move_to_attach()
-        except Exception:
-            pass
-    try:
-        result = camera.render(rgb=True)
-    except Exception:
-        return None
-    rgb = result[0] if isinstance(result, (tuple, list)) else result
-    if rgb is None:
-        return None
-    arr = np.asarray(rgb)
-    if hasattr(arr, "cpu"):
-        arr = arr.cpu().numpy()
-    return arr
 
 
 HEAD_JOINTS = (0,)
@@ -1208,8 +1106,6 @@ def run(
     backend: str = "genesis",
     scene_yaml: str | Path | None = None,
     auto_reset_on_success: bool = True,
-    paper_trial: Any | None = None,
-    paper_demo_buffer: Any | None = None,
     enable_stage_constraints: bool = True,
     enable_recovery: bool = True,
     enable_adaptive: bool = True,
@@ -1269,37 +1165,9 @@ def run(
         enable_unity_sync=True,
         **backend_scene_kwargs,
     )
-    workspace_cameras = None
-    if paper_demo_buffer is not None:
-        try:
-            gs_scene = sim.get_scene()
-            if gs_scene is not None:
-                front_cam = None
-                if base_z <= 0.35:
-                    # LIBERO floor agentview. The old (0.45, 0, 1.4) top-down is not this scene.
-                    front_cam = dict(
-                        pos=(0.896577, 0.0, 0.65),
-                        lookat=(0.2176, 0.0, 0.227),
-                        up=(-0.5288, 0.0, 0.8488),
-                        fov=45,
-                    )
-                workspace_cameras = _add_workspace_cameras(
-                    gs_scene, gui=False, front=front_cam
-                )
-                print(
-                    "[paper-exp3] obs cameras ON (top=front, gripper=wrist) for demo export",
-                    flush=True,
-                )
-        except Exception as exc:
-            print(f"[paper-exp3] obs cameras unavailable: {exc}", flush=True)
-            workspace_cameras = None
     sim.build_scene(sync_entity_pose=True)
     apply_libero_initial_joints(joint_inits)
     ee_link = franka.resolve_preferred_link_name(_ee_candidates, _ee_fallback)
-    if workspace_cameras is not None:
-        camera_link_name, camera_link = _gripper_camera_link(franka, ee_link)
-        _attach_gripper_camera(workspace_cameras["gripper"], camera_link, camera_link_name)
-        print(f"Gripper camera on {camera_link_name}: between fingers, looking outward", flush=True)
     motor_indices = franka_joint_indices(franka, _arm_joints + _finger_joints)
     if len(motor_indices) != 9:
         raise RuntimeError("Robot arm/finger joints not found — check arm_joints/finger_joints args")
@@ -1970,18 +1838,9 @@ def run(
     print(f"Franka Genesis receiver: UDP {port}; source must be realsense-depth; synthetic={synthetic}", flush=True)
     print("Skeleton at Franka body; arm reaches forward from the base; teleop IK follows your right palm", flush=True)
     print(f"GESTURE_GRASP={'ON' if gesture_grasp else 'OFF'}  (start with --gesture-grasp, or press 1)", flush=True)
-    if workspace_cameras is not None:
-        print(
-            "Workspace cameras record only (no preview windows): "
-            f"top + gripper at {WORKSPACE_CAMERA_RES[0]}x{WORKSPACE_CAMERA_RES[1]}",
-            flush=True,
-        )
     libero_checker = None
-    # Paper trials end on first BDDL success (no auto-reset into a new attempt).
-    libero_auto_reset = bool(auto_reset_on_success) and paper_trial is None
-    libero_check_enabled = scene_yaml is not None and (
-        libero_auto_reset or paper_trial is not None
-    )
+    libero_auto_reset = bool(auto_reset_on_success)
+    libero_check_enabled = scene_yaml is not None and libero_auto_reset
     libero_success_cooldown_until = 0.0
     libero_last_check_mono = 0.0
     libero_check_error_logged = False
@@ -1993,12 +1852,7 @@ def run(
             from unisis.synthesis.utils.libero_goal_checker import LiberoGoalChecker
 
             libero_checker = LiberoGoalChecker.from_scene_yaml(resolved_yaml)
-            if paper_demo_buffer is not None:
-                mode = "record 30 successes, reset after each"
-            elif paper_trial is not None:
-                mode = "paper-trial (stop on success)"
-            else:
-                mode = "auto-reset on success"
+            mode = "auto-reset on success"
             print(
                 f"[libero] goal checker ON: {libero_checker.problem.language} "
                 f"| goal={libero_checker.problem.goal} | {mode}",
@@ -2007,43 +1861,8 @@ def run(
         except Exception as exc:
             print(f"[libero] goal checker unavailable: {exc}", flush=True)
             libero_checker = None
-    demo_target = 30 if paper_demo_buffer is not None else 0
-    demo_saved = 0
-    if paper_demo_buffer is not None:
-        demo_saved = int(paper_demo_buffer.saved_count())
-        print(
-            f"[paper-exp3] resume {demo_saved}/{demo_target} already on disk",
-            flush=True,
-        )
     try:
-        if paper_trial is not None:
-            paper_trial.arm_timer()
         while max_steps <= 0 or step < max_steps:
-            if paper_demo_buffer is not None and demo_saved >= demo_target:
-                if paper_trial is not None:
-                    paper_trial.mark_success()
-                print(f"[paper-exp3] already {demo_saved}/{demo_target}, stop", flush=True)
-                break
-            if paper_trial is not None and paper_trial.timed_out():
-                prefix = getattr(paper_trial, "log_prefix", "paper-exp")
-                if paper_demo_buffer is not None and demo_saved < demo_target:
-                    paper_demo_buffer.discard()
-                    paper_trial.restart_timer(reason="attempt timeout")
-                    reset_requested[0] = True
-                    print(
-                        f"[{prefix}] attempt timeout — discard and reset "
-                        f"({demo_saved}/{demo_target})",
-                        flush=True,
-                    )
-                else:
-                    paper_trial.mark_timeout_fail()
-                    if paper_demo_buffer is not None:
-                        paper_demo_buffer.discard()
-                    print(
-                        f"[{prefix}] TIMEOUT after {paper_trial.elapsed_s:.1f}s — trial fail",
-                        flush=True,
-                    )
-                    break
             if undo_requested[0]:
                 undo_requested[0] = False
                 if enable_recovery:
@@ -2085,10 +1904,6 @@ def run(
                 release_open_until = 0.0
                 undo_history.clear()
                 last_undo_sample_time = 0.0
-                if paper_demo_buffer is not None:
-                    paper_demo_buffer.discard()
-                if paper_trial is not None:
-                    paper_trial.restart_timer(reason="Z reset")
                 print("SCENE_RESET: objects restored; ORIENT UNLOCKED; FR3 ready pose held", flush=True)
             packet: dict[str, Any] | None = _synthetic_packet(step, hand, pinch=synthetic_grasp) if synthetic else None
             if receiver is not None:
@@ -2541,28 +2356,6 @@ def run(
                         libero_check_error_logged = True
                         print(f"[libero] check error: {exc}", flush=True)
                 if ok:
-                    if paper_demo_buffer is not None and paper_trial is not None:
-                        saved = paper_demo_buffer.commit_success(run_id=str(paper_trial.run_id))
-                        if saved is not None:
-                            demo_saved += 1
-                        print(
-                            f"[libero] SUCCESS ({libero_checker.problem.language}) "
-                            f"— {demo_saved}/{demo_target}",
-                            flush=True,
-                        )
-                        if demo_saved >= demo_target:
-                            paper_trial.mark_success()
-                            break
-                        libero_success_cooldown_until = time.monotonic() + 1.5
-                        reset_requested[0] = True
-                    elif paper_trial is not None:
-                        paper_trial.mark_success()
-                        print(
-                            f"[libero] SUCCESS ({libero_checker.problem.language}) "
-                            "— paper trial end",
-                            flush=True,
-                        )
-                        break
                     if libero_auto_reset:
                         libero_success_cooldown_until = time.monotonic() + 1.5
                         reset_requested[0] = True
@@ -2571,51 +2364,6 @@ def run(
                             "— auto reset to startup scene",
                             flush=True,
                         )
-            if paper_trial is not None:
-                qpos_now = None
-                try:
-                    raw_q = franka.get_dof_positions(motor_indices)
-                    if hasattr(raw_q, "cpu"):
-                        raw_q = raw_q.cpu().numpy()
-                    qpos_now = np.asarray(raw_q, dtype=float).reshape(-1)
-                except Exception:
-                    qpos_now = None
-                paper_trial.maybe_log(
-                    robot_qpos=qpos_now,
-                    object_entities=list(cubes),
-                )
-                if paper_demo_buffer is not None:
-                    front = (
-                        _capture_camera_rgb_silent(workspace_cameras.get("top"))
-                        if workspace_cameras
-                        else None
-                    )
-                    wrist = (
-                        _capture_camera_rgb_silent(workspace_cameras.get("gripper"))
-                        if workspace_cameras
-                        else None
-                    )
-                    state_vec = None
-                    action_vec = None
-                    try:
-                        dof = np.asarray(
-                            franka.get_dof_positions(motor_indices), dtype=np.float32
-                        ).reshape(-1)
-                        if dof.size >= 9:
-                            state_vec = dof[:9]
-                    except Exception:
-                        state_vec = qpos_now
-                    if last_arm_command is not None:
-                        arm = np.asarray(last_arm_command, dtype=np.float32).reshape(-1)
-                        finger = float(np.clip(commanded_gripper_width * 0.5, 0.0, 0.04))
-                        action_vec = np.concatenate([arm[:7], [finger, finger]])
-                    paper_demo_buffer.maybe_add(
-                        elapsed_s=paper_trial.elapsed_s,
-                        state=state_vec,
-                        action=action_vec,
-                        front_rgb=front,
-                        wrist_rgb=wrist,
-                    )
             if _backend == "mujoco" and show_viewer:
                 mj_viewer = getattr(scene, "_viewer", None) if scene is not None else None
                 if mj_viewer is not None and hasattr(mj_viewer, "is_running") and not mj_viewer.is_running():
@@ -2648,16 +2396,6 @@ def run(
                     last_roll_ring_time = time.monotonic()
             step += 1
     finally:
-        if paper_demo_buffer is not None:
-            try:
-                paper_demo_buffer.close()
-            except Exception as exc:
-                print(f"[paper-exp3] lerobot finalize failed: {exc}", flush=True)
-        if paper_trial is not None:
-            try:
-                paper_trial.finalize()
-            except Exception as exc:
-                print(f"[paper-exp1] finalize failed: {exc}", flush=True)
         if receiver is not None:
             receiver.close()
         overlay_sender.close()

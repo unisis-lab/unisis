@@ -57,7 +57,7 @@
 
 ## 状态恢复修复与未覆盖项
 
-后续修复已让 [backends 诊断](diagnostics/backends/README.md) 中两项通过
+后续修复曾让现已移除的 backends 诊断脚本中两项通过
 Genesis 1.4.3 CPU 实际运行，原断言保持有效：
 
 1. `genesis_checkpoint_g`：通过 `Trajectory(path, scene=scene)` 原地恢复，
@@ -70,7 +70,7 @@ Genesis 1.4.3 CPU 实际运行，原断言保持有效：
 新增日志为 `engine-checkpoint-fixed.log`、`engine-backend-state-fixed.log` 和
 `backend-state-regression.log`，位于 `output/examples_validation/`。
 
-这两项继续归于后端诊断，默认 checkpoint 扩展名改为 `.gstraj`。
+当时默认 checkpoint 扩展名改为 `.gstraj`。
 checkpoint 恢复的计数取文件中各环境的最大物理步数；内存快照保存的是 Unisis 计数。
 本次状态恢复修复未验证 GPU、并行环境或 Unity 客户端。
 

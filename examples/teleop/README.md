@@ -48,4 +48,10 @@ Quick starts (repo root, CPU):
     bash examples/teleop/realsense/run_msteleop_libero.sh bowl_plate
 
 体感录制的操作和数据格式见 [紫骰子录制说明](realsense/README_purple_die_body_record.md)。
-外部追踪器不随本仓库提供；MSTeleop 启动脚本可通过 `MSTELEOP_TRACKER` 指定其入口路径。
+外部追踪器不随本仓库提供；启动 MSTeleop 前必须用 `MSTELEOP_TRACKER` 指定其入口路径；已手动启动追踪器时可设 `MSTELEOP_NO_TRACKER=1`。
+
+```bash
+export MSTELEOP_TRACKER=/path/to/ego-human-demonstration/run_native_demo.sh
+```
+
+紫骰子策略推理需显式传入 `--pretrained-path` 或设置 `LEROBOT_PRETRAINED_PATH`，路径应在策略服务端可访问。

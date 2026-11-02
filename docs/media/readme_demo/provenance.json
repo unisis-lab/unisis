@@ -6,7 +6,7 @@
   "tool_calls": [
     {
       "tool": "read",
-      "path": "/Users/elvizlai/.agents/skills/ponytail/SKILL.md"
+      "path": "~/.agents/skills/ponytail/SKILL.md"
     },
     {
       "tool": "read",

@@ -16,27 +16,8 @@ meshes and pose stream. The final task assertion checks the soup can's position
 against the basket's containment region. The capture records the renderer's
 actual window, without desktop or microphone capture.
 
-## Record on macOS
-
-1. Install the default simulation dependencies and initialize `assets`.
-2. Configure UnisisRender with localhost port `9940`, cache profile
-   `readme_pick_place`, scene offset `[0, 0, 0]`, focus camera offset
-   `[2.0, 2.3, 1.5]`, and look-at offset `[0.0, 0.9, 0.0]`.
-3. Start UnisisRender. Keep it in the foreground throughout the take: this
-   downloaded Unity build pauses visible updates in the background.
-4. Determine its window ID, then run from the repository root:
-
-```bash
-uv run python -m examples.paper_tools.record_unity_agent_task \
-  examples/lab/franka_0_alphabet_soup_basket.yaml \
-  docs/media/readme_demo/agent_task.py \
-  --window-id WINDOW_ID --port 9940 --capture-seconds 120 \
-  --output output/readme_demo/take.mov
-```
-
-The recorder writes phase timestamps and a success result beside the MOV.
-Choose a new output filename for each take. macOS finalizes the video when the
-capture duration expires; do not interrupt `screencapture` early.
+The recording helper has been removed. The editing instructions below apply to
+existing raw recordings.
 
 ## Edit and verify
 

@@ -2,7 +2,8 @@
 Franka auto grasp with pre-keyed joint trajectory (no per-step IK).
 
 Same scene layout as franka_demo / franka_gelsight_auto_g.py.
-Preview arm motion only (-v); add FEM speckle batch later if this looks OK.
+Runs the arm trajectory only; no tactile sensor or FEM pad is created.
+For the FEM speckle comparison, use franka_grasp_kinematic_gelsight_g.py.
 
 Run: uv run python examples/sensors/tactile/franka_grasp_kinematic_g.py -v
 """

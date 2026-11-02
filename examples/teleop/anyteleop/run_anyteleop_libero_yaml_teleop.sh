@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exp1 AnyTeleop baseline launcher (same YAML scenes as full-method entry).
+# AnyTeleop launcher (same YAML scenes as full-method entry).
 # On macOS RealSense needs root — same pattern as run_anyteleop_libero.sh.
 set -euo pipefail
 

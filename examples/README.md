@@ -1,6 +1,6 @@
 # Examples：按任务选择入口
 
-这里包含入门示例、完整工作流、硬件实验和诊断工具。先按下表选择任务，
+这里包含入门示例、完整工作流和硬件实验。先按下表选择任务，
 再查看对应目录说明。命令均从仓库根目录运行。
 本轮整理的运行结果、修复记录和未覆盖条件见 [覆盖验证](VALIDATION.md)。
 
@@ -16,10 +16,8 @@
 | 用相机遥操作 | [teleop/](teleop/README.md) | 按入口准备 webcam、RealSense 或外部追踪器 |
 | 用键盘或 LLM 控制 | [teleop/agentic/](teleop/agentic/README.md) | 键盘模式无需 LLM；AI 模式另配模型 |
 | 运行原生 LIBERO 评估、采集、微调 | [workflows 配置与运行说明](../docs/workflows/README.md) | 独立运行环境和策略模型 |
-| 排查后端、抓取和 Agent 问题 | [diagnostics/](diagnostics/README.md) | 根据工具准备场景、模型或数据 |
 | 调用学习策略 | [policies/](policies/README.md) | 可先跑无模型的 mock smoke |
 | 检查物理行为和性能 | [benchmarks/](benchmarks/README.md) | 对应后端；部分用例需要 GPU |
-| 录制视频、抽帧、制作插图 | [paper_tools/](paper_tools/README.md) | 已有场景、任务脚本或视频 |
 
 默认 `uv sync` 安装 Genesis 和 LeRobot 录制/可视化依赖。
 Newton 另用 `uv sync --extra newton`；模型依赖按各入口说明安装。
@@ -35,15 +33,13 @@ Newton 另用 `uv sync --extra newton`；模型依赖按各入口说明安装。
 | `basic/` | 小型物理场景与录制入门 |
 | `robot/` | 机器人模型、行走策略、机器人专属 IK；共享策略实现放 `runners/` |
 | `ik/` | Franka IK、交互控制与抓取入门 |
-| `sensors/tactile/` | 触觉传感器、抓取与可视化 |
+| [sensors/tactile/](sensors/tactile/README.md) | 触觉传感器、抓取与可视化 |
 | `teleop/` | webcam、RealSense、AnyTeleop、`keyboard/` 和 `agentic/`；按控制方式选择 |
 | `synthesis/` | 操作原语 → 任务 → 数据录制 → 训练与评估，见子目录索引 |
 | [lab/](lab/README.md) | 共享实验室场景和本地资源，主要是 YAML，不是 Python 入口 |
 | `workflows/` | 原生 LIBERO 评估、策略采集、微调的 JSON 配置，由 `unisis` CLI 读取 |
 | [policies/](policies/README.md) | 学习策略服务与异步客户端；训练和评估仍按场景归入 synthesis / workflows |
-| [diagnostics/](diagnostics/README.md) | 按 backends / grasp / manipulation / agent 分类的诊断工具 |
 | `benchmarks/` | 物理验收、接触行为和性能测量；长时间操作验证放 `manipulation/` |
-| `paper_tools/` | 场景/任务录像、视频处理与论文插图工具 |
 
 维护时遵循以下约定：
 
@@ -56,7 +52,6 @@ Newton 另用 `uv sync --extra newton`；模型依赖按各入口说明安装。
 - 新示例需说明用途、可复制的启动命令、依赖和外部资源；输出写入 `output/` 或显式指定目录。
   工作流的运行产物沿用 `outputs/`。
 - LIBERO 的 `libero_10`、`libero_90` 等是任务集；`*.yaml.py` 与同名场景对应，不能按“重复版本”删除。
-- 诊断脚本保留在`diagnostics/` / `benchmarks/` 目录；缺少实现、已退役且无法运行的入口删除，历史由 Git 保存。
 
 ## 机器人与策略
 
@@ -103,10 +98,7 @@ Franka 键盘控制使用上表的 `examples.teleop.agentic.keyboard_teleop`。
 | `AgenticRobotic/` | `teleop/agentic/` |
 | `learning/`、`inference/` | `policies/` |
 | `newton/franka_cable_keyboard_teleop.py` | `teleop/keyboard/franka_cable_keyboard_teleop.py` |
-| `synthesis/API/` | `synthesis/primitives/`；其中四个抓取调试器归入 `diagnostics/grasp/` |
-| `synthesis/debug/` | `diagnostics/manipulation/` |
-| `synthesis/diff_sim_test/` | `diagnostics/backends/` |
-| `synthesis/agent/debug/` | `diagnostics/agent/` |
+| `synthesis/API/` | `synthesis/primitives/` |
 | `synthesis/demo/*_test.py`、`benchmark_franka_libero_object_basket_demo.py` | [benchmarks/manipulation/](benchmarks/manipulation/README.md) |
 | `teleop/{realsense,anyteleop}/LIBERO/` | 对应目录下的 `libero/`，模块 import 同样改为小写 |
 

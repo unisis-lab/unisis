@@ -186,7 +186,7 @@ class So101RemoteStateClient:
         closed_rad: float,
         open_rad: float,
     ) -> So101RemoteStateClient | None:
-        """Enable when ``SO101_STATE_URL`` is set (e.g. ``http://192.168.31.104:9870``)."""
+        """Enable when ``SO101_STATE_URL`` is set (e.g. ``http://<robot-pc-lan-ip>:9870``)."""
         url = (os.environ.get("SO101_STATE_URL") or "").strip()
         if not url:
             return None

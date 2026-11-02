@@ -13,9 +13,13 @@ Dependencies:
 - numpy: numerical computation
 - RoboGen's manipulation module (requires RoboGen dependencies)
 
+Run from the repository root:
+    ROBOGEN_ROOT=/path/to/RoboGen uv run python -m unisis.synthesis.parse_robogen_generated_file /path/to/scene.yaml
+
 Note: If RoboGen's manipulation.utils.parse_config cannot be imported, this example provides a simplified parsing function.
 """
 
+import argparse
 import os
 import re
 import sys
@@ -35,10 +39,12 @@ except ImportError as e:
     UNISIS_AVAILABLE = False
 
 # Try to import RoboGen's parse_config function
-robogen_path = "/Users/shiinarikka/PycharmProjects/RoboGen"
+robogen_path = os.environ.get("ROBOGEN_ROOT", "")
+if robogen_path:
+    robogen_path = str(Path(robogen_path).expanduser().resolve())
 try:
     # Add RoboGen path to sys.path
-    if robogen_path not in sys.path:
+    if robogen_path and robogen_path not in sys.path:
         sys.path.insert(0, robogen_path)
 
     from manipulation.utils import parse_config
@@ -93,6 +99,8 @@ def resolve_robogen_path(file_path, robogen_root=robogen_path):
             resolved_path = path
         else:
             # Relative path, try relative to RoboGen root directory
+            if not robogen_root:
+                raise ValueError("Set ROBOGEN_ROOT or pass robogen_root to resolve relative RoboGen assets")
             resolved_path = os.path.join(robogen_root, path)
 
         # Check if file exists
@@ -150,6 +158,8 @@ def rewrite_urdf_mesh_paths(urdf_path, robogen_root=robogen_path):
         if os.path.isabs(val):
             abs_path = val
         else:
+            if not robogen_root:
+                raise ValueError("Set ROBOGEN_ROOT or pass robogen_root to resolve relative URDF assets")
             abs_path = os.path.normpath(os.path.join(robogen_root, val))
         if not os.path.exists(abs_path):
             return match.group(0)
@@ -422,13 +432,14 @@ def main():
         print("Error: unisis module is not available, cannot run example")
         return
 
-    # 1. Specify the generated YAML file path
-    robogen_yaml_path = "/Users/shiinarikka/PycharmProjects/RoboGen/data/generated_task_from_description/an_apple_on_the_table_Table_100426_2026-02-12-12-58-08/an_apple_on_the_table_The_robotic_arm_will_open_the_tables_lid_to_place_an_apple_on_the_table_surface_inside.yaml"
-
-    if not os.path.exists(robogen_yaml_path):
-        print(f"Error: YAML file does not exist: {robogen_yaml_path}")
-        print("Please ensure RoboGen project exists and path is correct")
-        return
+    parser = argparse.ArgumentParser(description="Run a RoboGen-generated YAML scene.")
+    parser.add_argument("scene_yaml", type=Path, help="Generated RoboGen YAML file")
+    args = parser.parse_args()
+    robogen_yaml_path = args.scene_yaml.expanduser().resolve()
+    if not robogen_yaml_path.is_file():
+        parser.error(f"YAML file does not exist: {robogen_yaml_path}")
+    if not robogen_path or not Path(robogen_path).is_dir():
+        parser.error("Set ROBOGEN_ROOT to an existing RoboGen checkout")
 
     # 2. Load and parse RoboGen config
     print("=" * 60)
@@ -463,7 +474,7 @@ def main():
     # 4. Add ground
     print("\nAdding ground...")
     try:
-        ground = sim.add_entity({"type": "plane", "position": [0, 0, 0]})
+        sim.add_entity({"type": "plane", "position": [0, 0, 0]})
         print("✓ Ground added successfully")
     except Exception as e:
         print(f"Warning: failed to add ground: {e}")

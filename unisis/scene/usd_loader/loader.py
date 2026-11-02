@@ -54,9 +54,17 @@ def load_usd_file(
 
 
 if __name__ == "__main__":
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description="Load a USD scene in Genesis.")
+    parser.add_argument("usd_path", type=Path, help="USD file to load")
+    args = parser.parse_args()
+    usd_path = args.usd_path.expanduser().resolve()
+    if not usd_path.is_file():
+        parser.error(f"USD file does not exist: {usd_path}")
     gs.init()
-    usd_path = "/Users/paplet/Downloads/test.usd"
-    scene = load_usd_file(usd_path, default_plane=False, default_collision=True)
+    scene = load_usd_file(str(usd_path), default_plane=False, default_collision=True)
     scene.build()
     while True:
         scene.step()
