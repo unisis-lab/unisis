@@ -17,14 +17,14 @@
 
 ---
 
-## 60 秒了解 Unisis
+## 看看 Unisis 能做什么
 
-[![Unisis 能力总览：场景、机器人控制、任务执行、数据采集、可视化与策略工作流](docs/media/unisis-overview.poster.png)](docs/media/unisis-overview.mp4)
+[![Unisis 能力总览：场景、机器人控制、任务执行、数据采集、可视化与策略工作流](docs/media/unisis-preview.gif)](docs/media/unisis-overview.mp4?raw=true)
 
-[▶ 观看完整介绍](docs/media/unisis-overview.mp4) · [Agent 操作快剪（20 秒）](docs/media/unisis-agent-dst.mp4) · [素材与验证说明](docs/media/readme_demo/overview/README.md)
+[下载完整视频（60 秒）](docs/media/unisis-overview.mp4?raw=true) · [下载 Agent 操作快剪（20 秒）](docs/media/unisis-agent-dst.mp4?raw=true) · [素材与验证说明](docs/media/readme_demo/overview/README.md)
 
-配置场景、控制机械臂、执行抓取任务，录制三路相机图像和动作。
-中文字幕，60 秒；策略部分仅做配置校验，未运行训练或评估。
+上方是 12 秒循环预览：Agent 生成脚本、机械臂抓取、多视角数据和渲染对比。
+完整视频 60 秒，配有中文字幕；策略部分仅做配置校验，未运行训练或评估。
 
 ## 功能与示例
 
@@ -50,7 +50,7 @@
 
 <p align="center"><sub>Genesis 与 UnisisRender 同屏对比 · 同一次仿真、同一机位 · 4 倍速 · 28 秒</sub></p>
 
-[▶ 观看对比视频](docs/media/genesis-vs-unisisrender.mp4) · [录制说明](docs/media/readme_demo/comparison.md)
+[下载对比视频](docs/media/genesis-vs-unisisrender.mp4?raw=true) · [录制说明](docs/media/readme_demo/comparison.md)
 
 编程 Agent 读取场景后生成 Python 脚本，调用已有的抓取、抬升和放置函数。
 Unisis 在 Genesis 中执行脚本，最后检查罐头是否落在篮子内；UnisisRender 同步显示动作。

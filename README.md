@@ -17,14 +17,14 @@ English · <a href="README_cn.md">简体中文</a><br>
 
 ---
 
-## Unisis in 60 seconds
+## See Unisis in action
 
-[![Unisis overview: scenes, robot control, task execution, data collection, visualization and policy workflows](docs/media/unisis-overview.poster.png)](docs/media/unisis-overview.mp4)
+[![Unisis overview: scenes, robot control, task execution, data collection, visualization and policy workflows](docs/media/unisis-preview.gif)](docs/media/unisis-overview.mp4?raw=true)
 
-[▶ Watch the overview](docs/media/unisis-overview.mp4) · [Agent session clip (20s)](docs/media/unisis-agent-dst.mp4) · [Footage and validation notes](docs/media/readme_demo/overview/README.md)
+[Download the full video (60s)](docs/media/unisis-overview.mp4?raw=true) · [Download the agent clip (20s)](docs/media/unisis-agent-dst.mp4?raw=true) · [Footage and validation notes](docs/media/readme_demo/overview/README.md)
 
-The video shows object collisions, arm control, a pick-and-place task and three-camera recording.
-60 seconds, with Chinese captions. The policy workflow segment shows configuration
+The 12-second loop highlights agent-generated scripts, grasping, multi-camera data and rendering.
+The full video is 60 seconds, with Chinese captions. The policy workflow segment shows configuration
 validation; it does not show a training or evaluation run.
 
 ## Features and examples
@@ -54,7 +54,7 @@ In this example, a Franka arm picks up a soup can and places it in the basket be
 
 <p align="center"><sub>Genesis vs UnisisRender · same simulation and camera · 4× speed · 28 seconds</sub></p>
 
-[▶ Watch the comparison](docs/media/genesis-vs-unisisrender.mp4) · [Recording details](docs/media/readme_demo/comparison.md)
+[Download the comparison](docs/media/genesis-vs-unisisrender.mp4?raw=true) · [Recording details](docs/media/readme_demo/comparison.md)
 
 A coding agent reads the scene and writes a Python script using existing grasping,
 lifting and placement functions. Unisis runs the script in Genesis and checks
