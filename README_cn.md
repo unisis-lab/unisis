@@ -25,7 +25,7 @@
 
 <p align="center"><sub>UnisisRender 中的 Franka 操作场景 · 仿真环境 · 静态截图</sub></p>
 
-**说出目标。** pi 编程 Agent 读取场景，选择已有操作原语，生成 Python 任务代码。
+**说出目标。** 编程 Agent 读取场景，选择已有操作原语，生成 Python 任务代码。
 
 **交给物理仿真执行。** Unisis 在 Genesis 中运行抓取、抬升和放置动作，
 任务脚本检查罐头最终是否进入篮子。
@@ -40,7 +40,7 @@ Unisis 还可以通过 LeRobot API 录制观测与动作。
 <details>
 <summary>Agent 在这里做了什么？</summary>
 
-这个示例中，pi 生成调用已有操作原语的 Python 代码，由 Unisis 执行；
+这个示例中，编程 Agent 生成调用已有操作原语的 Python 代码，由 Unisis 执行；
 模型并不在每个物理步推理动作。你也可以直接编写任务脚本。
 上图展示渲染器画面，完整动作录屏尚未发布。
 

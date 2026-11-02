@@ -25,7 +25,7 @@ A useful agent needs more than an answer. It needs a place to try the task.
 
 <p align="center"><sub>Franka manipulation scene in UnisisRender · simulated environment · static capture</sub></p>
 
-**Describe the goal.** A pi coding agent reads the scene, selects existing manipulation
+**Describe the goal.** A coding agent reads the scene, selects existing manipulation
 primitives, and writes the Python task.
 
 **Let physics do the work.** Unisis executes the grasp, lift, and placement in Genesis.
@@ -41,7 +41,7 @@ Unisis can also record observations and actions through the LeRobot API.
 <details>
 <summary>How the agent participates</summary>
 
-In this example, pi generates Python code that calls existing manipulation primitives.
+In this example, the coding agent generates Python code that calls existing manipulation primitives.
 Unisis executes that code; the model does not produce an action at every physics step.
 You can also author task scripts directly. The screenshot shows the renderer; a complete
 motion recording is not yet published.
