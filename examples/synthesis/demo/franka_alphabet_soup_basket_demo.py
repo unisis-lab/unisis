@@ -1,6 +1,8 @@
 import argparse
 from pathlib import Path
 
+import numpy as np
+
 from unisis.engine.config import Device, ServiceConfig, load_default
 from unisis.synthesis.utils import (
     BaseEnvConfig,
@@ -11,6 +13,12 @@ from unisis.synthesis.utils import (
     open_gripper,
     put_into_region,
 )
+from unisis.synthesis.utils.engines.grasp.geometry import (
+    invert_transform,
+    make_transform,
+    to_numpy,
+)
+from unisis.synthesis.utils.engines.placement.site_engine import _load_mjcf_sites
 from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
 
 ALPHABET_SOUP_NAME = "alphabet_soup_1"
@@ -84,7 +92,7 @@ def resolve_scene_yaml_path(scene_yaml: str) -> Path:
     if resolved.is_file():
         return resolved
     raise FileNotFoundError(
-        f"Scene YAML not found: {scene_yaml!r} " f"(tried examples/lab and {resolved})"
+        f"Scene YAML not found: {scene_yaml!r} (tried examples/lab and {resolved})"
     )
 
 
@@ -99,6 +107,36 @@ def apply_unity_port(env: UnisisBaseEnv, port: int | None) -> None:
         mesh_http_port=mesh_http_port,
         mesh_url_host=getattr(base, "mesh_url_host", None),
     )
+
+
+def check_alphabet_soup_in_basket(env: UnisisBaseEnv) -> bool:
+    soup_entity = env.require_entity(ALPHABET_SOUP_NAME)
+    basket_entity = env.require_entity(BASKET_NAME)
+    sites = _load_mjcf_sites(basket_entity)
+    site = sites.get(BASKET_CONTAIN_REGION)
+    if site is None:
+        raise KeyError(
+            f"Basket site {BASKET_CONTAIN_REGION!r} was not found on {BASKET_NAME!r}."
+        )
+
+    half_size = site["half_size"]
+    if half_size is None:
+        raise ValueError(f"Basket site {BASKET_CONTAIN_REGION!r} has no size.")
+
+    soup_pos, _ = soup_entity.get_pose()
+    basket_pos, basket_quat = basket_entity.get_pose()
+    region_tf = make_transform(basket_pos, basket_quat) @ site["transform"]
+    soup_pos_h = np.append(to_numpy(soup_pos).reshape(3), 1.0)
+    soup_local = (invert_transform(region_tf) @ soup_pos_h)[:3]
+
+    tolerance = np.array([0.02, 0.02, 0.08], dtype=np.float64)
+    inside = bool(np.all(np.abs(soup_local) <= to_numpy(half_size) + tolerance))
+    print(
+        "[basket-check] "
+        f"{ALPHABET_SOUP_NAME} local_pos={np.round(soup_local, 4).tolist()} "
+        f"half_size={np.round(half_size, 4).tolist()} inside={inside}"
+    )
+    return inside
 
 
 def put_alphabet_soup_in_basket(env: UnisisBaseEnv) -> None:

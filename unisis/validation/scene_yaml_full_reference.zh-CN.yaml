@@ -7,7 +7,7 @@
 #   2. 仿真相关键必须写在 scene: 内（或整份 YAML 根就是 scene 内容，无 scene: 包裹）。
 #   3. 禁止别名：pos→position，camera.pos→camera_pos，timestep→dt，create_scene: true。
 #   4. 相对路径 file: 均相对于「该 YAML 文件所在目录」解析。
-# 相关文档：benchmarks/tactile_benchmark_mini/README.zh-CN.md
+# 相关文档：unisis/validation/README.md
 # 最小可跑骨架：unisis/validation/reference_default_template.yaml
 # =============================================================================
 
@@ -374,7 +374,7 @@ scene:
 
 # =============================================================================
 # task — 评测任务块（与 scene 同文件时为 bundle；也可单独纯 task YAML）
-# 完整 DSL 见 benchmarks/tactile_benchmark_mini/README.zh-CN.md §5–6
+# 完整 DSL 见 unisis/validation/conditions.py 与 evaluator.py
 # =============================================================================
 task:
   name: example_task  # 任务名

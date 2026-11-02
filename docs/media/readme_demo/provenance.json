@@ -26,6 +26,8 @@
     }
   ],
   "generated_script": "agent_task.py",
-  "script_sha256": "476879f4d7c781a0c2b9ad48394c2a6898e64cb016a425b8956331aa0fe9cb5f",
-  "execution": "Generated task is executed by Unisis; no model inference at individual physics steps."
+  "script_sha256": "b3d38b9488a8c90a167dc904c7704c6912cc4c249044219a0c3b709e15b01ee5",
+  "execution": "Generated task is executed by Unisis; no model inference at individual physics steps.",
+  "original_script_sha256": "476879f4d7c781a0c2b9ad48394c2a6898e64cb016a425b8956331aa0fe9cb5f",
+  "maintenance_note": "The tool_calls record the original generation. The checker was later moved unchanged into examples/synthesis/demo/franka_alphabet_soup_basket_demo.py; agent_task.py and prompt.txt now use that maintained location. The benchmark runner was removed."
 }

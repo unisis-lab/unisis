@@ -7,8 +7,11 @@ photo-to-scene reconstruction.
 The task is: **Put the alphabet soup can into the basket.**
 
 The pi coding agent read the existing scene, manipulation example and goal
-checker, then wrote [agent_task.py](agent_task.py). The exact generation prompt
-is [prompt.txt](prompt.txt). This is agent-generated Python using existing
+checker, then wrote [agent_task.py](agent_task.py). The maintained prompt
+is [prompt.txt](prompt.txt). The checker now lives in the task demo; the script
+import and prompt were updated after retiring the benchmark runner.
+[provenance.json](provenance.json) retains the original tool-call history and
+original script hash alongside the maintained script hash. This is agent-generated Python using existing
 manipulation primitives; the model does not control every physics step.
 
 The script executes against Genesis through Unisis. UnisisRender receives the

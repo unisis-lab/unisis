@@ -1163,8 +1163,6 @@ requires-dist = [
     { name = "onnxruntime", marker = "extra == 'train'", specifier = ">=1.24.2" },
     { name = "protobuf", marker = "extra == 'rpc'", specifier = ">=6.31.1,<7" },
     { name = "pydantic", specifier = ">=2.9,<3" },
-    { name = "pytest-forked", marker = "extra == 'dev'", specifier = ">=1.6.0" },
-    { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.8.0" },
     { name = "robosuite", marker = "extra == 'libero'", specifier = ">=1.4.0,<1.5" },
     { name = "rsl-rl-lib", marker = "extra == 'go2'", specifier = "==2.2.4" },
     { name = "rsl-rl-lib", marker = "extra == 'train'", specifier = "==2.2.4" },
@@ -1186,13 +1184,11 @@ simulation = [
     { name = "mediapipe", specifier = ">=0.10.33" },
     { name = "openai", specifier = ">=2.37.0" },
     { name = "opencv-python", specifier = ">=4.13.0.92" },
-    { name = "pytest", specifier = ">=9.0.3" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "torch", specifier = ">=2.8" },
 ]
 workflow-dev = [
     { name = "grpcio-tools", specifier = ">=1.80" },
-    { name = "pytest", specifier = ">=9,<10" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "ruff", specifier = ">=0.14" },
 ]

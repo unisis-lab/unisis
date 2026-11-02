@@ -71,7 +71,7 @@ class MinimalFrankaEnv(UnisisBaseEnv):
         #     {
         #         "type": "mesh",
         #         "name": "tube",
-        #         "file": "assets/mesh_resource/test_tube.glb",
+        #         "file": "assets/mesh_resource/lab/test_tube.glb",
         #         "position": [0.3, 0.1, 0.35],
         #     }
         # )

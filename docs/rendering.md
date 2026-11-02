@@ -4,24 +4,54 @@
 
 ## UnisisRender / Unity
 
-Unisis can synchronize a running simulation to a separate Unity renderer. The
-Python package does not install the UnisisRender application. Use an available
-build, or integrate the [Unity source](../unisis/app/unity) into a Unity project.
-The source includes URP and HDRP integration; pipeline-specific materials and
-camera configuration must match the project.
+Unisis synchronizes simulations to the standalone **UnisisRenderApp**. The Python
+package does not install this application. If it is not already installed,
+download it from [unisis-lab/unisis-render-app](https://github.com/unisis-lab/unisis-render-app).
+That repository is the distribution location for the application; it currently
+contains a prebuilt macOS app for Intel and Apple silicon, not a Unity source project.
+Public access is planned; until the repository is public, cloning requires access.
 
-For an existing renderer build, start with the
-[connection configuration template](../unisis/app/unity/connections.yaml.template).
-Place `connections.yaml` beside the application and match its host and port to
-the Python simulation. For a local primitive scene on port 8888:
+The renderer is optional and stays in a separate checkout, **not a submodule**.
+From the Unisis repository root, install Git LFS and download it beside this repo:
+
+```bash
+git lfs install
+git clone https://github.com/unisis-lab/unisis-render-app.git ../unisis-render-app
+git -C ../unisis-render-app lfs pull
+```
+
+Reuse an existing `../unisis-render-app` checkout or installed app instead of
+cloning over it. Keep `connections.yaml` beside `UnisisRenderApp.app`, including
+when moving the app. No application build step is required. Other platforms need
+a compatible renderer build; the supplied `.app` cannot run on Linux or Windows.
+
+Set `connections[].host` to `127.0.0.1` and `connections[].port` to `8888` for the
+example below (the distributed configuration currently uses port `9940`). Start
+the simulation from the Unisis repository root:
 
 ```bash
 uv run python -m examples.basic.stack_cubes_gnp -b g --cpu --unity-port 8888
 ```
 
+Then launch the app from another terminal at the same repository root:
+
+```bash
+open ../unisis-render-app/UnisisRenderApp.app
+```
+
+Restart the app after editing `connections.yaml`. Verify that the backend reports
+a client connection and that the cubes appear and update in the renderer; an
+installed application alone does not verify synchronization. See the renderer's
+[installation guide](https://github.com/unisis-lab/unisis-render-app#download-and-launch)
+for its configuration and troubleshooting instructions.
+
 The renderer connects to the Python service; `--no-client` disables that service
 for examples that provide the flag. Physics runs in the selected simulation
 backend. Unity supplies the separate rendered view.
+
+For custom Unity integration, use the [Unity source](../unisis/app/unity) and
+[connection template](../unisis/app/unity/connections.yaml.template). The source
+includes URP and HDRP integration; materials and cameras must match the project.
 
 See the [camera integration guide](../unisis/app/unity/camera/README.md) and
 [agent-task capture notes](media/readme_demo/README.md) for the demo setup.

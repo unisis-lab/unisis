@@ -2,7 +2,7 @@
 
 Example:
     uv run python examples/synthesis/agent/record_agent_dataset.py \
-        output/agent_scripts/pick_up_the_bbq_sauce_and_place_it_in_the_basket.yaml_20260706_150322.py \
+        path/to/agent/latest.py \
         --repo-id record_data/agent_pick_up_bbq_sauce \
         --output-dir output/agent_datasets \
         --camera-pos 2.0 0.0 2.5 \

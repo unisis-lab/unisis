@@ -15,17 +15,6 @@ examples/synthesis/demo/run.sh --vis --port 9000
 
 启动脚本可从任意工作目录调用。`--vis`、`--port` 等参数会原样传递给选中的 Python 脚本，场景则由交互菜单通过 `--scene-yaml` 传入。测试脚本不在其可启动列表中。
 
-批量启动抽屉、微波炉、螺钉螺母 demo，以及 LIBERO basket demo 的 10 个场景。前三个 demo 分别使用端口 `6088`、`6388` 和 `6688`，10 个 basket 场景从端口 `7288` 开始，每个场景递增 `300`：
-
-```bash
-examples/synthesis/demo/run_batch.sh
-examples/synthesis/demo/run_batch.sh --vis
-examples/synthesis/demo/run_batch.sh --sleep 5 --vis
-examples/synthesis/demo/run_batch.sh --fps-scene franka_ketchup_basket.yaml --vis
-```
-
-批量脚本会并行启动 13 个 demo 进程；按 `Ctrl+C` 会统一停止全部进程。每启动一个 demo 后默认等待 15 秒，可通过 `--sleep SECONDS` 调整，传 `--sleep 0` 可取消等待。默认会静默子进程 stdout/stderr；需要观察某个场景的 FPS 时，可通过 `--fps-scene YAML` 只显示该场景进程中包含 `fps` 的输出行。传入的额外参数会应用到全部 demo，端口固定为上述值，basket 场景由脚本逐个传入。
-
 多数 demo 会在任务完成后重置场景并循环执行，使用 `Ctrl+C` 停止。启用 Unity 同步的脚本默认读取项目配置中的端口，也可以通过 `--port` 覆盖。
 
 ## 通用参数
@@ -127,9 +116,3 @@ Franka 抓取 `Cylinder_0` 并插入 PCB 板的随机孔位，默认场景为
 ```bash
 uv run python -m examples.synthesis.demo.PCB_cylinder_to_random_hole_demo --episodes 1 --seed 0
 ```
-
-## 性能与长时间验证
-
-成功率统计、失败录像和批量性能测量已移至
-[benchmarks/manipulation](../../benchmarks/manipulation/README.md)。
-本目录保留任务展示及交互、批量启动器。

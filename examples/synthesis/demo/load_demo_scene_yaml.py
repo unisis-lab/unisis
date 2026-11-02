@@ -16,7 +16,7 @@ from unisis.synthesis.utils import (
 )
 from unisis.synthesis.utils.robot_telemetry_ui import install_unity_robot_telemetry
 
-# lab3 bundle YAMLs use cube_*; examples/lab uses object_*
+# Accept cube_* in custom scenes and object_* in examples/lab.
 STACK_STEPS_PRESETS: tuple[tuple[tuple[str, str], ...], ...] = (
     (
         ("cube_red", "flat_yellow_block"),
@@ -34,8 +34,6 @@ GRASP_WAYPOINTS = 120
 CONTACT_WAYPOINTS = 120
 GRIPPER_WIDTH = 0.028
 
-SCENE_BUNDLE_DIR = Path("benchmarks/tactile_benchmark_mini/bundles/lab3")
-
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run the demo scene YAML stack task.")
@@ -49,7 +47,7 @@ def parse_args() -> argparse.Namespace:
         "--scene-yaml",
         default="franka_0_cylinder.yaml",
         help=(
-            "Scene YAML under lab3 bundle, examples/lab, or a full path. "
+            "Scene YAML under examples/lab, or a full path. "
             "Examples: franka_0_cube.yaml, rizon4_0_cylinder.yaml"
         ),
     )
@@ -77,9 +75,6 @@ def resolve_scene_yaml_path(scene_yaml: str) -> Path:
 
     repo_root = Path(__file__).resolve().parents[3]
     if len(path.parts) == 1:
-        bundle_path = (repo_root / SCENE_BUNDLE_DIR / path.name).resolve()
-        if bundle_path.is_file():
-            return bundle_path
         lab_path = (repo_root / "examples" / "lab" / path.name).resolve()
         if lab_path.is_file():
             return lab_path
@@ -94,7 +89,7 @@ def resolve_scene_yaml_path(scene_yaml: str) -> Path:
         return resolved
     raise FileNotFoundError(
         f"Scene YAML not found: {scene_yaml!r} "
-        f"(tried lab3 bundle, examples/lab, assets/mesh_resource/lab, and {resolved})"
+        f"(tried examples/lab, assets/mesh_resource/lab, and {resolved})"
     )
 
 
@@ -121,7 +116,7 @@ def release_episode_memory() -> None:
 
 
 def resolve_stack_steps(env: UnisisBaseEnv) -> tuple[tuple[str, str], ...]:
-    """Pick cube_* (lab3) or object_* (examples/lab) based on loaded scene entities."""
+    """Pick cube_* or object_* based on loaded scene entities."""
     for preset in STACK_STEPS_PRESETS:
         names = {name for pair in preset for name in pair}
         if all(env.get_entity(name) is not None for name in names):

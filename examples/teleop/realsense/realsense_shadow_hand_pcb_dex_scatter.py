@@ -1,7 +1,7 @@
 """Dual RH56 RealSense teleop on the PCB cage scatter scene (quick pick test).
 
-Scene (no Franka): matches ``assets/pcb/PCB_dex_scatter/scene.yaml``
-(original ``assets/pcb/PCB/scene.yaml`` untouched).
+Scene (no Franka): assembled below using ``assets/pcb/PCB/assets`` meshes
+and the poses in ``SCATTER_BOARDS``.
 
 Camera tracker must already be running, then:
 
@@ -61,7 +61,7 @@ HAND_SIDES = ("left", "right")
 SIM_BACKEND = "genesis"
 PCB_SIZE = [0.495, 0.300, 0.002]
 PCB_RHO = 40.0
-# Same board list as assets/pcb/PCB_dex_scatter/scene.yaml
+# Board poses for the scatter scene assembled by this example.
 SCATTER_BOARDS: tuple[dict[str, Any], ...] = (
     {"id": "PCB_red_center", "position": [0.05, 0.05, 0.905], "rotation": [1, 0, 0, 0], "surface_color": [0.95, 0.18, 0.16]},
     {"id": "PCB_green_tilt", "position": [-0.20, 0.18, 0.908], "rotation": [0.9914, 0, 0, 0.1305], "surface_color": [0.18, 0.75, 0.28]},

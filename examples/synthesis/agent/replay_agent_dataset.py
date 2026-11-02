@@ -3,7 +3,7 @@
 Basic replay (the first recorded episode):
 
     uv run python examples/synthesis/agent/replay_agent_dataset.py \
-        path/to/latest_repaired.py \
+        path/to/latest.py \
         --root output/agent_datasets/record_data/002_living_room \
         --episode-index 0 \
         --vis
@@ -12,14 +12,14 @@ Replay the Nth episode whose dataset task matches the Agent script's
 ``TASK_TEXT`` (useful when one dataset contains multiple tasks):
 
     uv run python examples/synthesis/agent/replay_agent_dataset.py \
-        path/to/latest_repaired.py \
+        path/to/latest.py \
         --root output/agent_datasets/record_data/agent_tasks \
         --task-episode-index 0
 
 Run the reusable Agent final-state subtask check after replay:
 
     uv run python examples/synthesis/agent/replay_agent_dataset.py \
-        path/to/latest_repaired.py \
+        path/to/latest.py \
         --root output/agent_datasets/record_data/agent_tasks \
         --episode-index 0 \
         --check-agent \
@@ -36,8 +36,7 @@ Behavior:
   and ``ReplayEnv`` alignment convention. Pass ``--include-initial-action`` to
   execute it explicitly.
 - ``--check-agent`` checks only the final state of the saved Agent subtasks. It
-  requires ``SUBTASKS_JSON``; legacy scripts can first be repaired with
-  ``repair_agent_script_subtasks.py``.
+  requires explicit ``SUBTASKS_JSON`` definitions in the task script.
 - Camera images stored in the LeRobot dataset are not used for control replay.
   ``--vis`` enables the Genesis simulator viewer.
 
@@ -277,9 +276,8 @@ def resolve_inputs(args: argparse.Namespace) -> AgentReplayInputs:
     subtasks = parse_subtasks(constants.get("SUBTASKS_JSON"), script_path=task_script)
     if args.check_agent and not subtasks:
         raise ValueError(
-            f"{task_script} does not contain usable SUBTASKS_JSON. Repair it with: "
-            "uv run python examples/synthesis/agent/"
-            f"repair_agent_script_subtasks.py {task_script}"
+            f"{task_script} does not contain usable SUBTASKS_JSON. "
+            "Provide explicit subtask definitions or omit --check-agent."
         )
 
     dataset_root = resolve_repo_path(args.root)

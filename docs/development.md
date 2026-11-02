@@ -10,8 +10,8 @@ uv run ruff check --select I --fix .
 uv run ruff format
 ```
 
-Review the diff and stage the intended files explicitly. Run tests relevant to
-the change; simulation, hardware and model tests require their own dependencies.
+Review the diff and stage the intended files explicitly. Run the relevant examples
+to verify changes; simulation, hardware and model examples require their own dependencies.
 See [example coverage](../examples/VALIDATION.md) for recorded checks and limits.
 
 ## Regenerate protobuf and gRPC bindings

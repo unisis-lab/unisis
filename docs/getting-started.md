@@ -24,15 +24,27 @@ builds are separate prerequisites where an example requires them.
 ## Scene assets
 
 The primitive quickstart needs no robot assets. For examples that reference the
-`assets/` submodule, install Git LFS before fetching those resources:
+`assets/` submodule from [unisis-lab/unisis-assets](https://github.com/unisis-lab/unisis-assets),
+install Git LFS before fetching those resources:
 
 ```bash
 git lfs install
+git submodule sync -- assets
 git submodule update --init --recursive assets
 git -C assets lfs pull
 ```
 
 Consult the [example index](../examples/README.md) for model and device requirements.
+
+## Optional UnisisRenderApp
+
+If your task needs Unity rendering and UnisisRenderApp is not installed, obtain
+it from [unisis-lab/unisis-render-app](https://github.com/unisis-lab/unisis-render-app),
+normally checked out at `../unisis-render-app`. Follow the
+[download, launch and connection steps](rendering.md#unisisrender--unity).
+It is a separate optional application, not a submodule or a Python dependency.
+The current bundle supports macOS; repository public access is planned.
+Headless simulation and physics-engine viewers do not require this app.
 
 ## Data recording
 
@@ -107,6 +119,15 @@ only giving me instructions. Repository: https://github.com/unisis-lab/unisis
    Root uv sync includes the simulation group; use it only when that bundle fits
    my choice. Preserve lockfiles and existing environments; do not silently
    replace an environment with a different dependency selection.
+   If a selected scene needs assets, initialize the assets submodule from
+   https://github.com/unisis-lab/unisis-assets.git using the checked-out revision;
+   run git submodule sync -- assets before update and fetch its Git LFS files.
+   If my goal needs Unity rendering, check for an installed UnisisRenderApp first.
+   If absent, follow docs/rendering.md to download the app and Git LFS files from
+   https://github.com/unisis-lab/unisis-render-app.git into ../unisis-render-app,
+   reusing an existing checkout. Keep connections.yaml beside the app and match
+   its host/port to the backend. This is an optional separate app, not a submodule;
+   the current build is macOS-only. Report access/platform blockers if unavailable.
 5. Verify only the selected features, starting with cheap checks. For the CLI,
    check .venv-workflows/bin/unisis --help, capabilities and the relevant schemas
    and example configs. For an installed native LIBERO runtime, follow the guide's
@@ -114,6 +135,8 @@ only giving me instructions. Repository: https://github.com/unisis-lab/unisis
    documented minimal smoke check. Installing dependencies alone does not prove
    that rendering, a model, or an end-to-end workflow works. Do not download model
    weights or start training unless my selected task requires and authorizes it.
+   For Unity rendering, launch the app and check an actual backend connection
+   and synchronized scene; downloading the app alone is not a passing check.
 6. Use writable caches as needed, without deleting existing caches. Reuse existing
    authentication without requesting or printing secrets. Report concrete platform,
    permission or dependency blockers instead of changing locks to bypass them.

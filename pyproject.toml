@@ -28,10 +28,9 @@ simulation = [
     "genesis-world==1.4.3",
     "imgui-bundle>=1.92.601", # both genesis-plugin and newton
     "lerobot[dataset,viz]>=0.6.1",
-    "pytest>=9.0.3",
 ]
 
-workflow-dev = ["pytest>=9,<10", "ruff>=0.14", "grpcio-tools>=1.80", "pyyaml>=6"]
+workflow-dev = ["ruff>=0.14", "grpcio-tools>=1.80", "pyyaml>=6"]
 
 [tool.uv]
 default-groups = ["simulation"]
@@ -45,8 +44,6 @@ agentic-robotic = [
 dev = [
     "ruff>=0.14",
     "grpcio-tools>=1.80.0",
-    "pytest-forked>=1.6.0",
-    "pytest-xdist>=3.8.0",
 ]
 # Go2 quadruped demo (go2_policy_runner / OnPolicyRunner); lightweight vs. full train stack
 go2 = ["rsl-rl-lib==2.2.4"]
@@ -94,9 +91,6 @@ unisis = [
 ]
 
 "unisis.workflows.policies.proto" = ["*.proto"]
-
-[tool.pytest.ini_options]
-markers = ["integration: requires optional simulation or training dependencies"]
 
 [tool.ruff]
 respect-gitignore = true

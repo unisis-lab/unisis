@@ -11,7 +11,7 @@ Declarative evaluation (success, safety, stages) plus optional scene materializa
 | 3 — Sub-templates | Human-maintained reusable patterns (above raw YAML) | `unisis/validation/subtemplates/*.yaml`, `subtemplate_registry.py` |
 | 4 — YAML | Executable bundle consumed by `load_bundle` / `ValidationEngine` | `spec.py`, `engine.py` (unchanged contract) |
 
-**Agent** (`unisis.validation.agent.ValidationScenarioAgent`): **two LLM rounds** — (1) plan JSON (`task_definition`, unique `task_name`, mesh, sub-template, vs **full catalog** dedup) — (2) executable `bundle` JSON only; round 2 must copy plan `task_definition` / `task_name` verbatim. Set **`UNISIS_AGENT_VERBOSE=1`** or **`--verbose`** to print full SYSTEM / USER / raw response each round to stderr. Requires `UNISIS_LLM_*`. CLI: `benchmarks/tactile_benchmark_mini/scripts/run_validation_agent.py`.
+**Agent** (`unisis.validation.agent.ValidationScenarioAgent`): **two LLM rounds** — (1) plan JSON (`task_definition`, unique `task_name`, mesh, sub-template, vs **full catalog** dedup) — (2) executable `bundle` JSON only; round 2 must copy plan `task_definition` / `task_name` verbatim. Set **`UNISIS_AGENT_VERBOSE=1`** or **`--verbose`** to print full SYSTEM / USER / raw response each round to stderr. Requires `UNISIS_LLM_*`. Use the Python API to supply your own bundle and asset directories.
 
 Authoring aids: `reference_default_template.yaml`, `template_conventions.md`.
 
@@ -37,11 +37,11 @@ These fields do not change `evaluate_trajectory` semantics.
 
 Set environment variables (do not commit keys):
 
-- `UNISIS_LLM_API_KEY` — required for the agent CLI
+- `UNISIS_LLM_API_KEY` — required for the agent
 - `UNISIS_LLM_BASE_URL` — default `https://api.openai.com/v1`; DashScope compatible: `https://dashscope.aliyuncs.com/compatible-mode/v1`
 - `UNISIS_LLM_MODEL` — e.g. `qwen-plus` or your OpenAI model id
 - `UNISIS_LLM_TIMEOUT_S` — optional, default `120`
-- `UNISIS_AGENT_VERBOSE` — set to `1` / `true` to log full LLM I/O to stderr (same as CLI `--verbose`)
+- `UNISIS_AGENT_VERBOSE` — set to `1` / `true` to log full LLM I/O to stderr
 
 See `unisis/ai.example.yaml`.
 
@@ -56,10 +56,10 @@ Trajectory steps should include `tracked_entity_id` when applicable (see main RE
 
 ## Tactile units
 
-Primitive names such as `tactile.max_norm_any` are **not** Newtons. They aggregate displacement norms from the simulator (see `benchmarks/tactile_benchmark_mini/README.zh-CN.md`).
+Primitive names such as `tactile.max_norm_any` are **not** Newtons. They aggregate displacement norms from the simulator.
 
 ## Scene YAML (`scene:` block)
 
 - `entities`, `sensors`, `camera`, `sim_options`, `rigid_options`, `create_scene`
 
-Examples: `benchmarks/tactile_benchmark_mini/bundles/`.
+Authoring reference: [scene_yaml_full_reference.zh-CN.yaml](scene_yaml_full_reference.zh-CN.yaml).

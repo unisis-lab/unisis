@@ -78,18 +78,11 @@ selected endpoint rather than silently replacing it or repeating stateful action
 
 ```bash
 uv sync --locked --no-default-groups --group workflow-dev --extra rpc
-uv run --no-default-groups --group workflow-dev --extra rpc pytest tests/workflows -m 'not integration' -q
 uv run --no-default-groups --group workflow-dev --extra rpc python -m grpc_tools.protoc -I . --python_out=. --grpc_python_out=. unisis/workflows/policies/proto/policy.proto
-```
-
-Core tests cover native collection, fine-tuning, rollout semantics, local RPC and process cleanup. For native LIBERO adapter checks after synchronizing its profile:
-
-```bash
-uv run --locked --project profiles/libero pytest tests/workflows/test_tasks.py -q
 ```
 
 ## Migration provenance
 
-Imported from `embosys/unisis-harness` at `bb255c9af2eb3fa15074b4fb4c01cf6aabc8e87c`, including its working-tree cancellation fixes in collection, rollout and policy RPC, and their regression tests. The source checkout was not modified. Research papers, output datasets/checkpoints, screenshots, generated Unity assets, local environments and historical review artifacts are not part of this code migration.
+Imported from `embosys/unisis-harness` at `bb255c9af2eb3fa15074b4fb4c01cf6aabc8e87c`, including its working-tree cancellation fixes in collection, rollout and policy RPC, and their regression tests at the time of migration. The regression suite is no longer shipped in this repository. The source checkout was not modified. Research papers, output datasets/checkpoints, screenshots, generated Unity assets, local environments and historical review artifacts are not part of this code migration.
 
 The source project's historical tiny-budget training runs establish that its earlier pipeline executed; they are not validation of this migration or evidence of improved policy performance. Migration checks are reported in the PR.

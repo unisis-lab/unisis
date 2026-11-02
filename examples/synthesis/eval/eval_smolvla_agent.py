@@ -31,11 +31,8 @@ checks (no primitive checks and no LIBERO goal check). Disable it with:
 
 When checking is disabled, episodes still run and videos can still be recorded,
 but ``success`` and ``pc_success`` are written as JSON ``null``. Legacy Agent
-scripts without ``SUBTASKS_JSON`` can be evaluated with ``--no-check-agent`` or
-repaired first:
-
-    uv run python examples/synthesis/agent/repair_agent_script_subtasks.py \
-        path/to/legacy.py
+scripts without ``SUBTASKS_JSON`` can be evaluated with ``--no-check-agent``.
+To report success, provide explicit subtask definitions in the script.
 
 The Agent scene does not define the policy's main camera. ``--camera-pos`` and
 ``--camera-lookat`` are therefore required. A wrist camera is attached to the
@@ -479,9 +476,8 @@ def load_agent_task(
         subtasks = parsed
     if require_subtasks and not subtasks:
         raise ValueError(
-            f"{script_path} does not contain usable SUBTASKS_JSON. Repair it with: "
-            "uv run python examples/synthesis/agent/"
-            f"repair_agent_script_subtasks.py {script_path}"
+            f"{script_path} does not contain usable SUBTASKS_JSON. "
+            "Provide explicit subtask definitions or use --no-check-agent."
         )
     return AgentTaskSpec(
         task_script=script_path,

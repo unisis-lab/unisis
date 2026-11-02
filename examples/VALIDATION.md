@@ -1,6 +1,8 @@
 # Examples 整理与覆盖验证
 
 2026-10-29，本轮目标是让入口、依赖、资源和运行条件清楚可辨。
+本文保留当时的验证记录；独立回归测试、旧触觉 benchmark、物理性能实验和批量实验工具已移除，
+历史测试结果不代表当前版本可复跑的测试套件。
 目录迁移见 [索引](README.md#路径迁移)。以下区分静态检查、命令启动、
 真实引擎运行和完整任务成功；不同层级不能互相替代。
 
@@ -64,7 +66,7 @@ Genesis 1.4.3 CPU 实际运行，原断言保持有效：
    保持已有实体与相机绑定，并读取文件中记录的物理步数。示例恢复到第 35 步，位置误差在 1e-4 内。
 2. `genesis_backend_state_g`：整场无状态重置将 Unisis 步数归零；自定义快照恢复捕获的计数。
 
-相关回归 `tests/test_backend_state.py` 与 `tests/test_reset_scene_pose.py`：
+当时的状态恢复回归：
 **10 passed**。覆盖位置恢复、控制力恢复、场景和实体身份保持、恢复后的下一步位置、
 再次捕获的计数以及 `sync_step_count=False`。原始覆盖报告的 318 项结果属于此前整理批次。
 新增日志为 `engine-checkpoint-fixed.log`、`engine-backend-state-fixed.log` 和
@@ -86,15 +88,9 @@ checkpoint 恢复的计数取文件中各环境的最大物理步数；内存快
 ```bash
 git submodule update --init --depth 1 assets
 uv sync --locked --extra newton --extra dev
-uv run pytest -q tests/test_anyteleop_libero_entrypoints.py \
-  tests/test_example_asset_resolution.py tests/test_libero_migration_scripts.py \
-  tests/test_realsense* tests/test_lab_libero_object_basket.py \
-  tests/test_replay_cube_dataset.py tests/workflows \
-  -k 'not integration and not test_lab_libero_object_places_item_in_basket'
 uv run python -m examples.basic.stack_cubes_gnp -b g --cpu --no-client --steps 20
 uv run python -m examples.basic.stack_cubes_gnp -b n --cpu --no-client --steps 20
 uv run python -m examples.basic.so101_soft_contact_g --cpu --headless --frames 3 \
   --output output/examples_validation/so101.mp4
-uv run python -m examples.benchmarks.fluid_drop --gpu --steps 5 --particle-size 0.04
 uv run python -m examples.policies.so101_purple_die_lerobot_async --smoke
 ```

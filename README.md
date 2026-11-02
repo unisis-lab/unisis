@@ -24,8 +24,7 @@ English · <a href="README_cn.md">简体中文</a><br>
 [Download the full video (60s)](docs/media/unisis-overview.mp4?raw=true) · [Download the agent clip (20s)](docs/media/unisis-agent-dst.mp4?raw=true) · [Footage and validation notes](docs/media/readme_demo/overview/README.md)
 
 The 12-second loop highlights agent-generated scripts, grasping, multi-camera data and rendering.
-The full video is 60 seconds, with Chinese captions. The policy workflow segment shows configuration
-validation; it does not show a training or evaluation run.
+The full video is 60 seconds, with Chinese captions.
 
 ## Features and examples
 
@@ -124,6 +123,15 @@ only giving me instructions. Repository: https://github.com/unisis-lab/unisis
    Root uv sync includes the simulation group; use it only when that bundle fits
    my choice. Preserve lockfiles and existing environments; do not silently
    replace an environment with a different dependency selection.
+   If a selected scene needs assets, initialize the assets submodule from
+   https://github.com/unisis-lab/unisis-assets.git using the checked-out revision;
+   run git submodule sync -- assets before update and fetch its Git LFS files.
+   If my goal needs Unity rendering, check for an installed UnisisRenderApp first.
+   If absent, follow docs/rendering.md to download the app and Git LFS files from
+   https://github.com/unisis-lab/unisis-render-app.git into ../unisis-render-app,
+   reusing an existing checkout. Keep connections.yaml beside the app and match
+   its host/port to the backend. This is an optional separate app, not a submodule;
+   the current build is macOS-only. Report access/platform blockers if unavailable.
 5. Verify only the selected features, starting with cheap checks. For the CLI,
    check .venv-workflows/bin/unisis --help, capabilities and the relevant schemas
    and example configs. For an installed native LIBERO runtime, follow the guide's
@@ -131,6 +139,8 @@ only giving me instructions. Repository: https://github.com/unisis-lab/unisis
    documented minimal smoke check. Installing dependencies alone does not prove
    that rendering, a model, or an end-to-end workflow works. Do not download model
    weights or start training unless my selected task requires and authorizes it.
+   For Unity rendering, launch the app and check an actual backend connection
+   and synchronized scene; downloading the app alone is not a passing check.
 6. Use writable caches as needed, without deleting existing caches. Reuse existing
    authentication without requesting or printing secrets. Report concrete platform,
    permission or dependency blockers instead of changing locks to bypass them.
@@ -195,5 +205,9 @@ separate from the Genesis/Newton scene examples.
 - [Development](docs/development.md) — formatting and generated protocol bindings.
 
 Examples involving robot models, learned policies or hardware need the resources
-listed at their entrypoints. Unity rendering requires a separate renderer build;
+listed at their entrypoints. For Unity rendering, install **UnisisRenderApp** from
+[unisis-lab/unisis-render-app](https://github.com/unisis-lab/unisis-render-app)
+if absent; see the [download and connection steps](docs/rendering.md#unisisrender--unity).
+The optional app stays in a separate checkout (normally `../unisis-render-app`),
+not a submodule. The current build is for macOS; public repository access is planned.
 Newton entity-attached cameras are not yet supported.

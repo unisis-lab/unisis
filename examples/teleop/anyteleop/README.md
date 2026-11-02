@@ -133,13 +133,10 @@ built camera bindings, use (substitute your `uv` executable if necessary):
 ```bash
 uv pip install --python .venv/bin/python -e ../Paper/24-ndgl-master/external/dex-retargeting
 bash examples/teleop/anyteleop/run_anyteleop_realsense_franka_genesis_pcb_cylinder.sh --check-deps
-.venv/bin/python -m pytest tests/test_anyteleop_realsense_franka_genesis.py -q
-UNISIS_ANYTELEOP_INTEGRATION=1 .venv/bin/python -m pytest tests/test_anyteleop_franka_grasp_integration.py -s
 ```
 
-The integration test uses known pose inputs and the real upstream gripper
-retargeter to check physical lift and release. It does **not** measure human
-teleoperation success. For a bounded camera/physics plumbing check:
+For a bounded camera/physics plumbing check (not a measurement of human
+teleoperation success):
 
 ```bash
 bash examples/teleop/anyteleop/run_anyteleop_realsense_franka_genesis_pcb_cylinder.sh --no-viewer --no-preview --duration 10

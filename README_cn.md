@@ -24,7 +24,7 @@
 [下载完整视频（60 秒）](docs/media/unisis-overview.mp4?raw=true) · [下载 Agent 操作快剪（20 秒）](docs/media/unisis-agent-dst.mp4?raw=true) · [素材与验证说明](docs/media/readme_demo/overview/README.md)
 
 上方是 12 秒循环预览：Agent 生成脚本、机械臂抓取、多视角数据和渲染对比。
-完整视频 60 秒，配有中文字幕；策略部分仅做配置校验，未运行训练或评估。
+完整视频 60 秒，配有中文字幕。
 
 ## 功能与示例
 
@@ -110,12 +110,22 @@ Unisis 在 Genesis 中执行脚本，最后检查罐头是否落在篮子内；U
    不要将 CLI 的 UV_PROJECT_ENVIRONMENT 覆盖值带入 profile 命令，
    不要合并各 profile 的虚拟环境。根目录 uv sync 包含 simulation 依赖组，
    仅在符合我的选择时使用。保留锁文件和已有环境，不要悄悄换成另一套依赖组合。
+   场景需要资源时，从 https://github.com/unisis-lab/unisis-assets.git
+   初始化 assets 子模块并保持主仓库固定的提交；更新前执行
+   git submodule sync -- assets，并获取 Git LFS 实体文件。
+   如果目标需要 Unity 渲染，先检查是否已安装 UnisisRenderApp；未安装时按
+   docs/rendering.md 从 https://github.com/unisis-lab/unisis-render-app.git
+   下载应用及 Git LFS 文件到 ../unisis-render-app，已有仓库则复用。
+   connections.yaml 必须放在应用旁边，host/port 与后端一致。
+   渲染器是独立的可选应用，不是子模块；当前预构建版本仅支持 macOS。
+   仓库尚未公开或平台不支持时，报告具体阻碍。
 5. 只验证所选功能，从低成本检查开始。CLI 检查包括
    .venv-workflows/bin/unisis --help、capabilities、相关 schema 和示例配置。
    对已安装的原生 LIBERO runtime，按指南执行 reset/render/step 检查
    （macOS 使用 MUJOCO_GL=glfw）；其他引擎运行其文档中的最小冒烟检查。
    安装成功不等于渲染、模型或端到端工作流已经可用。
    除非所选任务需要且已获授权，不要下载模型权重或启动训练。
+   Unity 渲染还要启动应用，检查真实后端连接与场景同步，不能只检查下载成功。
 6. 按需使用可写缓存，不要删除已有缓存。复用现有认证，不要索取或打印密钥。
    如有平台、权限或依赖阻碍，报告具体原因，不要修改锁文件绕过问题。
    最后报告安装路径、实际执行的检查与结果、尚未验证的部分，
@@ -176,4 +186,8 @@ profiles、策略进程、配置与数据约定见[工作流指南](docs/workflo
 - [开发说明](docs/development.md)：格式化与协议代码生成。
 
 涉及机器人模型、学习策略或硬件的示例，需要准备各入口列出的资源。
-Unity 渲染需要单独的渲染器应用；Newton 暂不支持挂载在实体上的相机。
+需要 Unity 渲染但尚未安装 **UnisisRenderApp** 时，统一从
+[unisis-lab/unisis-render-app](https://github.com/unisis-lab/unisis-render-app)
+下载，按[渲染指南](docs/rendering.md#unisisrender--unity)安装并连接。
+它作为独立可选仓库放在 `../unisis-render-app`，不做子模块；当前预构建版本
+支持 macOS，仓库计划公开。Newton 暂不支持挂载在实体上的相机。

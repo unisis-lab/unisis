@@ -1,6 +1,6 @@
 # Agent 使用手册
 
-本文档介绍已有 Agent 脚本的检查、修复、数据集录制与回放，以及 SmolVLA 评估。
+本文档介绍已有 Agent 脚本的单任务执行、数据集录制与回放，以及 SmolVLA 评估。
 
 所有命令都应在仓库根目录执行：
 
@@ -14,9 +14,8 @@ cd <EXAMPLE_REPO_ROOT>
 | --- | --- |
 | `<EXAMPLE_SCENE_YAML>` | 场景的 `scene.yaml` |
 | `<EXAMPLE_SCENE_DIR>` | 包含 `scene.yaml` 的场景目录 |
-| `<EXAMPLE_SCENES_DIR>` | 包含多个场景目录的根目录 |
 | `<EXAMPLE_TASK>` | 自然语言任务描述 |
-| `<EXAMPLE_AGENT_SCRIPT>` | Agent 生成的 `latest.py` 或修复脚本 |
+| `<EXAMPLE_AGENT_SCRIPT>` | Agent 生成的 `latest.py` |
 | `<EXAMPLE_DATASET_ROOT>` | 一个本地 LeRobot 数据集目录 |
 | `<EXAMPLE_REPO_ID>` | LeRobot repo id，例如 `namespace/task_name` |
 | `<EXAMPLE_POLICY_PATH>` | checkpoint 或其 `pretrained_model` 目录 |
@@ -25,9 +24,9 @@ cd <EXAMPLE_REPO_ROOT>
 推荐工作流：
 
 1. 准备已有 Agent script 及其对应场景。
-2. 老脚本缺少 `SUBTASKS_JSON` 时先运行修复脚本。
+2. 确认脚本含有 `SCENE_YAML`、`TASK_TEXT` 和最终态检查所需的 `SUBTASKS_JSON`。
 3. 用 `check_agent_script.py` 验证脚本执行和最终态检查。
-4. 先确认相机，再用 batch recorder 录制多个 episode。
+4. 先确认相机，再录制一个 episode 并检查结果。
 5. 用 dataset viewer 检查图像，用 replay 检查 action。
 6. 训练 policy 后用 `eval_smolvla_agent.py` 评估。
 
@@ -61,40 +60,6 @@ uv run python examples/synthesis/scene_yaml/load_scene_yaml.py \
 得到的 `--camera-pos`、`--camera-lookat` 和 `--camera-fov` 应同时用于数据
 集录制和 eval。
 
-## 修复旧 Agent script
-
-旧 script 没有保存 `SUBTASKS_JSON` 时，先尝试自动修复：
-
-```bash
-uv run python examples/synthesis/agent/repair_agent_script_subtasks.py \
-  <EXAMPLE_AGENT_SCRIPT>
-```
-
-默认在原文件旁生成：
-
-```text
-<original-name>_repaired.py
-```
-
-自动模式只可靠支持纯 pick/place primitive 序列。混合任务需要显式提供 subtask
-JSON：
-
-```bash
-uv run python examples/synthesis/agent/repair_agent_script_subtasks.py \
-  <EXAMPLE_AGENT_SCRIPT> \
-  --subtasks-json <EXAMPLE_SUBTASKS_JSON> \
-  --output <EXAMPLE_REPAIRED_SCRIPT>
-```
-
-| 参数 | 作用 | 默认值 |
-| --- | --- | --- |
-| `--output` | 修复后的输出路径 | 原文件旁的 `_repaired.py` |
-| `--subtasks-json` | 无法自动推断时提供 subtask 列表 | 不提供，尝试自动推断 |
-| `--force` | 允许覆盖已存在的输出文件 | 关闭 |
-
-修复会补充 `SUBTASKS_JSON`、让 `run_task()` 返回 primitive results，并把
-`SCENE_YAML` 改写为相对于 script 的路径。
-
 ## 执行 script 并检查最终状态
 
 ```bash
@@ -124,57 +89,6 @@ LIBERO task-level goal checker。执行过程默认录制为 MP4；默认路径�
 | `--seed` | Genesis 随机种子 | `None` |
 | `--vis` | 显示 Genesis viewer | 关闭 |
 
-### 批量执行已生成的 Agent scripts
-
-batch runner 递归发现 `scene.yaml`，然后在每个
-scene 的 `agent` 目录下按 `--agent-run` 查找 `latest.py`。该参数既可以是完整目录名，
-也可以是公共前缀；存在多个匹配项时选择名称排序最新的目录：
-
-```bash
-uv run python examples/synthesis/agent/check_agent_script_batch.py \
-  --scenes-dir <SCENES_DIR> \
-  --agent-run <AGENT_RUN_DIR_NAME> \
-  --batch-dir <BATCH_OUTPUT_DIR> \
-  --seed 0
-```
-
-输出结构：
-
-```text
-<BATCH_OUTPUT_DIR>/
-├── videos/<scene-name>.mp4
-├── results/<scene-name>.json
-├── logs/<scene-name>.log
-└── agent_check_results.json
-```
-
-`agent_check_results.json` 不会覆盖已有的 `summary.json`。它会在
-每个 scene 完成后持续更新，包含成功/失败数量、缺失的
-`latest.py`、失败 subtask 的 action/instruction/reason/evaluation，以及进程异常时的
-日志末尾。batch 默认同样会在 YAML 缺少 plane 时补 ground；如需关闭可在末尾传
-`-- --no-add-ground`。其他单任务检查参数也可以放在 `--` 后，例如：
-
-```bash
-uv run python examples/synthesis/agent/check_agent_script_batch.py \
-  --scenes-dir <SCENES_DIR> \
-  --agent-run <AGENT_RUN_DIR_NAME> \
-  --batch-dir <BATCH_OUTPUT_DIR> \
-  --seed 0 \
-  -- --camera-res 1920 1080 --record-fps 30
-```
-
-| 参数 | 作用 | 默认值 |
-| --- | --- | --- |
-| `--scenes-dir` | 递归寻找 `scene.yaml` 的根目录 | 必填 |
-| `--agent-run` | `agent` 下的完整目录名或公共前缀；多项匹配时选择名称最新项 | 必填 |
-| `--batch-dir` | 已有实验 batch 目录；检查产物写入其中且不覆盖 `summary.json` | 必填 |
-| `--seed` | 所有场景使用的 Genesis seed | `0` |
-| `--max-scenes` | 只运行排序后的前 N 个场景 | 不限制 |
-| `--scene-range` | 运行排序后 1-based 的 `X-Y` 范围 | 不限制 |
-| `--stop-on-error` | 第一次失败或缺文件时停止 | 关闭 |
-| `--dry-run` | 只打印发现结果和命令 | 关闭 |
-| `--overwrite` | 允许覆盖该目录中已有的检查产物 | 关闭 |
-
 ## 录制 Agent 数据集
 
 ### 录制一个 episode
@@ -194,108 +108,6 @@ uv run python examples/synthesis/agent/record_agent_dataset.py \
 
 ```text
 <EXAMPLE_DATASET_OUTPUT_DIR>/<EXAMPLE_REPO_ID>
-```
-
-### 批量录制多个 episode
-
-推荐使用 batch recorder，每个 episode 启动一个独立进程：
-
-```bash
-uv run python examples/synthesis/agent/record_agent_dataset_batch.py \
-  <EXAMPLE_AGENT_SCRIPT> \
-  --episodes 10 \
-  --repo-id <EXAMPLE_REPO_ID> \
-  --output-dir <EXAMPLE_DATASET_OUTPUT_DIR> \
-  --camera-pos <EXAMPLE_X> <EXAMPLE_Y> <EXAMPLE_Z> \
-  --camera-lookat <EXAMPLE_X> <EXAMPLE_Y> <EXAMPLE_Z> \
-  --camera-fov 40 \
-  --camera-res 256 256
-```
-
-| 参数 | 作用 | 默认值 |
-| --- | --- | --- |
-| `--episodes` | batch 独立录制的 episode 数 | `1` |
-| `--repo-id` | LeRobot repo id | `record_data/agent__<script-name>` |
-| `--repo-namespace` | 没传 `--repo-id` 时使用的 namespace | `record_data` |
-| `--output-dir` | 本地数据集输出根目录 | `output/agent_datasets` |
-| `--record-hz` | 采样频率和 LeRobot FPS，必须为正整数 | `10` Hz |
-| `--camera-res` | 数据集图像的 `WIDTH HEIGHT` | `256 256` |
-| `--cameras` | 逗号分隔的相机：`front,wrist,top,none` | `front,wrist` |
-| `--camera-pos` | front camera 世界坐标；录制 front 时必填 | 无 |
-| `--camera-lookat` | front camera look-at 点；录制 front 时必填 | 无 |
-| `--camera-fov` | front camera 视场角 | `40` 度 |
-| `--resume` | 追加到已有数据集；batch 后续 episode 会自动追加 | 关闭 |
-| `--seed` | 传给每次 Agent script 的 Genesis seed | `None` |
-| `--vis` | 录制时显示 Genesis viewer | 关闭 |
-| `--load-yaml-sensors` | 加载 scene YAML 自带 sensor | 关闭 |
-| `--add-ground` | 加载场景时添加默认 Genesis ground plane | 关闭 |
-
-录制与 eval 必须使用相同的 front camera position、look-at、FOV、分辨率和控制
-频率。`--vis` 显示的是 Genesis viewer，不等于 front/wrist 数据集画面。
-
-### 自动发现并批量录制生成场景
-
-`record_generated_scenes_dataset.py` 用于按 Agent run 前缀自动发现多个生成场景，
-并为每个场景调用 `record_agent_dataset_batch.py`。它会在每个
-`<room>/<scene>/agent/` 目录下寻找以指定前缀开头且包含 `latest.py` 的目录；
-如果同一场景有多个匹配项，选择目录名字典序最新的一项。
-
-仓库内的 Shell 入口默认处理 `living_room`、`meeting_room` 和 `office`，每类
-30 个场景、每场景 10 个 episode，并同时录制 3 个场景。该 Shell 入口默认传入
-`--add-ground`，为每个场景添加 Genesis ground plane：
-
-```bash
-# 先确认是否发现了预期的 90 个场景及对应 Agent 脚本
-bash examples/synthesis/agent/record_generated_scenes_dataset.sh --dry-run
-
-# 开始录制
-bash examples/synthesis/agent/record_generated_scenes_dataset.sh
-```
-
-可通过环境变量覆盖常用配置：
-
-```bash
-SCENES_ROOT="output/111生成的场景/Codex-restriction" \
-AGENT_RUN_PREFIX="full-deepseek-v4-pro-qwen3.7-plus-sr10-pr20-s0-t20260720" \
-EPISODES=10 \
-JOBS=3 \
-OUTPUT_DIR="output/agent_datasets/record_data" \
-bash examples/synthesis/agent/record_generated_scenes_dataset.sh
-```
-
-默认数据集布局为：
-
-```text
-output/agent_datasets/record_data/
-└── <AGENT_RUN_PREFIX>/
-    ├── 001_living_room/
-    ├── 001_meeting_room/
-    └── 001_office/
-```
-
-场景 YAML 未配置 `camera` 时，front camera 回退为
-`pos=(3.5, 0.0, 2.5)`、`lookat=(0.0, 0.0, 0.5)`、`fov=40`；默认仍录制
-`front,wrist`，分辨率为 `256 256`。`JOBS` 控制同时运行的场景数，每个场景
-内部的 episode 仍然顺序执行。建议先从 `JOBS=3` 开始，避免多个 Genesis
-进程过度争抢 CPU 和内存。
-
-录制期间会持续更新
-`<OUTPUT_DIR>/<AGENT_RUN_PREFIX>/recording_results.json`，其中简要记录每个
-scene 的 `pending`、`running`、`success` 或 `failed` 状态、脚本路径、数据集路径
-和子进程退出码。
-
-默认要求每个 room 找到 30 个匹配场景，否则在开始录制前退出。需要允许不完整
-集合时，可追加 `--allow-incomplete`。Python 入口还可以直接配置 room 和场景数量：
-
-```bash
-uv run python examples/synthesis/agent/record_generated_scenes_dataset.py \
-  <EXAMPLE_SCENES_ROOT> \
-  <EXAMPLE_AGENT_RUN_PREFIX> \
-  --rooms living_room meeting_room office \
-  --scenes-per-room 30 \
-  --episodes 10 \
-  --jobs 3 \
-  --output-dir output/agent_datasets/record_data
 ```
 
 ### 聚合多个任务的数据集
@@ -412,7 +224,7 @@ uv run --with 'lerobot[smolvla]>=0.6.1' python examples/synthesis/eval/eval_smol
 | `--policy.empty-cameras` | 覆盖 SmolVLA empty camera 数 | 使用 checkpoint 配置 |
 | `--policy.chunk-size` | 覆盖生成 action chunk 长度 | 使用 checkpoint 配置 |
 | `--policy.n-action-steps` | 每次推理后实际执行多少个 queued action | 使用 checkpoint 配置 |
-| `--task-script` | Agent `latest.py` 或 repaired script | 必填 |
+| `--task-script` | Agent `latest.py` | 必填 |
 | `--task-text` | 覆盖 script 中的 `TASK_TEXT` | 不覆盖 |
 | `--eval.n-episodes` | eval episode 数 | `10` |
 | `--eval.batch-size` | 兼容参数；Genesis 只支持 `1` | `1` |
@@ -463,20 +275,3 @@ uv run --with 'lerobot[smolvla]>=0.6.1' python examples/synthesis/eval/eval_smol
 首次排查建议不要覆盖 `--policy.chunk-size` 和
 `--policy.n-action-steps`，先严格使用 checkpoint 的训练配置。确认正常后，可以只
 减小 `n-action-steps` 来提高重新推理频率。`max-steps` 应覆盖完整示范长度。
-
-## 批量评估入口
-
-`eval_smolvla_agent.sh` 将参数转发给批量评估器，不预设 GPU、场景编号或模型目录。
-从仓库根目录运行，并按自己的资源填写：
-
-```bash
-CUDA_VISIBLE_DEVICES=0 bash examples/synthesis/eval/eval_smolvla_agent.sh \
-  --scenes-root /path/to/scenes \
-  --scene-group living_room --scene-ids 2 3 \
-  --agent-run-prefix YOUR_RUN_PREFIX \
-  --policy-checkpoint-root /path/to/checkpoints \
-  --checkpoint-steps 10000 20000 \
-  --env.max-parallel-tasks 1 --dry-run
-```
-
-确认解析出的任务和模型路径后去掉 `--dry-run`。

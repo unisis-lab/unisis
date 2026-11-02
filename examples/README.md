@@ -17,7 +17,6 @@
 | 用键盘或 LLM 控制 | [teleop/agentic/](teleop/agentic/README.md) | 键盘模式无需 LLM；AI 模式另配模型 |
 | 运行原生 LIBERO 评估、采集、微调 | [workflows 配置与运行说明](../docs/workflows/README.md) | 独立运行环境和策略模型 |
 | 调用学习策略 | [policies/](policies/README.md) | 可先跑无模型的 mock smoke |
-| 检查物理行为和性能 | [benchmarks/](benchmarks/README.md) | 对应后端；部分用例需要 GPU |
 
 默认 `uv sync` 安装 Genesis 和 LeRobot 录制/可视化依赖。
 Newton 另用 `uv sync --extra newton`；模型依赖按各入口说明安装。
@@ -39,7 +38,6 @@ Newton 另用 `uv sync --extra newton`；模型依赖按各入口说明安装。
 | [lab/](lab/README.md) | 共享实验室场景和本地资源，主要是 YAML，不是 Python 入口 |
 | `workflows/` | 原生 LIBERO 评估、策略采集、微调的 JSON 配置，由 `unisis` CLI 读取 |
 | [policies/](policies/README.md) | 学习策略服务与异步客户端；训练和评估仍按场景归入 synthesis / workflows |
-| `benchmarks/` | 物理验收、接触行为和性能测量；长时间操作验证放 `manipulation/` |
 
 维护时遵循以下约定：
 
@@ -60,7 +58,6 @@ Newton 另用 `uv sync --extra newton`；模型依赖按各入口说明安装。
 | 模块 | 用途 / 前提 |
 | --- | --- |
 | `examples.robot.h1_walk_g` | H1 策略展示，支持 `-b g` / `-b n` |
-| `examples.robot.check_h1_policy` | 用合成观测检查 H1 checkpoint，无需仿真 |
 | `examples.robot.h1_native_n` | 原生 Newton 对照，需要 `newton` extra |
 | `examples.robot.g1_29dof_walk_n` | G1 TorchScript 策略 |
 | `examples.robot.g1_gr00t_walk_gnp` | GR00T WholeBodyControl ONNX 策略，需要 `onnxruntime` |
@@ -99,7 +96,6 @@ Franka 键盘控制使用上表的 `examples.teleop.agentic.keyboard_teleop`。
 | `learning/`、`inference/` | `policies/` |
 | `newton/franka_cable_keyboard_teleop.py` | `teleop/keyboard/franka_cable_keyboard_teleop.py` |
 | `synthesis/API/` | `synthesis/primitives/` |
-| `synthesis/demo/*_test.py`、`benchmark_franka_libero_object_basket_demo.py` | [benchmarks/manipulation/](benchmarks/manipulation/README.md) |
 | `teleop/{realsense,anyteleop}/LIBERO/` | 对应目录下的 `libero/`，模块 import 同样改为小写 |
 
 Franka 场景统一使用 `file_preset: franka`，不再复制缺少网格的 XML。

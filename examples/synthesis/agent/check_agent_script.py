@@ -2,7 +2,7 @@
 
 Example:
     uv run python examples/synthesis/agent/check_agent_script.py \
-        output/new_generate_scene/002_living_room/agent/20260711_180450/latest.py \
+        path/to/agent/latest.py \
         --vis
 
 The recording is saved under ``output/agent_script_check_recordings`` by

@@ -10,9 +10,6 @@ dependencies = [
   "av>=15,<16",
 ]
 
-[dependency-groups]
-dev = ["pytest>=8,<10"]
-
 [tool.uv.sources]
 unisis = {path = "../..", editable = true}
 

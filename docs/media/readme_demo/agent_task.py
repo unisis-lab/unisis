@@ -1,14 +1,12 @@
 """Recorder-invoked alphabet soup pick-and-place using physical primitives."""
 
-from examples.benchmarks.manipulation.validate_alphabet_soup_basket import (
-    check_alphabet_soup_in_basket,
-)
 from examples.synthesis.demo.franka_alphabet_soup_basket_demo import (
     ALPHABET_SOUP_GRASP_KWARGS,
     ALPHABET_SOUP_NAME,
     BASKET_CONTAIN_REGION,
     BASKET_NAME,
     BASKET_PLACEMENT_KWARGS,
+    check_alphabet_soup_in_basket,
 )
 from unisis.synthesis.utils import (
     close_gripper,
