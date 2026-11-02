@@ -1,10 +1,10 @@
 <h1 align="center">Unisis</h1>
 
-<p align="center"><strong>Give your agent a world to act in.</strong></p>
+<p align="center"><strong>Robot simulation, task execution and data collection.</strong></p>
 
 <p align="center">
-Build a scene. Put a robot to work. Capture what happens.<br>
-A simulation workspace for robot scenes, task execution, teleoperation, and data collection.
+Configure scenes with Python or YAML, control robots with scripts or teleoperation,<br>
+and save camera images and actions as LeRobot datasets.
 </p>
 
 <p align="center">
@@ -17,22 +17,49 @@ English · <a href="README_cn.md">简体中文</a><br>
 
 ---
 
+## Unisis in 60 seconds
+
+[![Unisis overview: scenes, robot control, task execution, data collection, visualization and policy workflows](docs/media/unisis-overview.poster.png)](docs/media/unisis-overview.mp4)
+
+[▶ Watch the overview](docs/media/unisis-overview.mp4) · [Agent session clip (20s)](docs/media/unisis-agent-dst.mp4) · [Footage and validation notes](docs/media/readme_demo/overview/README.md)
+
+The video shows object collisions, arm control, a pick-and-place task and three-camera recording.
+60 seconds, with Chinese captions. The policy workflow segment shows configuration
+validation; it does not show a training or evaluation run.
+
+## Features and examples
+
+Write task scripts yourself or have a coding agent call the existing grasping and
+placement functions. Teleoperation examples support keyboard and camera input.
+UnisisRender displays the synchronized scene.
+
+| Capability | Concrete example | What you can inspect or produce |
+| --- | --- | --- |
+| **Build scenes** | [YAML lab scenes](examples/lab/README.md), [basic physics examples](examples/README.md) | Configure robots, objects and cameras; run supported scenes in Genesis or Newton |
+| **Execute tasks** | [Grasping and placement](examples/synthesis/demo/README.md), [agent-generated task](docs/media/readme_demo/agent_task.py) | Inspectable Python manipulation sequences and goal checks |
+| **Teleoperate robots** | [Franka keyboard control](examples/teleop/agentic/README.md), [camera and body tracking](examples/teleop/README.md) | Control end-effector position, orientation and gripper; device requirements depend on the example |
+| **Collect and replay** | [LeRobot recording starter](examples/basic/record_lerobot_g.py), [task recording and replay](examples/synthesis/README.md) | Save camera observations and actions, and inspect recorded task trajectories |
+| **Run policy experiments** | [Native LIBERO → collection → SmolVLA fine-tuning → evaluation](docs/workflows/README.md) | Datasets, model checkpoints and evaluation records; requires the relevant runtimes and models |
+| **Observe and debug** | [UnisisRender and scene cameras](docs/rendering.md) | Synchronized rendering and RGB / depth observations |
+
+Scene simulation uses Genesis / Newton; native LIBERO policy experiments use a
+separate MuJoCo runtime. The current fine-tuning workflow targets native LIBERO
+data; it does not automatically turn arbitrary custom scenes into training tasks.
+See the [example index](examples/README.md) and [validation coverage](examples/VALIDATION.md)
+for prerequisites and checks actually run.
+
 ## “Put the soup can in the basket.”
 
-A useful agent needs more than an answer. It needs a place to try the task.
+In this example, a Franka arm picks up a soup can and places it in the basket beside it.
 
-![A Franka arm reaches toward a soup can beside a basket in the UnisisRender laboratory scene](docs/media/unisis-render-scene.webp)
+<p align="center"><sub>Genesis vs UnisisRender · same simulation and camera · 4× speed · 28 seconds</sub></p>
 
-<p align="center"><sub>Franka manipulation scene in UnisisRender · simulated environment · static capture</sub></p>
+[▶ Watch the comparison](docs/media/genesis-vs-unisisrender.mp4) · [Recording details](docs/media/readme_demo/comparison.md)
 
-**Describe the goal.** A coding agent reads the scene, selects existing manipulation
-primitives, and writes the Python task.
-
-**Let physics do the work.** Unisis executes the grasp, lift, and placement in Genesis.
-The task checks whether the can ends up inside the basket.
-
-**See what happened.** UnisisRender displays the synchronized scene. For data collection,
-Unisis can also record observations and actions through the LeRobot API.
+A coding agent reads the scene and writes a Python script using existing grasping,
+lifting and placement functions. Unisis runs the script in Genesis and checks
+whether the can is inside the basket. UnisisRender displays the motion;
+the LeRobot recording API can save observations and actions.
 
 [Read the generated task →](docs/media/readme_demo/agent_task.py) ·
 [Explore the scene →](examples/lab/franka_0_alphabet_soup_basket.yaml) ·
@@ -43,25 +70,10 @@ Unisis can also record observations and actions through the LeRobot API.
 
 In this example, the coding agent generates Python code that calls existing manipulation primitives.
 Unisis executes that code; the model does not produce an action at every physics step.
-You can also author task scripts directly. The screenshot shows the renderer; a complete
-motion recording is not yet published.
+You can also author task scripts directly. The video shows the same simulation in
+both renderers, with matched cameras and both recordings played at 4× speed.
 
 </details>
-
-## What can you do with Unisis?
-
-| Goal | Capability and entrypoint |
-| --- | --- |
-| Build simulation scenes | Run rigid-body and robot scenes with Genesis or Newton → [Examples](examples/README.md) |
-| Write robot tasks | Compose grasping, placement and stacking primitives in Python, including code generated by a coding agent → [Task synthesis](examples/synthesis/README.md) |
-| Teleoperate robots | Control robots through keyboard, camera and other inputs; each example lists its device requirements → [Teleoperation](examples/teleop/README.md) |
-| Observe and debug | View synchronized scenes in UnisisRender, or capture RGB and depth with scene cameras → [Rendering](docs/rendering.md) |
-| Collect learning data | Record observations and actions through the official LeRobot API → [Dataset recording](docs/getting-started.md#data-recording) |
-| Run policy experiments | Evaluate on native LIBERO, collect rollouts and fine-tune SmolVLA in isolated runtimes → [Workflows](docs/workflows/README.md) |
-
-Scene simulation uses Genesis / Newton; native LIBERO experiments use a separate
-MuJoCo runtime. Choose the installation for your goal and check each example's
-backend and resource requirements.
 
 ## Quickstart
 

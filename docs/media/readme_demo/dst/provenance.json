@@ -1,0 +1,47 @@
+{
+  "tool": "dst",
+  "launcher_version": "0.18.0",
+  "runtime_version": "0.2.1-rc.5",
+  "session_id": "feac8653-a570-49eb-9d43-6c32026b5d6c",
+  "task": "用 Unisis 创建三个彩色方块和一个下落的球，运行仿真并录制 6 秒视频。",
+  "terminal_capture": "Real PTY ANSI output; xterm/headless 6.0.0 decoding; glyph rendering and editorial cuts, not a desktop recording.",
+  "original_generated_script_sha256": "7ce680bf8d6c243c28ad2f33c2aeadf5a54e5daecaf7dac23efb95579fa19e3f",
+  "result": {
+    "success": true,
+    "physics_check_passed": true,
+    "simulation": {
+      "dt_s": 0.008333333333333333,
+      "steps_per_frame": 4,
+      "total_steps": 720,
+      "duration_s": 6,
+      "frame_time_mapping": "zero-based frame i: video PTS=i/30 s, physics time=(i+1)/30 s"
+    },
+    "ffprobe": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "codec_name": "h264",
+          "width": 960,
+          "height": 720,
+          "r_frame_rate": "30/1",
+          "avg_frame_rate": "30/1",
+          "duration": "6.000000",
+          "nb_frames": "180",
+          "nb_read_frames": "180"
+        }
+      ],
+      "format": {
+        "duration": "6.000000",
+        "size": "26108"
+      }
+    }
+  },
+  "raw_capture": "output/dst-demo/take3/terminal.cast; output/dst-demo/take4/terminal.cast",
+  "notes": [
+    "Session-local overlay omitted legacy Unisis domain plugins pointing to another checkout; default permission policy retained.",
+    "First simulation command hit cache sandbox restrictions; the same command received one-time approval and completed.",
+    "The same dst session resumed for final image and result verification; no second simulation run.",
+    "Waits, setup and failed attempts are omitted from the short edit; raw takes and logs retained."
+  ]
+}

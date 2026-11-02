@@ -1,10 +1,10 @@
 <h1 align="center">Unisis</h1>
 
-<p align="center"><strong>给 Agent 一个能动手的世界。</strong></p>
+<p align="center"><strong>机器人仿真、任务执行与数据采集。</strong></p>
 
 <p align="center">
-搭好场景，让机器人行动，记录每一次交互。<br>
-用于机器人场景搭建、任务执行、遥操作与数据采集的仿真工作空间。
+用 Python 或 YAML 配置场景，通过脚本或遥操作控制机器人，<br>
+将相机图像和动作保存为 LeRobot 数据集。
 </p>
 
 <p align="center">
@@ -17,21 +17,44 @@
 
 ---
 
+## 60 秒了解 Unisis
+
+[![Unisis 能力总览：场景、机器人控制、任务执行、数据采集、可视化与策略工作流](docs/media/unisis-overview.poster.png)](docs/media/unisis-overview.mp4)
+
+[▶ 观看完整介绍](docs/media/unisis-overview.mp4) · [Agent 操作快剪（20 秒）](docs/media/unisis-agent-dst.mp4) · [素材与验证说明](docs/media/readme_demo/overview/README.md)
+
+配置场景、控制机械臂、执行抓取任务，录制三路相机图像和动作。
+中文字幕，60 秒；策略部分仅做配置校验，未运行训练或评估。
+
+## 功能与示例
+
+任务可以自己写成 Python 脚本，也可以让编程 Agent 调用已有的抓取、放置函数。
+遥操作支持键盘和相机输入。UnisisRender 负责显示同步场景。
+
+| 能力 | 具体示例 | 可以看到或得到什么 |
+| --- | --- | --- |
+| **搭建场景** | [YAML 实验室场景](examples/lab/README.md)、[基础物理示例](examples/README.md) | 配置机器人、物体与相机，在 Genesis 或 Newton 中运行支持的场景 |
+| **执行任务** | [抓取与放置](examples/synthesis/demo/README.md)、[Agent 生成的任务](docs/media/readme_demo/agent_task.py) | 可检查的 Python 操作流程，以及任务目标检查结果 |
+| **遥操作机器人** | [Franka 键盘控制](examples/teleop/agentic/README.md)、[相机与体感输入](examples/teleop/README.md) | 控制末端位置、朝向和夹爪；不同输入方式按示例准备设备 |
+| **采集与回放** | [LeRobot 录制入门](examples/basic/record_lerobot_g.py)、[任务录制与回放](examples/synthesis/README.md) | 保存相机观测和动作，检查录制的任务轨迹 |
+| **运行策略实验** | [原生 LIBERO → 采集 → SmolVLA 微调 → 评估](docs/workflows/README.md) | 数据集、模型 checkpoint 与评估记录；需要对应运行环境及模型 |
+| **观察与调试** | [UnisisRender 与场景相机](docs/rendering.md) | 同步渲染画面与 RGB / 深度观测 |
+
+场景仿真使用 Genesis / Newton；原生 LIBERO 策略实验使用独立的 MuJoCo 运行时。
+当前微调流程面向原生 LIBERO 数据，不代表任意自建场景都能直接接入训练。
+各示例的运行条件及已验证范围见[示例索引](examples/README.md)与[覆盖验证](examples/VALIDATION.md)。
+
 ## “把汤罐头放进篮子。”
 
-让 Agent 理解指令之后，再给它一个可以实际执行、观察和验证的环境。
+这个示例让 Franka 抓起桌上的汤罐头，放进旁边的篮子。
 
-![UnisisRender 实验室场景：Franka 机械臂伸向汤罐头，旁边放着篮子](docs/media/unisis-render-scene.webp)
+<p align="center"><sub>Genesis 与 UnisisRender 同屏对比 · 同一次仿真、同一机位 · 4 倍速 · 28 秒</sub></p>
 
-<p align="center"><sub>UnisisRender 中的 Franka 操作场景 · 仿真环境 · 静态截图</sub></p>
+[▶ 观看对比视频](docs/media/genesis-vs-unisisrender.mp4) · [录制说明](docs/media/readme_demo/comparison.md)
 
-**说出目标。** 编程 Agent 读取场景，选择已有操作原语，生成 Python 任务代码。
-
-**交给物理仿真执行。** Unisis 在 Genesis 中运行抓取、抬升和放置动作，
-任务脚本检查罐头最终是否进入篮子。
-
-**看见动作的结果。** UnisisRender 展示同步的场景。需要采集数据时，
-Unisis 还可以通过 LeRobot API 录制观测与动作。
+编程 Agent 读取场景后生成 Python 脚本，调用已有的抓取、抬升和放置函数。
+Unisis 在 Genesis 中执行脚本，最后检查罐头是否落在篮子内；UnisisRender 同步显示动作。
+需要保存观测和动作时，可以接入 LeRobot 录制接口。
 
 [查看生成的任务 →](docs/media/readme_demo/agent_task.py) ·
 [查看场景 →](examples/lab/franka_0_alphabet_soup_basket.yaml) ·
@@ -42,23 +65,9 @@ Unisis 还可以通过 LeRobot API 录制观测与动作。
 
 这个示例中，编程 Agent 生成调用已有操作原语的 Python 代码，由 Unisis 执行；
 模型并不在每个物理步推理动作。你也可以直接编写任务脚本。
-上图展示渲染器画面，完整动作录屏尚未发布。
+视频展示同一次仿真在两种渲染器中的效果，统一机位，两侧均以 4 倍速播放。
 
 </details>
-
-## 用 Unisis 做什么？
-
-| 目标 | 能力与入口 |
-| --- | --- |
-| 搭建仿真场景 | 使用 Genesis 或 Newton 运行刚体与机器人场景 → [示例索引](examples/README.md) |
-| 编写机器人任务 | 用 Python 组合抓取、放置与堆叠原语，也可由编程 Agent 生成任务代码 → [任务合成](examples/synthesis/README.md) |
-| 遥操作机器人 | 通过键盘、相机等输入控制机器人，各示例列出所需设备 → [遥操作](examples/teleop/README.md) |
-| 观察与调试 | 在 UnisisRender 中查看同步场景，或通过场景相机采集 RGB 与深度 → [渲染指南](docs/rendering.md) |
-| 采集学习数据 | 通过官方 LeRobot API 录制观测与动作 → [数据录制](docs/getting-started.md#data-recording) |
-| 运行策略实验 | 在独立运行时中进行原生 LIBERO 评估、轨迹采集与 SmolVLA 微调 → [工作流指南](docs/workflows/README.md) |
-
-场景仿真使用 Genesis / Newton；原生 LIBERO 实验使用独立的 MuJoCo 运行时。
-按目标选择安装路径，各示例的后端与资源要求见对应文档。
 
 ## 快速开始
 
