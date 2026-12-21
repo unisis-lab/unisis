@@ -1,0 +1,73 @@
+scene:
+  offset: [4, 0, 0]
+  entities:
+  - id: 'table_main'
+    type: mesh
+    file: ../../assets/mesh_resource/lab/table_main.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [1.5906556844711304, 1.5906556844711304, 1.5906556844711304]
+    position: [0, 0, 0.4]
+  - id: franka
+    robot: true
+    robot_adapter: franka
+    robot_adapter_kwargs:
+      default_qpos: [ 0.0, -0.161, 0.0, -2.444, 0.0, 2.227, 0.785, 0.04, 0.04 ]
+    type: mjcf
+    material:
+      type: Rigid
+    file_preset: franka
+    position: [0, 0.4, 0.79]
+    rotation: [0.7071, 0, 0, -0.7071]
+    scale: 1.0
+  - id: 'table_computer'
+    type: mesh
+    file: ../../assets/mesh_resource/lab/table_computer.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [1.207061529159546, 1.207061529159546, 1.207061529159546]
+    position: [0, -0.9, 0.4]
+  - id: 'chair'
+    type: mesh
+    file: ../../assets/mesh_resource/lab/chair.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [0.6804698705673218, 0.6804698705673218, 0.6804698705673218]
+    position: [0, -1.3, 0.35]
+    rotation: [0, 0, 0, 1]
+  - id: 'monitor'
+    type: mesh
+    file: ../../assets/mesh_resource/lab/computer/monitor.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [0.5129927396774292, 0.5129927396774292, 0.5129927396774292]
+    position: [0, -0.7, 0.965]
+  - id: 'keyboard'
+    type: mesh
+    file: ../../assets/mesh_resource/lab/computer/keyboard.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [0.3604523539543152, 0.3604523539543152, 0.3604523539543152]
+    position: [0, -0.95, 0.8]
+  - id: 'mouse'
+    type: mesh
+    file: ../../assets/mesh_resource/lab/computer/mouse.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [0.11049340665340424, 0.11049340665340424, 0.11049340665340424]
+    position: [0.3, -0.95, 0.8]
+    rotation: [0, 0, 0, 1]
+  - id: 'case'
+    type: mesh
+    file: ../../assets/mesh_resource/lab/computer/case.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [0.3017244338989258, 0.3017244338989258, 0.3017244338989258]
+    position: [-0.4, -0.9, 0.15]

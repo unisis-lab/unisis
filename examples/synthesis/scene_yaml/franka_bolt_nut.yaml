@@ -1,0 +1,104 @@
+camera:
+  camera_pos: [0.872551, 0.907282, 0.394113]
+  camera_lookat: [0.293901, 0.091741, 0.386541]
+  camera_up: [-0.496139, 0.0, 0.868243]
+  camera_fov: 40.0
+
+sim_options:
+  dt: 0.002
+  substeps: 20
+
+rigid_options:
+  constraint_timeconst: 0.004
+
+create_scene:
+  show_viewer: true
+
+entities:
+  - id: franka
+    robot: true
+    robot_adapter: franka
+    robot_adapter_kwargs:
+      default_qpos: [ 0.0, -0.161, 0.0, -2.444, 0.0, 2.227, 0.785, 0.04, 0.04 ]
+      joint_kp: [ 9000, 9000, 7000, 7000, 4000, 4000, 4000, 100, 100 ]
+      joint_kv: [ 450, 450, 350, 350, 200, 200, 200, 10, 10 ]
+    type: mjcf
+    file_preset: franka
+    position: [ 0.0, 0.0, 0.0 ]
+    gravity_compensation: 1.0
+  - id: table
+    type: box
+    size: [ 0.5, 0.8, 0.2 ]
+    position: [ 0.5, 0.0, 0.11 ]
+    surface_color: [ 0.35, 0.55, 0.85 ]
+    fixed: True
+  - id: screw
+    type: mesh
+    file: ../../../assets/mesh_resource/genesis_example/bolt_nut/bolt.stl
+    position: [ 0.45, -0.15, 0.29 ]
+    euler: [ 180, 0, 0 ]
+    surface_color: [ 0.72, 0.74, 0.78 ]
+    density: 7850.0
+#    sdf_cell_size: 0.0005
+#    sdf_min_res: 64
+#    sdf_max_res: 256
+    decimate: false
+    convexify: false
+  - id: nut
+    type: mesh
+    file: ../../../assets/mesh_resource/genesis_example/bolt_nut/nut.stl
+    position: [ 0.35, 0.20, 0.31 ]
+    fixed: true
+    surface_color: [ 0.12, 0.12, 0.15 ]
+#    sdf_cell_size: 0.0005
+#    sdf_min_res: 64
+#    sdf_max_res: 256
+    decimate: false
+    convexify: false
+sensors:
+- entity_id: franka
+  alias: wrist
+  config:
+    type: camera
+    link: hand
+    pos: [0.0, 0.0, 0.05]
+    lookat: [0.0, 0.0, 0.2]
+    up: [1.0, 0.0, 0.0]
+    res: [320, 240]
+    fov: 75
+    near: 0.01
+    output: [rgb]
+# - entity_id: franka
+#   alias: left_tactile
+#   config:
+#     type: tactile
+#     mode: elastomer
+#     link: left_finger
+#     layout: grid_on_plane
+#     grid_lo: [-0.006, 0.0, 0.04]
+#     grid_hi: [0.008, 0.0, 0.05]
+#     normal: [0.0, -1.0, 0.0]
+#     nx: 16
+#     ny: 16
+#     probe_radius: 0.002
+#     dilate_coefficient: 10.0
+#     shear_coefficient: 0.05
+#     twist_coefficient: 0.05
+#     max_magnitude: 0.001
+# - entity_id: franka
+#   alias: right_tactile
+#   config:
+#     type: tactile
+#     mode: elastomer
+#     link: right_finger
+#     layout: grid_on_plane
+#     grid_lo: [-0.006, 0.0, 0.04]
+#     grid_hi: [0.008, 0.0, 0.05]
+#     normal: [0.0, -1.0, 0.0]
+#     nx: 16
+#     ny: 16
+#     probe_radius: 0.002
+#     dilate_coefficient: 10.0
+#     shear_coefficient: 0.05
+#     twist_coefficient: 0.05
+#     max_magnitude: 0.001

@@ -1,0 +1,85 @@
+# Source BDDL:
+# /tmp/libero-src/libero/libero/bddl_files/libero_90/KITCHEN_SCENE9_put_the_white_bowl_on_top_of_the_cabinet.bddl
+# Language:
+# put the white bowl on top of the cabinet
+# Goal:
+# (And (On white_bowl_1 wooden_two_layer_shelf_1_top_side))
+
+metadata:
+  source: libero
+  source_bddl: /tmp/libero-src/libero/libero/bddl_files/libero_90/KITCHEN_SCENE9_put_the_white_bowl_on_top_of_the_cabinet.bddl
+  language: put the white bowl on top of the cabinet
+  goal: (And (On white_bowl_1 wooden_two_layer_shelf_1_top_side))
+  fixture_ids: [kitchen_table, flat_stove_1, wooden_two_layer_shelf_1]
+  object_ids: [white_bowl_1, chefmate_8_frypan_1]
+  assets_root: assets/libero/assets
+  direct_stack_ids: []
+  pre_task_settle_steps: 200
+
+camera:
+  camera_pos: [2.0, 0.0, 2.5]
+  camera_lookat: [0.0, 0.0, 0.8]
+  camera_fov: 40
+  max_FPS: 60
+
+sim_options:
+  dt: 0.002
+  gravity: [0.0, 0.0, -9.81]
+
+rigid_options:
+  iterations: 100
+  ls_iterations: 100
+  noslip_iterations: 5
+  constraint_timeconst: 0.01
+  tolerance: 0.000001
+
+entities:
+  - id: franka
+    robot: true
+    type: mjcf
+    file_preset: franka
+    position: [-0.66, 0.0, 0.82]
+    gravity_compensation: 1.0
+    robot_adapter_kwargs:
+      default_qpos: [0.0, -0.161, 0.0, -2.444, 0.0, 2.227, 0.785, 0.04, 0.04]
+
+  - id: kitchen_table
+    type: mjcf
+    file: ../../../../../assets/libero/assets/scenes/libero_kitchen_tabletop_base_style_unisis_visual.xml
+    position: [0.0, 0.0, 0.0]
+    # Optional HDRP planar mirror (Unity Sync.HdrpPlanar).
+    tags: [planar_reflect]
+
+  - id: flat_stove_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/articulated_objects/flat_stove_unisis_visual.xml
+    position: [-0.2, -0.3, 0.82]
+
+  - id: wooden_two_layer_shelf_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/turbosquid_objects/wooden_two_layer_shelf/wooden_two_layer_shelf_unisis_visual.xml
+    position: [0.0, 0.25, 0.82]
+
+  - id: white_bowl_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/white_bowl/white_bowl_unisis_visual.xml
+    position: [-0.15, -0.1, 0.82]
+
+  - id: chefmate_8_frypan_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/chefmate_8_frypan/chefmate_8_frypan_unisis_visual.xml
+    position: [0.05, -0.0, 0.82]
+    euler: [0.0, 0.0, -90.0]
+
+sensors:
+  - alias: agentview
+    entity_id: franka
+    config:
+      type: camera
+      link: hand
+      pos: [0.05, 0.0, 0.0]
+      lookat: [0.2, 0.0, 0.0]
+      res: [224, 224]
+      fov: 75
+      near: 0.01
+      output: [rgb]

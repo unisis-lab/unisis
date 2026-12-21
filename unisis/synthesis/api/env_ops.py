@@ -1,0 +1,18 @@
+from __future__ import annotations
+
+from typing import Any
+
+from ..env.base_env import UnisisBaseEnv
+from .common import not_implemented
+
+
+def compute_success(env: UnisisBaseEnv) -> bool:
+    not_implemented("compute_success")
+
+
+def compute_reward(env: UnisisBaseEnv) -> float:
+    not_implemented("compute_reward")
+
+
+def get_task_observation(env: UnisisBaseEnv) -> dict[str, Any]:
+    not_implemented("get_task_observation")

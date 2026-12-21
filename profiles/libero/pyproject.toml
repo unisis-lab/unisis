@@ -1,0 +1,28 @@
+[project]
+name = "unisis-libero-runtime"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "unisis[rpc]",
+  "torch==2.15.0",
+  "lerobot[libero,dataset]==0.7.1",
+  "hf-libero==0.1.5", # hf-libero>=0.1.6 caps mujoco<3.4.0; 0.1.5 supports mujoco==3.8.0
+  "mujoco==3.8.0",
+  "av>=15,<16",
+]
+
+[tool.uv.sources]
+unisis = {path = "../..", editable = true}
+
+[tool.unisis.runtime]
+description = "Native LIBERO evaluation example"
+capabilities = ["eval", "collect"]
+
+[tool.uv]
+constraint-dependencies = ["opencv-python<4.15"]
+
+# Both probe packages invoke CMake without declaring it as a build dependency.
+# egl-probe 1.0.2 still uses a minimum version removed by CMake 4.
+[tool.uv.extra-build-dependencies]
+egl-probe = ["cmake>=3.18,<4"]
+hf-egl-probe = ["cmake>=3.18,<4"]

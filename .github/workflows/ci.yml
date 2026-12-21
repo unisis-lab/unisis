@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint-and-workflow-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          cache-suffix: workflow-dev
+      - run: uv sync --locked --no-default-groups --group workflow-dev --extra rpc
+      - run: uv run --no-sync ruff check unisis tests examples
+      - run: >-
+          PYTHONPATH=tests uv run --no-sync python -m unittest
+          test_cli
+          test_architecture_boundaries
+          test_clean_code_hygiene
+
+  simulation-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: >-
+          sudo apt-get update &&
+          sudo apt-get install -y --no-install-recommends
+          libgl1 libglib2.0-0 libosmesa6 libegl1 ffmpeg
+      - uses: astral-sh/setup-uv@v7
+        with:
+          cache-suffix: simulation
+      - run: uv sync --locked --extra dev
+      - env:
+          PYOPENGL_PLATFORM: osmesa
+          MUJOCO_GL: osmesa
+        run: uv run --no-sync python -m unittest discover -s tests

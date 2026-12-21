@@ -1,0 +1,82 @@
+camera:
+  camera_pos: [ 3.5, 0.0, 2.5 ]
+  camera_lookat: [ 0.0, 0.0, 0.5 ]
+  camera_fov: 40
+  max_FPS: 200
+
+sim_options:
+  dt: 0.002
+  substeps: 40
+
+rigid_options:
+  constraint_timeconst: 0.001
+
+create_scene:
+  show_viewer: true
+
+entities:
+  - id: franka
+    robot: true
+    robot_adapter: franka
+    robot_adapter_kwargs:
+      default_qpos: [ 0.0, -0.161, 0.0, -2.444, 0.0, 2.227, 0.785, 0.04, 0.04 ]
+#      joint_kp: [ 4500, 4500, 3500, 3500, 2000, 2000, 2000, 100, 100 ]
+      joint_kp: [ 9000, 9000, 7000, 7000, 4000, 4000, 4000, 100, 100 ]
+      joint_kv: [ 450, 450, 350, 350, 200, 200, 200, 10, 10 ]
+    type: mjcf
+    file_preset: franka
+    position: [ 0.0, 0.0, 0.0 ]
+    gravity_compensation: 1.0
+  - id: table
+    type: box
+    size: [ 0.5, 0.8, 0.2 ]
+    position: [ 0.5, 0.0, 0.11 ]
+    surface_color: [ 0.35, 0.55, 0.85 ]
+  - id: screw
+    type: mesh
+    file: ../../../assets/mesh_resource/screw/screw-M8-30.obj
+    position: [ 0.45, -0.1, 0.25 ]
+    euler: [ 0,0,90 ]
+    scale: 0.001
+    surface_color: [ 0.72, 0.74, 0.78 ]
+    density: 7850.0
+    sdf_cell_size: 0.001
+    sdf_min_res: 64
+    sdf_max_res: 256
+    decimate: false
+    convexify: false
+  #  - id: screw
+  #    type: cylinder
+  #    radius: 0.004
+  #    height: 0.030
+  #    position: [ 0.45, -0.1, 0.25 ]
+  #    euler: [ 0,0,90 ]
+  #    surface_color: [ 0.72, 0.74, 0.78 ]
+  #    decimate: false
+  #    convexify: false
+  - id: rack
+    type: mesh
+    file: ../../../assets/mesh_resource/screw/桌置螺丝架.obj
+    position: [ 0.35, 0.20, 0.25 ]
+    euler: [ 90,0,0 ]
+    scale: 0.001
+    fixed: true
+    surface_color: [ 0.12, 0.12, 0.15 ]
+    sdf_cell_size: 0.001
+    sdf_min_res: 64
+    sdf_max_res: 256
+    decimate: false
+    convexify: false
+
+  - id: screw_driver
+    type: mesh
+    file: ../../../assets/mesh_resource/screw/7020A77_Electrically Insulating Screwdriver.obj
+    position: [ 0.45, 0.3, 0.4 ]
+    euler: [ 180,0,0 ]
+    scale: 0.0011
+#    surface_color: [ 0.12, 0.12, 0.15 ]
+    sdf_cell_size: 0.001
+    sdf_min_res: 64
+    sdf_max_res: 256
+    decimate: false
+    convexify: false

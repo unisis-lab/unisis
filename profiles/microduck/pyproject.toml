@@ -1,0 +1,17 @@
+[project]
+name = "unisis-microduck-example"
+version = "0.1.0"
+description = "Pinned upstream Microduck Genesis inference runtime"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "genesis-world==1.2.2",
+    "torch==2.10.0",
+    "numpy>=2,<2.3",
+    "tensordict==0.11.0",
+    "onnxruntime>=1.19,<2",
+    "Pillow>=11,<13",
+]
+
+[tool.uv]
+package = false
+required-environments = ["sys_platform == 'darwin' and platform_machine == 'arm64'"]

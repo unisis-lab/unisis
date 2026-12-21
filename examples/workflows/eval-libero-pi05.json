@@ -1,0 +1,116 @@
+{
+  "task": {
+    "provider": "libero",
+    "options": {
+      "suite": "libero_object",
+      "task_id": 0,
+      "image_size": 256,
+      "horizon": null
+    }
+  },
+  "policy": {
+    "provider": "lerobot",
+    "path": "lerobot/pi05-libero",
+    "revision": "9ba5431256f4136a01c224ab0307b0d3035cc92c",
+    "device": "cpu",
+    "execution_horizon": null,
+    "contract": {
+      "schema_version": 1,
+      "robot": "franka_panda",
+      "control_mode": "osc_pose_delta",
+      "action_names": [
+        "delta_x",
+        "delta_y",
+        "delta_z",
+        "delta_rot_x",
+        "delta_rot_y",
+        "delta_rot_z",
+        "gripper"
+      ],
+      "action_units": [
+        "normalized",
+        "normalized",
+        "normalized",
+        "normalized",
+        "normalized",
+        "normalized",
+        "normalized"
+      ],
+      "action_low": [
+        -1.0,
+        -1.0,
+        -1.0,
+        -1.0,
+        -1.0,
+        -1.0,
+        -1.0
+      ],
+      "action_high": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "control_hz": 20,
+      "state_names": [
+        "eef_x",
+        "eef_y",
+        "eef_z",
+        "eef_axisangle_x",
+        "eef_axisangle_y",
+        "eef_axisangle_z",
+        "gripper_left_qpos",
+        "gripper_right_qpos"
+      ],
+      "cameras": {
+        "observation.images.image": [
+          256,
+          256,
+          3
+        ],
+        "observation.images.image2": [
+          256,
+          256,
+          3
+        ]
+      },
+      "language_required": true
+    },
+    "local_files_only": true,
+    "runtime": "pi05",
+    "options": {
+      "noise_device": "cpu",
+      "tokenizer": {
+        "repo_id": "google/paligemma-3b-pt-224",
+        "revision": "35e4f46485b4d07967e7e9935bc3786aad50687c"
+      }
+    }
+  },
+  "trials": [
+    {
+      "seed": 0,
+      "reset_options": {
+        "initial_state_index": 0
+      }
+    },
+    {
+      "seed": 1,
+      "reset_options": {
+        "initial_state_index": 1
+      }
+    },
+    {
+      "seed": 2,
+      "reset_options": {
+        "initial_state_index": 2
+      }
+    }
+  ],
+  "video": {
+    "mode": "all",
+    "max_frames": 601
+  }
+}

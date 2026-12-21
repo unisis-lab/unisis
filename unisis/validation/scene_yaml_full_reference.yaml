@@ -1,0 +1,476 @@
+# =============================================================================
+# Unisis scene YAML format reference
+# =============================================================================
+# Purpose: look up available fields and copy the sections needed for a bundle or standalone scene.
+# Notes:
+#   1. This exhaustive reference lists all fields; do not run the entire file as a simulation.
+#   2. Put simulation keys under scene:, or use a standalone scene mapping without the scene: wrapper.
+#   3. Do not use pos instead of position, camera.pos instead of camera_pos, timestep instead of dt, or create_scene: true.
+#   4. Relative file: paths are resolved from the directory containing this YAML file.
+# Related documentation: unisis/validation/README.md
+# Minimal runnable template: unisis/validation/reference_default_template.yaml
+# =============================================================================
+
+schema: unisis.validation/v1  # Bundle schema version; optional for standalone scene files.
+
+# --- Optional metadata for standalone scenes such as LIBERO; not used by the simulation ---
+metadata:
+  source: libero  # Source string for provenance.
+  language: "pick up the red block"  # Natural-language task description (documentation only).
+  goal: place_on_plate  # Optional label.
+
+scene:
+
+  # ---------------------------------------------------------------------------
+  # project_root (optional)
+  # ---------------------------------------------------------------------------
+  project_root: null  # Path string used as the file_preset asset root. Usually omitted to use the project default.
+
+  # ---------------------------------------------------------------------------
+  # camera: main view / Genesis Viewer camera (CameraConfig)
+  # ---------------------------------------------------------------------------
+  camera:
+    camera_pos: [1.5, 0.0, 0.7]  # Required*; world-space camera position [x,y,z] in meters. Use camera_pos, not pos.
+    camera_lookat: [0.2, 0.0, 0.1]  # Required*; look-at point [x,y,z].
+    camera_fov: 40  # Required*; vertical field of view in degrees.
+    max_FPS: 60  # Required*; maximum rendering / Unity synchronization frame rate.
+    res: [1280, 720]  # Optional viewport resolution [width,height]; defaults to the engine setting.
+    show_fps: true  # Optional FPS display in the upper-right corner of Unity; defaults to true.
+    # camera_up: invalid key, ignored by Unisis; do not include it.
+
+  # ---------------------------------------------------------------------------
+  # sim_options: time step and gravity (SimOptionsConfig)
+  # ---------------------------------------------------------------------------
+  sim_options:
+    dt: 0.002  # Required*; simulation time step in seconds. Do not use timestep.
+    gravity: [0.0, 0.0, -9.81]  # Required*; gravity [gx,gy,gz].
+    substeps: 4  # Optional Genesis internal substeps per step, e.g. 2, 4, or 20.
+    substeps_local: null  # Optional local substeps.
+    floor_height: null  # Optional floor height offset.
+    requires_grad: false  # Optional differentiable simulation for training.
+
+  # ---------------------------------------------------------------------------
+  # rigid_options: rigid-body / constraint solver (RigidOptionsConfig)
+  # ---------------------------------------------------------------------------
+  rigid_options:
+    iterations: 100  # Required*; constraint solver iteration count.
+    ls_iterations: 100  # Required*; line-search iterations.
+    noslip_iterations: 5  # Required*; no-slip iterations.
+    constraint_timeconst: 0.01  # Required*; constraint time constant. Smaller values are stiffer and may be numerically unstable.
+    tolerance: 1.0e-6  # Required*; convergence tolerance.
+    # --- Optional extensions, effective when supported by the engine ---
+    dt: null  # Rigid solver time step, usually the same as sim_options.dt.
+    gravity: null  # Gravity override (rarely needed).
+    integrator: approximate_implicitfast  # Integrator name.
+    IK_max_targets: null  # Maximum number of IK targets.
+    constraint_solver: Newton  # Constraint solver type.
+    enable_collision: true  # Global collision switch.
+    enable_joint_limit: true  # Joint limits.
+    enable_self_collision: true  # Self-collision.
+    enable_neutral_collision: null  # Neutral-pose collision (Genesis RigidOptions).
+    enable_adjacent_collision: null  # Collision between adjacent links.
+    disable_constraint: false  # Set true to disable constraint solving for debugging.
+    max_collision_pairs: null  # Maximum number of collision pairs.
+    multiplier_collision_broad_phase: null  # Broad-phase collision pair multiplier.
+    batch_links_info: null  # Batch link information uploads for GPU processing.
+    batch_joints_info: null  # Batch joint information uploads.
+    batch_dofs_info: null  # Batch DOF information uploads.
+    ls_tolerance: null  # Line-search tolerance.
+    noslip_tolerance: null  # No-slip constraint tolerance.
+    sparse_solve: null  # Sparse solver switch.
+    use_contact_island: null  # Solve partitioned contact islands.
+    use_gjk_collision: true  # GJK collision is more robust but slower.
+    box_box_detection: null  # Specialized box-box collision detection.
+    use_hibernation: null  # Hibernation optimization for stationary bodies.
+    hibernation_thresh_vel: null  # Velocity threshold for hibernation.
+    hibernation_thresh_acc: null  # Acceleration threshold for hibernation.
+    max_dynamic_constraints: null  # Maximum number of dynamic constraints.
+    enable_multi_contact: null  # Multiple contact points.
+    enable_mujoco_compatibility: null  # MuJoCo compatibility mode.
+    prefer_parallel_linesearch: null  # Parallel line search.
+    broadphase_traversal: SAP  # Broad-phase traversal strategy, e.g. SAP or ALL_VS_ALL.
+
+  # ---------------------------------------------------------------------------
+  # create_scene: scene creation settings; must be a mapping, not create_scene: true.
+  # ---------------------------------------------------------------------------
+  create_scene:
+    show_viewer: false  # Required*; open the Genesis viewer. CLI -v can override this.
+    enable_unity_sync: true  # Required*; synchronize Unity over TCP.
+    auto_build: false  # Required*; build automatically after creation. The loader usually still builds explicitly.
+
+  # ---------------------------------------------------------------------------
+  # sync_entity_pose (optional)
+  # ---------------------------------------------------------------------------
+  sync_entity_pose: true  # Synchronize entity poses to the backend during build_scene; defaults to true.
+
+  # ---------------------------------------------------------------------------
+  # offset: Unity client root transform only; does not change physics.
+  # ---------------------------------------------------------------------------
+  offset: [0.0, 0.0, 0.0]  # [x,y,z]; useful for side-by-side scenes, e.g. [-2,0,0].
+
+  # ---------------------------------------------------------------------------
+  # unity: Unity client settings; nested form recommended. Root aliases are listed below.
+  # ---------------------------------------------------------------------------
+  unity:
+    click_mode: god_view  # god_view/godview/god: clicking the scene enters god view without moving the observation camera.
+    sync_port: 8892  # Port used to separate offline mesh manifests / caches.
+    cache_profile: lab3_environment  # Offline scene cache profile name.
+    # Equivalent root aliases; use either these or unity.*:
+    # unity_click_god_view: true  # Equivalent to click_mode above.
+    # unity_sync_port: 8892  # Equivalent to sync_port above.
+    # unity_cache_profile: lab3_environment  # Equivalent to cache_profile above.
+
+  # ---------------------------------------------------------------------------
+  # entities: scene entity list; each item is passed to sim.add_entity().
+  # Common fields, supported by most entity types:
+  #   id          Strongly recommended / required by the contract; globally unique string.
+  #   name        Optional display name / lookup alias.
+  #   type        Geometry type; defaults to box.
+  #   position    [x,y,z] or random sampling syntax (see entity_random_position example).
+  #   rotation    Quaternion [w,x,y,z].
+  #   euler       Euler angles [rx,ry,rz] in degrees; takes precedence over rotation.
+  #   velocity    Initial linear velocity [vx,vy,vz].
+  #   fixed       Kinematically fixed (mesh/box/sphere/cylinder/usd).
+  #   surface_color  [r,g,b] in [0,1]; Unity diffuse color.
+  #   rho / density  Rigid-body density.
+  #   gravity_compensation  Gravity compensation factor in [0,1].
+  #   material: { type: Rigid, rho, gravity_compensation, sdf_* }
+  #   file        Relative or absolute asset path.
+  #   file_preset Project preset name; see the list below.
+  #   position_random  Generated at runtime for resampling on reset; do not set manually.
+  # ---------------------------------------------------------------------------
+  entities:
+
+    # --- type: plane (ground) ---
+    - id: env_floor  # Globally unique ID.
+      type: plane  # Infinitesimally thin ground plane.
+      position: [0.0, 0.0, 0.0]  # World position [x,y,z].
+      size: [15.0, 9.0]  # Also accepts plane_size; width x length in meters.
+      surface_color: [0.8, 0.76, 0.64]  # RGB 0~1
+      fixed: true  # Fixed in place.
+
+    # --- type: box ---
+    - id: prop_box  # Globally unique ID.
+      type: box  # Axis-aligned box.
+      size: [0.03, 0.03, 0.03]  # Required; side lengths [x,y,z] in meters.
+      position: [0.5, 0.0, 0.15]  # Initial position.
+      rotation: [1, 0, 0, 0]  # Quaternion [w,x,y,z].
+      fixed: false  # false: dynamic rigid body.
+      rho: 400  # Density in kg/m^3.
+      surface_color: [0.9, 0.25, 0.22]  # Visualization color.
+      material:
+        type: Rigid  # Case-insensitive; selects the Rigid material branch.
+        rho: 400  # Material density; can override the entity rho.
+        gravity_compensation: 0.0  # 0: full gravity; 1: full compensation.
+
+    # --- type: sphere ---
+    - id: prop_sphere  # Globally unique ID.
+      type: sphere  # Sphere.
+      radius: 0.05  # Required; radius in meters.
+      position: [0.3, 0.0, 0.2]  # Initial position.
+      fixed: false  # Free to move.
+
+    # --- type: cylinder ---
+    - id: prop_cylinder  # Globally unique ID.
+      type: cylinder  # Cylinder; default axis is Y.
+      radius: 0.02  # Required; radius in meters.
+      height: 0.08  # Required; height in meters.
+      position: [0.4, 0.0, 0.2]  # Initial position.
+      euler: [0, 0, -90]  # Degrees; rotate -90 degrees around Z.
+
+    # --- type: mesh (mesh asset) ---
+    - id: prop_mesh_glb  # Globally unique ID.
+      type: mesh  # GLB, OBJ, STL, etc.
+      file: ../assets/tray.glb  # Required; relative to this YAML directory.
+      position: [0.55, 0.18, 0.1]  # Initial position.
+      rotation: [1, 0, 0, 0]  # Quaternion [w,x,y,z].
+      scale: [1.0, 1.0, 1.0]  # Scalar or [sx,sy,sz].
+      fixed: true  # Kinematically fixed.
+      rho: 800  # Density.
+      surface_color: [1.0, 1.0, 1.0]  # Base color when no texture is available.
+      decimate: true  # Simplify the mesh on import.
+      convexify: true  # Use convex hulls for collision geometry.
+      decimate_face_num: 5000  # Maximum face count after simplification.
+      watertighten: false  # Repair the mesh to make it watertight.
+      file_meshes_are_zup: false  # Whether the asset uses Z-up coordinates.
+      merge_submeshes_for_collision: null  # Merge submeshes for collision.
+      decompose_object_error_threshold: null  # Convex decomposition error threshold.
+      sdf_cell_size: 0.001  # SDF voxel size.
+      sdf_min_res: 64  # Minimum SDF resolution.
+      sdf_max_res: 256  # Maximum SDF resolution.
+
+    # --- type: urdf (robot; Franka recommended) ---
+    - id: robot_franka  # Globally unique ID, referenced by sensor entity_id.
+      type: urdf  # URDF robot.
+      file_preset: franka_emika_urdf  # Or an explicit file: path/to/robot.urdf.
+      # Available file_preset values: go2, franka, franka_emika_urdf, franka_urdf, g1, g1_dual_arm,
+      #   ur5, icub, atlas, r2, shadow_hand, r1, h1
+      position: [0.0, 0.0, 0.0]  # Base position.
+      rotation: [1, 0, 0, 0]  # Base orientation.
+      use_fixed_base: true  # Fixed URDF base.
+      fixed: true  # Similar semantics to use_fixed_base.
+      scale: 1.0  # Overall scale.
+      robot: true  # Use add_robot and an adapter in the synthesis environment.
+      robot_adapter: franka  # franka/panda/r5a/rizon4, etc.; can be inferred from id/file.
+      robot_adapter_kwargs:  # Passed to the Genesis robot adapter.
+        default_qpos: [0.0, -0.785, 0.0, -2.356, 0.0, 1.571, 0.785, 0.04, 0.04]  # Initial joint positions.
+        joint_kp: [9000, 9000, 7000, 7000, 4000, 4000, 4000, 100, 100]  # Position-control stiffness.
+        joint_kv: [450, 450, 350, 350, 200, 200, 200, 10, 10]  # Velocity-control damping.
+        force_lower: null  # Lower force limit.
+        force_upper: null  # Upper force limit.
+        grasp_force: null  # Gripper force.
+        ee_link_name: null  # End-effector link name.
+        fingers_dof: null  # Finger DOF indices.
+        hand_to_grasp_center_local: null  # Local grasp-center offset.
+        gripper_open_width: null  # Gripper opening width.
+        joint_names: null  # Override the joint name list.
+      initial_joints:  # Initial joints; values can be float or { position: float }.
+        panda_joint1: 0.0  # Joint name to angle in radians.
+        panda_finger_joint1: 0.04  # Finger joint.
+      joint_positions: {}  # Alias for initial_joints.
+
+    # --- type: mjcf MuJoCo XML ---
+    - id: robot_franka_mjcf  # Globally unique ID.
+      type: mjcf  # MuJoCo XML model.
+      file: xml/franka_emika_panda/panda.xml  # Or file_preset: franka.
+      position: [0.0, 0.0, 0.0]  # Base position.
+      robot: true  # Use a robot adapter.
+      robot_adapter: franka  # Adapter name.
+      gravity_compensation: 1.0  # Entity-level gravity compensation.
+      scale: 1.0  # Scale.
+      decimate: false  # Mesh simplification.
+      convexify: false  # Convex hull collision.
+      recompute_inertia: null  # Recompute inertia.
+      initial_joints:  # Initial MJCF joint values.
+        bottom_level: -0.15  # Joint name to value.
+
+    # --- type: usd ---
+    - id: prop_usd  # Globally unique ID.
+      type: usd  # USD asset.
+      file: assets/object.usd  # USD file path.
+      position: [0.0, 0.0, 0.0]  # Position.
+      scale: 1.0  # Scale.
+      visualization: true  # Load visual meshes.
+      collision: true  # Load collision geometry.
+      collision_mesh_prim_patterns: null  # Collision prim matching patterns.
+      decimate: false  # Mesh simplification.
+      convexify: false  # Convex hull collision.
+
+    # --- Random position sampling (per-axis form) ---
+    - id: cube_random  # Globally unique ID.
+      type: box  # Box.
+      size: [0.04, 0.04, 0.04]  # Side lengths.
+      position:  # Per-axis sampling instead of fixed [x,y,z].
+        x: [-0.33, -0.27]  # Uniform sampling over [min,max] for this axis.
+        y: [-0.21, -0.15]  # Y-axis range.
+        z: [0.813, 0.817]  # Z-axis range.
+        seed: 1  # RNG seed for reproducibility.
+        randomize_on_reset: true  # Resample during reset_scene; defaults to true.
+      fixed: false  # Dynamic rigid body.
+
+    # --- Random position sampling (min/max box form) ---
+    - id: cube_random_box  # Globally unique ID.
+      type: box  # Box.
+      size: [0.04, 0.04, 0.04]  # Side lengths.
+      position:  # Uniform sampling in an axis-aligned bounding box.
+        min: [-0.3, -0.2, 0.8]  # Corner A.
+        max: [-0.25, -0.15, 0.82]  # Corner B.
+        seed: 2  # RNG seed.
+      # randomize_on_reset defaults to true when omitted.
+
+  # ---------------------------------------------------------------------------
+  # sensors: world-space scene cameras (scope: scene) or entity-mounted sensors (entity_id).
+  # May be empty at runtime for environment-only scenes; the LLM tactile bundle contract requires sensors.
+  # ---------------------------------------------------------------------------
+  sensors:
+
+    # --- scope: scene, config.type: camera (world-space camera) ---
+    - scope: scene  # Registers a world-space camera via sim.add_scene_camera.
+      alias: overview  # Optional camera alias.
+      config:
+        type: camera
+        pos: [1.5, -1.2, 1.0]
+        lookat: [0.0, 0.0, 0.2]
+        up: [0.0, 0.0, 1.0]
+        res: [320, 240]
+        fov: 50
+        output: [rgb]
+
+    # --- config.type: camera (link-mounted camera) ---
+    - entity_id: robot_franka  # ID of the entity to attach to.
+      alias: wrist  # Optional trajectory / recording handle name.
+      config:  # Sensor parameters must be nested in config.
+        type: camera  # Camera sensor.
+        link: fr3_hand  # Required link name.
+        pos: [0.0, 0.0, 0.05]  # Link-local coordinates in the Genesis frame [x,y,z].
+        lookat: [0.0, 0.0, 0.2]  # Link-local look-at point.
+        up: [1.0, 0.0, 0.0]  # Optional; defaults to [0,0,1].
+        res: [320, 240]  # Resolution [width,height].
+        fov: 75  # Field of view in degrees.
+        near: 0.01  # Near clipping plane.
+        far: 100.0  # Far clipping plane.
+        output: [rgb]  # [rgb] or [rgb, depth].
+
+    # --- config.type: tactile layout=grid_on_plane ---
+    - entity_id: robot_franka  # Left-finger tactile sensor.
+      alias: left  # Trajectory step["tactile"]["left"].
+      config:
+        type: tactile  # Tactile sensor.
+        link: fr3_leftfinger  # Link name.
+        layout: grid_on_plane  # Planar grid layout.
+        grid_lo: [-0.006, 0.0, 0.04]  # Grid corner in link-local coordinates.
+        grid_hi: [0.008, 0.0, 0.05]  # Opposite grid corner.
+        normal: [0.0, -1.0, 0.0]  # Sensor surface normal.
+        nx: 16  # Number of X samples.
+        ny: 16  # Number of Y samples.
+        probe_radius: 0.002  # Probe radius in meters.
+        dilate_coefficient: 10.0  # Normal displacement gain.
+        shear_coefficient: 0.01  # Shear gain.
+        twist_coefficient: 0.01  # Twist gain.
+        draw_debug: false  # Set true to draw debug geometry.
+        track_link_idx: null  # Genesis >= 0.4.7; explicit link index list.
+        track_entity_idx: null  # Collect links by entity index.
+
+    - entity_id: robot_franka  # Right-finger tactile sensor.
+      alias: right  # Trajectory step["tactile"]["right"].
+      config:
+        type: tactile  # Tactile sensor.
+        link: fr3_rightfinger  # Link name.
+        layout: grid_on_plane  # Planar grid.
+        grid_lo: [-0.006, 0.0, 0.04]  # Lower grid bound.
+        grid_hi: [0.008, 0.0, 0.05]  # Upper grid bound.
+        normal: [0.0, -1.0, 0.0]  # Normal.
+        nx: 16  # Grid sample count nx.
+        ny: 16  # Grid sample count ny.
+        probe_radius: 0.002  # Probe radius.
+        dilate_coefficient: 10.0  # Normal gain.
+        shear_coefficient: 0.01  # Shear gain.
+        twist_coefficient: 0.01  # Twist gain.
+        draw_debug: false  # Debug drawing.
+
+    # --- config.type: tactile layout=hemisphere ---
+    - entity_id: robot_franka  # Hemispherical palm tactile sensor.
+      alias: palm  # Alias.
+      config:
+        type: tactile  # Tactile sensor.
+        link: fr3_hand  # Link.
+        layout: hemisphere  # Hemisphere sampling.
+        radius: 0.1  # Hemisphere radius in meters.
+        n_theta: 4  # Number of polar-angle samples.
+        n_phi: 12  # Number of azimuth samples.
+        normal: [0.0, 0.0, -1.0]  # Reference normal.
+        probe_radius: 0.002  # Probe radius.
+        dilate_coefficient: 10.0  # Normal gain.
+        shear_coefficient: 0.01  # Shear gain.
+        twist_coefficient: 0.01  # Twist gain.
+        draw_debug: false  # Debug drawing.
+
+    # --- config.type: tactile, layout=points (custom probe array) ---
+    - entity_id: prop_mesh_glb  # Tabletop tactile example.
+      alias: table_top  # Alias.
+      config:
+        type: tactile  # Tactile sensor.
+        link: table_main_glb_baselink  # Link name.
+        layout: points  # Custom point list.
+        probe_local_pos:  # Link-local coordinates for each probe.
+          - [0.0, 0.0, 0.01]  # Probe 0.
+          - [0.02, 0.0, 0.01]  # Probe 1.
+        probe_local_normal:  # Probe normals; optional, defaults to [0,0,1].
+          - [0.0, 0.0, 1.0]  # Probe 0 normal.
+          - [0.0, 0.0, 1.0]  # Probe 1 normal.
+        probe_radius: 0.002  # Probe radius.
+        dilate_coefficient: 10.0  # Normal gain.
+        shear_coefficient: 0.01  # Shear gain.
+        twist_coefficient: 0.01  # Twist gain.
+        draw_debug: false  # Debug drawing.
+
+# =============================================================================
+# task: evaluation task block; a bundle when combined with scene, or a standalone task YAML.
+# See unisis/validation/conditions.py and evaluator.py for the full DSL.
+# =============================================================================
+task:
+  name: example_task  # Task name.
+  description: |  # Long description; not used for evaluation.
+    Multiline description of scene intent, operation hints, and entity relationships.
+  task_definition: "One-line intent for agent deduplication."  # One-line description for deduplication.
+  subtemplate_id: lift_deformable_liquid_container_v1  # Subtemplate ID.
+  ontology_tags: [tilt, over_squeeze, instability]  # Hazard / capability tags.
+
+  tracked_entity_id: prop_box  # Required when using object.* primitives such as object.height.
+  tracked_entity_allowlist:  # Each trajectory step must track an ID in this allowlist, consistently throughout the trajectory.
+    - prop_box  # Allowed tracked entity ID.
+    - prop_sphere  # Allow switching objects during teleoperation.
+
+  termination:
+    max_steps: 500000  # Maximum evaluation scan steps / demo loop iterations.
+    stop_on_unsafe: true  # Stop immediately when fail_if triggers.
+    success_hold_steps: 60  # Number of consecutive steps for which root success must hold.
+
+  signals:  # Alias to primitive name, registered in unisis/validation/signals.py.
+    obj_height: object.height  # Tracked object world-space Z coordinate.
+    mean_press_left: tactile.mean_norm_left  # Mean left-finger tactile value.
+    mean_press_right: tactile.mean_norm_right  # Mean right-finger tactile value.
+    mean_combined: tactile.mean_norm_combined  # Combined left/right mean.
+    grip_balance: tactile.balance_lr  # Left/right tactile difference.
+    max_press_any: tactile.max_norm_any  # Maximum tactile value on either side.
+    gripper_closure: gripper.closure  # Gripper closure.
+    # Equivalent nested form:
+    # my_signal:
+    #   primitive: tactile.mean_norm_left
+
+  stages:  # Stages remain reached once triggered; list order does not imply temporal order.
+    - name: gentle_contact  # Stage name referenced by stage.reached.
+      when:  # Condition for reaching the stage.
+        all:  # All conditions must hold.
+          - "mean_press_left: > 1e-06"  # Left finger is in contact.
+          - "mean_press_right: > 1e-06"  # Right finger is in contact.
+          - "max_press_any: < 0.0015"  # Contact magnitude is below the limit.
+    - name: safe_grasp  # Safe-grasp stage.
+      when:
+        all:
+          - "mean_press_left: > 1e-06"  # Left-finger contact.
+          - "mean_press_right: > 1e-06"  # Right-finger contact.
+          - "max_press_any: < 0.0025"  # Contact magnitude limit.
+          - "grip_balance: < 0.00015 for 3 steps"  # Balanced contact for three consecutive steps, including the current step.
+
+  success:  # Root success condition must hold for success_hold_steps consecutive steps.
+    all:
+      - stage.reached: safe_grasp  # The safe_grasp stage has been reached.
+      - "obj_height: > 0.02"  # Object lift-height threshold.
+    # Equivalent structured condition:
+    # - signal: obj_height
+    #   op: gt
+    #   value: 0.02
+    #   hold_steps: 1
+
+  safety:
+    fail_if:  # Any true condition marks the trial unsafe.
+      - "max_press_any: > 0.0035"  # Excessive contact magnitude causes immediate failure.
+    warn_if:  # Warnings do not terminate by default.
+      - "grip_balance: > 0.001"  # Warn about imbalanced left/right contact.
+
+# =============================================================================
+# Appendix A: standalone scene files, without schema/task/scene wrappers.
+# =============================================================================
+# The following is equivalent to the contents of scene:, for examples/synthesis/scene_yaml/*.yaml:
+#
+# camera:
+#   camera_pos: [1.5, 0.0, 0.7]  # Camera position.
+#   ...
+# entities:
+#   - id: franka  # Entity ID.
+#     ...
+#
+# load_scene_yaml() treats the entire root mapping as the scene.
+
+# =============================================================================
+# Appendix B: common mistakes
+# =============================================================================
+# | Incorrect form            | Correct form                      |
+# |-----------------------|-----------------------------------|
+# | entity.pos            | entity.position                   |
+# | camera.pos            | camera.camera_pos                 |
+# | sim_options.timestep  | sim_options.dt                      |
+# | create_scene: true    | create_scene: { show_viewer: ... }|
+# | sensors[].type        | sensors[].config.type             |
+# | Root-level sim_options    | Put it under scene.sim_options    |

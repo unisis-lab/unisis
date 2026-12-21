@@ -1,0 +1,81 @@
+scene:
+  offset: [6, 5.3, 0]
+  entities:
+  - id: 'table_big'
+    type: mesh
+    file: ../../assets/mesh_resource/lab/table_big.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [1.03, 1.03, 1.03]
+    position: [0.3, 0, 0.4]
+    rotation: [0, 0, 0, 1]
+  - id: r5a_0
+    robot: true
+    type: urdf
+    material:
+      type: Rigid
+    file: ../../assets/R5a/urdf/R5a.urdf
+    position: [0.05, -0.45, 0.79]
+    rotation: [0.7071, 0, 0, 0.7071]
+    scale: 1.0
+  - id: r5a_1
+    robot: true
+    type: urdf
+    material:
+      type: Rigid
+    file: ../../assets/R5a/urdf/R5a.urdf
+    position: [0.55, -0.45, 0.79]
+    rotation: [0.7071, 0, 0, 0.7071]
+    scale: 1.0
+  - id: 'table_computer'
+    type: mesh
+    file: ../../assets/mesh_resource/lab/table_computer.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [1.207061529159546, 1.207061529159546, 1.207061529159546]
+    position: [-0.55, -0.1, 0.4]
+    rotation: [0.7071, 0, 0, -0.7071]
+  - id: 'chair'
+    type: mesh
+    file: ../../assets/mesh_resource/lab/chair.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [0.6804698705673218, 0.6804698705673218, 0.6804698705673218]
+    position: [-0.55, -1, 0.35]
+    rotation: [0, 0, 0, 1]
+  - id: 'monitor_10'
+    type: mesh
+    file: ../../assets/mesh_resource/lab/computer/monitor.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [0.5129927396774292, 0.5129927396774292, 0.5129927396774292]
+    position: [-0.55, -0.3, 0.965]
+  - id: 'keyboard_10'
+    type: mesh
+    file: ../../assets/mesh_resource/lab/computer/keyboard.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [0.3604523539543152, 0.3604523539543152, 0.3604523539543152]
+    position: [-0.45, -0.55, 0.8]
+  - id: 'mouse_10'
+    type: mesh
+    file: ../../assets/mesh_resource/lab/computer/mouse.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [0.11049340665340424, 0.11049340665340424, 0.11049340665340424]
+    position: [-0.75, -0.55, 0.8]
+    rotation: [0, 0, 0, 1]
+  - id: 'case_10'
+    type: mesh
+    file: ../../assets/mesh_resource/lab/computer/case.glb
+    fixed: true
+    material:
+      type: Rigid
+    scale: [0.3017244338989258, 0.3017244338989258, 0.3017244338989258]
+    position: [-0.75, -0.35, 0.15]

@@ -1,0 +1,99 @@
+# Source BDDL:
+# assets/libero/bddl_files/libero_object/pick_up_the_tomato_sauce_and_place_it_in_the_basket.bddl
+# Language:
+# pick the tomato sauce and place it in the basket
+# Goal:
+# (And (In tomato_sauce_1 basket_1_contain_region))
+
+metadata:
+  source: libero
+  source_bddl: assets/libero/bddl_files/libero_object/pick_up_the_tomato_sauce_and_place_it_in_the_basket.bddl
+  language: pick the tomato sauce and place it in the basket
+  goal: (And (In tomato_sauce_1 basket_1_contain_region))
+  fixture_ids: [floor]
+  object_ids: [tomato_sauce_1, basket_1, milk_1, butter_1, orange_juice_1, chocolate_pudding_1, bbq_sauce_1]
+  assets_root: assets/libero/assets
+
+camera:
+  # Official LIBERO-Object agentview (floor manipulation).
+  camera_pos: [0.896577, 0.0, 0.65]
+  camera_lookat: [0.2176, 0.0, 0.227]
+  camera_up: [-0.5288, 0.0, 0.8488]
+  camera_fov: 45
+  max_FPS: 120
+
+sim_options:
+  dt: 0.002
+  gravity: [0.0, 0.0, -9.81]
+
+rigid_options:
+  iterations: 100
+  ls_iterations: 100
+  noslip_iterations: 5
+  constraint_timeconst: 0.01
+  tolerance: 0.000001
+
+entities:
+  - id: franka
+    robot: true
+    type: mjcf
+    file_preset: franka
+    position: [-0.6, 0, 0]
+    gravity_compensation: 1.0
+    robot_adapter_kwargs:
+      default_qpos: [0.0, -0.161, 0.0, -2.444, 0.0, 2.227, 0.785, 0.04, 0.04]
+
+  - id: floor
+    type: mjcf
+    file: ../../../../../assets/libero/assets/scenes/libero_floor_base_style_unisis_visual.xml
+    position: [0.0, 0.0, 0.0]
+    # Optional HDRP planar mirror (Unity Sync.HdrpPlanar).
+    tags: [planar_reflect]
+
+  - id: tomato_sauce_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_hope_objects/tomato_sauce/tomato_sauce_unisis_visual.xml
+    position: [0.05, 0.11, 0.05]
+
+  - id: basket_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/basket/basket_unisis_visual.xml
+    position: [0, -0.26, 0.02]
+
+  - id: milk_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_hope_objects/milk/milk_unisis_visual.xml
+    position: [-0.12, 0.24, 0.02]
+
+  - id: butter_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_hope_objects/butter/butter_unisis_visual.xml
+    position: [-0.15, -0.06, 0.02]
+
+  - id: orange_juice_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_hope_objects/orange_juice/orange_juice_unisis_visual.xml
+    position: [0.18, 0.22, 0.02]
+
+  - id: chocolate_pudding_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_hope_objects/chocolate_pudding/chocolate_pudding_unisis_visual.xml
+    position: [0.15, -0.03, 0.02]
+
+  - id: bbq_sauce_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_hope_objects/bbq_sauce/bbq_sauce_unisis_visual.xml
+    position: [-0.2, 0.08, 0.08]
+
+sensors:
+  - alias: agentview
+    entity_id: franka
+    config:
+      type: camera
+      link: hand
+      pos: [0.05, 0.0, 0.0]
+      lookat: [0.2, 0.0, 0.0]
+      res: [224, 224]
+      fov: 75
+      near: 0.01
+      output: [rgb]

@@ -1,0 +1,12 @@
+[project]
+name = "unisis-pi05-runtime"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["unisis[rpc]", "lerobot[pi]==0.7.1", "torch==2.15.0"]
+
+[tool.uv.sources]
+unisis = {path = "../..", editable = true}
+
+[tool.unisis.runtime]
+description = "LeRobot PI05 inference in an isolated process"
+capabilities = ["policy"]

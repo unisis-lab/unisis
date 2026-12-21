@@ -1,0 +1,38 @@
+syntax = "proto3";
+package unisis.policy.v1;
+
+// Inspired by LeRobot AsyncInference method and timed-action concepts.
+// This is an independent protocol, NOT wire-compatible with transport.AsyncInference.
+message Empty {}
+message ReadyReply { string protocol = 1; }
+message Tensor {
+  string name = 1;
+  string dtype = 2;
+  repeated uint64 shape = 3;
+  bytes data = 4;
+}
+message PolicySetup { string spec_json = 1; string task_contract_json = 2; }
+message Session { string session_id = 1; }
+message PolicyMetadata { string session_id = 1; string metadata_json = 2; }
+message ResetRequest { string session_id = 1; string episode_id = 2; uint64 seed = 3; }
+message Ack { string session_id = 1; string episode_id = 2; uint64 timestep = 3; }
+message TimedObservation {
+  string session_id = 1;
+  string episode_id = 2;
+  uint64 timestep = 3;
+  double timestamp = 4;
+  repeated Tensor tensors = 5;
+  map<string,string> text = 6;
+}
+message ActionRequest { string session_id = 1; string episode_id = 2; uint64 timestep = 3; }
+message TimedAction { uint64 timestep = 1; double observation_timestamp = 2; Tensor action = 3; }
+message ActionSequence { string session_id = 1; string episode_id = 2; repeated TimedAction actions = 3; }
+service PolicyService {
+  rpc Ready(Empty) returns (ReadyReply);
+  rpc SendPolicyInstructions(PolicySetup) returns (PolicyMetadata);
+  rpc Reset(ResetRequest) returns (Ack);
+  rpc SendObservations(TimedObservation) returns (Ack);
+  rpc GetActions(ActionRequest) returns (ActionSequence);
+  rpc Metadata(Session) returns (PolicyMetadata);
+  rpc Close(Session) returns (Ack);
+}

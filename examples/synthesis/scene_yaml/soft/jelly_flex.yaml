@@ -1,0 +1,44 @@
+# Unisis declarative soft solid (MuJoCo flexcomp grid, dim=3).
+# YAML type: flex maps 1:1 to <flexcomp type=... dim=...><elasticity/></flexcomp>.
+# Mesh-based soft bodies use flex.kind=mesh + flex.file / file: (obj/msh).
+
+metadata:
+  language: Soft jelly block
+  soft: true
+
+camera:
+  camera_pos: [1.2, -1.0, 0.9]
+  camera_lookat: [0.0, 0.0, 0.5]
+  camera_fov: 45
+  max_FPS: 60
+
+sim_options:
+  dt: 0.002
+  gravity: [0.0, 0.0, -9.81]
+
+entities:
+  - id: floor
+    type: plane
+    position: [0.0, 0.0, 0.0]
+
+  - id: jelly
+    type: flex
+    soft: true
+    deformable: true
+    position: [0.0, 0.0, 0.55]
+    flex:
+      kind: grid
+      dim: 3
+      count: [8, 4, 4]
+      spacing: [0.08, 0.08, 0.08]
+      radius: 0.01
+      mass: 8.0
+      rgba: [0.0, 0.7, 0.7, 1.0]
+      contact:
+        condim: 3
+        selfcollide: none
+        solref: "0.01 1"
+      elasticity:
+        young: 5.0e4
+        poisson: 0.3
+        damping: 0.002

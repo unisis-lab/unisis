@@ -1,0 +1,98 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "unisis"
+version = "0.1.0"
+description = "Unified robotics simulation, task synthesis, and embodied AI workflow platform across MuJoCo, Newton, and Genesis"
+readme = "README.md"
+# LeRobot NumPy <2.3 conflicts with Quadrants on Python 3.14 (NumPy >=2.3.4).
+requires-python = ">=3.12,<3.14"
+dependencies = ["numpy>=1.26,<3", "pydantic>=2.13.0,<3", "pyyaml>=6.0.3"]
+
+[project.scripts]
+unisis = "unisis.cli:main"
+
+[dependency-groups]
+simulation = [
+    "torch>=2.15.0,<2.16", # lerobot==0.7.1 requires torch<2.16.0
+    "mediapipe>=1.5.0",
+    "opencv-python>=4.14.0.94,<4.15", # aligned with lerobot==0.7.1 opencv-python-headless<4.15.0
+    "grpcio>=1.86.1",
+    "protobuf>=6.31.1,<7", # checked-in *_pb2.py and profiles/lerobot-async require protobuf 6.x
+    "openai>=3.74.1,<4",
+    "trimesh>=5.0",
+    "pillow>=11.3",
+    "scipy>=1.14",
+    "genesis-world==1.7.0",
+    "mujoco>=4.1.0", # newton[sim]==1.9.0 pins mujoco-core~=4.1.0 and mujoco-warp~=4.1.0 (<4.2)
+    "mink>=1.5.0",
+    "onnxruntime>=1.32.0",
+    "imgui-bundle>=1.93.101", # both genesis-plugin and newton
+    "lerobot[dataset,viz]>=0.7.1",
+]
+
+workflow-dev = ["ruff>=0.17", "grpcio-tools>=1.80.0"] # grpcio-tools>=1.82.1 requires protobuf>=7.35.1
+
+[tool.uv]
+default-groups = ["simulation"]
+# Keep mediapipe's transitive opencv-contrib-python on 4.14.x to match opencv-python / opencv-python-headless
+constraint-dependencies = ["opencv-contrib-python<4.15"]
+
+[project.optional-dependencies]
+rpc = ["grpcio>=1.86.1,<2", "protobuf>=6.31.1,<7"]
+
+agentic-robotic = [
+    "laya-mlx==0.2.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+dev = [
+    "ruff>=0.17",
+    "grpcio-tools>=1.80.0",
+]
+# Go2 quadruped demo (go2_policy_runner / OnPolicyRunner); pinned at 2.2.4 for checkpoint & API compatibility
+go2 = ["rsl-rl-lib==2.2.4"]
+# Newton (PyPI) + Warp; use: uv sync --extra newton
+# imgui-bundle: Newton ViewerGL UI (without it the window may hang / warn)
+# usd-core: pxr for Newton USD import (add_usd) and Genesis gs.morphs.USD
+# newton[sim] pins the matching MuJoCo and MuJoCo Warp solver versions (~=4.1.0)
+newton = [
+    "warp-lang>=1.20.1,<2",
+    "newton[importers,sim]==1.9.0",
+    "usd-core>=26.11",
+]
+train = ["rsl-rl-lib==2.2.4", "tensorboard>=2.22.0", "onnxruntime>=1.32.0", "lerobot[training]>=0.7.1"]
+
+[tool.uv.sources]
+laya-mlx = { git = "ssh://git@github.com/embosys/laya-mlx.git", rev = "0a859518634112655cb97c745dbf04f5191aaf13" }
+
+[tool.setuptools.packages.find]
+include = ["unisis", "unisis.*"]
+
+[tool.setuptools.package-data]
+unisis = [
+    "config.yaml",
+    "ai.example.yaml",
+    "validation/subtemplates/*.yaml",
+    "validation/reference_default_template.yaml",
+    "validation/scene_yaml_full_reference.yaml",
+    "validation/template_conventions.md",
+]
+
+"unisis.policies.json_rpc" = ["*.proto"]
+"unisis.workflows.policies.proto" = ["*.proto"]
+
+[tool.ruff]
+respect-gitignore = true
+target-version = "py312"
+extend-exclude = [
+    "unisis/policies/json_rpc/services_pb2.py",
+    "unisis/policies/json_rpc/services_pb2_grpc.py",
+]
+
+[tool.ruff.lint]
+select = ["E9", "F", "I", "B006", "B007", "B008", "B023", "B904", "PLW1510", "RUF012", "RUF019"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"

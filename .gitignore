@@ -1,0 +1,57 @@
+# OS and local editor settings
+.DS_Store
+.vscode/
+.idea/
+.cursor/
+imgui.ini
+
+# Local credentials and agent configuration
+.env
+.env.*
+!.env.example
+.envrc
+.pypirc
+/unisis/ai.yaml
+/.claude/
+/.agent/
+/.codegraph/
+/.worktrees/
+/.cursorignore
+/.cursorindexingignore
+/CLAUDE.md
+/TODO.md
+/SYNTHESIS_AGENT_REFACTOR_PROGRESS.md
+
+# Python environments, bytecode and build products
+.venv*/
+__pycache__/
+*.py[codz]
+*.so
+build/
+dist/
+*.egg-info/
+*.egg
+
+# Test, analysis and documentation caches
+.cache/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.hypothesis/
+.tox/
+.nox/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.ipynb_checkpoints/
+/docs/_build/
+*.log
+MUJOCO_LOG.TXT
+
+# Project artifacts: keep generated data out of source directories
+/outputs/
+
+# Local pretrained policies and legacy policy input locations
+/models/
+/logs/

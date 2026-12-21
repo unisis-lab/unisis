@@ -1,0 +1,85 @@
+# Source BDDL:
+# /tmp/libero-src/libero/libero/bddl_files/libero_90/KITCHEN_SCENE4_close_the_bottom_drawer_of_the_cabinet_and_open_the_top_drawer.bddl
+# Language:
+# close the bottom drawer of the cabinet and open the top drawer
+# Goal:
+# (And (Close white_cabinet_1_bottom_region) (Open white_cabinet_1_top_region))
+
+metadata:
+  source: libero
+  source_bddl: /tmp/libero-src/libero/libero/bddl_files/libero_90/KITCHEN_SCENE4_close_the_bottom_drawer_of_the_cabinet_and_open_the_top_drawer.bddl
+  language: close the bottom drawer of the cabinet and open the top drawer
+  goal: (And (Close white_cabinet_1_bottom_region) (Open white_cabinet_1_top_region))
+  fixture_ids: [kitchen_table, white_cabinet_1, wine_rack_1]
+  object_ids: [akita_black_bowl_1, wine_bottle_1]
+  assets_root: assets/libero/assets
+  direct_stack_ids: []
+  pre_task_settle_steps: 200
+
+camera:
+  camera_pos: [2.0, 0.0, 2.5]
+  camera_lookat: [0.0, 0.0, 0.8]
+  camera_fov: 40
+  max_FPS: 60
+
+sim_options:
+  dt: 0.002
+  gravity: [0.0, 0.0, -9.81]
+
+rigid_options:
+  iterations: 100
+  ls_iterations: 100
+  noslip_iterations: 5
+  constraint_timeconst: 0.01
+  tolerance: 0.000001
+
+entities:
+  - id: franka
+    robot: true
+    type: mjcf
+    file_preset: franka
+    position: [-0.66, 0.0, 0.82]
+    gravity_compensation: 1.0
+    robot_adapter_kwargs:
+      default_qpos: [0.0, -0.161, 0.0, -2.444, 0.0, 2.227, 0.785, 0.04, 0.04]
+
+  - id: kitchen_table
+    type: mjcf
+    file: ../../../../../assets/libero/assets/scenes/libero_kitchen_tabletop_base_style_unisis_visual.xml
+    position: [0.0, 0.0, 0.0]
+    # Optional HDRP planar mirror (Unity Sync.HdrpPlanar).
+    tags: [planar_reflect]
+
+  - id: white_cabinet_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/articulated_objects/white_cabinet_unisis_visual.xml
+    position: [0.0, -0.3, 0.82]
+    euler: [0.0, 0.0, -180.0]
+
+  - id: wine_rack_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/turbosquid_objects/wine_rack/wine_rack_unisis_visual.xml
+    position: [-0.1, 0.3, 0.82]
+
+  - id: akita_black_bowl_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/stable_scanned_objects/akita_black_bowl/akita_black_bowl_unisis_visual.xml
+    position: [0.03, 0.15, 0.79941]
+
+  - id: wine_bottle_1
+    type: mjcf
+    file: ../../../../../assets/libero/assets/turbosquid_objects/wine_bottle/wine_bottle_unisis_visual.xml
+    position: [-0.15, -0.05, 0.7999]
+
+sensors:
+  - alias: agentview
+    entity_id: franka
+    config:
+      type: camera
+      link: hand
+      pos: [0.05, 0.0, 0.0]
+      lookat: [0.2, 0.0, 0.0]
+      res: [224, 224]
+      fov: 75
+      near: 0.01
+      output: [rgb]

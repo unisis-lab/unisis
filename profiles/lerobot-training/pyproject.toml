@@ -1,0 +1,12 @@
+[project]
+name = "unisis-lerobot-training-runtime"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["unisis", "torch==2.15.0", "lerobot[smolvla,training]==0.7.1"]
+
+[tool.uv.sources]
+unisis = {path = "../..", editable = true}
+
+[tool.unisis.runtime]
+description = "Native LeRobot checkpoint fine-tuning"
+capabilities = ["train"]
